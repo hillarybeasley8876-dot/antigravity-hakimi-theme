@@ -1,0 +1,41 @@
+# Antigravity 哈基米主题 · Windows 使用指南
+
+这套主题现已原生支持 **Windows 10 / 11** 与 **macOS**（同一份代码，零 `npm install` 依赖）。
+
+## 1. 环境要求
+- 已安装 **Antigravity**（Windows 版）
+- 已安装 **Node.js 22+**（[https://nodejs.org](https://nodejs.org)，需使用内置 `WebSocket` 与 `fetch`）
+
+## 2. 复制主题目录到 Windows
+把整个 `.agent-theme` 文件夹原样复制到 Windows 任意位置（推荐用户主目录）：
+```text
+C:\Users\<你的用户名>\.agent-theme\
+├── gemini-loop\          # 主题引擎、桌宠、脚本、素材
+└── themes\custom\        # 4K 动态壁纸 bg.mp4 与静态壁纸 bg.jpg
+```
+> 所有路径现已改为自动相对定位，即使放在 `D:\Tools\.agent-theme` 等自定义目录也能正常运行。
+
+## 3. 一键启动
+进入 `gemini-loop` 目录，双击运行：
+- **`start-windows.bat`**
+  - 自动在后台静默启动 `loop-companion.mjs`（端口 `19829`）
+  - 自动以 CDP 主题模式启动 / 重启 `Antigravity.exe`
+  - 自动挂载 4K 动态壁纸、晶曜/丝绒/极光玻璃质感、侧边栏几何装饰与哈基米桌宠
+
+## 4. （可选）安装开机自启 & 桌面主题快捷方式
+在 `gemini-loop` 目录右键 **`install-windows-autostart.ps1`** → 选择 **“使用 PowerShell 运行”**（或在终端执行）：
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-windows-autostart.ps1
+```
+将会自动完成：
+1. 注册开机静默后台启动（通过 `wscript.exe` 无黑框弹出）
+2. 在桌面生成 **`Antigravity (哈基米主题)`** 快捷方式，以后直接双击它打开即可
+
+如需停止或卸载自启：
+- 停止后台服务：双击 `stop-windows.bat`
+- 卸载自启与快捷方式：运行 `uninstall-windows-autostart.ps1`
+
+## 5. Windows 与 macOS 差异说明
+- **桌宠宿主**：macOS 使用原生 `AppKit / WKWebView` 悬浮窗；Windows 自动切换为 **内置 GPU 合成悬浮层**（无需额外安装 WebView2 SDK 或 Electron），同样支持 120Hz 顺滑拖拽、漫步巡逻、边缘撞击、晃晕彩蛋、星光逗猫棒、快捷面板、本地壁纸选择器及全部 36 个彩蛋。
+- **自定义 Antigravity 安装路径**：如果 `Antigravity.exe` 安装在非默认目录且未在运行，启动前设置一次用户环境变量 `ANTIGRAVITY_BIN` 指向 `Antigravity.exe` 即可。
+- **端口冲突**：默认使用 `127.0.0.1:19829`，可通过环境变量 `HAKIMI_PORT` 自定义。

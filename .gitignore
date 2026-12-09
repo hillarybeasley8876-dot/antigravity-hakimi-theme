@@ -1,0 +1,13 @@
+# OS & Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Runtime logs & personal local state (affinity, API keys, eggs)
+*.log
+gemini-loop/prefs.json
+
+# Legacy / backup large media not needed at runtime
+gemini-loop/webm/
+gemini-loop/plates/backup-fractal/
+themes/custom/bg_5s_backup.mp4
