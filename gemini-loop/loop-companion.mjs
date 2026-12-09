@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.37";
+const VERSION = "10.38";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -2929,7 +2929,16 @@ function buildInjectionScript(
   let agyTypedBuf = "";
   let agySpellCool = {};
   let agyLastTypePulseAt = 0;
+  let agvWandActive = false;
   const onKonamiKey = (ev) => {
+    if (ev.key === "Escape" && agvWandActive) {
+      agvWandActive = false;
+      fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cmd: "wand", arg: false }),
+      }).catch(() => {});
+    }
     const now = Date.now();
     if (now - konamiLastAt > 2500) konamiIdx = 0;
     const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
@@ -4390,6 +4399,16 @@ function buildInjectionScript(
           if (d?.themeFx) triggerThemeResonance(d.themeFx);
         } catch {}
       });
+      sidebarEs.addEventListener("pet-cmd", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          if (d?.cmd === "uiState" && typeof d?.arg?.wandMode === "boolean") {
+            agvWandActive = d.arg.wandMode;
+          } else if (d?.cmd === "wand") {
+            agvWandActive = typeof d?.arg === "boolean" ? d.arg : !agvWandActive;
+          }
+        } catch {}
+      });
     } catch {}
   }
   connectSidebarEvents();
@@ -4825,12 +4844,14 @@ function buildInjectionScript(
       if (embOrb || embWand) {
         const w = embOrb ? 52 : petW;
         const h = embOrb ? 52 : petH;
-        const over =
-          ev.clientX >= petX &&
-          ev.clientX <= petX + w &&
-          ev.clientY >= petY &&
-          ev.clientY <= petY + h;
+        const wx = ev.clientX - petX;
+        const wy = ev.clientY - petY;
+        const over = wx >= 0 && wx <= w && wy >= 0 && wy <= h;
         setPetInteractive(over);
+        if (embWand && !embOrb) {
+          const near = wx >= -160 && wx <= w + 160 && wy >= -90 && wy <= h + 90;
+          callPetFrame("__petWandMove", { x: wx, y: wy, inside: over, near });
+        }
         return;
       }
       const rx = ev.clientX - (petX + floatOffX);

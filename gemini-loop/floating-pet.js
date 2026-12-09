@@ -78,6 +78,7 @@ function run() {
       $.NSWindowCollectionBehaviorFullScreenAuxiliary
     );
     w.setMovableByWindowBackground(false);
+    w.setAcceptsMouseMovedEvents(true);
     return w;
   }
 
@@ -151,6 +152,11 @@ function run() {
   var lastStrollTickMs = 0;
   var lastIdleHitCheckMs = 0;
   var wandActive = false;
+  var lastWandTickMs = 0;
+  var lastWandSentX = -9999;
+  var lastWandSentY = -9999;
+  var lastWandSentInside = false;
+  var lastWandSentNear = false;
   var lastIgnoresMouse = false;
   var dragMouseStartX = 0;
   var dragMouseStartY = 0;
@@ -174,8 +180,37 @@ function run() {
     try {
       if (!isShowingOnScreen) return;
       if (!nativeDragging && !nativeStrolling) {
-        if (isOrbMode || wandActive) {
+        if (isOrbMode) {
           setWinIgnoresMouse(false);
+          return;
+        }
+        if (wandActive) {
+          var nowWandMs = Date.now();
+          if (nowWandMs - lastWandTickMs < 16) return;
+          lastWandTickMs = nowWandMs;
+          var wm = $.NSEvent.mouseLocation;
+          var wf = win.frame;
+          var wx = wm.x - wf.origin.x;
+          var wy = (wf.origin.y + wf.size.height) - wm.y;
+          var wIn = wx >= 0 && wx <= wf.size.width && wy >= 0 && wy <= wf.size.height;
+          var wNear = wx >= -160 && wx <= wf.size.width + 160 && wy >= -90 && wy <= wf.size.height + 90;
+          setWinIgnoresMouse(!wIn);
+          if (
+            wIn !== lastWandSentInside ||
+            wNear !== lastWandSentNear ||
+            (wNear && (Math.abs(wx - lastWandSentX) >= 1 || Math.abs(wy - lastWandSentY) >= 1))
+          ) {
+            lastWandSentX = wx;
+            lastWandSentY = wy;
+            lastWandSentInside = wIn;
+            lastWandSentNear = wNear;
+            evalPetJs(
+              "window.__petWandMove && window.__petWandMove(" +
+                wx.toFixed(1) + "," + wy.toFixed(1) + "," +
+                (wIn ? "true" : "false") + "," +
+                (wNear ? "true" : "false") + ");"
+            );
+          }
           return;
         }
         var nowIdleMs = Date.now();
@@ -641,7 +676,13 @@ function run() {
               nativeDragging = false;
             } else if (type === "setWand") {
               wandActive = Boolean(ObjC.unwrap(body.objectForKey("active")));
-              if (wandActive) setWinIgnoresMouse(false);
+              lastWandTickMs = 0;
+              if (!wandActive) {
+                lastWandSentInside = false;
+                lastWandSentNear = false;
+                lastWandSentX = -9999;
+                lastWandSentY = -9999;
+              }
             } else if (type === "strollState") {
               var stActive = Boolean(ObjC.unwrap(body.objectForKey("active")));
               var stVx = Number(ObjC.unwrap(body.objectForKey("vx"))) || 0;

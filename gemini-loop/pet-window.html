@@ -77,6 +77,7 @@
     #pet-stage.cat-hovered { cursor: grab; }
     #pet-stage.cat-dragging { cursor: grabbing; }
     #pet-stage.wand-active { cursor: none; }
+    #pet-controls { cursor: default; }
     #canvas-box {
       position: absolute;
       top: 34px;
@@ -1156,6 +1157,9 @@
           else if (d.call === "__petOnEdge" && typeof window.__petOnEdge === "function") window.__petOnEdge(d.arg);
           else if (d.call === "__petOnBoundary" && typeof window.__petOnBoundary === "function") window.__petOnBoundary(d.arg);
           else if (d.call === "__petOnDock" && typeof window.__petOnDock === "function") window.__petOnDock(d.arg);
+          else if (d.call === "__petWandMove" && typeof window.__petWandMove === "function" && d.arg) {
+            window.__petWandMove(d.arg.x, d.arg.y, d.arg.inside, d.arg.near);
+          }
         } catch {}
       });
     }
@@ -1313,11 +1317,12 @@
 
     // Live interactive & session achievement trackers
     let wandMode = false;
-    let wandPos = { x: -999, y: -999, inside: false };
+    let wandPos = { x: -999, y: -999, inside: false, near: false };
     let wandTrail = [];
     let wandCatchAccum = 0;
     let wandLastCatchAt = 0;
     let wandCatchCount = 0;
+    let wandLastDustAt = 0;
     let pomoEndAt = 0;
     let pomoTotalMs = 0;
     let strollActive = false;
@@ -2099,35 +2104,98 @@
         }
       }
 
-      // 4. Starlight Laser Wand Ribbon
+      // 4. Starlight Laser Wand Rod, Flowing Ribbon, Glowing Lure & Lock-On Ring
       if (wandMode && wandPos.inside) {
-        wandTrail.push({ x: wandPos.x, y: wandPos.y, a: 0.9 });
-        if (wandTrail.length > 14) wandTrail.shift();
+        const lastPt = wandTrail[wandTrail.length - 1];
+        const movedWand = !lastPt || Math.hypot(wandPos.x - lastPt.x, wandPos.y - lastPt.y) >= 1.2;
+        if (movedWand || wandTrail.length === 0) {
+          wandTrail.push({ x: wandPos.x, y: wandPos.y, a: 0.96 });
+          if (wandTrail.length > 18) wandTrail.shift();
+          if (movedWand && now - wandLastDustAt > 55) {
+            wandLastDustAt = now;
+            particles.push({
+              x: wandPos.x + (Math.random() - 0.5) * 8,
+              y: wandPos.y + (Math.random() - 0.5) * 8,
+              vx: (Math.random() - 0.5) * 0.6,
+              vy: 0.25 + Math.random() * 0.45,
+              r: 2.2 + Math.random() * 1.8,
+              alpha: 0.85,
+              decay: 0.028,
+              color: Math.random() < 0.5 ? "#fde68a" : "#f9a8d4",
+              shape: "star4",
+              rot: Math.random() * Math.PI,
+              vrot: 0.08,
+              glyph: "",
+            });
+          }
+        }
       }
       if (wandTrail.length > 0) {
         for (let i = wandTrail.length - 1; i >= 0; i--) {
-          wandTrail[i].a -= 0.065;
+          wandTrail[i].a -= 0.055;
           if (wandTrail[i].a <= 0) wandTrail.splice(i, 1);
         }
         if (wandTrail.length > 1) {
           fxCtx.save();
           for (let i = 1; i < wandTrail.length; i++) {
             const prev = wandTrail[i - 1], cur = wandTrail[i];
-            fxCtx.strokeStyle = `rgba(248, 174, 226, ${(cur.a * 0.65).toFixed(2)})`;
-            fxCtx.lineWidth = 1.5 + (i / wandTrail.length) * 2.5;
+            const t = i / wandTrail.length;
+            fxCtx.strokeStyle = t > 0.65
+              ? `rgba(253, 230, 138, ${(cur.a * 0.72).toFixed(2)})`
+              : `rgba(248, 174, 226, ${(cur.a * 0.68).toFixed(2)})`;
+            fxCtx.lineWidth = 1.4 + t * 3.0;
             fxCtx.lineCap = "round";
             fxCtx.beginPath();
             fxCtx.moveTo(prev.x, prev.y);
             fxCtx.lineTo(cur.x, cur.y);
             fxCtx.stroke();
           }
-          const tip = wandTrail[wandTrail.length - 1];
-          fxCtx.shadowColor = "#93c5fd";
-          fxCtx.shadowBlur = 14;
-          fxCtx.fillStyle = "#ffffff";
-          drawFourPointStar(fxCtx, tip.x, tip.y, 7.5, now * 0.006);
           fxCtx.restore();
         }
+      }
+      if (wandMode && wandPos.inside) {
+        const tx = wandPos.x, ty = wandPos.y;
+        fxCtx.save();
+        // Sleek crystal wand rod extending softly toward bottom-right
+        const rodX = tx + 26, rodY = ty + 30;
+        const rodGrad = fxCtx.createLinearGradient(tx, ty, rodX, rodY);
+        rodGrad.addColorStop(0, "rgba(255, 245, 220, 0.92)");
+        rodGrad.addColorStop(0.55, "rgba(186, 214, 255, 0.72)");
+        rodGrad.addColorStop(1, "rgba(186, 214, 255, 0)");
+        fxCtx.strokeStyle = rodGrad;
+        fxCtx.lineWidth = 2.2;
+        fxCtx.lineCap = "round";
+        fxCtx.beginPath();
+        fxCtx.moveTo(tx + 3, ty + 3);
+        fxCtx.lineTo(rodX, rodY);
+        fxCtx.stroke();
+
+        // Soft glowing lure aura
+        const aura = fxCtx.createRadialGradient(tx, ty, 1, tx, ty, 20);
+        aura.addColorStop(0, "rgba(255, 250, 235, 0.85)");
+        aura.addColorStop(0.42, "rgba(248, 174, 226, 0.36)");
+        aura.addColorStop(1, "rgba(147, 197, 253, 0)");
+        fxCtx.fillStyle = aura;
+        fxCtx.beginPath();
+        fxCtx.arc(tx, ty, 20, 0, Math.PI * 2);
+        fxCtx.fill();
+
+        // Lock-on ring when cat is about to pounce
+        if (wandCatchAccum > 18) {
+          const frac = Math.min(1, wandCatchAccum / 320);
+          fxCtx.strokeStyle = "rgba(253, 230, 138, 0.88)";
+          fxCtx.lineWidth = 2;
+          fxCtx.beginPath();
+          fxCtx.arc(tx, ty, 13.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+          fxCtx.stroke();
+        }
+
+        // Spinning 4-point star feather lure
+        fxCtx.shadowColor = "#93c5fd";
+        fxCtx.shadowBlur = 14;
+        fxCtx.fillStyle = "#ffffff";
+        drawFourPointStar(fxCtx, tx, ty, 8.2 + Math.sin(now * 0.012) * 1.1, now * 0.006);
+        fxCtx.restore();
       }
 
       // 5. Shockwaves
@@ -3171,34 +3239,26 @@
         }
       }
 
-      if (wandMode && wandPos.inside && mode !== "drag") {
-        const dx = wandPos.x - W * 0.5, dy = wandPos.y - H * 0.55;
-        targetTilt = Math.max(-14, Math.min(14, dx * 0.11));
-        facingLeft = dx < -18;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 42) {
-          wandCatchAccum += 16;
-          if (wandCatchAccum >= 360 && now - wandLastCatchAt > 1700) {
-            wandCatchAccum = 0;
-            wandLastCatchAt = now;
-            wandCatchCount += 1;
-            squashX = 1.18; squashY = 0.85;
-            if (wandCatchCount >= 3 && !(prefs.unlockedEggs || []).includes("wand_master")) {
-              triggerEasterEgg("wand_master");
-            } else {
-              playSound("palm");
-              synthPlay("starChime");
-              spawnShockwave(wandPos.x, wandPos.y, 72, "rgba(248, 174, 226, 0.78)");
-              spawnBurst(wandPos.x, wandPos.y, 16, ["#f9a8d4", "#fde68a", "#93c5fd", "#ffffff"], "star4");
-              spawnTextPopup(wandPos.x, wandPos.y - 16, `★ 抓到了 (${wandCatchCount}/3) +2 ♥`, "#fde68a");
-              savePrefsPatch({ affinity: (prefs.affinity || 0) + 2 });
-              mutateCare({ exp: 6, coins: 5, mood: 8, energy: -3 });
-              playClipOnce("click_happy", { bubble: "嘿呀！抓到星光小点啦~ 反应很快吧喵✦", durationMs: 2800, silentSound: true });
+      if (wandMode && (wandPos.inside || wandPos.near) && mode !== "drag") {
+        const dx = wandPos.x - W * 0.5, dy = wandPos.y - H * 0.52;
+        targetTilt = Math.max(-15, Math.min(15, dx * 0.11));
+        facingLeft = dx < -14;
+        if (wandPos.inside) {
+          const dist = Math.hypot(dx, dy);
+          const catchR = Math.max(54, H * 0.24);
+          if (dist < catchR) {
+            wandCatchAccum += 16;
+            if (wandCatchAccum >= 320 && now - wandLastCatchAt > 1400) {
+              triggerWandCatch(wandPos.x, wandPos.y, now);
+            }
+          } else {
+            wandCatchAccum = Math.max(0, wandCatchAccum - 12);
+            if (mode === "rest" && !pendingTransition && dist < Math.max(150, W * 0.44) && Math.random() < 0.035) {
+              playClipOnce("move_step", { bubble: false, silentSound: true });
             }
           }
         } else {
-          wandCatchAccum = Math.max(0, wandCatchAccum - 12);
-          if (mode === "rest" && !pendingTransition && dist < 130 && Math.random() < 0.03) playClipOnce("move_step", { bubble: false, silentSound: true });
+          wandCatchAccum = Math.max(0, wandCatchAccum - 14);
         }
       }
 
@@ -3335,18 +3395,58 @@
       }).catch(() => {});
     }
 
+    function triggerWandCatch(cx, cy, now = performance.now()) {
+      wandCatchAccum = 0;
+      wandLastCatchAt = now;
+      wandCatchCount += 1;
+      squashX = 1.18;
+      squashY = 0.85;
+      if (wandCatchCount >= 3 && !(prefs.unlockedEggs || []).includes("wand_master")) {
+        triggerEasterEgg("wand_master");
+      } else {
+        playSound("palm");
+        synthPlay("starChime");
+        spawnShockwave(cx, cy, 74, "rgba(248, 174, 226, 0.82)");
+        spawnBurst(cx, cy, 18, ["#f9a8d4", "#fde68a", "#93c5fd", "#ffffff"], "star4");
+        spawnTextPopup(cx, cy - 16, `★ 抓到了 (${Math.min(3, wandCatchCount)}/3) +2 ♥`, "#fde68a");
+        savePrefsPatch({ affinity: (prefs.affinity || 0) + 2 });
+        mutateCare({ exp: 6, coins: 5, mood: 8, energy: -3 });
+        playClipOnce("click_happy", { bubble: "嘿呀！抓到星光小点啦~ 反应很快吧喵✦", durationMs: 2800, silentSound: true });
+      }
+    }
+
+    function updateWandCoords(cx, cy, W, H, insideFlag, nearFlag) {
+      wandPos.x = cx;
+      wandPos.y = cy;
+      wandPos.inside = Boolean(insideFlag) && cx >= 0 && cx <= W && cy >= 0 && cy <= H;
+      wandPos.near = Boolean(nearFlag);
+    }
+
+    window.__petWandMove = function (winX, winY, insideWin, nearWin = insideWin) {
+      if (IS_PANEL_VIEW || !wandMode) return;
+      const rect = canvasBox.getBoundingClientRect();
+      const W = rect.width || Math.round(prefs.sizePx * 1.5);
+      const H = rect.height || prefs.sizePx;
+      const cx = Number(winX) - rect.left;
+      const cy = Number(winY) - rect.top;
+      updateWandCoords(cx, cy, W, H, insideWin, nearWin);
+    };
+
     function toggleWandMode(forceVal = null) {
       wandMode = forceVal === null ? !wandMode : Boolean(forceVal);
       postNative({ type: "setWand", active: wandMode });
       if (wandMode) {
         stopStroll();
+        wandCatchAccum = 0;
         stageEl.classList.add("wand-active");
         btnWand.classList.add("active-on");
-        showBubble("逗猫星光棒已开启！晃动光标逗我扑击 3 次有彩蛋✦（按 Esc 收起）", "", 3800);
+        showBubble("逗猫星光棒已开启！在猫猫周围晃动/点击光标逗我扑击✦（右键/再点魔杖/Esc 收起）", "", 4200);
       } else {
         stageEl.classList.remove("wand-active");
         btnWand.classList.remove("active-on");
         wandPos.inside = false;
+        wandPos.near = false;
+        wandCatchAccum = 0;
         facingLeft = false;
         showBubble("收起星光棒啦~", "", 1800);
       }
@@ -4136,7 +4236,10 @@
           } else if (cmd === "dock") postNative({ type: "dock" });
           else if (cmd === "pat") sendPetCmd("pat");
           else if (cmd === "feed") sendPetCmd("feed", "token");
-          else if (cmd === "wand") sendPetCmd("wand");
+          else if (cmd === "wand") {
+            if (!wandMode) setPanelOpen(false);
+            sendPetCmd("wand");
+          }
           else if (cmd === "stroll") sendPetCmd("stroll");
           else if (cmd === "fortune") sendPetCmd("fortune");
           else if (cmd === "hint") sendPetCmd("hint");
@@ -4534,8 +4637,7 @@
       const W = rect.width || Math.round(prefs.sizePx * 1.5), H = rect.height || prefs.sizePx;
 
       if (wandMode) {
-        wandPos.x = cx; wandPos.y = cy;
-        wandPos.inside = cx >= 0 && cx <= W && cy >= 0 && cy <= H;
+        updateWandCoords(cx, cy, W, H, true, true);
         return;
       }
 
@@ -4585,6 +4687,7 @@
 
     stageEl.addEventListener("mouseleave", () => {
       wandPos.inside = false;
+      wandPos.near = false;
       rubDir = 0;
       setCatHoverState(false);
     });
@@ -4640,6 +4743,27 @@
       const rect = canvasBox.getBoundingClientRect();
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
+      const W = rect.width || Math.round(prefs.sizePx * 1.5);
+      const H = rect.height || prefs.sizePx;
+      if (wandMode) {
+        e.preventDefault();
+        updateWandCoords(cx, cy, W, H, true, true);
+        const now = performance.now();
+        const dist = Math.hypot(cx - W * 0.5, cy - H * 0.52);
+        facingLeft = cx < W * 0.5;
+        targetTilt = Math.max(-16, Math.min(16, (cx - W * 0.5) * 0.13));
+        if (dist < Math.max(88, H * 0.40) && now - wandLastCatchAt > 900) {
+          triggerWandCatch(cx, cy, now);
+        } else {
+          synthPlay("starChime");
+          spawnShockwave(cx, cy, 48, "rgba(186, 220, 255, 0.72)");
+          spawnBurst(cx, cy, 10, ["#fde68a", "#f9a8d4", "#93c5fd", "#ffffff"], "star4");
+          squashX = 1.13;
+          squashY = 0.89;
+          playClipOnce("move_step", { bubble: "咻——差点就扑到星光啦喵✦", durationMs: 2000, silentSound: true });
+        }
+        return;
+      }
       if (!isPointOnCat(cx, cy)) return;
       e.preventDefault();
       dragging = true;
@@ -4717,6 +4841,10 @@
     stageEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (wandMode) {
+        toggleWandMode(false);
+        return;
+      }
       const rect = canvasBox.getBoundingClientRect();
       const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
       if (!isPointOnCat(cx, cy) && !e.target.closest("#pet-controls")) return;
