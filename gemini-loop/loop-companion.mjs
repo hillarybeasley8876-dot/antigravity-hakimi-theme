@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.38";
+const VERSION = "10.39";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -4644,7 +4644,9 @@ function buildInjectionScript(
     let lastEdgeAt = 0;
     let embStrolling = false;
     let embStrollVx = 0;
+    let embStrollVy = 0;
     let embStrollSubX = petX;
+    let embStrollSubY = petY;
     let embStrollLastMs = 0;
     let embStrollRaf = 0;
     let petInteractive = false;
@@ -4736,6 +4738,7 @@ function buildInjectionScript(
     function stopEmbStroll() {
       embStrolling = false;
       embStrollVx = 0;
+      embStrollVy = 0;
       if (embStrollRaf) {
         cancelAnimationFrame(embStrollRaf);
         embStrollRaf = 0;
@@ -4750,21 +4753,36 @@ function buildInjectionScript(
       const dtSec = embStrollLastMs > 0 ? Math.min(0.05, Math.max(0, (now - embStrollLastMs) / 1000)) : 0.016;
       embStrollLastMs = now;
       if (Math.abs(embStrollSubX - petX) > 3) embStrollSubX = petX;
+      if (Math.abs(embStrollSubY - petY) > 3) embStrollSubY = petY;
       const minX = 12;
       const maxX = Math.max(minX, window.innerWidth - petW - 12);
+      const minY = 12;
+      const maxY = Math.max(minY, window.innerHeight - petH - 12);
       let rawX = embStrollSubX + embStrollVx * dtSec;
-      let hitSide = "";
+      let rawY = embStrollSubY + embStrollVy * dtSec;
+      let hitH = "";
+      let hitV = "";
       if (embStrollVx < 0 && rawX <= minX) {
         rawX = minX;
-        hitSide = "left";
+        hitH = "left";
       } else if (embStrollVx > 0 && rawX >= maxX) {
         rawX = maxX;
-        hitSide = "right";
+        hitH = "right";
+      }
+      if (embStrollVy < 0 && rawY <= minY) {
+        rawY = minY;
+        hitV = "top";
+      } else if (embStrollVy > 0 && rawY >= maxY) {
+        rawY = maxY;
+        hitV = "bottom";
       }
       embStrollSubX = rawX;
+      embStrollSubY = rawY;
       petX = Math.round(rawX);
+      petY = Math.round(rawY);
       savedFullPos = { x: petX, y: petY };
       applyPetBox();
+      const hitSide = hitH && hitV ? (hitH + "-" + hitV) : (hitH || hitV);
       if (hitSide) {
         stopEmbStroll();
         sendToPet("__petOnBoundary", hitSide);
@@ -4800,6 +4818,7 @@ function buildInjectionScript(
         petY = ny;
         savedFullPos = { x: nx, y: ny };
         embStrollSubX = nx;
+        embStrollSubY = ny;
         applyPetBox();
       }
       const nowMs = Date.now();
@@ -4906,9 +4925,11 @@ function buildInjectionScript(
         if (embWand) setPetInteractive(true);
       } else if (type === "strollState") {
         const vx = Number(msg.vx) || 0;
-        if (msg.active && !embOrb && !embDragging && Math.abs(vx) > 0.1) {
+        const vy = Number(msg.vy) || 0;
+        if (msg.active && !embOrb && !embDragging && (Math.abs(vx) > 0.1 || Math.abs(vy) > 0.1)) {
           embStrolling = true;
           embStrollVx = vx;
+          embStrollVy = vy;
           embStrollLastMs = performance.now();
           if (!embStrollRaf) embStrollRaf = requestAnimationFrame(runEmbStroll);
         } else {
@@ -4944,6 +4965,7 @@ function buildInjectionScript(
         petY = Math.max(12, window.innerHeight - petH - 28);
         savedFullPos = { x: petX, y: petY };
         embStrollSubX = petX;
+        embStrollSubY = petY;
         applyPetBox();
         const dist = Math.round(Math.hypot(petX - bx, petY - by));
         sendToPet("__petOnDock", dist);

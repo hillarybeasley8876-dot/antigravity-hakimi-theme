@@ -1326,11 +1326,14 @@
     let pomoEndAt = 0;
     let pomoTotalMs = 0;
     let strollActive = false;
-    let strollDir = -1;
+    let strollDirX = -0.82;
+    let strollDirY = -0.57;
     let strollUntil = 0;
     let strollLastStepAt = 0;
     let strollTurnUntil = 0;
+    let strollNextDriftAt = 0;
     let sentStrollVx = 0;
+    let sentStrollVy = 0;
     let facingLeft = false;
 
     const tastedSnacks = new Set();
@@ -2597,14 +2600,35 @@
       });
     }
 
+    function setStrollAngle(ang) {
+      let cx = Math.cos(ang);
+      let sy = Math.sin(ang);
+      // Keep both axes visibly active so free stroll always glides diagonally across 2D space
+      if (Math.abs(cx) < 0.34) cx = (cx < 0 ? -1 : 1) * 0.34;
+      if (Math.abs(sy) < 0.30) sy = (sy < 0 ? -1 : 1) * 0.30;
+      const mag = Math.hypot(cx, sy) || 1;
+      strollDirX = cx / mag;
+      strollDirY = sy / mag;
+    }
+
+    function pickRandomStrollVector() {
+      const quad = Math.floor(Math.random() * 4);
+      const base = (24 + Math.random() * 40) * (Math.PI / 180);
+      const ang = quad === 0 ? base : quad === 1 ? Math.PI - base : quad === 2 ? Math.PI + base : -base;
+      setStrollAngle(ang);
+    }
+
     function syncNativeStrollMotion(now = performance.now()) {
       if (IS_PANEL_VIEW) return;
       const wantWalk = strollActive && mode === "stroll" && now >= strollTurnUntil && !dragging;
       const speedMult = activeBuff.kind === "zoomie" && activeBuff.until > now ? 1.38 : 1.0;
-      const wantVx = wantWalk ? Math.round(strollDir * 54 * speedMult) : 0;
-      if (wantVx !== sentStrollVx) {
+      const baseSpeed = 72 * speedMult;
+      const wantVx = wantWalk ? Math.round(strollDirX * baseSpeed) : 0;
+      const wantVy = wantWalk ? Math.round(strollDirY * baseSpeed) : 0;
+      if (wantVx !== sentStrollVx || wantVy !== sentStrollVy) {
         sentStrollVx = wantVx;
-        postNative({ type: "strollState", active: wantWalk, vx: wantVx });
+        sentStrollVy = wantVy;
+        postNative({ type: "strollState", active: wantWalk, vx: wantVx, vy: wantVy });
       }
     }
 
@@ -2665,18 +2689,59 @@
       else { playSound("nya"); showBubble(greet, "", 4200); }
     };
 
-    // Native callbacks from floating-pet.js
+    // Native callbacks from floating-pet.js / embedded host (supports 4 borders & corners!)
     window.__petOnBoundary = function (side) {
       if (!strollActive) return;
+      const s = String(side || "");
       sentStrollVx = 0;
-      strollDir = side === "left" ? 1 : -1;
-      const nextFacing = strollDir < 0;
-      strollTurnUntil = performance.now() + 900;
-      if (manifest?.clips?.turn) {
-        transitionToClip("stroll", "turn", { xfadeMs: 110, facingLeft: nextFacing });
+      sentStrollVy = 0;
+      const hitH = s.includes("left") || s.includes("right");
+      const hitV = s.includes("top") || s.includes("bottom");
+      let nx = strollDirX;
+      let ny = strollDirY;
+      if (s.includes("left")) nx = Math.abs(nx);
+      if (s.includes("right")) nx = -Math.abs(nx);
+      if (s.includes("top")) ny = Math.abs(ny);
+      if (s.includes("bottom")) ny = -Math.abs(ny);
+      // Add natural ±16° elastic bounce jitter while keeping reflected signs guaranteed away from wall
+      const jitter = (Math.random() - 0.5) * (32 * Math.PI / 180);
+      const ang = Math.atan2(ny, nx) + jitter;
+      let rx = Math.cos(ang);
+      let ry = Math.sin(ang);
+      if (s.includes("left")) rx = Math.max(0.36, Math.abs(rx));
+      if (s.includes("right")) rx = -Math.max(0.36, Math.abs(rx));
+      if (s.includes("top")) ry = Math.max(0.32, Math.abs(ry));
+      if (s.includes("bottom")) ry = -Math.max(0.32, Math.abs(ry));
+      const mag = Math.hypot(rx, ry) || 1;
+      strollDirX = rx / mag;
+      strollDirY = ry / mag;
+
+      const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+      const H = canvasBox.clientHeight || prefs.sizePx;
+      const bx = s.includes("left") ? W * 0.24 : s.includes("right") ? W * 0.76 : W * 0.5;
+      const by = s.includes("top") ? H * 0.20 : s.includes("bottom") ? H * 0.86 : H * 0.52;
+      spawnBurst(bx, by, 7, ["#bae6fd", "#f5a6d8", "#fde68a"], "star4");
+      synthPlay("starChime");
+
+      const nextFacing = strollDirX < 0;
+      const now = performance.now();
+      strollNextDriftAt = now + 2600 + Math.random() * 2000;
+      if (hitH) {
+        squashX = 0.80;
+        squashY = 1.18;
+        strollTurnUntil = now + 520;
+        if (manifest?.clips?.turn) {
+          transitionToClip("stroll", "turn", { xfadeMs: 110, facingLeft: nextFacing });
+        } else {
+          snapshotCurrentCanvas(100);
+          facingLeft = nextFacing;
+        }
       } else {
-        snapshotCurrentCanvas(100);
+        squashX = 1.18;
+        squashY = 0.82;
         facingLeft = nextFacing;
+        strollTurnUntil = 0;
+        syncNativeStrollMotion(now);
       }
       if (!(prefs.unlockedEggs || []).includes("long_stroll")) {
         triggerEasterEgg("long_stroll");
@@ -2704,26 +2769,31 @@
       }
     };
 
-    function startStroll(durationMs = 8000) {
-      if (IS_PANEL_VIEW || mode === "drag" || mode === "workloop") return;
+    function startStroll(durationMs = 18000, manual = false) {
+      if (IS_PANEL_VIEW || mode === "drag") return;
+      if (!manual && mode === "workloop") return;
       strollActive = true;
-      strollDir = Math.random() < 0.5 ? -1 : 1;
-      const nextFacing = strollDir < 0;
+      pickRandomStrollVector();
+      const nextFacing = strollDirX < 0;
       const now = performance.now();
       strollUntil = now + durationMs;
       strollTurnUntil = 0;
+      strollNextDriftAt = now + 2600 + Math.random() * 1800;
       requestSheetBitmap("turn", 0);
       transitionToClip("stroll", "move_step", {
         xfadeMs: 110,
         facingLeft: nextFacing,
         onCommit: (t) => syncNativeStrollMotion(t),
       });
-      showBubble("反重力漫步巡逻中~", "", 2400);
+      broadcastPetUiState();
+      showBubble("反重力全屏漫步中~ 碰到边框会自动弹射拐弯✦", "", 2800);
     }
 
     function stopStroll(keepVisualState = false) {
+      const wasActive = strollActive;
       strollActive = false;
       syncNativeStrollMotion();
+      if (wasActive) broadcastPetUiState();
       if (keepVisualState) return;
       if (mode === "stroll" || pendingTransition?.mode === "stroll") {
         transitionToRest(120);
@@ -3221,9 +3291,20 @@
       if (strollActive && mode === "stroll") {
         if (now >= strollUntil) { stopStroll(); drawRest(now); return; }
         if (now >= strollTurnUntil) {
+          if (now >= strollNextDriftAt) {
+            strollNextDriftAt = now + 2800 + Math.random() * 2000;
+            const delta = (Math.random() < 0.5 ? -1 : 1) * ((18 + Math.random() * 26) * Math.PI / 180);
+            setStrollAngle(Math.atan2(strollDirY, strollDirX) + delta);
+            const nextF = strollDirX < 0;
+            if (nextF !== facingLeft) {
+              snapshotCurrentCanvas(90);
+              facingLeft = nextF;
+            }
+          }
           if (activeClip !== "move_step" && (!pendingTransition || pendingTransition.clip !== "move_step")) {
             transitionToClip("stroll", "move_step", {
               xfadeMs: 110,
+              facingLeft: strollDirX < 0,
               onCommit: (t) => syncNativeStrollMotion(t),
             });
           }
@@ -3231,7 +3312,20 @@
           if (now - strollLastStepAt >= 120) {
             strollLastStepAt = now;
             if (Math.random() < 0.45) {
-              particles.push({ x: W * 0.5, y: H * 0.90, vx: -strollDir * 0.35, vy: -0.15, r: 2.5, alpha: 0.55, decay: 0.02, color: "#bae6fd", shape: "star4", rot: 0, vrot: 0.04, glyph: "" });
+              particles.push({
+                x: W * 0.5,
+                y: H * 0.86,
+                vx: -strollDirX * 0.45,
+                vy: -strollDirY * 0.45,
+                r: 2.5,
+                alpha: 0.58,
+                decay: 0.02,
+                color: Math.random() < 0.5 ? "#bae6fd" : "#f5a6d8",
+                shape: "star4",
+                rot: 0,
+                vrot: 0.04,
+                glyph: "",
+              });
             }
           }
         } else {
@@ -3265,7 +3359,7 @@
       if (mode === "rest") {
         if (manifest && !pendingTransition && now - lastAmbientAt >= (prefs.autoStroll ? 11000 : 16000)) {
           lastAmbientAt = now;
-          if (prefs.autoStroll && !wandMode && currentWorkState === "idle" && Math.random() < 0.58) startStroll(7200 + Math.random() * 3200);
+          if (prefs.autoStroll && !wandMode && currentWorkState === "idle" && Math.random() < 0.58) startStroll(11000 + Math.random() * 5000, false);
           else playClipOnce(Math.random() < 0.68 ? "idle" : "turn", { bubble: false, silentSound: true });
         }
         if (mode === "rest") {
@@ -3670,7 +3764,15 @@
       }
       else if (cmd === "feed") handleFeed(typeof arg === "string" ? arg : "token");
       else if (cmd === "wand") toggleWandMode(typeof arg === "boolean" ? arg : null);
-      else if (cmd === "stroll") { mutateCare({ dailySpecial: 1, energy: -3, mood: 5 }); startStroll(9000); }
+      else if (cmd === "stroll") {
+        if (strollActive) {
+          stopStroll();
+          showBubble("散步停下来歇会儿啦~", "", 1800);
+        } else {
+          mutateCare({ dailySpecial: 1, energy: -3, mood: 5 });
+          startStroll(18000, true);
+        }
+      }
       else if (cmd === "fortune") drawDailyFortune();
       else if (cmd === "pomo") startPomodoro(Number(arg) || 0);
       else if (cmd === "hint") whisperRandomHint();
@@ -3809,7 +3911,7 @@
             <button class="qp-chip" data-cmd="fortune">今日抽签</button>
           </div>
           <div class="qp-strip">
-            <button class="qp-chip" data-cmd="stroll">去散步</button>
+            <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll">${strollActive ? "停散步" : "去散步"}</button>
             <button class="qp-chip" data-cmd="hint">神秘线索</button>
             <button class="qp-chip" data-cmd="entrance">入场动画</button>
             <button class="qp-chip" data-cmd="reload">重载主题</button>
@@ -3843,7 +3945,7 @@
           <div class="qp-sec-title"><span>互动玩具与星象工具</span></div>
           <div class="qp-strip">
             <button class="qp-chip ${wandMode ? "active" : ""}" data-cmd="wand" style="flex:1;">${ICONS.wand}<span>${wandMode ? "星光棒中" : "逗猫星光棒"}</span></button>
-            <button class="qp-chip" data-cmd="stroll" style="flex:1;">${ICONS.walk}<span>自由散步</span></button>
+            <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll" style="flex:1;">${ICONS.walk}<span>${strollActive ? "停止散步" : "自由散步"}</span></button>
             <button class="qp-chip" data-cmd="fortune" style="flex:1;">${ICONS.fortune}<span>星象签</span></button>
           </div>
           <div class="qp-row">
@@ -4240,7 +4342,10 @@
             if (!wandMode) setPanelOpen(false);
             sendPetCmd("wand");
           }
-          else if (cmd === "stroll") sendPetCmd("stroll");
+          else if (cmd === "stroll") {
+            if (!strollActive) setPanelOpen(false);
+            sendPetCmd("stroll");
+          }
           else if (cmd === "fortune") sendPetCmd("fortune");
           else if (cmd === "hint") sendPetCmd("hint");
           else if (cmd === "checkin") sendPetCmd("checkin");

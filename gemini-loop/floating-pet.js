@@ -106,6 +106,7 @@ function run() {
   var lastAgyRect = null;
   var dockedOnce = false;
   var strollSubX = null;
+  var strollSubY = null;
 
   // Persistent JXA block callback prevents ObjC bridge TypeError crash when WebKit finishes evaluateJavaScript
   var noopJsEvalHandler = function (_res, _err) {};
@@ -149,6 +150,7 @@ function run() {
   var nativeDragging = false;
   var nativeStrolling = false;
   var nativeStrollVx = 0;
+  var nativeStrollVy = 0;
   var lastStrollTickMs = 0;
   var lastIdleHitCheckMs = 0;
   var wandActive = false;
@@ -232,6 +234,7 @@ function run() {
         if ((btns & 1) === 0) {
           nativeDragging = false;
           strollSubX = null;
+          strollSubY = null;
           evalPetJs("window.__petDragEnd && window.__petDragEnd();");
           return;
         }
@@ -251,6 +254,7 @@ function run() {
           win.setFrameOrigin($.NSMakePoint(nx, ny));
           if (!isOrbMode) savedFullOrigin = { x: nx, y: ny };
           strollSubX = nx;
+          strollSubY = ny;
           if (isPanelOpen) positionPanelNearPet();
         }
         var nowMs = Date.now();
@@ -286,7 +290,7 @@ function run() {
         return;
       }
 
-      // 120Hz frame-rate-independent native stroll (zero per-frame WebKit IPC or WindowServer queries)
+      // 120Hz frame-rate-independent 2D native stroll with 4-border bounce (zero per-frame WebKit IPC)
       if (nativeStrolling && !isOrbMode) {
         var nowStroll = Date.now();
         var dtSec =
@@ -300,36 +304,63 @@ function run() {
           var insideAgySpan =
             agyRectS &&
             f.origin.x + f.size.width > agyRectS.x &&
-            f.origin.x < agyRectS.x + agyRectS.w;
-          var minXS = insideAgySpan ? agyRectS.x + 12 : curVfS.origin.x + 12;
+            f.origin.x < agyRectS.x + agyRectS.w &&
+            f.origin.y + f.size.height > agyRectS.y &&
+            f.origin.y < agyRectS.y + agyRectS.h;
+          var minXS = insideAgySpan
+            ? Math.max(curVfS.origin.x + 8, agyRectS.x + 12)
+            : curVfS.origin.x + 12;
           var maxXS = insideAgySpan
-            ? agyRectS.x + agyRectS.w - f.size.width - 12
+            ? Math.min(curVfS.origin.x + curVfS.size.width - f.size.width - 8, agyRectS.x + agyRectS.w - f.size.width - 12)
             : curVfS.origin.x + curVfS.size.width - f.size.width - 12;
+          var minYS = insideAgySpan
+            ? Math.max(curVfS.origin.y + 8, agyRectS.y + 12)
+            : curVfS.origin.y + 12;
+          var maxYS = insideAgySpan
+            ? Math.min(curVfS.origin.y + curVfS.size.height - f.size.height - 8, agyRectS.y + agyRectS.h - f.size.height - 12)
+            : curVfS.origin.y + curVfS.size.height - f.size.height - 12;
           if (maxXS < minXS) maxXS = minXS;
+          if (maxYS < minYS) maxYS = minYS;
           if (strollSubX === null || Math.abs(strollSubX - f.origin.x) > 3) {
             strollSubX = f.origin.x;
           }
+          if (strollSubY === null || Math.abs(strollSubY - f.origin.y) > 3) {
+            strollSubY = f.origin.y;
+          }
           var sdx = nativeStrollVx * dtSec;
+          var sdy = -nativeStrollVy * dtSec; // AppKit Y increases upward; screen vy increases downward
           var rawX = strollSubX + sdx;
-          var hitSide = "";
+          var rawY = strollSubY + sdy;
+          var hitH = "";
+          var hitV = "";
           if (sdx < 0 && rawX <= minXS) {
             rawX = minXS;
-            hitSide = "left";
+            hitH = "left";
           } else if (sdx > 0 && rawX >= maxXS) {
             rawX = maxXS;
-            hitSide = "right";
+            hitH = "right";
+          }
+          if (sdy > 0 && rawY >= maxYS) {
+            rawY = maxYS;
+            hitV = "top";
+          } else if (sdy < 0 && rawY <= minYS) {
+            rawY = minYS;
+            hitV = "bottom";
           }
           strollSubX = rawX;
+          strollSubY = rawY;
           var snx = Math.round(rawX);
-          var sny = Math.round(f.origin.y);
-          if (snx !== Math.round(f.origin.x)) {
+          var sny = Math.round(rawY);
+          if (snx !== Math.round(f.origin.x) || sny !== Math.round(f.origin.y)) {
             win.setFrameOrigin($.NSMakePoint(snx, sny));
             savedFullOrigin = { x: snx, y: sny };
             if (isPanelOpen) positionPanelNearPet();
           }
+          var hitSide = hitH && hitV ? (hitH + "-" + hitV) : (hitH || hitV);
           if (hitSide) {
             nativeStrolling = false;
             nativeStrollVx = 0;
+            nativeStrollVy = 0;
             evalPetJs("window.__petOnBoundary && window.__petOnBoundary('" + hitSide + "');");
           }
         }
@@ -495,6 +526,7 @@ function run() {
   function enterOrbMode() {
     nativeStrolling = false;
     nativeStrollVx = 0;
+    nativeStrollVy = 0;
     if (isPanelOpen) setPanelOpenState(false);
     if (!isOrbMode) {
       var cur = win.frame;
@@ -548,6 +580,7 @@ function run() {
       nativeDragging = false;
       nativeStrolling = false;
       nativeStrollVx = 0;
+      nativeStrollVy = 0;
       if (isPanelOpen) setPanelOpenState(false);
       exitOrbMode();
       win.orderOut(null);
@@ -609,6 +642,7 @@ function run() {
             savedFullOrigin.x += dRight;
             savedFullOrigin.y += dBottom;
             if (strollSubX !== null) strollSubX += dRight;
+            if (strollSubY !== null) strollSubY += dBottom;
             if (isPanelOpen) positionPanelNearPet();
             lastAgyRect = agyRect;
           }
@@ -652,6 +686,7 @@ function run() {
               if (isOrbMode) return;
               nativeStrolling = false;
               nativeStrollVx = 0;
+              nativeStrollVy = 0;
               var dm = $.NSEvent.mouseLocation;
               var df = win.frame;
               var rawGrabX = ObjC.unwrap(body.objectForKey("grabX"));
@@ -686,13 +721,16 @@ function run() {
             } else if (type === "strollState") {
               var stActive = Boolean(ObjC.unwrap(body.objectForKey("active")));
               var stVx = Number(ObjC.unwrap(body.objectForKey("vx"))) || 0;
-              if (stActive && !isOrbMode && !nativeDragging && Math.abs(stVx) > 0.1) {
+              var stVy = Number(ObjC.unwrap(body.objectForKey("vy"))) || 0;
+              if (stActive && !isOrbMode && !nativeDragging && (Math.abs(stVx) > 0.1 || Math.abs(stVy) > 0.1)) {
                 nativeStrolling = true;
                 nativeStrollVx = stVx;
+                nativeStrollVy = stVy;
                 lastStrollTickMs = Date.now();
               } else {
                 nativeStrolling = false;
                 nativeStrollVx = 0;
+                nativeStrollVy = 0;
               }
             } else if (type === "drag") {
               var dx = Number(ObjC.unwrap(body.objectForKey("dx"))) || 0;
@@ -713,6 +751,7 @@ function run() {
                 savedFullOrigin = { x: nx, y: ny };
               }
               strollSubX = nx;
+              strollSubY = ny;
               if (isPanelOpen) positionPanelNearPet();
 
               var nowMs = Date.now();
@@ -794,6 +833,7 @@ function run() {
               var rx2 = Math.round(cur2.origin.x + (cur2.size.width - d2.w) / 2.0);
               savedFullOrigin = { x: rx2, y: Math.round(cur2.origin.y) };
               strollSubX = rx2;
+              strollSubY = Math.round(cur2.origin.y);
               setPetWindowRect(rx2, cur2.origin.y, d2.w, d2.h);
               if (isPanelOpen) positionPanelNearPet();
             } else if (type === "panelToggle") {
@@ -807,10 +847,12 @@ function run() {
             } else if (type === "dock") {
               nativeStrolling = false;
               nativeStrollVx = 0;
+              nativeStrollVy = 0;
               var beforeF = win.frame;
               dockToAntigravity();
               var afterF = win.frame;
               strollSubX = afterF.origin.x;
+              strollSubY = afterF.origin.y;
               var distDock = Math.round(Math.hypot(afterF.origin.x - beforeF.origin.x, afterF.origin.y - beforeF.origin.y));
               evalPetJs("window.__petOnDock && window.__petOnDock(" + distDock + ");");
             } else if (type === "focusAgy") {
