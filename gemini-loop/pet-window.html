@@ -4089,7 +4089,32 @@
         btn.addEventListener("click", () => {
           const cmd = btn.dataset.cmd;
           if (cmd === "dim") cycleBrightnessWithFeedback();
-          else if (cmd === "sync-quota") runAgvShortcut("models_settings", "模型配额页");
+          else if (cmd === "sync-quota") {
+            const origTxt = btn.textContent;
+            btn.textContent = "同步中…";
+            btn.disabled = true;
+            fetch(`${BASE}/api/agv-action`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "models_settings" }),
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d?.quota) {
+                  quotaInfo = d.quota;
+                  renderQuickPanel();
+                  sendPetCmd("quota", false);
+                } else {
+                  setTimeout(() => {
+                    fetch(`${BASE}/api/quota`, { cache: "no-store" })
+                      .then((r2) => r2.json())
+                      .then((q2) => { quotaInfo = q2; renderQuickPanel(); sendPetCmd("quota", false); })
+                      .catch(() => { btn.textContent = origTxt; btn.disabled = false; });
+                  }, 450);
+                }
+              })
+              .catch(() => { btn.textContent = origTxt; btn.disabled = false; });
+          }
           else if (cmd === "refresh-quota") {
             sendPetCmd("quota", true);
             fetch(`${BASE}/api/quota?refresh=1`, { cache: "no-store" })
@@ -4219,6 +4244,10 @@
       savePrefsPatch({ pats: (prefs.pats || 0) + 1, affinity: (prefs.affinity || 0) + 1 });
       mutateCare({ exp: 4, coins: 2, mood: 5, energy: -1, dailyPats: 1 });
       showQuotaOnPat(false, false);
+      if (quotaInfo && typeof quotaInfo.remainingPct === "number") {
+        const qpCol = quotaInfo.remainingPct < 20 ? "#fda4af" : quotaInfo.remainingPct < 50 ? "#fde68a" : "#6ee7b7";
+        spawnTextPopup(W / 2, H * 0.24, `⚡ 套餐剩余 ${quotaInfo.remainingPct}%`, qpCol);
+      }
 
       if (pokeCount === 4 && manifest?.clips?.click_tsundere) {
         spawnBurst(fxX, fxY, 10, ["#fda4af", "#fde68a", "#f5a6d8"], "star4");
@@ -4755,11 +4784,20 @@
     });
     quotaPill.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (!quotaInfo || quotaInfo.source === "session") {
-        if (cdpConnected) runAgvShortcut("models_settings", "模型配额页");
-        else setPanelOpen(true);
+      synthPlay("starChime");
+      if (cdpConnected && (!quotaInfo || quotaInfo.source === "session" || quotaInfo.source === "antigravity")) {
+        fetch(`${BASE}/api/agv-action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "models_settings" }),
+        })
+          .then((r) => r.json())
+          .then((d) => {
+            if (d?.quota) renderQuotaPill(d.quota, 5600);
+            else showQuotaOnPat(true, true);
+          })
+          .catch(() => showQuotaOnPat(true, true));
       } else {
-        synthPlay("starChime");
         showQuotaOnPat(true, true);
       }
     });

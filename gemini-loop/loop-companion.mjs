@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.36";
+const VERSION = "10.37";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -1561,21 +1561,40 @@ async function runAntigravityShortcut(action) {
         if (btn) { btn.click(); return "clicked:settings"; }
         return "not-found";
       })()`,
-      models_settings: `(() => {
+      models_settings: `(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const wasOpen = Boolean(document.querySelector("[role=dialog]"));
         const clickModels = () => {
-          const m = Array.from(document.querySelectorAll("button, a, [role=tab]")).find((el) => /^(Models|Quota|Usage|Plan|Billing|模型|配额)$/i.test((el.innerText || "").trim()));
+          const scope = document.querySelector("[role=dialog]") || document;
+          const m = Array.from(scope.querySelectorAll("button, a, [role=tab]")).find((el) => /^(Models|Model|Quota|Usage|Plan|Billing|模型|配额)$/i.test((el.innerText || "").trim()));
           if (m) { m.click(); return true; }
           return false;
         };
-        if (clickModels()) return "clicked:models";
-        const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
-        if (btn) {
+        if (!wasOpen) {
+          const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
+          if (!btn) return "not-found";
           btn.click();
-          setTimeout(clickModels, 260);
-          setTimeout(clickModels, 650);
-          return "clicked:settings->models";
+          for (let i = 0; i < 10; i++) {
+            await wait(60);
+            if (document.querySelector("[role=dialog]")) break;
+          }
         }
-        return "not-found";
+        clickModels();
+        for (let i = 0; i < 18; i++) {
+          await wait(60);
+          const dlg = document.querySelector("[role=dialog]");
+          if (dlg && /(?:Limit\\s+Remaining|\\d{1,3}%)/i.test(dlg.innerText || "")) break;
+        }
+        let synced = false;
+        if (typeof window.__ghScanQuotaNow === "function") {
+          synced = Boolean(await window.__ghScanQuotaNow(true));
+        }
+        if (!wasOpen) {
+          const closeBtn = document.querySelector("[role=dialog] button[aria-label*=Close], [role=dialog] button[aria-label*=close]") || Array.from(document.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "Close");
+          if (closeBtn) closeBtn.click();
+          else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        }
+        return synced ? "synced:models" : "opened:models";
       })()`,
       plugins: `(() => {
         const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Plugins");
@@ -1593,10 +1612,10 @@ async function runAntigravityShortcut(action) {
     if (!expression) return { ok: false, cdpConnected: true, error: "unknown_action" };
     try {
       const res = await cdpSend(main.webSocketDebuggerUrl, [
-        { method: "Runtime.evaluate", params: { expression, returnByValue: true } },
+        { method: "Runtime.evaluate", params: { expression, awaitPromise: action === "models_settings", returnByValue: true } },
       ]);
       const val = res?.[0]?.result?.result?.value || "done";
-      return { ok: true, cdpConnected: true, action, result: val };
+      return { ok: true, cdpConnected: true, action, result: val, quota: action === "models_settings" ? buildQuotaPayload() : undefined };
     } catch (e) {
       return { ok: false, cdpConnected: false, error: String(e?.message || e) };
     }
@@ -4394,7 +4413,7 @@ function buildInjectionScript(
 
   // --- Passive Antigravity Active Model & Plan Quota Sync (reads only visible rendered DOM!) ---
   let lastQuotaSig = "";
-  function scanVisibleQuotaDom() {
+  function scanVisibleQuotaDom(force = false) {
     try {
       let activeModel = "";
       const modelBtn = document.querySelector('button[aria-label^="Select model, current:"]');
@@ -4510,15 +4529,16 @@ function buildInjectionScript(
       if (credits) payload.credits = credits;
       if (models.length > 0) payload.models = models;
       const sig = JSON.stringify(payload);
-      if (sig === "{}" || sig === lastQuotaSig) return;
+      if (sig === "{}" || (!force && sig === lastQuotaSig)) return Promise.resolve(false);
       lastQuotaSig = sig;
-      fetch("http://127.0.0.1:${PORT}/api/quota-snapshot", {
+      return fetch("http://127.0.0.1:${PORT}/api/quota-snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: sig,
-      }).catch(() => { lastQuotaSig = ""; });
-    } catch {}
+      }).then((r) => r.ok).catch(() => { lastQuotaSig = ""; return false; });
+    } catch { return Promise.resolve(false); }
   }
+  window.__ghScanQuotaNow = scanVisibleQuotaDom;
 
   function detectTaskState() {
     ensureSidebarControl();
@@ -5025,6 +5045,7 @@ function buildInjectionScript(
     delete document.documentElement.dataset.ghPreset;
     delete document.documentElement.dataset.ghTexture;
     delete document.documentElement.dataset.ghSpecular;
+    delete window.__ghScanQuotaNow;
     delete window.__geminiHakimiLoopVersion;
   };
 
