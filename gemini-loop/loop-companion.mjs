@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.41";
+const VERSION = "10.42";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -578,10 +578,6 @@ function buildQuotaPayload() {
     if (active5h?.reset) subParts.push(`5h ${active5h.reset}`);
     if (activeWk?.reset) subParts.push(`周 ${activeWk.reset}`);
     if (agy.credits) subParts.push(`Credits: ${agy.credits}`);
-    if (agy.updatedAt > 0) {
-      const minsAgo = Math.floor((Date.now() - agy.updatedAt) / 60000);
-      subParts.push(minsAgo <= 0 ? "刚刚同步" : minsAgo < 60 ? `${minsAgo}分钟前同步` : `${Math.floor(minsAgo / 60)}小时前同步`);
-    }
     return {
       source: "antigravity",
       planName: plan,
@@ -673,9 +669,15 @@ function setWorkState(nextState, source = "api") {
   }
 
   const isTransient = nextState === "success" || nextState === "error";
+  const wasWorking = currentWorkState === "think" || currentWorkState === "tool" || currentWorkState === "result";
   if (nextState === currentWorkState && !isTransient) return;
 
   currentWorkState = nextState;
+  if (nextState === "success" || (wasWorking && nextState === "idle")) {
+    setTimeout(() => {
+      silentSyncQuotaIfNeeded(false).catch(() => {});
+    }, 1200);
+  }
   broadcastEvent("work-state", { state: currentWorkState, source, ts: now });
 
   if (transientResetTimer) {
@@ -1175,6 +1177,11 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/quota") {
       const force = reqUrl.searchParams.get("refresh") === "1";
       await refreshCustomQuotaIfNeeded(force);
+      if (force) {
+        await silentSyncQuotaIfNeeded(true);
+      } else if (Date.now() - (quotaRuntime.antigravity.updatedAt || 0) > 15000) {
+        silentSyncQuotaIfNeeded(false).catch(() => {});
+      }
       const payload = buildQuotaPayload();
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(payload));
@@ -1570,37 +1577,54 @@ async function runAntigravityShortcut(action) {
       models_settings: `(async () => {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         const wasOpen = Boolean(document.querySelector("[role=dialog]"));
-        const clickModels = () => {
-          const scope = document.querySelector("[role=dialog]") || document;
-          const m = Array.from(scope.querySelectorAll("button, a, [role=tab]")).find((el) => /^(Models|Model|Quota|Usage|Plan|Billing|模型|配额)$/i.test((el.innerText || "").trim()));
-          if (m) { m.click(); return true; }
-          return false;
-        };
+        const prevFocus = document.activeElement;
+        let hideStyle = null;
         if (!wasOpen) {
-          const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
-          if (!btn) return "not-found";
-          btn.click();
-          for (let i = 0; i < 10; i++) {
-            await wait(60);
-            if (document.querySelector("[role=dialog]")) break;
+          hideStyle = document.createElement("style");
+          hideStyle.id = "gh-silent-quota-sync";
+          hideStyle.textContent = '[role="dialog"], [data-base-ui-backdrop], [data-backdrop] { opacity: 0 !important; pointer-events: none !important; transition: none !important; animation: none !important; }';
+          document.head.appendChild(hideStyle);
+        }
+        try {
+          const clickModels = () => {
+            const scope = document.querySelector("[role=dialog]") || document;
+            const m = Array.from(scope.querySelectorAll("button, a, [role=tab]")).find((el) => /^(Models|Model|Quota|Usage|Plan|Billing|模型|配额)$/i.test((el.innerText || "").trim()));
+            if (m) { m.click(); return true; }
+            return false;
+          };
+          if (!wasOpen) {
+            const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
+            if (!btn) return "not-found";
+            btn.click();
+            for (let i = 0; i < 10; i++) {
+              await wait(45);
+              if (document.querySelector("[role=dialog]")) break;
+            }
           }
+          clickModels();
+          for (let i = 0; i < 18; i++) {
+            await wait(45);
+            const dlg = document.querySelector("[role=dialog]");
+            if (dlg && /(?:Limit\\s+Remaining|\\d{1,3}%)/i.test(dlg.innerText || "")) break;
+          }
+          let synced = false;
+          if (typeof window.__ghScanQuotaNow === "function") {
+            synced = Boolean(await window.__ghScanQuotaNow(true));
+          }
+          if (!wasOpen) {
+            const closeBtn = document.querySelector("[role=dialog] button[aria-label*=Close], [role=dialog] button[aria-label*=close]") || Array.from(document.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "Close");
+            if (closeBtn) closeBtn.click();
+            else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await wait(30);
+            if (prevFocus && typeof prevFocus.focus === "function" && prevFocus !== document.body) {
+              try { prevFocus.focus({ preventScroll: true }); } catch {}
+            }
+          }
+          return synced ? "synced:models" : "opened:models";
+        } finally {
+          if (hideStyle) hideStyle.remove();
+          document.getElementById("gh-silent-quota-sync")?.remove();
         }
-        clickModels();
-        for (let i = 0; i < 18; i++) {
-          await wait(60);
-          const dlg = document.querySelector("[role=dialog]");
-          if (dlg && /(?:Limit\\s+Remaining|\\d{1,3}%)/i.test(dlg.innerText || "")) break;
-        }
-        let synced = false;
-        if (typeof window.__ghScanQuotaNow === "function") {
-          synced = Boolean(await window.__ghScanQuotaNow(true));
-        }
-        if (!wasOpen) {
-          const closeBtn = document.querySelector("[role=dialog] button[aria-label*=Close], [role=dialog] button[aria-label*=close]") || Array.from(document.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "Close");
-          if (closeBtn) closeBtn.click();
-          else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        }
-        return synced ? "synced:models" : "opened:models";
       })()`,
       plugins: `(() => {
         const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Plugins");
@@ -1627,6 +1651,44 @@ async function runAntigravityShortcut(action) {
     }
   }
   return { ok: false, cdpConnected: false, needRelaunch: true };
+}
+
+let silentQuotaSyncInFlight = false;
+let lastSilentQuotaSyncAt = 0;
+async function silentSyncQuotaIfNeeded(force = false) {
+  if (silentQuotaSyncInFlight) return false;
+  const now = Date.now();
+  if (!force && now - lastSilentQuotaSyncAt < 15000) return false;
+  if (!force && now - (quotaRuntime.antigravity.updatedAt || 0) < 15000) return false;
+  silentQuotaSyncInFlight = true;
+  lastSilentQuotaSyncAt = now;
+  try {
+    if (!force) {
+      // Skip auto-sync if user is actively typing or already has a modal open
+      const ports = await getCandidatePorts();
+      for (const port of ports) {
+        let targets;
+        try { targets = await fetchJson(`http://127.0.0.1:${port}/json`, 800); } catch { continue; }
+        const main = Array.isArray(targets) && targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl && !String(t.title || "").startsWith("DevTools"));
+        if (!main) continue;
+        const chk = await cdpSend(main.webSocketDebuggerUrl, [{
+          method: "Runtime.evaluate",
+          params: {
+            expression: `Boolean(document.querySelector("[role=dialog]") || (window.__ghLastKeyAt && Date.now() - window.__ghLastKeyAt < 3000))`,
+            returnByValue: true,
+          },
+        }]);
+        if (chk?.[0]?.result?.result?.value === true) return false;
+        break;
+      }
+    }
+    const r = await runAntigravityShortcut("models_settings");
+    return Boolean(r?.ok);
+  } catch {
+    return false;
+  } finally {
+    silentQuotaSyncInFlight = false;
+  }
 }
 
 function getAssetVersion() {
@@ -2475,13 +2537,6 @@ function buildInjectionScript(
       background: linear-gradient(96deg, rgba(8, 11, 26, 0.64) 0%, rgba(14, 13, 30, 0.34) 45%, rgba(22, 14, 30, 0.05) 100%) !important;
     }
 
-    /* Suppress Antigravity's seasonal holiday snow/frost overlays so the obsidian crystal composer stays pure */
-    [data-testid="holiday-snow-overlay"],
-    [data-testid="holiday-snow-ridge-hit"],
-    [data-testid="holiday-frost-overlay"] {
-      display: none !important;
-    }
-
     /* Sidebar outer chassis: Frosted Crystal Micro-Grain + Live Specular Sheen + Deep Edge Bevel */
     html [role="navigation"][aria-label="Sidebar"] {
       position: relative !important;
@@ -2937,6 +2992,7 @@ function buildInjectionScript(
   let agyLastTypePulseAt = 0;
   let agvWandActive = false;
   const onKonamiKey = (ev) => {
+    window.__ghLastKeyAt = Date.now();
     if (ev.key === "Escape" && agvWandActive) {
       agvWandActive = false;
       fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
