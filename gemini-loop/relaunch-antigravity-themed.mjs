@@ -261,24 +261,39 @@ async function main() {
     } catch {}
   }
 
-  // 4. Launch Antigravity directly with exact CDP flags (zero shell globbing!)
+  // 4. Launch Antigravity with exact CDP flags (zero shell globbing!)
+  // On macOS, MUST launch the .app bundle via LaunchServices (`/usr/bin/open -n -a ... --args`)
+  // instead of directly spawning Contents/MacOS/Antigravity, otherwise macOS TCC attributes
+  // Microphone/Camera/Screen permissions to `node` instead of Antigravity.app and silently
+  // feeds all-zero PCM silence to every microphone inside Antigravity!
   const args = ["--remote-debugging-port=0", "--remote-allow-origins=*"];
-  log(`Spawning ${agyBin} ${args.join(" ")}`);
-  let errFd = null;
-  try {
-    if (!IS_WIN) errFd = fs.openSync(LOG_FILE, "a");
-  } catch {}
-  const child = spawn(agyBin, args, {
-    detached: true,
-    stdio: errFd !== null ? ["ignore", "ignore", errFd] : "ignore",
-    windowsHide: false,
-    env: IS_WIN ? { ...process.env } : { ...process.env, HOME: os.homedir() },
-  });
-  child.unref();
-  if (errFd !== null) {
-    try { fs.closeSync(errFd); } catch {}
+  if (IS_MAC) {
+    const appBundleMatch = agyBin.match(/^(.*\.app)(?:\/Contents\/MacOS\/[^/]+)?$/);
+    const appBundle = appBundleMatch ? appBundleMatch[1] : "/Applications/Antigravity.app";
+    await sleep(350);
+    log(`Launching via LaunchServices: /usr/bin/open -n -a "${appBundle}" --args ${args.join(" ")}`);
+    await execFileAsync("/usr/bin/open", ["-n", "-a", appBundle, "--args", ...args], {
+      timeout: 12000,
+      env: { ...process.env, HOME: os.homedir() },
+    });
+  } else {
+    log(`Spawning ${agyBin} ${args.join(" ")}`);
+    let errFd = null;
+    try {
+      if (!IS_WIN) errFd = fs.openSync(LOG_FILE, "a");
+    } catch {}
+    const child = spawn(agyBin, args, {
+      detached: true,
+      stdio: errFd !== null ? ["ignore", "ignore", errFd] : "ignore",
+      windowsHide: false,
+      env: IS_WIN ? { ...process.env } : { ...process.env, HOME: os.homedir() },
+    });
+    child.unref();
+    if (errFd !== null) {
+      try { fs.closeSync(errFd); } catch {}
+    }
+    log(`Spawned Antigravity PID=${child.pid}`);
   }
-  log(`Spawned Antigravity PID=${child.pid}`);
 
   // 5. Wait up to 12s for DevToolsActivePort
   for (let i = 0; i < 48; i++) {
