@@ -924,7 +924,7 @@
       <button id="btn-dim" class="gh-btn" type="button" title="切换背景亮度（连点 5 下召唤星夜）">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
-      <button id="btn-dock" class="gh-btn" type="button" title="贴回 Antigravity 角落">
+      <button id="btn-dock" class="gh-btn" type="button" title="贴回桌面 / 窗口角落">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
       </button>
       <button id="btn-close" class="gh-btn" type="button" title="隐藏桌宠">
@@ -933,7 +933,9 @@
     </div>
   </div>
 
+  <script src="/dialogue-bank.js"></script>
   <script>
+    const DB = window.HAKIMI_DIALOGUE || null;
     const IS_PANEL_VIEW = new URLSearchParams(window.location.search).get("view") === "panel";
     if (IS_PANEL_VIEW) document.body.classList.add("panel-only");
 
@@ -1264,7 +1266,8 @@
         if (announceInBubble && data?.headline) {
           const pct = typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct) ? data.remainingPct : null;
           const tone = pct !== null && pct < 20 ? "error" : pct !== null ? "success" : "";
-          showBubble(`⚡ ${data.headline}`, tone, 4600);
+          const quip = DB && pct !== null ? DB.pickQuotaQuip(pct) : "";
+          showBubble(quip ? `⚡ ${data.headline} · ${quip}` : `⚡ ${data.headline}`, tone, 5200);
         }
       } catch {}
     }
@@ -1278,7 +1281,7 @@
       textureEnabled: true,
       specularGlow: true,
       petVisible: true,
-      boundToAgy: true,
+      boundToAgy: false,
       soundEnabled: true,
       showBubbles: true,
       autoStroll: false,
@@ -2433,6 +2436,13 @@
     let hasPlayedStartupEntrance = false;
 
     function pickLine(clipName) {
+      if (DB) {
+        if (clipName === "drag") return DB.pickAction("drag");
+        if (clipName === "click_tsundere") return DB.pickAction("tsundere");
+        if (clipName === "eat_token") return DB.pickSnack("token");
+        if (clipName === "move_step") return DB.pickAction("strollStart");
+        if (clipName === "idle") return DB.pickAmbient();
+      }
       const arr = CLIP_META[clipName]?.lines;
       return arr && arr.length ? arr[Math.floor(Math.random() * arr.length)] : "";
     }
@@ -2664,6 +2674,7 @@
     }
 
     function getTimeGreeting() {
+      if (DB) return DB.pickTimeGreeting();
       const h = new Date().getHours();
       const rank = getBondRank(prefs.affinity || 0);
       if (h < 5) return "夜深星沉，哈基米陪你守夜写代码🌙";
@@ -2745,6 +2756,8 @@
       }
       if (!(prefs.unlockedEggs || []).includes("long_stroll")) {
         triggerEasterEgg("long_stroll");
+      } else if (DB && Math.random() < 0.52) {
+        showBubble(DB.pickAction("bounce"), "", 2400);
       }
     };
 
@@ -2786,7 +2799,7 @@
         onCommit: (t) => syncNativeStrollMotion(t),
       });
       broadcastPetUiState();
-      showBubble("反重力全屏漫步中~ 碰到边框会自动弹射拐弯✦", "", 2800);
+      showBubble(DB ? DB.pickAction("strollStart") : "反重力全屏漫步中~ 碰到边框会自动弹射拐弯✦", "", 2800);
     }
 
     function stopStroll(keepVisualState = false) {
@@ -3359,8 +3372,16 @@
       if (mode === "rest") {
         if (manifest && !pendingTransition && now - lastAmbientAt >= (prefs.autoStroll ? 11000 : 16000)) {
           lastAmbientAt = now;
-          if (prefs.autoStroll && !wandMode && currentWorkState === "idle" && Math.random() < 0.58) startStroll(11000 + Math.random() * 5000, false);
-          else playClipOnce(Math.random() < 0.68 ? "idle" : "turn", { bubble: false, silentSound: true });
+          if (prefs.autoStroll && !wandMode && currentWorkState === "idle" && Math.random() < 0.58) {
+            startStroll(11000 + Math.random() * 5000, false);
+          } else {
+            const wantWhisper = DB && prefs.showBubbles !== false && !bubbleEl.classList.contains("show") && Math.random() < 0.34;
+            playClipOnce(Math.random() < 0.68 ? "idle" : "turn", {
+              bubble: wantWhisper ? DB.pickAmbient() : false,
+              durationMs: 4200,
+              silentSound: true,
+            });
+          }
         }
         if (mode === "rest") {
           drawRest(now);
@@ -3505,7 +3526,7 @@
         spawnTextPopup(cx, cy - 16, `★ 抓到了 (${Math.min(3, wandCatchCount)}/3) +2 ♥`, "#fde68a");
         savePrefsPatch({ affinity: (prefs.affinity || 0) + 2 });
         mutateCare({ exp: 6, coins: 5, mood: 8, energy: -3 });
-        playClipOnce("click_happy", { bubble: "嘿呀！抓到星光小点啦~ 反应很快吧喵✦", durationMs: 2800, silentSound: true });
+        playClipOnce("click_happy", { bubble: DB ? DB.pickAction("wandCatch") : "嘿呀！抓到星光小点啦~ 反应很快吧喵✦", durationMs: 2800, silentSound: true });
       }
     }
 
@@ -3582,7 +3603,7 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("zenBowl");
         spawnTextPopup(W / 2, H * 0.30, "💤 活力 +35", "#bae6fd");
-        playClipOnce("idle", { bubble: "盖好星光小被子充电 8 秒…呼呼…💤", durationMs: 4800, silentSound: true });
+        playClipOnce("idle", { bubble: DB ? DB.pickAction("nap") : "盖好星光小被子充电 8 秒…呼呼…💤", durationMs: 4800, silentSound: true });
       }
     }
 
@@ -3596,7 +3617,7 @@
         synthPlay("prismHarp");
         spawnBurst(W / 2, H * 0.38, 14, ["#f9a8d4", "#fde68a", "#ddd6fe"], "heart");
         spawnTextPopup(W / 2, H * 0.28, "✨ 心情 +16 · +10 EXP", "#f9a8d4");
-        playClipOnce("click_happy", { bubble: "毛茸茸的头发和猫耳都梳得亮晶晶啦♥", durationMs: 3600, silentSound: true });
+        playClipOnce("click_happy", { bubble: DB ? DB.pickAction("groom") : "毛茸茸的头发和猫耳都梳得亮晶晶啦♥", durationMs: 3600, silentSound: true });
       }
     }
 
@@ -3674,6 +3695,9 @@
           vrot: 0.08,
           glyph: "",
         });
+        if (DB && prefs.showBubbles !== false && !bubbleEl.classList.contains("show") && Math.random() < 0.14) {
+          showBubble(DB.pickAction("typing"), "", 2400);
+        }
       }
     }
 
@@ -3707,7 +3731,7 @@
         triggerEasterEgg("lucky_jackpot");
         return;
       }
-      const pick = FORTUNES[Math.floor(Math.random() * FORTUNES.length)];
+      const pick = DB ? DB.pickFortune() : FORTUNES[Math.floor(Math.random() * FORTUNES.length)];
       const today = new Date().toISOString().slice(0, 10);
       const txt = `【${pick.tag}】${pick.text}`;
       savePrefsPatch({ lastFortuneDate: today, lastFortuneText: txt, affinity: (prefs.affinity || 0) + 1 });
@@ -3741,7 +3765,25 @@
           return true;
         }
       }
-      showBubble("这条暗号似乎没有引起星轨共鸣，再猜猜看？", "", 2800);
+      if (DB && Array.isArray(DB.MINI_SPELLS)) {
+        for (const ms of DB.MINI_SPELLS) {
+          if (cleaned === ms.kw || cleaned.includes(ms.kw)) {
+            const line = DB.pick("spell:" + ms.kw, ms.lines);
+            const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+            const H = canvasBox.clientHeight || prefs.sizePx;
+            squashX = 1.12; squashY = 0.89;
+            if (ms.sfx) synthPlay(ms.sfx);
+            spawnShockwave(W / 2, H * 0.48, H * 0.34, "rgba(248, 174, 226, 0.72)");
+            spawnBurst(W / 2, H * 0.46, 16, ms.colors || ["#fde68a", "#f9a8d4", "#93c5fd"], "star4");
+            if (ms.popup) spawnTextPopup(W / 2, H * 0.28, ms.popup, ms.colors?.[0] || "#fde68a");
+            savePrefsPatch({ affinity: (prefs.affinity || 0) + 1 });
+            mutateCare({ exp: 5, coins: 3, mood: 8, dailySpecial: 1 });
+            playClipOnce(ms.clip || "click_happy", { bubble: line, tone: "egg", durationMs: 4600, silentSound: true });
+            return true;
+          }
+        }
+      }
+      showBubble("这条暗号似乎没有引起星轨共鸣，试试『极其猫 / 夸夸 / 奶茶 / 摸鱼 / bug / hakimi』？", "", 3400);
       return false;
     }
 
@@ -3917,8 +3959,10 @@
             <button class="qp-chip" data-cmd="reload">重载主题</button>
           </div>
           <div class="qp-glass-box" style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;">
-            <span>星海彩蛋图鉴收集进度</span>
-            <span style="color:#f4d898;font-weight:500;">${eggCount} / ${totalEggs}</span>
+            <span>星海彩蛋 ${eggCount}/${totalEggs} · 互动语录 ${DB ? DB.totalLines : 600}+ 条</span>
+            ${IS_EMBEDDED_HOST
+              ? `<span style="color:#f4d898;font-weight:500;">内嵌随行</span>`
+              : `<button class="qp-chip ${prefs.boundToAgy === false ? "active" : ""}" data-cmd="toggle-detach" style="padding:2px 8px;font-size:10px;">${prefs.boundToAgy === false ? "全桌面自由 ✓" : "切全桌面自由"}</button>`}
           </div>
           <div class="qp-status">
             <span><span class="s-dot ${cdpConnected ? "on" : "off"}"></span>${cdpConnected ? "已连接 Antigravity · v10.0" : "未连主题端口"}</span>
@@ -3981,7 +4025,7 @@
             <div class="bond-bar"><span style="width:${pct}%;"></span></div>
           </div>
           <div class="spell-bar">
-            <input id="spell-inp" class="spell-input" type="text" placeholder="输入神秘暗号回车触发（如 hakimi / matrix / 404 / 许愿…）" autocomplete="off" />
+            <input id="spell-inp" class="spell-input" type="text" placeholder="输入暗号回车触发（如 极其猫 / 豆包 / 夸夸 / 奶茶 / 摸鱼 / hakimi / matrix…）" autocomplete="off" />
             <button id="spell-go" class="qp-chip" type="button" style="height:25px;padding:0 9px;font-size:10.5px;">咏唱</button>
           </div>
           <div class="egg-cat-bar">
@@ -4124,7 +4168,7 @@
           </div>
           ${IS_EMBEDDED_HOST
             ? `<div class="qp-row"><span>窗口宿主模式</span><span style="font-size:10.5px;color:#93c5fd;">内嵌随行 · 跨平台</span></div>`
-            : `<div class="qp-row"><span>仅在 Antigravity 前台显示</span>${switchHtml('data-opt="boundToAgy"', prefs.boundToAgy !== false)}</div>`}
+            : `<div class="qp-row"><span>全桌面自由悬浮（脱离 Antigravity）</span>${switchHtml('data-opt="freeDesktop"', prefs.boundToAgy === false)}</div>`}
           <div class="qp-row"><span>空闲自动漫步巡逻</span>${switchHtml('data-opt="autoStroll"', Boolean(prefs.autoStroll))}</div>
           <div class="qp-row"><span>互动与星光合成音效</span>${switchHtml('data-opt="soundEnabled"', prefs.soundEnabled !== false)}</div>
           <div class="qp-row"><span>状态与语录气泡</span>${switchHtml('data-opt="showBubbles"', prefs.showBubbles !== false)}</div>
@@ -4180,9 +4224,17 @@
       qpBody.querySelectorAll("[data-opt]").forEach((inp) => {
         inp.addEventListener("change", () => {
           const key = inp.dataset.opt, val = !!inp.checked;
+          if (key === "freeDesktop") {
+            const bound = !val;
+            savePrefsPatch({ boundToAgy: bound });
+            postNative({ type: "setBound", bound });
+            showBubble(DB ? DB.pickAction(bound ? "attachAgy" : "detachFree") : (bound ? "已绑定 Antigravity 前台" : "已切换为全桌面自由悬浮"), "", 2800);
+            renderQuickPanel();
+            return;
+          }
           savePrefsPatch({ [key]: val });
-          if (key === "boundToAgy") { postNative({ type: "setBound", bound: val }); showBubble(val ? "已绑定 Antigravity 前台" : "已切换为全局置顶", "", 2400); }
-          else if (key === "autoStroll") showBubble(val ? "已开启空闲自由漫步~" : "已关闭自动漫步", "", 2200);
+          if (key === "boundToAgy") { postNative({ type: "setBound", bound: val }); showBubble(DB ? DB.pickAction(val ? "attachAgy" : "detachFree") : (val ? "已绑定 Antigravity 前台" : "已切换为全桌面自由悬浮"), "", 2600); }
+          else if (key === "autoStroll") showBubble(val ? "已开启空闲全屏自由漫步~" : "已关闭自动漫步", "", 2200);
           else if (key === "soundEnabled" && val) playSound("nya");
         });
       });
@@ -4351,6 +4403,13 @@
           else if (cmd === "checkin") sendPetCmd("checkin");
           else if (cmd === "nap") sendPetCmd("nap");
           else if (cmd === "groom") sendPetCmd("groom");
+          else if (cmd === "toggle-detach") {
+            const nextBound = prefs.boundToAgy === false;
+            savePrefsPatch({ boundToAgy: nextBound });
+            postNative({ type: "setBound", bound: nextBound });
+            showBubble(DB ? DB.pickAction(nextBound ? "attachAgy" : "detachFree") : (nextBound ? "已切换为仅随 Antigravity" : "已切换为全桌面自由悬浮✨"), "", 2800);
+            renderQuickPanel();
+          }
           else if (cmd === "toggle-clips") { showClipsDrawer = !showClipsDrawer; renderQuickPanel(); }
           else if (cmd === "entrance") { setPanelOpen(false); sendPetCmd("entrance"); }
           else if (cmd === "reload") runAgvShortcut("reload_theme", "壁纸与质感主题");
@@ -4468,30 +4527,31 @@
         spawnShockwave(fxX, fxY, 54, "rgba(250, 228, 174, 0.72)");
         spawnBurst(fxX, fxY, 12, ["#fde68a", "#93c5fd", "#ffffff"], "star4");
         spawnTextPopup(fxX, fxY - 12, "✦ 星辉共鸣", "#fde68a");
-        const lines = ["发夹上的四芒星在发光哦✦（连点三下试试？）", "这是反重力星轨信标喵~"];
-        playClipOnce("click_wave", { bubble: lines[Math.floor(Math.random() * lines.length)], silentSound: true });
+        const msg = DB ? DB.pickZone("hairpin") : "发夹上的四芒星在发光哦✦（连点三下试试？）";
+        playClipOnce("click_wave", { bubble: msg, silentSound: true });
       } else if (zone === "ahoge") {
         synthPlay("radarPing");
         spawnBurst(fxX, fxY, 8, ["#67e8f9", "#93c5fd", "#ffffff"], "star4");
-        playClipOnce("turn", { bubble: "弹——呆毛是星际接收天线，连点三下试试📡", silentSound: true });
+        const msg = DB ? DB.pickZone("ahoge") : "弹——呆毛是星际接收天线，连点三下试试📡";
+        playClipOnce("turn", { bubble: msg, silentSound: true });
       } else if (zone === "head") {
         spawnBurst(fxX, fxY, 8, ["#f9a8d4", "#ddd6fe", "#fde68a"], "heart");
         spawnTextPopup(fxX, fxY - 12, "+1 ♥", "#f9a8d4");
-        const lines = ["呜喵~ 猫耳根那里最舒服了…", "呼噜呼噜…再温柔摸两下嘛~", "顺着头顶滑来滑去会更舒服哦♪"];
-        playClipOnce(Math.random() < 0.65 ? "click_happy" : "click_shy", { bubble: lines[Math.floor(Math.random() * lines.length)] });
+        const msg = DB ? DB.pickZone("head") : "呜喵~ 猫耳根那里最舒服了…";
+        playClipOnce(Math.random() < 0.65 ? "click_happy" : "click_shy", { bubble: msg });
       } else if (zone === "face") {
         spawnBurst(fxX, fxY, 8, ["#f9a8d4", "#fda4af", "#fde68a"], "bokeh");
-        const lines = ["戳脸颊会变软的啦…", "左眼樱粉、右眼星金，看呆了吗喵？", "盯——离这么近干嘛啦！"];
-        playClipOnce("click_shy", { bubble: lines[Math.floor(Math.random() * lines.length)] });
+        const msg = DB ? DB.pickZone("face") : "戳脸颊会变软的啦…";
+        playClipOnce("click_shy", { bubble: msg });
       } else if (zone === "tail") {
         squashX = 0.88; squashY = 1.16;
         spawnBurst(fxX, fxY, 10, ["#fda4af", "#c4b5fd", "#93c5fd"], "star4");
-        const lines = ["呀！尾巴是敏感带，不许偷袭！", "呜…抓毛绒尾巴要扣 100 Token！", "再抓尾巴就要拉响警报咯！"];
-        playClipOnce(Math.random() < 0.55 ? "click_tsundere" : "click_shy", { bubble: lines[Math.floor(Math.random() * lines.length)] });
+        const msg = DB ? DB.pickZone("tail") : "呀！尾巴是敏感带，不许偷袭！";
+        playClipOnce(Math.random() < 0.55 ? "click_tsundere" : "click_shy", { bubble: msg });
       } else {
         spawnBurst(fxX, fxY, 9, ["#93c5fd", "#ddd6fe", "#f5a6d8"], "star4");
-        const lines = ["好痒哈哈，住手啦喵~", "击掌！啪！写代码思路清晰 +100%！", "衣服上的星星不能抠下来哦~"];
-        playClipOnce(Math.random() < 0.55 ? "click_tickle" : "click_happy", { bubble: lines[Math.floor(Math.random() * lines.length)] });
+        const msg = DB ? DB.pickZone("body") : "好痒哈哈，住手啦喵~";
+        playClipOnce(Math.random() < 0.55 ? "click_tickle" : "click_happy", { bubble: msg });
       }
     }
 
@@ -4536,7 +4596,7 @@
             triggerEasterEgg("sugar_rush");
             return;
           }
-          playClipOnce("eat_token", { bubble: s.lines[Math.floor(Math.random() * s.lines.length)], durationMs: 4200 });
+          playClipOnce("eat_token", { bubble: DB ? DB.pickSnack(flavor) : s.lines[Math.floor(Math.random() * s.lines.length)], durationMs: 4200 });
         },
       };
     }
@@ -4603,7 +4663,7 @@
           applyPetSizeCss(prefs.sizePx);
           postNative({ type: "setSize", size: prefs.sizePx });
         }
-        postNative({ type: "setBound", bound: prefs.boundToAgy !== false });
+        postNative({ type: "setBound", bound: Boolean(prefs.boundToAgy) });
       }
       updateHeaderMeta();
       if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
@@ -4781,7 +4841,7 @@
               savePrefsPatch({ pats: (prefs.pats || 0) + 1, affinity: (prefs.affinity || 0) + 1 });
               mutateCare({ exp: 6, coins: 3, mood: 8, dailyPats: 1 });
               spawnTextPopup(cx, cy - 10, "呼噜呼噜 +1 ♥", "#f9a8d4");
-              showBubble("呼噜呼噜…这样顺毛摸头好舒服喵♥", "", 3000);
+              showBubble(DB ? DB.pickAction("rubPurr") : "呼噜呼噜…这样顺毛摸头好舒服喵♥", "", 3000);
             }
             if (rubFlips >= 12) { rubFlips = 0; triggerEasterEgg("musicbox"); }
           }
@@ -4835,7 +4895,7 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         spawnShockwave(W / 2, H * 0.78, H * 0.30);
         playSound("land");
-        if (!dizzyTriggeredInDrag) showBubble("安全着陆~", "", 1600);
+        if (!dizzyTriggeredInDrag) showBubble(DB ? DB.pickAction("land") : "安全着陆~", "", 1800);
         if (currentWorkState && currentWorkState !== "idle" && currentWorkState !== "success" && currentWorkState !== "error") {
           setTimeout(() => applyWorkState(currentWorkState), 900);
         }
@@ -4865,7 +4925,7 @@
           spawnBurst(cx, cy, 10, ["#fde68a", "#f9a8d4", "#93c5fd", "#ffffff"], "star4");
           squashX = 1.13;
           squashY = 0.89;
-          playClipOnce("move_step", { bubble: "咻——差点就扑到星光啦喵✦", durationMs: 2000, silentSound: true });
+          playClipOnce("move_step", { bubble: DB ? DB.pickAction("wandMiss") : "咻——差点就扑到星光啦喵✦", durationMs: 2000, silentSound: true });
         }
         return;
       }

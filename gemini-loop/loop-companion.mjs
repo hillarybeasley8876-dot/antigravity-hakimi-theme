@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.39";
+const VERSION = "10.40";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -30,6 +30,7 @@ const SHEETS_DIR = path.join(BASE_DIR, "sheets");
 const SOUNDS_DIR = path.join(BASE_DIR, "sounds");
 const PLATES_DIR = path.join(BASE_DIR, "plates");
 const PET_HTML_PATH = path.join(BASE_DIR, "pet-window.html");
+const DIALOGUE_BANK_PATH = path.join(BASE_DIR, "dialogue-bank.js");
 const PET_SCRIPT_PATH = path.join(BASE_DIR, "floating-pet.js");
 const PET_LOG_PATH = path.join(BASE_DIR, "floating-pet.log");
 const PREFS_PATH = path.join(BASE_DIR, "prefs.json");
@@ -217,7 +218,7 @@ function loadPrefs() {
     textureEnabled: true,
     specularGlow: true,
     petVisible: true,
-    boundToAgy: true,
+    boundToAgy: false,
     soundEnabled: true,
     showBubbles: true,
     autoStroll: false,
@@ -1459,6 +1460,11 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/pet-window.html") {
       serveFileWithRange(req, res, PET_HTML_PATH, "text/html; charset=utf-8");
+      return;
+    }
+
+    if (reqUrl.pathname === "/dialogue-bank.js") {
+      serveFileWithRange(req, res, DIALOGUE_BANK_PATH, "application/javascript; charset=utf-8");
       return;
     }
 

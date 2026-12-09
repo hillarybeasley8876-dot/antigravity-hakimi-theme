@@ -17,7 +17,7 @@ function run() {
   var lastEdgeNotifyAt = 0;
 
   // Hydrate prefs synchronously on Frame 0 so pet opens at exact saved size/binding (zero flash)
-  var initialPrefs = { sizePx: 240, boundToAgy: true, petVisible: true };
+  var initialPrefs = { sizePx: 240, boundToAgy: false, petVisible: true };
   try {
     var prefsPath = $.NSString.stringWithString("~/.agent-theme/gemini-loop/prefs.json").stringByExpandingTildeInPath;
     var rawPrefs = $.NSString.stringWithContentsOfFileEncodingError(
@@ -503,15 +503,15 @@ function run() {
   }
 
   function dockToAntigravity() {
-    var agy = findAntigravityApp();
+    var agy = boundToAgy ? findAntigravityApp() : null;
     var rect = agy ? getAntigravityMainWindowAppKitRect(agy.processIdentifier) : null;
     var dims = isOrbMode ? { w: 52, h: 52 } : calcPetDims(savedSizeH);
     var tx, ty;
-    if (rect) {
+    if (boundToAgy && rect) {
       tx = rect.x + rect.w - dims.w - 14;
       ty = rect.y + 40;
     } else {
-      var curVf = $.NSScreen.mainScreen.visibleFrame;
+      var curVf = getPetScreenVisibleFrame();
       tx = curVf.origin.x + curVf.size.width - dims.w - 18;
       ty = curVf.origin.y + 44;
     }
@@ -592,6 +592,18 @@ function run() {
     try {
       // Never run CGWindowListCopyWindowInfo / findAntigravityApp mid-drag (prevents 10-60ms native drag hitches!)
       if (nativeDragging) return;
+      if (!boundToAgy) {
+        dockedOnce = true;
+        if (isPetVisible || isOrbMode) {
+          if (!isShowingOnScreen) {
+            win.orderFrontRegardless;
+            if (isPanelOpen) panelWin.orderFrontRegardless;
+            isShowingOnScreen = true;
+          }
+        }
+        return;
+      }
+
       var agy = findAntigravityApp();
       var agyRunning = Boolean(agy);
       var agyPid = agyRunning ? agy.processIdentifier : -1;
@@ -600,19 +612,6 @@ function run() {
       if (agyRunning && agyRect && !dockedOnce) {
         dockedOnce = true;
         dockToAntigravity();
-      }
-
-      if (!boundToAgy) {
-        if (isPetVisible || isOrbMode) {
-          if (!isShowingOnScreen) {
-            win.orderFrontRegardless;
-            if (isPanelOpen) panelWin.orderFrontRegardless;
-            isShowingOnScreen = true;
-          }
-        }
-        lastAgyRunning = agyRunning;
-        if (agyRect) lastAgyRect = agyRect;
-        return;
       }
 
       var frontApp = $.NSWorkspace.sharedWorkspace.frontmostApplication;
