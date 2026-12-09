@@ -1225,6 +1225,10 @@
     }
 
     let napUntil = 0;
+    let napStartAt = 0;
+    let napWasActive = false;
+    let nextBlinkAt = performance.now() + 2800;
+    let blinkDouble = false;
     let lastZzzAt = 0;
     let lastChimeHour = new Date().getHours();
     let quotaInfo = null;
@@ -2415,12 +2419,31 @@
     restImg.crossOrigin = "anonymous";
     restImg.src = `${BASE}/sheets/rest.png`;
     let restBitmap = null;
+
+    const drowsyImg = new Image();
+    drowsyImg.decoding = "sync";
+    drowsyImg.crossOrigin = "anonymous";
+    drowsyImg.src = `${BASE}/sheets/drowsy.png`;
+    let drowsyBitmap = null;
+
+    const sleepImg = new Image();
+    sleepImg.decoding = "sync";
+    sleepImg.crossOrigin = "anonymous";
+    sleepImg.src = `${BASE}/sheets/sleep.png`;
+    let sleepBitmap = null;
+
     if (typeof createImageBitmap === "function" && !IS_PANEL_VIEW) {
-      fetch(`${BASE}/sheets/rest.png`)
-        .then((r) => (r.ok ? r.blob() : null))
-        .then((b) => decodeBlobOffThread(b))
-        .then((bmp) => { if (bmp) restBitmap = bmp; })
-        .catch(() => {});
+      for (const [fn, assign] of [
+        ["rest.png", (b) => { restBitmap = b; }],
+        ["drowsy.png", (b) => { drowsyBitmap = b; }],
+        ["sleep.png", (b) => { sleepBitmap = b; }],
+      ]) {
+        fetch(`${BASE}/sheets/${fn}`)
+          .then((r) => (r.ok ? r.blob() : null))
+          .then((b) => decodeBlobOffThread(b))
+          .then((bmp) => { if (bmp) assign(bmp); })
+          .catch(() => {});
+      }
     }
 
     // Pinned + Bounded LRU off-thread ImageBitmap sheet cache:
@@ -2830,6 +2853,7 @@
       currentWorkState = state;
       if (!manifest) { pendingWorkState = state; return; }
       if (mode === "drag") return;
+      if (Date.now() < napUntil && state !== "error") return;
       if (state === "idle") {
         if (mode === "workloop" || pendingTransition?.mode === "workloop") {
           transitionToRest(125);
@@ -3223,19 +3247,85 @@
       hasDrawnFrame = true;
     }
 
+    function pickRestPoseSource(now) {
+      const openSrc = restBitmap || (restImg.complete && restImg.naturalWidth ? restImg : null);
+      const halfSrc = drowsyBitmap || (drowsyImg.complete && drowsyImg.naturalWidth ? drowsyImg : null) || openSrc;
+      const closedSrc = sleepBitmap || (sleepImg.complete && sleepImg.naturalWidth ? sleepImg : null) || halfSrc;
+      const nowEpoch = Date.now();
+      if (nowEpoch < napUntil) {
+        const sinceStart = nowEpoch - napStartAt;
+        const remain = napUntil - nowEpoch;
+        if (sinceStart < 260 || remain < 260) return { src: halfSrc, sleeping: true };
+        return { src: closedSrc, sleeping: true };
+      }
+      if ((prefs.care?.energy ?? 88) < 28) {
+        // Low energy: half-closed drowsy eyes, slowly nodding shut every ~3.4s
+        const nodPhase = now % 3400;
+        return { src: nodPhase > 2650 ? closedSrc : halfSrc, sleeping: false };
+      }
+      // Natural spontaneous anime blinking when awake!
+      const dtBlink = now - nextBlinkAt;
+      if (dtBlink >= 0) {
+        const totalDur = blinkDouble ? 340 : 150;
+        if (dtBlink < 38) return { src: halfSrc, sleeping: false };
+        if (dtBlink < 112) return { src: closedSrc, sleeping: false };
+        if (dtBlink < 150) return { src: halfSrc, sleeping: false };
+        if (blinkDouble) {
+          if (dtBlink < 195) return { src: openSrc, sleeping: false };
+          if (dtBlink < 230) return { src: halfSrc, sleeping: false };
+          if (dtBlink < 305) return { src: closedSrc, sleeping: false };
+          if (dtBlink < 340) return { src: halfSrc, sleeping: false };
+        }
+        if (dtBlink >= totalDur) {
+          nextBlinkAt = now + 3200 + Math.random() * 3000;
+          blinkDouble = Math.random() < 0.20;
+        }
+      }
+      return { src: openSrc, sleeping: false };
+    }
+
     function drawRest(now) {
-      const src = restBitmap || (restImg.complete && restImg.naturalWidth ? restImg : null);
+      const { src, sleeping } = pickRestPoseSource(now);
       if (!src) return;
       const sw = src.width || src.naturalWidth;
       const sh = src.height || src.naturalHeight;
+      if (sleeping && !wandMode && !catHovered && mode === "rest") {
+        targetTilt = Math.sin(now / 2600) * 2.4;
+      }
       drawTransformed(now, (targetCtx, W, H) => {
-        const phase = (now / 3400) * Math.PI * 2;
-        const sway = Math.sin(now / 2100) * 0.85;
+        const period = sleeping ? 4800 : 3400;
+        const phase = (now / period) * Math.PI * 2;
+        const sway = Math.sin(now / (sleeping ? 3100 : 2100)) * (sleeping ? 1.15 : 0.85);
         const breathWave = 0.5 - 0.5 * Math.cos(phase);
-        const breathScaleY = 1.0 + 0.017 * breathWave;
-        const breathY = -2.2 * breathWave;
+        const breathScaleY = 1.0 + (sleeping ? 0.022 : 0.017) * breathWave;
+        const breathY = (sleeping ? -1.4 : -2.2) * breathWave;
         const dh = H * breathScaleY;
         targetCtx.drawImage(src, 0, 0, sw, sh, sway, H - dh + breathY, W, dh);
+
+        // Cute translucent starlight sleep bubble expanding & contracting with her breath!
+        if (sleeping) {
+          const rBub = Math.max(3.5, H * 0.016 + H * 0.016 * breathWave);
+          const bx = sway + W * 0.535 + rBub * 0.55;
+          const by = H * 0.482 + breathY - rBub * 0.45;
+          targetCtx.save();
+          const grad = targetCtx.createRadialGradient(bx - rBub * 0.3, by - rBub * 0.3, rBub * 0.1, bx, by, rBub);
+          grad.addColorStop(0, "rgba(255, 255, 255, 0.52)");
+          grad.addColorStop(0.55, "rgba(186, 230, 253, 0.24)");
+          grad.addColorStop(1, "rgba(196, 181, 253, 0.38)");
+          targetCtx.fillStyle = grad;
+          targetCtx.strokeStyle = "rgba(224, 242, 254, 0.62)";
+          targetCtx.lineWidth = 1.0;
+          targetCtx.beginPath();
+          targetCtx.arc(bx, by, rBub, 0, Math.PI * 2);
+          targetCtx.fill();
+          targetCtx.stroke();
+          // Tiny specular highlight dot on sleep bubble
+          targetCtx.fillStyle = "rgba(255, 255, 255, 0.86)";
+          targetCtx.beginPath();
+          targetCtx.arc(bx - rBub * 0.34, by - rBub * 0.34, Math.max(1.0, rBub * 0.20), 0, Math.PI * 2);
+          targetCtx.fill();
+          targetCtx.restore();
+        }
       });
     }
 
@@ -3273,6 +3363,13 @@
 
       // Sleepy Zzz particles during Nap or low energy + Hourly Starlight Chime!
       const isNapping = Date.now() < napUntil;
+      if (napWasActive && !isNapping) {
+        napWasActive = false;
+        broadcastPetUiState();
+        if (currentWorkState && currentWorkState !== "idle" && currentWorkState !== "success") {
+          applyWorkState(currentWorkState);
+        }
+      }
       const isSleepy = isNapping || (prefs.care?.energy ?? 88) < 28;
       if (isSleepy && now - lastZzzAt > (isNapping ? 850 : 2400)) {
         lastZzzAt = now;
@@ -3380,7 +3477,7 @@
       }
 
       if (mode === "rest") {
-        if (manifest && !pendingTransition && now - lastAmbientAt >= (prefs.autoStroll ? 11000 : 16000)) {
+        if (!isNapping && manifest && !pendingTransition && now - lastAmbientAt >= (prefs.autoStroll ? 11000 : 16000)) {
           lastAmbientAt = now;
           if (prefs.autoStroll && !wandMode && currentWorkState === "idle" && Math.random() < 0.58) {
             startStroll(11000 + Math.random() * 5000, false);
@@ -3516,7 +3613,7 @@
       fetch(`${BASE}/api/pet-cmd`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cmd: "uiState", arg: { wandMode, pomoEndAt, pomoTotalMs, strollActive } }),
+        body: JSON.stringify({ cmd: "uiState", arg: { wandMode, pomoEndAt, pomoTotalMs, strollActive, napUntil } }),
       }).catch(() => {});
     }
 
@@ -3561,6 +3658,7 @@
       wandMode = forceVal === null ? !wandMode : Boolean(forceVal);
       postNative({ type: "setWand", active: wandMode });
       if (wandMode) {
+        if (Date.now() < napUntil) wakeFromNap(false);
         stopStroll();
         wandCatchAccum = 0;
         stageEl.classList.add("wand-active");
@@ -3604,16 +3702,54 @@
       }
     }
 
-    function handleNap() {
-      stopStroll();
-      napUntil = Date.now() + 8500;
+    function wakeFromNap(announce = true) {
+      if (Date.now() >= napUntil) return false;
+      napUntil = Date.now() + 220; // brief 220ms half-lid transition to awake!
+      setTimeout(() => {
+        napUntil = 0;
+        napWasActive = false;
+        broadcastPetUiState();
+      }, 230);
+      squashX = 0.94;
+      squashY = 1.07;
+      if (announce && !IS_PANEL_VIEW) {
+        const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+        const H = canvasBox.clientHeight || prefs.sizePx;
+        synthPlay("helloChime");
+        spawnBurst(W / 2, H * 0.34, 10, ["#fde68a", "#93c5fd", "#f9a8d4"], "star4");
+        spawnTextPopup(W / 2, H * 0.26, "☀ 睡醒满电!", "#fde68a");
+        playClipOnce("click_wave", {
+          bubble: DB ? DB.pickAction("wakeUp") : "唔…揉揉眼睛醒来啦，睡饱满血复活✨",
+          durationMs: 3800,
+          silentSound: true,
+        });
+      }
+      return true;
+    }
+
+    function handleNap(customLine = null) {
+      stopStroll(true);
+      if (!customLine && Date.now() < napUntil) {
+        wakeFromNap(true);
+        return;
+      }
+      const now = Date.now();
+      napStartAt = now;
+      napUntil = now + 32000;
+      napWasActive = true;
       mutateCare({ energy: 35, mood: 10, exp: 8 });
+      broadcastPetUiState();
       if (!IS_PANEL_VIEW) {
         const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("zenBowl");
-        spawnTextPopup(W / 2, H * 0.30, "💤 活力 +35", "#bae6fd");
-        playClipOnce("idle", { bubble: DB ? DB.pickAction("nap") : "盖好星光小被子充电 8 秒…呼呼…💤", durationMs: 4800, silentSound: true });
+        squashX = 1.05;
+        squashY = 0.96;
+        spawnTextPopup(W / 2, H * 0.28, "💤 闭眼小憩 +35 活力", "#bae6fd");
+        // Smoothly settle into closed-eye rest pose instead of playing wide-eyed idle clip!
+        if (mode !== "rest") transitionToRest(160);
+        lastAmbientAt = performance.now();
+        showBubble(customLine || (DB ? DB.pickAction("nap") : "呼呼… 闭上眼睛盖好星云小毯子打个盹💤"), "", 4800);
       }
     }
 
@@ -3788,6 +3924,10 @@
             if (ms.popup) spawnTextPopup(W / 2, H * 0.28, ms.popup, ms.colors?.[0] || "#fde68a");
             savePrefsPatch({ affinity: (prefs.affinity || 0) + 1 });
             mutateCare({ exp: 5, coins: 3, mood: 8, dailySpecial: 1 });
+            if (ms.action === "nap") {
+              handleNap(line);
+              return true;
+            }
             playClipOnce(ms.clip || "click_happy", { bubble: line, tone: "egg", durationMs: 4600, silentSound: true });
             return true;
           }
@@ -3804,6 +3944,7 @@
           pomoEndAt = Number(arg.pomoEndAt) || 0;
           pomoTotalMs = Number(arg.pomoTotalMs) || 0;
           strollActive = Boolean(arg.strollActive);
+          if (typeof arg.napUntil === "number") napUntil = arg.napUntil;
           renderQuickPanel();
         }
         return;
@@ -3912,7 +4053,7 @@
             <button class="qp-chip ${checkedToday ? "" : "active"}" data-cmd="checkin" style="flex:1;">${checkedToday ? "已签到 ✓" : "每日签到 +币"}</button>
             <button class="qp-chip" data-cmd="feed" style="flex:1;">喂零食</button>
             <button class="qp-chip" data-cmd="groom" style="flex:1;">梳毛 +心情</button>
-            <button class="qp-chip" data-cmd="nap" style="flex:1;">小憩 +活力</button>
+            <button class="qp-chip ${Date.now() < napUntil ? "active" : ""}" data-cmd="nap" style="flex:1;">${Date.now() < napUntil ? "叫醒她 💤" : "小憩 +活力"}</button>
           </div>
           <div class="qp-sec-title"><span>每日养成委托（完成领星尘币）</span></div>
           <div style="display:flex;flex-direction:column;gap:4px;">
@@ -4411,7 +4552,10 @@
           else if (cmd === "fortune") sendPetCmd("fortune");
           else if (cmd === "hint") sendPetCmd("hint");
           else if (cmd === "checkin") sendPetCmd("checkin");
-          else if (cmd === "nap") sendPetCmd("nap");
+          else if (cmd === "nap") {
+            if (Date.now() >= napUntil) setPanelOpen(false);
+            sendPetCmd("nap");
+          }
           else if (cmd === "groom") sendPetCmd("groom");
           else if (cmd === "toggle-detach") {
             const nextBound = prefs.boundToAgy === false;
@@ -4485,6 +4629,10 @@
     }
 
     function handleZonePoke(zone, clientX, clientY) {
+      if (Date.now() < napUntil) {
+        wakeFromNap(true);
+        return;
+      }
       stopStroll(true);
       const now = Date.now();
       pokeCount = now - lastPokeAt < 2600 ? pokeCount + 1 : 1;
@@ -4566,6 +4714,7 @@
     }
 
     function handleFeed(flavor = "token") {
+      if (Date.now() < napUntil) wakeFromNap(false);
       stopStroll();
       const s = SNACKS[flavor] || SNACKS.token;
       const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
@@ -4967,6 +5116,7 @@
       if (moveDist < 5) return;
       moved = true;
       nativeDragActive = true;
+      if (Date.now() < napUntil) napUntil = 0;
       floatOffsetCur = 0;
       tapStreak = 0;
       if (dblPanelTimer) { clearTimeout(dblPanelTimer); dblPanelTimer = null; }

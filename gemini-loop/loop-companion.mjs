@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.42";
+const VERSION = "10.43";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -1480,8 +1480,8 @@ function createHttpServer() {
       return;
     }
 
-    if (reqUrl.pathname === "/sheets/rest.png") {
-      serveFileWithRange(req, res, path.join(SHEETS_DIR, "rest.png"), "image/png");
+    if (reqUrl.pathname === "/sheets/rest.png" || reqUrl.pathname === "/sheets/sleep.png" || reqUrl.pathname === "/sheets/drowsy.png") {
+      serveFileWithRange(req, res, path.join(SHEETS_DIR, path.basename(reqUrl.pathname)), "image/png");
       return;
     }
 
