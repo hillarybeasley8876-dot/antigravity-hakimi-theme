@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.40";
+const VERSION = "10.41";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -4623,11 +4623,13 @@ function buildInjectionScript(
 
     const PET_ORIGIN = "http://127.0.0.1:${PORT}";
     const ASPECT = 1.5;
-    const EXTRA_H = 76;
+    const EXTRA_H = 104;
+    const MIN_STAGE_W = 432;
     const PANEL_W = 400;
     const PANEL_H = 384;
+    const calcEmbW = (sz) => Math.max(MIN_STAGE_W, Math.round(sz * ASPECT) + 56);
     let petSizeH = INIT_PET_SIZE;
-    let petW = Math.round(petSizeH * ASPECT);
+    let petW = calcEmbW(petSizeH);
     let petH = Math.round(petSizeH + EXTRA_H);
     let petX = Math.max(12, window.innerWidth - petW - 14);
     let petY = Math.max(12, window.innerHeight - petH - 28);
@@ -4885,9 +4887,9 @@ function buildInjectionScript(
         setPetInteractive(false);
         return;
       }
-      const normX = rx / petW;
-      const inCat = normX >= 0.28 && normX <= 0.72 && ry >= 26 && ry <= petH - 34;
-      const inDock = ry >= petH - 64 && ry <= petH && Math.abs(rx - petW / 2) <= 128;
+      const catW = Math.round(petSizeH * ASPECT);
+      const inCat = Math.abs(rx - petW / 2) <= catW * 0.23 && ry >= 44 && ry <= petH - 46;
+      const inDock = ry >= petH - 96 && ry <= petH - 6 && Math.abs(rx - petW / 2) <= Math.min(188, petW / 2 - 18);
       setPetInteractive(inCat || inDock);
     };
     window.addEventListener("mousemove", onHostHoverMove, { passive: true });
@@ -4952,7 +4954,7 @@ function buildInjectionScript(
         const oldW = petW;
         const oldH = petH;
         petSizeH = nextSz;
-        petW = Math.round(petSizeH * ASPECT);
+        petW = calcEmbW(petSizeH);
         petH = Math.round(petSizeH + EXTRA_H);
         petX = Math.round(petX + (oldW - petW) / 2);
         petY = Math.round(petY + (oldH - petH));

@@ -11,7 +11,8 @@ function run() {
   var screen = $.NSScreen.mainScreen;
   var vf = screen.visibleFrame;
   var ASPECT = 1.5;
-  var EXTRA_H = 76; // 36px top bubble strip + 40px bottom controls strip
+  var EXTRA_H = 104; // 50px top bubble strip + 54px bottom controls/pill/shadow strip
+  var MIN_STAGE_W = 432; // wide enough so quota pills & 2-line bubbles never clip even on small pet size!
   var PANEL_W = 400;
   var PANEL_H = 384;
   var lastEdgeNotifyAt = 0;
@@ -38,12 +39,15 @@ function run() {
   var savedSizeH = initialPrefs.sizePx;
 
   function calcPetDims(sizeH) {
-    return { w: Math.round(sizeH * ASPECT), h: Math.round(sizeH + EXTRA_H) };
+    return {
+      w: Math.max(MIN_STAGE_W, Math.round(sizeH * ASPECT) + 56),
+      h: Math.round(sizeH + EXTRA_H)
+    };
   }
 
   var initDims = calcPetDims(savedSizeH);
-  var initX = vf.origin.x + vf.size.width - initDims.w - 18;
-  var initY = vf.origin.y + 42;
+  var initX = vf.origin.x + vf.size.width - initDims.w - 8;
+  var initY = vf.origin.y + 32;
 
   // Borderless NSWindow subclass that can become key window (fixes Esc key & single-tap clicks in panelWin)
   ObjC.registerSubclass({
@@ -387,9 +391,9 @@ function run() {
       }
       var relX = m.x - f.origin.x;
       var relY = m.y - f.origin.y;
-      var normX = relX / f.size.width;
-      var inCat = normX >= 0.30 && normX <= 0.70 && relY >= 38 && relY <= f.size.height - 26;
-      var inDock = relY >= 0 && relY <= 62 && Math.abs(relX - f.size.width / 2.0) <= 122;
+      var catW = Math.round(savedSizeH * ASPECT);
+      var inCat = Math.abs(relX - f.size.width / 2.0) <= catW * 0.22 && relY >= 46 && relY <= f.size.height - 46;
+      var inDock = relY >= 8 && relY <= 96 && Math.abs(relX - f.size.width / 2.0) <= Math.min(188, f.size.width / 2.0 - 18);
       setWinIgnoresMouse(!(inCat || inDock));
     } catch (e) {}
   }
@@ -508,12 +512,12 @@ function run() {
     var dims = isOrbMode ? { w: 52, h: 52 } : calcPetDims(savedSizeH);
     var tx, ty;
     if (boundToAgy && rect) {
-      tx = rect.x + rect.w - dims.w - 14;
-      ty = rect.y + 40;
+      tx = rect.x + rect.w - dims.w - 6;
+      ty = rect.y + 30;
     } else {
       var curVf = getPetScreenVisibleFrame();
-      tx = curVf.origin.x + curVf.size.width - dims.w - 18;
-      ty = curVf.origin.y + 44;
+      tx = curVf.origin.x + curVf.size.width - dims.w - 8;
+      ty = curVf.origin.y + 34;
     }
     if (!isOrbMode) {
       savedFullOrigin = { x: tx, y: ty };
