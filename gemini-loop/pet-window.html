@@ -1226,7 +1226,9 @@
     function renderQuotaPill(data, durationMs = 5200) {
       if (IS_PANEL_VIEW || !quotaPill || !data) return;
       quotaInfo = data;
-      const pct = Number.isFinite(Number(data.remainingPct)) ? Math.max(0, Math.min(100, Number(data.remainingPct))) : null;
+      const pct = typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct)
+        ? Math.max(0, Math.min(100, Math.round(data.remainingPct)))
+        : null;
       quotaPill.dataset.level = getQuotaLevel(pct);
       quotaHeadEl.textContent = data.headline || "Token 套餐额度";
       quotaSubEl.textContent = data.subline || "";
@@ -1256,7 +1258,7 @@
         const data = await res.json();
         renderQuotaPill(data, 5400);
         if (announceInBubble && data?.headline) {
-          const pct = Number.isFinite(Number(data.remainingPct)) ? Number(data.remainingPct) : null;
+          const pct = typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct) ? data.remainingPct : null;
           const tone = pct !== null && pct < 20 ? "error" : pct !== null ? "success" : "";
           showBubble(`⚡ ${data.headline}`, tone, 4600);
         }
@@ -3853,16 +3855,19 @@
         const rank = getBondRank(prefs.affinity || 0);
         const q = quotaInfo || {};
         const qCfg = prefs.quotaConfig || {};
-        const qPct = Number.isFinite(Number(q.remainingPct)) ? Math.max(0, Math.min(100, Number(q.remainingPct))) : null;
+        const qPct = typeof q.remainingPct === "number" && Number.isFinite(q.remainingPct)
+          ? Math.max(0, Math.min(100, Math.round(q.remainingPct)))
+          : null;
         const qModels = Array.isArray(q.models) ? q.models : [];
-        const qBarColor =
-          qPct === null
-            ? "linear-gradient(90deg,#93c5fd,#f5a6d8)"
-            : qPct < 20
+        const qColorFor = (p) =>
+          p === null
+            ? "linear-gradient(90deg,rgba(147,197,253,0.55),rgba(245,166,216,0.55))"
+            : p < 20
               ? "linear-gradient(90deg,#fda4af,#fb7185)"
-              : qPct < 50
+              : p < 50
                 ? "linear-gradient(90deg,#fde68a,#fbbf24)"
                 : "linear-gradient(90deg,#6ee7b7,#93c5fd)";
+        const qBarColor = qColorFor(qPct);
         qpBody.innerHTML = `
           <div class="qp-glass-box">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
@@ -3871,16 +3876,30 @@
             </div>
             <div class="bond-bar"><span style="width:${rank.pct}%;"></span></div>
           </div>
-          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">⚡ Token 套餐剩余额度</span>
-              <span style="font-size:10px;color:var(--ink-muted);">${qPct !== null ? `${qPct}%` : "拍一拍即看"}</span>
+              <span style="font-size:10px;font-variant-numeric:tabular-nums;color:${qPct !== null ? "#6ee7b7" : "var(--ink-muted)"};">${qPct !== null ? `剩余 ${qPct}%` : "待同步"}</span>
             </div>
-            <div style="font-size:10.5px;color:var(--ink);">${q.headline || "点击刷新或打开 Settings → Models 自动同步"}</div>
-            ${q.subline ? `<div style="font-size:9.5px;color:var(--ink-muted);">${q.subline}</div>` : ""}
-            <div class="bond-bar"><span style="width:${qPct !== null ? qPct : 100}%;background:${qBarColor};"></span></div>
-            ${qModels.length > 0 ? `<div style="display:flex;flex-direction:column;gap:2px;margin-top:2px;">${qModels.slice(0, 4).map((m) => `<div style="display:flex;justify-content:space-between;font-size:9.5px;color:var(--ink-muted);"><span>${m.name}</span><span style="color:#f4d898;">${m.pct}%${m.reset ? ` · ${m.reset}` : ""}</span></div>`).join("")}</div>` : ""}
-            <div style="display:flex;gap:5px;margin-top:2px;">
+            ${qModels.length > 0 ? `
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                ${qModels.slice(0, 4).map((m) => `
+                  <div style="padding:5px 7px;border-radius:7px;background:rgba(12,16,38,0.44);border:1px solid var(--line-soft);display:flex;flex-direction:column;gap:3px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;">
+                      <span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.name}</span>
+                      <strong style="font-variant-numeric:tabular-nums;font-weight:600;color:${m.pct < 20 ? "#fda4af" : m.pct < 50 ? "#fde68a" : "#6ee7b7"};">${m.pct}%</strong>
+                    </div>
+                    <div class="bond-bar" style="height:3px;margin:0;"><span style="width:${m.pct}%;background:${qColorFor(m.pct)};"></span></div>
+                    <div style="font-size:9px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.reset || "当前满额"}</div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : `
+              <div style="font-size:10.5px;color:var(--ink);">${q.headline || "打开 Settings → Models 自动读取套餐额度"}</div>
+              ${q.subline ? `<div style="font-size:9.5px;color:var(--ink-muted);">${q.subline}</div>` : ""}
+              <div class="bond-bar"><span style="width:${qPct !== null ? qPct : 100}%;background:${qBarColor};"></span></div>
+            `}
+            <div style="display:flex;gap:5px;margin-top:1px;">
               <button class="qp-chip" data-cmd="sync-quota" style="flex:1;padding:3px 6px;">同步 Antigravity</button>
               <button class="qp-chip" data-cmd="refresh-quota" style="padding:3px 8px;">刷新</button>
               <button class="qp-chip ${showQuotaConfigDrawer ? "active" : ""}" data-cmd="toggle-quota-cfg" style="padding:3px 8px;">自定义</button>

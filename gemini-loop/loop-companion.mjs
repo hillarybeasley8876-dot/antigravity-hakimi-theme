@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.35";
+const VERSION = "10.36";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -263,6 +263,25 @@ function loadPrefs() {
       if (typeof j?.lastFortuneText === "string") defaults.lastFortuneText = j.lastFortuneText.slice(0, 120);
       defaults.care = sanitizePetCare(j?.care, defaults.affinity);
       defaults.quotaConfig = sanitizeQuotaConfig(j?.quotaConfig);
+      if (j?.savedQuota && typeof j.savedQuota === "object") {
+        defaults.savedQuota = {
+          planName: typeof j.savedQuota.planName === "string" ? j.savedQuota.planName.slice(0, 48) : "",
+          credits: typeof j.savedQuota.credits === "string" ? j.savedQuota.credits.slice(0, 48) : "",
+          models: Array.isArray(j.savedQuota.models)
+            ? j.savedQuota.models
+                .filter((m) => m && typeof m.name === "string" && Number.isFinite(Number(m.pct)))
+                .slice(0, 8)
+                .map((m) => ({
+                  name: m.name.slice(0, 44),
+                  group: typeof m.group === "string" ? m.group.slice(0, 24) : "",
+                  window: typeof m.window === "string" ? m.window.slice(0, 16) : "",
+                  pct: Math.max(0, Math.min(100, Math.round(Number(m.pct)))),
+                  reset: typeof m.reset === "string" ? m.reset.slice(0, 40) : "",
+                }))
+            : [],
+          updatedAt: Number.isFinite(Number(j.savedQuota.updatedAt)) ? Number(j.savedQuota.updatedAt) : 0,
+        };
+      }
     }
   } catch {}
   return defaults;
@@ -294,10 +313,10 @@ const RELAUNCH_SCRIPT_PATH = path.join(BASE_DIR, "relaunch-antigravity-themed.mj
 const quotaRuntime = {
   activeModel: "",
   antigravity: {
-    planName: "",
-    credits: "",
-    models: [], // [{ name, pct, reset }]
-    updatedAt: 0,
+    planName: currentPrefs.savedQuota?.planName || "",
+    credits: currentPrefs.savedQuota?.credits || "",
+    models: Array.isArray(currentPrefs.savedQuota?.models) ? currentPrefs.savedQuota.models : [],
+    updatedAt: currentPrefs.savedQuota?.updatedAt || 0,
   },
   customApi: {
     ok: false,
@@ -516,30 +535,51 @@ function buildQuotaPayload() {
     };
   }
 
-  // Priority 2: Antigravity live synced model quota (from Settings -> Models / Model Picker)
+  // Priority 2: Antigravity live synced model quota (from Settings -> Models)
   const agy = quotaRuntime.antigravity;
   if (agy.models.length > 0 || agy.credits) {
     const plan = cfg.planName || agy.planName || "Antigravity 套餐";
-    let primary = agy.models[0] || null;
-    if (shortModel && agy.models.length > 1) {
-      const m = agy.models.find((item) => item.name.toLowerCase().includes(shortModel.toLowerCase().split(" ")[0]));
-      if (m) primary = m;
+    const isClaudeActive = /claude|gpt|opus|sonnet/i.test(shortModel);
+    const findItem = (grpRe, win) =>
+      agy.models.find((m) => grpRe.test(m.group || m.name) && (m.window === win || (win === "5h" ? /5h|5小时/i.test(m.name) : /周|weekly/i.test(m.name))));
+
+    const gem5h = findItem(/gemini/i, "5h");
+    const gemWk = findItem(/gemini/i, "weekly");
+    const cl5h = findItem(/claude|gpt/i, "5h");
+    const clWk = findItem(/claude|gpt/i, "weekly");
+
+    let primary = (isClaudeActive ? cl5h || clWk : gem5h || gemWk) || agy.models[0] || null;
+    const pct = primary && typeof primary.pct === "number" && Number.isFinite(primary.pct) ? primary.pct : null;
+
+    const headParts = [];
+    if (gem5h || gemWk) {
+      const p = [];
+      if (gem5h) p.push(`5h ${gem5h.pct}%`);
+      if (gemWk) p.push(`周 ${gemWk.pct}%`);
+      headParts.push(`Gemini ${p.join(" · ")}`);
     }
-    const pct = primary && Number.isFinite(primary.pct) ? primary.pct : null;
+    if (cl5h || clWk) {
+      const p = [];
+      if (cl5h) p.push(`5h ${cl5h.pct}%`);
+      if (clWk) p.push(`周 ${clWk.pct}%`);
+      headParts.push(`Claude/GPT ${p.join(" · ")}`);
+    }
     const headline =
-      pct !== null
-        ? `${plan} · ${primary.name} 剩余 ${pct}%`
-        : `${plan} · AI Credits ${agy.credits}`;
+      headParts.length > 0
+        ? headParts.join(" | ")
+        : pct !== null
+          ? `${plan} · ${primary.name} 剩余 ${pct}%`
+          : `${plan} · AI Credits ${agy.credits}`;
+
     const subParts = [];
-    if (primary?.reset) subParts.push(primary.reset);
-    if (agy.credits && pct !== null) subParts.push(`Credits: ${agy.credits}`);
-    if (agy.models.length > 1) {
-      const others = agy.models
-        .filter((x) => x !== primary)
-        .slice(0, 2)
-        .map((x) => `${x.name} ${x.pct}%`)
-        .join(" · ");
-      if (others) subParts.push(others);
+    const active5h = isClaudeActive ? cl5h || gem5h : gem5h || cl5h;
+    const activeWk = isClaudeActive ? clWk || gemWk : gemWk || clWk;
+    if (active5h?.reset) subParts.push(`5h ${active5h.reset}`);
+    if (activeWk?.reset) subParts.push(`周 ${activeWk.reset}`);
+    if (agy.credits) subParts.push(`Credits: ${agy.credits}`);
+    if (agy.updatedAt > 0) {
+      const minsAgo = Math.floor((Date.now() - agy.updatedAt) / 60000);
+      subParts.push(minsAgo <= 0 ? "刚刚同步" : minsAgo < 60 ? `${minsAgo}分钟前同步` : `${Math.floor(minsAgo / 60)}小时前同步`);
     }
     return {
       source: "antigravity",
@@ -1168,6 +1208,8 @@ function createHttpServer() {
             if (!Number.isFinite(pct)) continue;
             clean.push({
               name: item.name.trim().slice(0, 44),
+              group: typeof item.group === "string" ? item.group.trim().slice(0, 24) : "",
+              window: typeof item.window === "string" ? item.window.trim().slice(0, 16) : "",
               pct: Math.max(0, Math.min(100, Math.round(pct))),
               reset: typeof item.reset === "string" ? item.reset.trim().slice(0, 40) : "",
             });
@@ -1175,6 +1217,13 @@ function createHttpServer() {
           if (clean.length > 0) {
             quotaRuntime.antigravity.models = clean;
             quotaRuntime.antigravity.updatedAt = Date.now();
+            currentPrefs.savedQuota = {
+              planName: quotaRuntime.antigravity.planName,
+              credits: quotaRuntime.antigravity.credits,
+              models: clean,
+              updatedAt: quotaRuntime.antigravity.updatedAt,
+            };
+            savePrefs(currentPrefs);
             changed = true;
           }
         }
@@ -2197,18 +2246,61 @@ function buildInjectionScript(
       background: #080a18 !important;
       color-scheme: dark !important;
     }
-    /* Restore crisp dark ink on inverted bg-foreground / text-background pills (e.g. Start Voice mode button) */
+    /* Restore crisp dark ink on inverted bg-foreground / text-background pills & harmonize composer Send/Stop/Voice buttons */
     html .text-background,
     html [class*="text-background"] {
       color: #15132e !important;
     }
     html [data-testid="voice-live-pill"] {
-      background: linear-gradient(135deg, #eef2ff 0%, #ddd6fe 52%, #ffd8ef 100%) !important;
+      background: linear-gradient(135deg, rgba(224, 236, 255, 0.90) 0%, rgba(214, 200, 255, 0.88) 54%, rgba(252, 208, 236, 0.90) 100%) !important;
       color: #15132e !important;
-      box-shadow: 0 2px 10px rgba(138, 174, 255, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
+      border: 1px solid rgba(242, 246, 255, 0.46) !important;
+      box-shadow: 0 2px 10px rgba(138, 174, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
     }
     html [data-testid="voice-live-pill"] svg {
       color: #15132e !important;
+    }
+    html button.agy-send-button,
+    html button[aria-label="Send message"] {
+      background: linear-gradient(135deg, rgba(114, 166, 255, 0.92) 0%, rgba(176, 148, 255, 0.90) 54%, rgba(242, 152, 214, 0.92) 100%) !important;
+      color: #ffffff !important;
+      border: 1px solid rgba(234, 242, 255, 0.38) !important;
+      box-shadow: 0 2px 12px rgba(154, 164, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.44) !important;
+      transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease !important;
+    }
+    html button.agy-send-button:hover:not(:disabled),
+    html button[aria-label="Send message"]:hover:not(:disabled) {
+      filter: brightness(1.08) saturate(1.08) !important;
+      box-shadow: 0 3px 14px rgba(180, 162, 255, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.56) !important;
+    }
+    html button.agy-send-button:disabled,
+    html button[aria-label="Send message"]:disabled {
+      background: linear-gradient(135deg, rgba(120, 146, 214, 0.30) 0%, rgba(168, 134, 210, 0.28) 100%) !important;
+      border-color: rgba(210, 222, 255, 0.20) !important;
+      box-shadow: none !important;
+      color: rgba(238, 242, 255, 0.52) !important;
+    }
+    html button.agy-send-button svg,
+    html button[aria-label="Send message"] svg {
+      color: currentColor !important;
+    }
+    html button.agy-stop-button,
+    html button[data-testid="input-cancel-button"] {
+      background: linear-gradient(135deg, rgba(64, 26, 66, 0.80) 0%, rgba(122, 42, 92, 0.72) 100%) !important;
+      border: 1px solid rgba(250, 168, 212, 0.46) !important;
+      box-shadow: 0 2px 12px rgba(244, 114, 182, 0.28), inset 0 1px 0 rgba(255, 224, 242, 0.28) !important;
+      transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease !important;
+    }
+    html button.agy-stop-button:hover,
+    html button[data-testid="input-cancel-button"]:hover {
+      filter: brightness(1.12) !important;
+      box-shadow: 0 3px 14px rgba(244, 114, 182, 0.44), inset 0 1px 0 rgba(255, 232, 246, 0.40) !important;
+    }
+    html button.agy-stop-button > span,
+    html button[data-testid="input-cancel-button"] > span {
+      background: linear-gradient(135deg, #ffe4e6 0%, #f9a8d4 45%, #f472b6 100%) !important;
+      border-radius: 2.5px !important;
+      box-shadow: 0 0 8px rgba(244, 114, 182, 0.62) !important;
     }
     html ::selection {
       background: rgba(154, 184, 255, 0.36) !important;
@@ -4317,56 +4409,98 @@ function buildInjectionScript(
       const models = [];
       const seenModels = new Set();
 
-      // Check rendered progressbars & visible quota cards (e.g. Settings -> Models / Plan view)
-      const bars = document.querySelectorAll('[role="progressbar"][aria-valuenow]');
-      for (const bar of bars) {
-        const rect = bar.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) continue;
-        const val = Number(bar.getAttribute("aria-valuenow"));
-        const max = Number(bar.getAttribute("aria-valuemax")) || 100;
-        if (!Number.isFinite(val) || max <= 0) continue;
-        const container = bar.closest("section, article, li, tr, div")?.parentElement || bar.parentElement;
-        const txt = (container?.innerText || "").trim();
-        if (!txt || txt.length > 360) continue;
-        const modelMatch = txt.match(/\\b((?:Gemini|Claude|GPT|O[134]|DeepSeek|Qwen|GLM|MiniMax)[^\\n·•|]{0,30})/i);
-        if (!modelMatch) continue;
-        const mName = modelMatch[1].replace(/\\d+\\s*%/g, "").trim().slice(0, 40);
-        if (!mName || seenModels.has(mName)) continue;
-        seenModels.add(mName);
-        const pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));
-        const resetMatch = txt.match(/((?:Refresh(?:es)?|Reset(?:s)?)\\s+in\\s+[^\\n·•|]{2,24}|(?:\\d+\\s*[h小时]\\s*)?\\d+\\s*[m分]\\s*(?:后)?刷新)/i);
-        models.push({ name: mName, pct, reset: resetMatch ? resetMatch[1].trim() : "" });
-      }
+      // Primary parser: exact Antigravity Settings -> Models layout
+      // ("Gemini Models" / "Claude and GPT models" + "Weekly Limit Remaining" / "Five Hour Limit Remaining" + XX% + refresh text)
+      const fullTxt = document.body ? document.body.innerText || "" : "";
+      if (/Weekly Limit Remaining|Five Hour Limit Remaining|5-Hour Limit Remaining/i.test(fullTxt)) {
+        const pm = fullTxt.match(/\\b(Google AI (?:Ultra|Pro|Plus)|Antigravity (?:Ultra|Pro|Plus)|Enterprise)\\b/i);
+        if (pm) planName = pm[1];
+        const cm = fullTxt.match(/AI\\s*Credits?\\s*[:：]?\\s*([\\$¥]?\\d[\\d,.]*(?:\\s*\\/\\s*[\\$¥]?\\d[\\d,.]*)?)/i);
+        if (cm) credits = cm[1];
 
-      // Also scan visible compact quota/credit cards if Settings/Models is open
-      if (models.length === 0) {
-        const cards = document.querySelectorAll("section, [role=dialog], main div");
-        for (const el of cards) {
-          if (el.children.length > 10) continue;
-          const txt = (el.innerText || "").trim();
-          if (!txt || txt.length > 260) continue;
-          if (!planName) {
-            const pm = txt.match(/\\b(Google AI (?:Ultra|Pro|Plus)|Antigravity (?:Ultra|Pro|Plus)|Enterprise)\\b/i);
-            if (pm) planName = pm[1];
-          }
-          if (!credits) {
-            const cm = txt.match(/AI\\s*Credits?\\s*[:：]?\\s*([\\$¥]?\\d[\\d,.]*(?:\\s*\\/\\s*[\\$¥]?\\d[\\d,.]*)?)/i);
-            if (cm) credits = cm[1];
-          }
-          if (/%/.test(txt) && /(Gemini|Claude|Flash|Pro|Opus|Sonnet|Quota|Remaining|剩余)/i.test(txt)) {
-            const lines = txt.split(/\\n+/).map((s) => s.trim()).filter(Boolean);
-            for (let i = 0; i < lines.length; i++) {
-              const mm = lines[i].match(/^((?:Gemini|Claude|GPT)[^%\\n]{1,32}?)(?:\\s+(\\d{1,3})\\s*%)?$/i);
-              if (!mm) continue;
-              const mName = mm[1].trim();
-              if (seenModels.has(mName)) continue;
-              const pctStr = mm[2] || (lines[i + 1] && lines[i + 1].match(/(\\d{1,3})\\s*%/)?.[1]);
-              if (!pctStr) continue;
-              seenModels.add(mName);
-              const resetLine = lines.slice(i, i + 3).join(" ").match(/((?:Refresh(?:es)?|Reset(?:s)?)\\s+in\\s+[^\\n·•|]{2,24})/i);
-              models.push({ name: mName, pct: Number(pctStr), reset: resetLine ? resetLine[1].trim() : "" });
+        const lines = fullTxt.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean);
+        let curGroup = "";
+        let curRow = null;
+        const flushRow = () => {
+          if (curRow && Number.isFinite(curRow.pct)) {
+            const label = curRow.group ? (curRow.group + " · " + curRow.windowLabel) : curRow.windowLabel;
+            if (!seenModels.has(label)) {
+              seenModels.add(label);
+              models.push({
+                name: label,
+                group: curRow.group,
+                window: curRow.window,
+                pct: Math.max(0, Math.min(100, Math.round(curRow.pct))),
+                reset: curRow.reset || "",
+              });
             }
           }
+          curRow = null;
+        };
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (/^Gemini\\s+Models?$/i.test(line)) { flushRow(); curGroup = "Gemini"; continue; }
+          if (/^Claude\\s+and\\s+GPT\\s+models?$/i.test(line) || /^Claude\\b.*models?$/i.test(line)) {
+            flushRow(); curGroup = "Claude/GPT"; continue;
+          }
+          if (/^Weekly\\s+Limit\\s+Remaining/i.test(line)) {
+            flushRow();
+            const inlinePct = line.match(/(\\d{1,3})\\s*%/);
+            curRow = { group: curGroup || "Antigravity", window: "weekly", windowLabel: "周额度", pct: inlinePct ? Number(inlinePct[1]) : NaN, reset: "" };
+            continue;
+          }
+          if (/^(?:Five\\s+Hour|5[-\\s]?Hour)\\s+Limit\\s+Remaining/i.test(line)) {
+            flushRow();
+            const inlinePct = line.match(/(\\d{1,3})\\s*%/);
+            curRow = { group: curGroup || "Antigravity", window: "5h", windowLabel: "5h额度", pct: inlinePct ? Number(inlinePct[1]) : NaN, reset: "" };
+            continue;
+          }
+          if (curRow) {
+            const pctMatch = line.match(/^(\\d{1,3})\\s*%$/);
+            if (pctMatch && !Number.isFinite(curRow.pct)) {
+              curRow.pct = Number(pctMatch[1]);
+              continue;
+            }
+            const refMatch = line.match(/(?:fully\\s+)?(?:refresh|reset)s?\\s+in\\s+([^.。]+)/i);
+            if (refMatch && !curRow.reset) {
+              curRow.reset =
+                refMatch[1]
+                  .replace(/\\s*days?/gi, "天")
+                  .replace(/\\s*hours?/gi, "小时")
+                  .replace(/\\s*minutes?/gi, "分")
+                  .replace(/\\s*,\\s*/g, "")
+                  .trim() + "后刷新";
+              continue;
+            }
+            if (line.length > 60 && !/used\\s+some|limit|refresh|reset/i.test(line)) {
+              flushRow();
+            }
+          }
+        }
+        flushRow();
+      }
+
+      // Fallback parser: progressbar widgets if present
+      if (models.length === 0) {
+        const bars = document.querySelectorAll('[role="progressbar"][aria-valuenow]');
+        for (const bar of bars) {
+          const rect = bar.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          const val = Number(bar.getAttribute("aria-valuenow"));
+          const max = Number(bar.getAttribute("aria-valuemax")) || 100;
+          if (!Number.isFinite(val) || max <= 0) continue;
+          const container = bar.closest("section, article, li, tr, div")?.parentElement || bar.parentElement;
+          const txt = (container?.innerText || "").trim();
+          if (!txt || txt.length > 360) continue;
+          const modelMatch = txt.match(/\\b((?:Gemini|Claude|GPT|O[134]|DeepSeek|Qwen|GLM|MiniMax)[^\\n·•|]{0,30})/i);
+          if (!modelMatch) continue;
+          const mName = modelMatch[1].replace(/\\d+\\s*%/g, "").trim().slice(0, 40);
+          if (!mName || seenModels.has(mName)) continue;
+          seenModels.add(mName);
+          const pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));
+          const resetMatch = txt.match(/((?:Refresh(?:es)?|Reset(?:s)?)\\s+in\\s+[^\\n·•|]{2,24}|(?:\\d+\\s*[h小时]\\s*)?\\d+\\s*[m分]\\s*(?:后)?刷新)/i);
+          models.push({ name: mName, pct, reset: resetMatch ? resetMatch[1].trim() : "" });
         }
       }
 
