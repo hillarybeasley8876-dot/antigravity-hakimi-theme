@@ -36,6 +36,6 @@ powershell -ExecutionPolicy Bypass -File .\install-windows-autostart.ps1
 - 卸载自启与快捷方式：运行 `uninstall-windows-autostart.ps1`
 
 ## 5. Windows 与 macOS 差异说明
-- **桌宠宿主**：macOS 使用原生 `AppKit / WKWebView` 悬浮窗；Windows 自动切换为 **内置 GPU 合成悬浮层**（无需额外安装 WebView2 SDK 或 Electron），同样支持 120Hz 顺滑拖拽、漫步巡逻、边缘撞击、晃晕彩蛋、星光逗猫棒、快捷面板、本地壁纸选择器及全部 36 个彩蛋。
+- **桌宠宿主**：macOS 使用原生 `AppKit / WKWebView` 悬浮窗；Windows 自动切换为 **内置 GPU 合成悬浮层**（无需额外安装 WebView2 SDK 或 Electron），同样支持 120Hz 顺滑拖拽、2D 四边弹射散步、边缘撞击、晃晕彩蛋、星光逗猫棒、快捷面板、本地壁纸选择器及全部 51 个彩蛋（含 15 位 AI 娘联动）。
 - **自定义 Antigravity 安装路径**：如果 `Antigravity.exe` 安装在非默认目录且未在运行，启动前设置一次用户环境变量 `ANTIGRAVITY_BIN` 指向 `Antigravity.exe` 即可。
 - **端口冲突**：默认使用 `127.0.0.1:19829`，可通过环境变量 `HAKIMI_PORT` 自定义。

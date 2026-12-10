@@ -4,14 +4,15 @@
 
 ## 核心特性
 - **4K 动态 / 2K 静态壁纸 + 三套磨砂玻璃质感**：支持 **晶曜（Crystal）/ 丝绒（Velvet）/ 极光（Aurora）** 质感切换、四档亮度与模糊调节、光标微光追踪、支持导入本地 MP4/MOV/WEBM/JPG/PNG/WEBP 壁纸。
-- **侧边栏抽象几何视效**：内建 60fps 粒子与分形晶簇几何装饰，自适应主题色调并与光标交互。
-- **哈基米互动桌宠（16 组 96 帧动画）**：
-  - Web Worker 后台解码 `ImageBitmap` + 双缓冲无损溶解过渡（拖动、切动画零闪烁、零主线程掉帧）+ WebAudio 低延迟音效。
-  - **拍一拍查 Token 套餐剩余额度**：轻点/拍一拍猫猫或点击底部闪电按钮，立即弹出磨砂进度胶囊显示当前模型、Antigravity 套餐剩余额度/刷新倒计时（访问 `Settings → Models` 自动采集）或自定义 Token 套餐 API 余额（Key 仅保存在本地 `prefs.json`，绝不上传）。
-  - 6 分区触控反馈、头顶顺毛呼噜、星光逗猫棒、空闲自由漫步、36 个星海彩蛋、专注番茄钟、养成衣橱与 AI 任务状态实时联动。
+- **侧边栏抽象几何视效 & 输入框冰雪交互**：内建 60fps 明日方舟风断裂晶簇几何交互装置；兼容原生积雪与冰霜特效，打字时顶沿积雪会吹散雪沫并顺滑消融。
+- **哈基米互动桌宠（16 组 96 帧动画 + 闭眼呼吸小憩 / 自然眨眼）**：
+  - Web Worker 后台解码 `ImageBitmap` + 双缓冲无损溶解过渡（拖动、切动画零闪烁、零主线程掉帧）+ WebAudio 合成音效。
+  - **全桌面自由悬浮 & 2D 四边弹射散步**：默认支持脱离 Antigravity 窗口在全桌面/多显示器自由漂浮（可一键切回随窗口联动），散步支持 X/Y 斜向漫游与屏幕四边弹性反弹。
+  - **拍一拍查 Token 套餐剩余额度**：轻点/拍一拍猫猫或点击底部闪电按钮，立即弹出磨砂进度胶囊并自动静默同步 Antigravity 多模型套餐剩余额度/刷新倒计时，也支持自定义 Token API 与手动配额（Key 仅保存在本地 `prefs.json`，绝不上传）。
+  - **51 个星海彩蛋（含 15 位 AI 娘宇宙联动）+ 780+ 条不重复语录**：6 分区触控、头顶顺毛呼噜八音盒、60Hz 原生逗猫星光棒、专注番茄钟、养成衣橱，以及 DeepSeek 大肥鱼、Claude 大小姐、GPT 白龙娘、MiniMax 海螺娘、轮椅文心、智谱 GLM 阔耳狐、千问、Kimi、豆包、混元、Grok、羊驼娘、秘塔等跨界联动剧场。
 - **跨平台无缝架构**：
-  - **macOS**：原生 `AppKit / WKWebView` 透明悬浮桌宠窗口（125Hz 原生拖拽与透明点击穿透）。
-  - **Windows / Linux**：零依赖内嵌 GPU 合成悬浮层，完整支持拖拽、漫步、撞墙/晃晕彩蛋、快捷面板与原生文件选择器。
+  - **macOS**：原生 `AppKit / WKWebView` 透明悬浮桌宠窗口（125Hz 原生拖拽、60Hz 逗猫追踪与透明点击穿透），并通过 LaunchServices 启动 Antigravity 保障原生麦克风权限完整可用。
+  - **Windows / Linux**：零依赖内嵌 GPU 合成悬浮层，完整支持拖拽、2D 散步、撞墙/晃晕彩蛋、快捷面板与原生文件选择器。
 
 ## 环境要求
 - **Node.js 22+**（需使用内置 `fetch` 与 `WebSocket`）
@@ -47,12 +48,13 @@
 ```text
 .agent-theme/
 ├── gemini-loop/
-│   ├── loop-companion.mjs              # 跨平台本地资产服务、CDP 注入引擎与 Token 额度接口
+│   ├── loop-companion.mjs              # 跨平台本地资产服务、CDP 注入引擎、打字消雪与 Token 额度接口
 │   ├── pet-window.html                 # 哈基米渲染引擎（Web Worker ImageBitmap + WebAudio + 面板）
+│   ├── dialogue-bank.js                # 780+ 条互动语录、代码星象签与 AI 娘联动台词库
 │   ├── floating-pet.js                 # macOS 原生 AppKit/WKWebView 透明悬浮窗宿主
 │   ├── relaunch-antigravity-themed.mjs # 跨平台 Antigravity CDP 主题模式启动器
 │   ├── start-windows.bat / .ps1 / .vbs # Windows 一键启动与无黑框自启脚本
-│   ├── sheets/                         # 16 组 WebP 动画雪碧图与 manifest.json
+│   ├── sheets/                         # 16 组 WebP 动画雪碧图、闭眼/眨眼静帧与 manifest.json
 │   ├── sounds/                         # 7 个互动音效 WAV
 │   └── plates/                         # 磨砂玻璃纹理与材质贴图
 └── themes/custom/
