@@ -11,6 +11,7 @@ const execFileAsync = promisify(execFile);
 export const DEFAULT_REPO = "hillarybeasley8876-dot/antigravity-hakimi-theme";
 export const DEFAULT_BRANCH = "main";
 export const DEFAULT_ZIP_URL = `https://github.com/${DEFAULT_REPO}/archive/refs/heads/${DEFAULT_BRANCH}.zip`;
+export const DEFAULT_VERSION_API_URL = `https://api.github.com/repos/${DEFAULT_REPO}/contents/gemini-loop/version.json?ref=${DEFAULT_BRANCH}`;
 export const DEFAULT_VERSION_JSON_URL = `https://raw.githubusercontent.com/${DEFAULT_REPO}/${DEFAULT_BRANCH}/gemini-loop/version.json`;
 export const DEFAULT_COMPANION_RAW_URL = `https://raw.githubusercontent.com/${DEFAULT_REPO}/${DEFAULT_BRANCH}/gemini-loop/loop-companion.mjs`;
 
@@ -196,6 +197,7 @@ export async function httpDownloadFile(urlStr, destPath, opts = {}) {
 
 export async function checkRemoteVersion({
   currentVersion,
+  versionApiUrl = DEFAULT_VERSION_API_URL,
   versionJsonUrl = DEFAULT_VERSION_JSON_URL,
   companionRawUrl = DEFAULT_COMPANION_RAW_URL,
   defaultZipUrl = DEFAULT_ZIP_URL,
@@ -208,11 +210,8 @@ export async function checkRemoteVersion({
   let notes = {};
   let updatedAt = "";
 
-  try {
-    const raw = await httpFetchText(`${versionJsonUrl}${sep(versionJsonUrl)}${bust}`, {
-      accept: "application/json",
-      userAgent,
-    });
+  const tryVersionJson = async (url, acceptHeader) => {
+    const raw = await httpFetchText(url, { accept: acceptHeader, userAgent });
     const j = JSON.parse(raw);
     if (j && typeof j.version === "string" && j.version.trim()) {
       remoteVersion = j.version.trim().replace(/^[vV]/, "");
@@ -221,9 +220,22 @@ export async function checkRemoteVersion({
       }
       if (j.notes && typeof j.notes === "object") notes = j.notes;
       if (typeof j.updatedAt === "string") updatedAt = j.updatedAt;
+      return true;
     }
-  } catch {
-    // Fallback to parsing VERSION directly from loop-companion.mjs on branch main
+    return false;
+  };
+
+  try {
+    // Prefer GitHub Contents API first (no 5-min raw Fastly CDN staleness)
+    await tryVersionJson(versionApiUrl, "application/vnd.github.raw+json");
+  } catch {}
+
+  if (!remoteVersion) {
+    try {
+      await tryVersionJson(`${versionJsonUrl}${sep(versionJsonUrl)}${bust}`, "application/json");
+    } catch {
+      // Fallback to parsing VERSION directly from loop-companion.mjs on branch main
+    }
   }
 
   if (!remoteVersion) {
