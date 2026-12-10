@@ -1210,9 +1210,18 @@
       return { lv, exp: e, nextMin, pct, stage: st };
     }
 
+    function isNightSleepHours() {
+      const hr = new Date().getHours();
+      return hr >= 23 || hr < 7;
+    }
+
     function getMoodStatus(care) {
       if (Date.now() < napUntil) return { label: "💤 小憩充电中", color: "#93c5fd" };
-      if ((care?.energy ?? 85) < 28) return { label: "💤 困困想打盹", color: "#c4b5fd" };
+      if ((care?.energy ?? 85) < 28) {
+        return isNightSleepHours()
+          ? { label: "💤 夜深犯困中", color: "#c4b5fd" }
+          : { label: "☕ 想喝星云特浓", color: "#93c5fd" };
+      }
       if ((care?.hunger ?? 80) < 35) return { label: "🍪 有点嘴馋喵", color: "#fde68a" };
       if ((care?.mood ?? 85) >= 85 && (care?.energy ?? 85) >= 65) return { label: "✨ 元气满满", color: "#6ee7b7" };
       if ((care?.mood ?? 85) >= 65) return { label: "♥ 心情愉悦", color: "#f9a8d4" };
@@ -1391,6 +1400,8 @@
         prefs.care.dailyFeeds = 0;
         prefs.care.dailySpecial = 0;
         prefs.care.dailyClaimed = [];
+        prefs.care.energy = Math.max(prefs.care.energy ?? 88, 92);
+        prefs.care.hunger = Math.max(prefs.care.hunger ?? 82, 76);
       }
       return prefs.care;
     }
@@ -1400,14 +1411,21 @@
       const now = Date.now();
       const hours = Math.max(0, (now - (c.lastCareAt || now)) / 3600000);
       if (hours < 0.08) return;
-      const isLateNight = new Date().getHours() >= 23 || new Date().getHours() < 5;
-      const hungerLoss = Math.round(hours * 3.2);
-      const energyDelta = hours > 2 ? Math.round(hours * 6) : -Math.round(hours * (isLateNight ? 3.5 : 1.6));
-      const moodLoss = Math.round(hours * 1.4);
-      if (hungerLoss === 0 && energyDelta === 0 && moodLoss === 0) return;
-      c.hunger = Math.max(20, Math.min(100, (c.hunger ?? 82) - hungerLoss));
-      c.energy = Math.max(18, Math.min(100, (c.energy ?? 88) + energyDelta));
-      c.mood = Math.max(30, Math.min(100, (c.mood ?? 86) - moodLoss));
+      const isNight = isNightSleepHours();
+      const hungerLoss = Math.round(hours * 2.4);
+      // Daytime passive rest gently recharges energy up to 92; only late night slowly makes her sleepy!
+      let nextEnergy = c.energy ?? 88;
+      if (hours > 2 || !isNight) {
+        if (nextEnergy < 92) {
+          nextEnergy = Math.min(92, nextEnergy + Math.max(2, Math.round(hours * 12)));
+        }
+      } else {
+        nextEnergy = Math.max(18, nextEnergy - Math.max(1, Math.round(hours * 4.2)));
+      }
+      const moodLoss = Math.round(hours * 1.1);
+      c.hunger = Math.max(25, Math.min(100, (c.hunger ?? 82) - hungerLoss));
+      c.energy = nextEnergy;
+      c.mood = Math.max(35, Math.min(100, (c.mood ?? 86) - moodLoss));
       c.lastCareAt = now;
       savePrefsPatch({ care: c });
     }
@@ -3258,8 +3276,8 @@
         if (sinceStart < 260 || remain < 260) return { src: halfSrc, sleeping: true };
         return { src: closedSrc, sleeping: true };
       }
-      if ((prefs.care?.energy ?? 88) < 28) {
-        // Low energy: half-closed drowsy eyes, slowly nodding shut every ~3.4s
+      if (isNightSleepHours() && (prefs.care?.energy ?? 88) < 28) {
+        // Late-night low energy only: half-closed drowsy eyes, slowly nodding shut every ~3.4s
         const nodPhase = now % 3400;
         return { src: nodPhase > 2650 ? closedSrc : halfSrc, sleeping: false };
       }
@@ -3370,7 +3388,7 @@
           applyWorkState(currentWorkState);
         }
       }
-      const isSleepy = isNapping || (prefs.care?.energy ?? 88) < 28;
+      const isSleepy = isNapping || (isNightSleepHours() && (prefs.care?.energy ?? 88) < 28);
       if (isSleepy && now - lastZzzAt > (isNapping ? 850 : 2400)) {
         lastZzzAt = now;
         particles.push({
