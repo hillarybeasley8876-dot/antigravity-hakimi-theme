@@ -5,6 +5,12 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { createRequire } from "node:module";
+import {
+  readLocalVersionMeta,
+  checkRemoteVersion,
+  applyUpdateFromUrl,
+} from "./updater.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -18,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.52";
+const VERSION = "10.53";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -31,6 +37,10 @@ const DIALOGUE_BANK_PATH = path.join(BASE_DIR, "dialogue-bank.js");
 const PET_SCRIPT_PATH = path.join(BASE_DIR, "floating-pet.js");
 const PET_WIN_SRC_PATH = path.join(BASE_DIR, "floating-pet-win.cs");
 const PET_WIN_EXE_PATH = path.join(BASE_DIR, "floating-pet-win.exe");
+const I18N_PATH = path.join(BASE_DIR, "i18n.js");
+const VERSION_JSON_PATH = path.join(BASE_DIR, "version.json");
+const require = createRequire(import.meta.url);
+const I18N = require("./i18n.js");
 const PET_LOG_PATH = path.join(BASE_DIR, "floating-pet.log");
 const PREFS_PATH = path.join(BASE_DIR, "prefs.json");
 const BRAIN_DIR = path.join(os.homedir(), ".gemini", "antigravity", "brain");
@@ -292,6 +302,8 @@ function loadPrefs() {
   const defaults = {
     bgEnabled: true,
     bgMode: "video",
+    language: "zh-CN",
+    customWallpaper: false,
     bgDim: 0.52,
     bgBlur: 0,
     themePreset: "crystal",
@@ -328,6 +340,8 @@ function loadPrefs() {
       if (typeof j?.soundEnabled === "boolean") defaults.soundEnabled = j.soundEnabled;
       if (typeof j?.showBubbles === "boolean") defaults.showBubbles = j.showBubbles;
       if (typeof j?.autoStroll === "boolean") defaults.autoStroll = j.autoStroll;
+      if (typeof j?.language === "string" && I18N.SUPPORTED_LANGS.includes(j.language)) defaults.language = j.language;
+      if (typeof j?.customWallpaper === "boolean") defaults.customWallpaper = j.customWallpaper;
       if (Number.isFinite(Number(j?.sizePx))) {
         defaults.sizePx = Math.max(180, Math.min(420, Math.round(Number(j.sizePx))));
       }
@@ -388,7 +402,167 @@ let panelIsOpen = false;
 let lastDomWorkAt = 0;
 let transientResetTimer = null;
 const sseClients = new Set();
+let activeServer = null;
 const RELAUNCH_SCRIPT_PATH = path.join(BASE_DIR, "relaunch-antigravity-themed.mjs");
+
+// --- GitHub Release Auto-Checker & Zip Overwrite Updater ---
+const localVersionMeta = readLocalVersionMeta(VERSION_JSON_PATH, VERSION);
+const updateRuntime = {
+  checking: false,
+  installing: false,
+  hasUpdate: false,
+  currentVersion: VERSION,
+  remoteVersion: localVersionMeta.version || VERSION,
+  zipUrl: localVersionMeta.zipUrl || "",
+  notes: localVersionMeta.notes || {},
+  stage: "idle",
+  progressPct: 0,
+  checkedAt: 0,
+  error: "",
+  installedVersion: "",
+};
+
+function publicUpdateStatus() {
+  return {
+    checking: updateRuntime.checking,
+    installing: updateRuntime.installing,
+    hasUpdate: updateRuntime.hasUpdate,
+    currentVersion: updateRuntime.currentVersion,
+    remoteVersion: updateRuntime.remoteVersion,
+    notes: updateRuntime.notes,
+    stage: updateRuntime.stage,
+    progressPct: updateRuntime.progressPct,
+    checkedAt: updateRuntime.checkedAt,
+    error: updateRuntime.error,
+    installedVersion: updateRuntime.installedVersion,
+  };
+}
+
+function emitUpdateStatus() {
+  broadcastEvent("update-status", publicUpdateStatus());
+}
+
+async function checkForUpdates({ manual = false } = {}) {
+  if (updateRuntime.installing) return publicUpdateStatus();
+  if (updateRuntime.checking) return publicUpdateStatus();
+  updateRuntime.checking = true;
+  updateRuntime.error = "";
+  if (manual) {
+    updateRuntime.stage = "checking";
+    emitUpdateStatus();
+  }
+  try {
+    const res = await checkRemoteVersion({
+      currentVersion: VERSION,
+      defaultZipUrl: localVersionMeta.zipUrl || undefined,
+      userAgent: `antigravity-hakimi-theme/${VERSION}`,
+    });
+    updateRuntime.remoteVersion = res.remoteVersion;
+    updateRuntime.hasUpdate = res.hasUpdate;
+    updateRuntime.zipUrl = res.zipUrl || updateRuntime.zipUrl;
+    updateRuntime.notes = res.notes && Object.keys(res.notes).length ? res.notes : updateRuntime.notes;
+    updateRuntime.checkedAt = res.checkedAt;
+    updateRuntime.stage = res.hasUpdate ? "available" : "up_to_date";
+    updateRuntime.error = "";
+  } catch (err) {
+    updateRuntime.error = String(err?.message || err);
+    updateRuntime.stage = "error";
+    updateRuntime.checkedAt = Date.now();
+  } finally {
+    updateRuntime.checking = false;
+    emitUpdateStatus();
+  }
+  return publicUpdateStatus();
+}
+
+function restartCompanionAndPet() {
+  try {
+    activeServer?.close?.();
+  } catch {}
+  const loopJs = path.join(BASE_DIR, "loop-companion.mjs");
+  if (IS_MAC) {
+    const uid = typeof process.getuid === "function" ? process.getuid() : "";
+    const loopPlist = "com.era.gemini-hakimi-loop";
+    const petPlist = "com.era.gemini-hakimi-pet";
+    const cmd =
+      uid !== ""
+        ? `sleep 0.4; if launchctl print gui/${uid}/${loopPlist} >/dev/null 2>&1; then launchctl kickstart -k gui/${uid}/${loopPlist}; sleep 0.45; launchctl kickstart -k gui/${uid}/${petPlist} >/dev/null 2>&1 || true; else nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 & fi`
+        : `sleep 0.4; nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 &`;
+    const child = spawn("/bin/sh", ["-c", cmd], { detached: true, stdio: "ignore" });
+    child.unref();
+    setTimeout(() => process.exit(0), 220);
+    return;
+  }
+  if (IS_WIN) {
+    const nodeEsc = process.execPath.replace(/'/g, "''");
+    const loopEsc = loopJs.replace(/'/g, "''");
+    const baseEsc = BASE_DIR.replace(/'/g, "''");
+    const psScript = `Start-Sleep -Milliseconds 650; Get-Process -Name 'floating-pet-win' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 250; Start-Process -FilePath '${nodeEsc}' -ArgumentList '"${loopEsc}"' -WorkingDirectory '${baseEsc}' -WindowStyle Hidden`;
+    const child = spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", psScript], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.unref();
+    setTimeout(() => process.exit(0), 220);
+    return;
+  }
+  const child = spawn(process.execPath, [loopJs], { detached: true, stdio: "ignore" });
+  child.unref();
+  setTimeout(() => process.exit(0), 220);
+}
+
+async function applyGitHubUpdate() {
+  if (updateRuntime.installing) {
+    return { ok: true, alreadyInstalling: true, status: publicUpdateStatus() };
+  }
+  updateRuntime.installing = true;
+  updateRuntime.error = "";
+  updateRuntime.progressPct = 2;
+  updateRuntime.stage = "checking";
+  emitUpdateStatus();
+
+  try {
+    if (!updateRuntime.zipUrl || !updateRuntime.hasUpdate) {
+      const checkRes = await checkRemoteVersion({
+        currentVersion: VERSION,
+        defaultZipUrl: localVersionMeta.zipUrl || undefined,
+        userAgent: `antigravity-hakimi-theme/${VERSION}`,
+      });
+      updateRuntime.remoteVersion = checkRes.remoteVersion;
+      updateRuntime.zipUrl = checkRes.zipUrl || updateRuntime.zipUrl;
+      updateRuntime.notes = checkRes.notes || updateRuntime.notes;
+      updateRuntime.checkedAt = checkRes.checkedAt;
+    }
+    const targetZip = updateRuntime.zipUrl || "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip";
+    const result = await applyUpdateFromUrl({
+      zipUrl: targetZip,
+      targetRoot: THEME_ROOT,
+      preserveCustomWallpaper: Boolean(currentPrefs.customWallpaper),
+      versionJsonPath: VERSION_JSON_PATH,
+      userAgent: `antigravity-hakimi-theme/${VERSION}`,
+      onStage: (patch) => {
+        Object.assign(updateRuntime, patch);
+        emitUpdateStatus();
+      },
+    });
+    updateRuntime.installedVersion = result.installedVersion || updateRuntime.remoteVersion || VERSION;
+    updateRuntime.hasUpdate = false;
+    updateRuntime.stage = "restarting";
+    updateRuntime.progressPct = 100;
+    emitUpdateStatus();
+    setTimeout(() => {
+      restartCompanionAndPet();
+    }, 360);
+    return { ok: true, installedVersion: updateRuntime.installedVersion, status: publicUpdateStatus() };
+  } catch (err) {
+    updateRuntime.installing = false;
+    updateRuntime.stage = "error";
+    updateRuntime.error = String(err?.message || err);
+    emitUpdateStatus();
+    throw err;
+  }
+}
 
 // --- Token Plan & Model Quota Engine (Antigravity UI auto-sync + Custom API + Local Session Stats) ---
 const quotaRuntime = {
@@ -577,7 +751,64 @@ async function refreshCustomQuotaIfNeeded(force = false) {
   return quotaRuntime.customApi;
 }
 
+function translateQuotaReset(raw, lang) {
+  const s = String(raw || "").trim();
+  if (!s || lang === "zh-CN") return s;
+  if (lang === "zh-TW") return I18N.toTradZh(s);
+  const dm = s.match(/(\d+)\s*(?:天|d)/i);
+  const hm = s.match(/(\d+)\s*(?:小时|小時|h)/i);
+  const mm = s.match(/(\d+)\s*(?:分钟|分|m)/i);
+  const parts = [];
+  if (lang === "en") {
+    if (dm) parts.push(`${dm[1]}d`);
+    if (hm) parts.push(`${hm[1]}h`);
+    if (mm) parts.push(`${mm[1]}m`);
+    return parts.length ? `Resets in ${parts.join(" ")}` : s;
+  }
+  if (lang === "ja") {
+    if (dm) parts.push(`${dm[1]}日`);
+    if (hm) parts.push(`${hm[1]}時間`);
+    if (mm) parts.push(`${mm[1]}分`);
+    return parts.length ? `${parts.join("")}後に更新` : s;
+  }
+  if (lang === "ko") {
+    if (dm) parts.push(`${dm[1]}일`);
+    if (hm) parts.push(`${hm[1]}시간`);
+    if (mm) parts.push(`${mm[1]}분`);
+    return parts.length ? `${parts.join(" ")} 후 초기화` : s;
+  }
+  return s;
+}
+
+function localizeQuotaModels(models, lang) {
+  if (!Array.isArray(models) || models.length === 0) return [];
+  const winWeekly = I18N.t(lang, "quotaSrv.weekly");
+  const winMap = {
+    "zh-CN": { weekly: "周额度", h5: "5h额度" },
+    "zh-TW": { weekly: "週額度", h5: "5h額度" },
+    en: { weekly: "Weekly", h5: "5h" },
+    ja: { weekly: "週間枠", h5: "5時間" },
+    ko: { weekly: "주간 한도", h5: "5시간" },
+  }[lang] || { weekly: winWeekly, h5: "5h" };
+  return models.map((m) => {
+    let name = String(m.name || "");
+    if (m.window === "weekly" || /周额度/i.test(name)) {
+      name = name.replace(/周额度/g, winMap.weekly);
+    }
+    if (m.window === "5h" || /5h额度/i.test(name)) {
+      name = name.replace(/5h额度/g, winMap.h5);
+    }
+    return {
+      ...m,
+      name: lang === "zh-TW" ? I18N.toTradZh(name) : name,
+      reset: translateQuotaReset(m.reset, lang),
+    };
+  });
+}
+
 function buildQuotaPayload() {
+  const lang = I18N.SUPPORTED_LANGS.includes(currentPrefs.language) ? currentPrefs.language : "zh-CN";
+  const qt = (k, vars) => I18N.t(lang, `quotaSrv.${k}`, vars);
   const cfg = sanitizeQuotaConfig(currentPrefs.quotaConfig);
   const today = computeTodaySessionStats();
   const activeModel = quotaRuntime.activeModel || "";
@@ -586,7 +817,7 @@ function buildQuotaPayload() {
   // Priority 1: Custom Token API
   if (cfg.apiUrl && quotaRuntime.customApi.ok) {
     const c = quotaRuntime.customApi;
-    const plan = cfg.planName || c.planName || "Token 套餐";
+    const plan = cfg.planName || c.planName || qt("planToken");
     const unit = c.currency || cfg.unit || "tokens";
     const pct = Number.isFinite(c.percent) ? c.percent : null;
     const remStr = c.remaining !== null ? formatCompactNum(c.remaining, unit) : "";
@@ -594,19 +825,19 @@ function buildQuotaPayload() {
     const numPart = remStr && totStr ? `${remStr} / ${totStr}` : remStr || (pct !== null ? `${pct}%` : "");
     const headline =
       pct !== null
-        ? `${plan} 剩余 ${pct}%${numPart && numPart !== `${pct}%` ? ` · ${numPart}` : ""}`
-        : `${plan} 剩余 ${numPart}`;
+        ? `${plan} ${qt("remain")} ${pct}%${numPart && numPart !== `${pct}%` ? ` · ${numPart}` : ""}`
+        : `${plan} ${qt("remain")} ${numPart}`;
     const subParts = [];
     if (shortModel) subParts.push(shortModel);
-    if (c.resetText) subParts.push(`刷新: ${c.resetText}`);
+    if (c.resetText) subParts.push(`${qt("refreshPrefix")} ${c.resetText}`);
     return {
       source: "custom_api",
       planName: plan,
       activeModel,
       remainingPct: pct,
       headline,
-      subline: subParts.join(" · ") || "自定义 API 实时同步",
-      models: quotaRuntime.antigravity.models || [],
+      subline: subParts.join(" · ") || qt("syncedCustom"),
+      models: localizeQuotaModels(quotaRuntime.antigravity.models || [], lang),
       credits: quotaRuntime.antigravity.credits || "",
       todayConversations: today.conversations,
       todayTurns: today.turns,
@@ -619,7 +850,7 @@ function buildQuotaPayload() {
   // Priority 2: Antigravity live synced model quota (from Settings -> Models)
   const agy = quotaRuntime.antigravity;
   if (agy.models.length > 0 || agy.credits) {
-    const plan = cfg.planName || agy.planName || "Antigravity 套餐";
+    const plan = cfg.planName || agy.planName || qt("planAgy");
     const isClaudeActive = /claude|gpt|opus|sonnet/i.test(shortModel);
     const findItem = (grpRe, win) =>
       agy.models.find((m) => grpRe.test(m.group || m.name) && (m.window === win || (win === "5h" ? /5h|5小时/i.test(m.name) : /周|weekly/i.test(m.name))));
@@ -631,32 +862,33 @@ function buildQuotaPayload() {
 
     let primary = (isClaudeActive ? cl5h || clWk : gem5h || gemWk) || agy.models[0] || null;
     const pct = primary && typeof primary.pct === "number" && Number.isFinite(primary.pct) ? primary.pct : null;
+    const localizedModels = localizeQuotaModels(agy.models, lang);
 
     const headParts = [];
     if (gem5h || gemWk) {
       const p = [];
       if (gem5h) p.push(`5h ${gem5h.pct}%`);
-      if (gemWk) p.push(`周 ${gemWk.pct}%`);
+      if (gemWk) p.push(`${qt("weekly")} ${gemWk.pct}%`);
       headParts.push(`Gemini ${p.join(" · ")}`);
     }
     if (cl5h || clWk) {
       const p = [];
       if (cl5h) p.push(`5h ${cl5h.pct}%`);
-      if (clWk) p.push(`周 ${clWk.pct}%`);
+      if (clWk) p.push(`${qt("weekly")} ${clWk.pct}%`);
       headParts.push(`Claude/GPT ${p.join(" · ")}`);
     }
     const headline =
       headParts.length > 0
         ? headParts.join(" | ")
         : pct !== null
-          ? `${plan} · ${primary.name} 剩余 ${pct}%`
+          ? `${plan} · ${localizedModels[0]?.name || primary.name} ${qt("remain")} ${pct}%`
           : `${plan} · AI Credits ${agy.credits}`;
 
     const subParts = [];
     const active5h = isClaudeActive ? cl5h || gem5h : gem5h || cl5h;
     const activeWk = isClaudeActive ? clWk || gemWk : gemWk || clWk;
-    if (active5h?.reset) subParts.push(`5h ${active5h.reset}`);
-    if (activeWk?.reset) subParts.push(`周 ${activeWk.reset}`);
+    if (active5h?.reset) subParts.push(`5h ${translateQuotaReset(active5h.reset, lang)}`);
+    if (activeWk?.reset) subParts.push(`${qt("weekly")} ${translateQuotaReset(activeWk.reset, lang)}`);
     if (agy.credits) subParts.push(`Credits: ${agy.credits}`);
     return {
       source: "antigravity",
@@ -664,8 +896,8 @@ function buildQuotaPayload() {
       activeModel,
       remainingPct: pct,
       headline,
-      subline: subParts.join(" · ") || (shortModel ? `当前模型 ${shortModel}` : "已从 Antigravity 同步"),
-      models: agy.models,
+      subline: subParts.join(" · ") || (shortModel ? qt("curModel", { m: shortModel }) : qt("syncedAgy")),
+      models: localizedModels,
       credits: agy.credits,
       todayConversations: today.conversations,
       todayTurns: today.turns,
@@ -679,7 +911,7 @@ function buildQuotaPayload() {
   if (cfg.manualTotal > 0) {
     const remain = Math.max(0, Math.min(cfg.manualTotal, cfg.manualRemain));
     const pct = Math.max(0, Math.min(100, Math.round((remain / cfg.manualTotal) * 100)));
-    const plan = cfg.planName || "Token 套餐";
+    const plan = cfg.planName || qt("planToken");
     const remStr = formatCompactNum(remain, cfg.unit);
     const totStr = formatCompactNum(cfg.manualTotal, cfg.unit);
     return {
@@ -687,8 +919,8 @@ function buildQuotaPayload() {
       planName: plan,
       activeModel,
       remainingPct: pct,
-      headline: `${plan} 剩余 ${pct}% · ${remStr} / ${totStr}`,
-      subline: shortModel ? `${shortModel} · 今日 ${today.turns} 轮对话` : `今日 ${today.conversations} 会话 · ${today.turns} 轮对话`,
+      headline: `${plan} ${qt("remain")} ${pct}% · ${remStr} / ${totStr}`,
+      subline: shortModel ? `${shortModel} · ${qt("todayTurns", { n: today.turns })}` : qt("todayConv", { c: today.conversations, t: today.turns }),
       models: [],
       credits: "",
       todayConversations: today.conversations,
@@ -703,14 +935,14 @@ function buildQuotaPayload() {
   const modelLabel = shortModel || "Antigravity";
   return {
     source: "session",
-    planName: cfg.planName || "Antigravity 套餐",
+    planName: cfg.planName || qt("planAgy"),
     activeModel,
     remainingPct: null,
-    headline: `${modelLabel} · 今日 ${today.turns} 轮 · 点此同步套餐额度`,
+    headline: qt("clickSync", { m: modelLabel, t: today.turns }),
     subline:
       cfg.apiUrl && quotaRuntime.customApi.error
-        ? `自定义接口异常: ${quotaRuntime.customApi.error}`
-        : `今日 ${today.conversations} 个会话 · 打开 Settings → Models 自动读取`,
+        ? qt("customErr", { e: quotaRuntime.customApi.error })
+        : qt("openModels", { c: today.conversations }),
     models: [],
     credits: "",
     todayConversations: today.conversations,
@@ -1084,12 +1316,51 @@ function createHttpServer() {
           textureEnabled: currentPrefs.textureEnabled,
           specularGlow: currentPrefs.specularGlow,
           petVisible: currentPrefs.petVisible,
+          language: currentPrefs.language || "zh-CN",
           workState: currentWorkState,
           unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
+          update: publicUpdateStatus(),
           cdpConnected,
           sseClients: sseClients.size,
         })
       );
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/update/status") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(publicUpdateStatus()));
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/update/check") {
+      if (req.method === "POST") {
+        const st = await checkForUpdates({ manual: true });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(st));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/update/apply") {
+      if (req.method === "POST") {
+        if (updateRuntime.installing) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, alreadyInstalling: true, status: publicUpdateStatus() }));
+          return;
+        }
+        applyGitHubUpdate().catch((err) => {
+          console.error("[updater] apply failed:", err?.message || err);
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, started: true, status: publicUpdateStatus() }));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
       return;
     }
 
@@ -1131,6 +1402,7 @@ function createHttpServer() {
       res.write(`event: prefs\ndata: ${JSON.stringify(publicPrefs(currentPrefs))}\n\n`);
       res.write(`event: work-state\ndata: ${JSON.stringify({ state: currentWorkState })}\n\n`);
       res.write(`event: quota\ndata: ${JSON.stringify(buildQuotaPayload())}\n\n`);
+      res.write(`event: update-status\ndata: ${JSON.stringify(publicUpdateStatus())}\n\n`);
       sseClients.add(res);
       const ping = setInterval(() => {
         try {
@@ -1258,6 +1530,11 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/pet-prefs") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
+        let langChanged = false;
+        if (typeof body.language === "string" && I18N.SUPPORTED_LANGS.includes(body.language) && body.language !== currentPrefs.language) {
+          currentPrefs.language = body.language;
+          langChanged = true;
+        }
         if (typeof body.boundToAgy === "boolean") currentPrefs.boundToAgy = body.boundToAgy;
         if (typeof body.soundEnabled === "boolean") currentPrefs.soundEnabled = body.soundEnabled;
         if (typeof body.showBubbles === "boolean") currentPrefs.showBubbles = body.showBubbles;
@@ -1298,6 +1575,10 @@ function createHttpServer() {
         }
         savePrefs(currentPrefs);
         broadcastEvent("prefs", publicPrefs(currentPrefs));
+        if (langChanged) {
+          broadcastEvent("quota", buildQuotaPayload());
+          emitUpdateStatus();
+        }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(publicPrefs(currentPrefs)));
@@ -1627,6 +1908,7 @@ function createHttpServer() {
           fs.copyFileSync(picked, dest);
           currentPrefs.bgEnabled = true;
           currentPrefs.bgMode = isVideo ? "video" : "image";
+          currentPrefs.customWallpaper = true;
           savePrefs(currentPrefs);
           broadcastEvent("prefs", publicPrefs(currentPrefs));
           registeredVersions.clear();
@@ -1686,6 +1968,16 @@ function createHttpServer() {
       return;
     }
 
+    if (reqUrl.pathname === "/i18n.js") {
+      serveFileWithRange(req, res, I18N_PATH, "application/javascript; charset=utf-8");
+      return;
+    }
+
+    if (reqUrl.pathname === "/version.json") {
+      serveFileWithRange(req, res, VERSION_JSON_PATH, "application/json; charset=utf-8");
+      return;
+    }
+
     if (reqUrl.pathname === "/sheets/manifest.json") {
       serveFileWithRange(req, res, path.join(SHEETS_DIR, "manifest.json"), "application/json");
       return;
@@ -1740,6 +2032,7 @@ function createHttpServer() {
     res.end("Not found");
   });
 
+  activeServer = server;
   server.listen(PORT, "127.0.0.1", () => {
     console.log(`[loop-companion] HTTP asset server v${VERSION} listening on http://127.0.0.1:${PORT}`);
   });
@@ -2355,6 +2648,9 @@ function buildInjectionScript(
   const USE_EMBEDDED_PET = ${useEmbeddedPet ? "true" : "false"};
   const INIT_PET_SIZE = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   const INIT_PET_VISIBLE = ${currentPrefs.petVisible !== false ? "true" : "false"};
+  const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
+  let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
+  let sidebarUpdateState = ${JSON.stringify(publicUpdateStatus())};
   const BG_URL = "http://127.0.0.1:${PORT}/theme/bg.jpg?v=${assetVersion}";
   const BG_VIDEO_URL = "http://127.0.0.1:${PORT}/theme/bg.mp4?v=${assetVersion}";
   const BG_ENABLED = ${bgEnabled ? "true" : "false"};
@@ -5067,12 +5363,67 @@ function buildInjectionScript(
       fetch("http://127.0.0.1:${PORT}/api/theme-preset", { method: "POST" }).catch(() => {});
     });
 
+    row.style.flexWrap = "wrap";
+    row.style.rowGap = "4px";
+    toggleBtn.dataset.ghRole = "toggle";
+    matBtn.dataset.ghRole = "mat";
+    blurBtn.dataset.ghRole = "blur";
+    dimBtn.dataset.ghRole = "dim";
+
+    const updBtn = document.createElement("button");
+    updBtn.type = "button";
+    updBtn.dataset.ghRole = "update";
+    updBtn.style.cssText =
+      "display:none;align-items:center;gap:3px;border:1px solid rgba(253,230,138,0.48);background:linear-gradient(135deg,rgba(96,165,250,0.22),rgba(245,166,216,0.24));color:#fde68a;cursor:pointer;padding:1.5px 6px;border-radius:999px;font-size:10px;line-height:1.25;white-space:nowrap;flex-shrink:0;transition:all 0.15s ease;";
+    updBtn.addEventListener("click", () => {
+      if (sidebarUpdateState?.installing) return;
+      fetch("http://127.0.0.1:${PORT}/api/update/apply", { method: "POST" }).catch(() => {});
+    });
+
     row.appendChild(toggleBtn);
     row.appendChild(matBtn);
     row.appendChild(blurBtn);
     row.appendChild(dimBtn);
+    row.appendChild(updBtn);
     settingsBtn.parentElement.insertBefore(row, settingsBtn);
     renderSidebarState(row);
+    applySidebarI18n(row);
+  }
+
+  function applySidebarI18n(rowEl) {
+    if (!rowEl) return;
+    const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
+    const tg = rowEl.querySelector('[data-gh-role="toggle"]');
+    const mt = rowEl.querySelector('[data-gh-role="mat"]');
+    const bl = rowEl.querySelector('[data-gh-role="blur"]');
+    const dm = rowEl.querySelector('[data-gh-role="dim"]');
+    const up = rowEl.querySelector('[data-gh-role="update"]');
+    if (tg) {
+      tg.title = L.toggleTitle || tg.title;
+      if (!tg.__ghLabelNode) {
+        const w = document.createTreeWalker(tg, NodeFilter.SHOW_TEXT);
+        let n;
+        while ((n = w.nextNode())) {
+          if (n.nodeValue && n.nodeValue.trim()) { tg.__ghLabelNode = n; break; }
+        }
+      }
+      if (tg.__ghLabelNode && L.hakimi) tg.__ghLabelNode.nodeValue = L.hakimi;
+    }
+    if (mt && L.matTitle) mt.title = L.matTitle;
+    if (bl && L.blurTitle) bl.title = L.blurTitle;
+    if (dm && L.dimTitle) dm.title = L.dimTitle;
+    if (up) {
+      const st = sidebarUpdateState || {};
+      const showUpd = Boolean(st.hasUpdate || st.installing);
+      up.style.display = showUpd ? "inline-flex" : "none";
+      if (showUpd) {
+        const rv = st.remoteVersion || "";
+        const fmt = (tpl, vars) => String(tpl || "").replace(/\\{(\\w+)\\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ""));
+        up.textContent = (L.updateShort ? fmt(L.updateShort, { v: rv }) : "v" + rv) + (st.installing && typeof st.progressPct === "number" ? " " + st.progressPct + "%" : "");
+        up.title = L.updateTitle ? fmt(L.updateTitle, { v: rv }) : "v" + rv;
+        up.disabled = Boolean(st.installing);
+      }
+    }
   }
 
   let sidebarEs = null;
@@ -5109,6 +5460,19 @@ function buildInjectionScript(
           if (typeof p?.specularGlow === "boolean") {
             document.documentElement.dataset.ghSpecular = p.specularGlow ? "1" : "0";
             if (!p.specularGlow) clearSpecEl();
+          }
+          if (typeof p?.language === "string") {
+            sidebarLang = p.language;
+            applySidebarI18n(document.getElementById(SIDEBAR_CTRL_ID));
+          }
+        } catch {}
+      });
+      sidebarEs.addEventListener("update-status", (ev) => {
+        try {
+          const st = JSON.parse(ev.data);
+          if (st && typeof st === "object") {
+            sidebarUpdateState = st;
+            applySidebarI18n(document.getElementById(SIDEBAR_CTRL_ID));
           }
         } catch {}
       });
@@ -6279,3 +6643,10 @@ setInterval(() => {
   try { pollTranscriptTaskState(); } catch {}
 }, 800);
 try { pollTranscriptTaskState(); } catch {}
+// Automatic GitHub update check 12s after startup and every 4 hours
+setTimeout(() => {
+  checkForUpdates({ manual: false }).catch(() => {});
+}, 12000);
+setInterval(() => {
+  checkForUpdates({ manual: false }).catch(() => {});
+}, 4 * 60 * 60 * 1000);

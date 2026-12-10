@@ -587,6 +587,21 @@
       height: 1px;
       background: linear-gradient(90deg, rgba(144, 186, 255, 0.8), rgba(244, 224, 174, 0.9), rgba(246, 168, 220, 0.8));
     }
+    .qp-update-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin: 4px 12px 0;
+      padding: 5px 9px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, rgba(96, 165, 250, 0.20), rgba(196, 181, 253, 0.16) 55%, rgba(244, 114, 182, 0.20));
+      border: 1px solid rgba(250, 224, 160, 0.42);
+      font-size: 10.5px;
+      color: #fff8e2;
+      box-shadow: 0 3px 10px rgba(6, 10, 30, 0.35), inset 0 1px 0 rgba(255, 248, 220, 0.22);
+    }
+    .qp-update-banner.show { display: flex; }
 
     .qp-body {
       flex: 1;
@@ -879,7 +894,7 @@
     <div class="qp-head">
       <span style="display:flex;align-items:center;gap:6px;">
         <svg id="qp-emblem" width="13" height="13" viewBox="0 0 16 16" fill="none" style="flex:none;opacity:0.92;cursor:pointer;" title="双子星徽章"><rect x="3.5" y="3.5" width="9" height="9" transform="rotate(45 8 8)" stroke="rgba(164,202,255,0.75)" stroke-width="0.9"/><circle cx="8" cy="8" r="1.5" fill="rgba(244,222,174,0.94)"/><path d="M8 1V3.2M8 12.8V15M1 8H3.2M12.8 8H15" stroke="rgba(246,168,220,0.65)" stroke-width="0.85"/></svg>
-        <span>哈基米</span>
+        <span id="qp-name">哈基米</span>
         <span id="qp-rank" class="qp-rank-tag">Lv.1</span>
         <span id="qp-aff-pill" class="qp-meta" title="亲密度（连点三下有惊喜♪）">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#f5a6d8" stroke-width="1.9"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
@@ -899,6 +914,10 @@
         <button class="qp-tab" data-tab="shortcuts" type="button">快捷</button>
         <button class="qp-tab" data-tab="settings" type="button">设置</button>
       </div>
+    </div>
+    <div id="qp-update-banner" class="qp-update-banner">
+      <span id="qp-update-banner-txt" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
+      <button id="qp-update-banner-btn" class="egg-badge" type="button" style="flex:none;"></button>
     </div>
     <div id="qp-body" class="qp-body"></div>
   </div>
@@ -944,13 +963,117 @@
     </div>
   </div>
 
+  <script src="/i18n.js"></script>
   <script src="/dialogue-bank.js"></script>
   <script>
+    const I18N = window.HAKIMI_I18N || null;
     const DB = window.HAKIMI_DIALOGUE || null;
     const IS_PANEL_VIEW = new URLSearchParams(window.location.search).get("view") === "panel";
     if (IS_PANEL_VIEW) document.body.classList.add("panel-only");
 
     const BASE = (window.location && /^https?:\/\//i.test(window.location.origin)) ? window.location.origin : "http://127.0.0.1:19829";
+    let prefs = { language: "zh-CN", care: {} };
+    let updateState = {
+      checking: false,
+      installing: false,
+      hasUpdate: false,
+      currentVersion: "10.53",
+      remoteVersion: "",
+      notes: null,
+      stage: "idle",
+      progressPct: 0,
+      error: "",
+      checkedAt: 0,
+    };
+    let lastAutoNotifiedUpdateVer = "";
+
+    function curLang() {
+      return I18N ? I18N.normLang(prefs?.language) : "zh-CN";
+    }
+    function tt(keyPath, vars) {
+      return I18N ? I18N.t(curLang(), keyPath, vars) : keyPath;
+    }
+    function localizeEggItem(egg) {
+      return I18N ? I18N.localizeEgg(egg, curLang()) : egg;
+    }
+    function formatUpdateStageLine() {
+      const u = updateState || {};
+      const v = u.currentVersion || "10.53";
+      const rv = u.remoteVersion || v;
+      if (u.installing) {
+        if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
+        if (u.stage === "extracting") return tt("set.extracting");
+        if (u.stage === "overwriting") return tt("set.overwriting");
+        if (u.stage === "restarting") return tt("set.restarting");
+        if (u.stage === "done") return tt("set.updateDone", { rv });
+      }
+      if (u.error) return tt("set.updateErr", { err: u.error });
+      if (u.hasUpdate && u.remoteVersion) return tt("set.updateFound", { v, rv: u.remoteVersion });
+      return tt("set.upToDate", { v });
+    }
+    function getUpdateNotesText() {
+      const notes = updateState?.notes;
+      const lang = curLang();
+      if (notes && typeof notes === "object") {
+        return notes[lang] || (lang === "zh-TW" && notes["zh-CN"] && I18N ? I18N.toTradZh(notes["zh-CN"]) : "") || notes["en"] || notes["zh-CN"] || tt("set.updateNotesDefault");
+      }
+      if (typeof notes === "string" && notes) {
+        return lang === "zh-TW" && I18N ? I18N.toTradZh(notes) : notes;
+      }
+      return tt("set.updateNotesDefault");
+    }
+    function renderUpdateBanner() {
+      const ban = document.getElementById("qp-update-banner");
+      const txt = document.getElementById("qp-update-banner-txt");
+      const btn = document.getElementById("qp-update-banner-btn");
+      if (!ban || !txt || !btn) return;
+      const show = Boolean(updateState?.hasUpdate || updateState?.installing);
+      ban.classList.toggle("show", show);
+      if (!show) return;
+      txt.textContent = formatUpdateStageLine();
+      btn.disabled = Boolean(updateState.installing);
+      btn.textContent = updateState.installing ? tt("set.installingBtn") : tt("set.installBtn");
+    }
+    function updateStaticChromeLang() {
+      const lang = curLang();
+      if (document.documentElement) document.documentElement.lang = lang;
+      document.title = tt("docTitle");
+      if (DB && typeof DB.setLang === "function") DB.setLang(lang);
+      const setTitle = (id, path) => { const el = document.getElementById(id); if (el) el.title = tt(path); };
+      const setText = (id, path) => { const el = document.getElementById(id); if (el) el.textContent = tt(path); };
+      setText("qp-name", "sidebar.hakimi");
+      setTitle("qp-emblem", "emblemTitle");
+      setTitle("qp-aff-pill", "affPillTitle");
+      setTitle("qp-close", "closeTitle");
+      setTitle("restore-orb", "orbTitle");
+      setTitle("pet-stage", "stageTooltip");
+      setTitle("pomo-pill", "pomoTitle");
+      setTitle("quota-pill", "quotaTitle");
+      setTitle("btn-menu", "dock.menu");
+      setTitle("btn-quota", "dock.quota");
+      setTitle("btn-feed", "dock.feed");
+      setTitle("btn-wand", "dock.wand");
+      setTitle("btn-dim", "dock.dim");
+      setTitle("btn-dock", "dock.dock");
+      setTitle("btn-close", "dock.close");
+      if (!relaunchBtn?.disabled) setText("btn-relaunch-txt", "relaunchBtn");
+      document.querySelectorAll(".qp-tab").forEach((el) => {
+        const key = el.dataset.tab;
+        if (key) el.textContent = tt("tabs." + key);
+      });
+      renderUpdateBanner();
+    }
+    function applyLanguage(lang, announce = false) {
+      const norm = I18N ? I18N.normLang(lang) : "zh-CN";
+      prefs.language = norm;
+      updateStaticChromeLang();
+      updateHeaderMeta();
+      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      if (announce) {
+        const lbl = I18N?.LANG_BUTTONS?.find((b) => b.id === norm)?.label || norm;
+        showBubble(tt("toast.langChanged", { label: lbl }), "success", 2400);
+      }
+    }
     const stageEl = document.getElementById("pet-stage");
     const canvasBox = document.getElementById("canvas-box");
     const canvas = document.getElementById("pet-canvas");
@@ -1023,11 +1146,13 @@
 
     function getBondRank(aff) {
       const a = Number(aff) || 0;
-      let cur = BOND_RANKS[0];
-      for (const r of BOND_RANKS) if (a >= r.min) cur = r;
+      const names = tt("bondRanks");
+      let idx = 0;
+      for (let i = 0; i < BOND_RANKS.length; i++) if (a >= BOND_RANKS[i].min) idx = i;
+      const cur = BOND_RANKS[idx];
       const span = Math.max(1, cur.next - cur.min);
       const pct = cur.lv >= 5 ? 100 : Math.min(100, Math.round(((a - cur.min) / span) * 100));
-      return { ...cur, pct, aff: a };
+      return { ...cur, name: (Array.isArray(names) && names[idx]) || cur.name, pct, aff: a };
     }
 
     const SNACKS = {
@@ -1317,9 +1442,12 @@
       const curMin = (lv - 1) * (lv - 1) * 15;
       const nextMin = lv * lv * 15;
       const pct = Math.min(100, Math.round(((e - curMin) / Math.max(1, nextMin - curMin)) * 100));
-      let st = GROWTH_STAGES[0];
-      for (const s of GROWTH_STAGES) if (e >= s.minExp) st = s;
-      return { lv, exp: e, nextMin, pct, stage: st };
+      const locStages = tt("stages");
+      let idx = 0;
+      for (let i = 0; i < GROWTH_STAGES.length; i++) if (e >= GROWTH_STAGES[i].minExp) idx = i;
+      const base = GROWTH_STAGES[idx];
+      const loc = Array.isArray(locStages) && locStages[idx] ? locStages[idx] : {};
+      return { lv, exp: e, nextMin, pct, stage: { ...base, name: loc.name || base.name, perk: loc.perk || base.perk } };
     }
 
     function isNightSleepHours() {
@@ -1328,16 +1456,16 @@
     }
 
     function getMoodStatus(care) {
-      if (Date.now() < napUntil) return { label: "💤 小憩充电中", color: "#93c5fd" };
+      if (Date.now() < napUntil) return { label: `💤 ${tt("moods.tired")}`, color: "#93c5fd" };
       if ((care?.energy ?? 85) < 28) {
         return isNightSleepHours()
-          ? { label: "💤 夜深犯困中", color: "#c4b5fd" }
-          : { label: "☕ 想喝星云特浓", color: "#93c5fd" };
+          ? { label: `💤 ${tt("moods.tired")}`, color: "#c4b5fd" }
+          : { label: `☕ ${tt("moods.tired")}`, color: "#93c5fd" };
       }
-      if ((care?.hunger ?? 80) < 35) return { label: "🍪 有点嘴馋喵", color: "#fde68a" };
-      if ((care?.mood ?? 85) >= 85 && (care?.energy ?? 85) >= 65) return { label: "✨ 元气满满", color: "#6ee7b7" };
-      if ((care?.mood ?? 85) >= 65) return { label: "♥ 心情愉悦", color: "#f9a8d4" };
-      return { label: "☁ 悠闲放空", color: "#bae6fd" };
+      if ((care?.hunger ?? 80) < 35) return { label: `🍪 ${tt("moods.hungry")}`, color: "#fde68a" };
+      if ((care?.mood ?? 85) >= 85 && (care?.energy ?? 85) >= 65) return { label: `✨ ${tt("moods.full")}`, color: "#6ee7b7" };
+      if ((care?.mood ?? 85) >= 65) return { label: `♥ ${tt("moods.happy")}`, color: "#f9a8d4" };
+      return { label: `☁ ${tt("moods.calm")}`, color: "#bae6fd" };
     }
 
     function todayKey() {
@@ -1407,7 +1535,8 @@
       } catch {}
     }
 
-    let prefs = {
+    prefs = {
+      language: "zh-CN",
       bgEnabled: true,
       bgMode: "video",
       bgDim: 0.52,
@@ -1561,8 +1690,8 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("konamiFanfare");
         spawnBurst(W / 2, H * 0.42, 24, ["#fde68a", "#93c5fd", "#f9a8d4", "#6ee7b7"], "star4");
-        spawnTextPopup(W / 2, H * 0.24, `✦ 成长升级 Lv.${nextG.lv} ${nextG.stage.name}!`, "#fde68a");
-        showBubble(`耶！哈基米升级到 Lv.${nextG.lv}「${nextG.stage.name}」啦✨`, "egg", 5200);
+        spawnTextPopup(W / 2, H * 0.24, `✦ Lv.${nextG.lv} ${nextG.stage.name}!`, "#fde68a");
+        showBubble(tt("toast.levelUp", { lv: nextG.lv, name: nextG.stage.name }), "egg", 5200);
       }
       return c;
     }
@@ -1581,7 +1710,7 @@
       if (!IS_PANEL_VIEW && nextRank.lv > prevLv) {
         const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
         const H = canvasBox.clientHeight || prefs.sizePx;
-        spawnTextPopup(W / 2, H * 0.28, `✦ 羁绊升级 Lv.${nextRank.lv} ${nextRank.name}!`, "#fde68a");
+        spawnTextPopup(W / 2, H * 0.28, `✦ ${tt("bondPrefix")} Lv.${nextRank.lv} ${nextRank.name}!`, "#fde68a");
         spawnBurst(W / 2, H * 0.45, 22, ["#93c5fd", "#f5a6d8", "#fde68a", "#ffffff"], "star4");
         synthPlay("konamiFanfare");
       }
@@ -3026,7 +3155,7 @@
         triggerEasterEgg("orb_rebirth");
         return;
       }
-      const greet = reason === "summon" ? "哈基米回来啦~" : getTimeGreeting();
+      const greet = reason === "summon" ? tt("toast.welcomeBack") : getTimeGreeting();
       if (manifest?.clips?.click_wave) playClipOnce("click_wave", { bubble: greet, durationMs: 4200 });
       else { playSound("nya"); showBubble(greet, "", 4200); }
     };
@@ -3162,9 +3291,10 @@
       stopStroll(true);
       const cfg = WORK_STATE_CONFIG[state];
       if (!cfg) return;
+      const workLabel = tt("work." + state) || cfg.label;
       if (cfg.mode === "workloop") {
         if (cfg.sound && prev !== state) playSound(cfg.sound);
-        showBubble(cfg.label, cfg.tone, 0);
+        showBubble(workLabel, cfg.tone, 0);
         playWorkLoop(cfg.clip);
       } else {
         if (cfg.sound) playSound(cfg.sound);
@@ -3175,12 +3305,12 @@
           const stageNum = getGrowthInfo(prefs.care?.exp || 0).stage.stage;
           const coinBonus = stageNum >= 4 ? 20 : 10;
           mutateCare({ exp: 12, coins: coinBonus, mood: 6, dailySpecial: 1 });
-          spawnTextPopup(W / 2, H * 0.32, `+12 EXP · +${coinBonus} 星币`, "#6ee7b7");
+          spawnTextPopup(W / 2, H * 0.32, `+12 EXP · +${coinBonus}`, "#6ee7b7");
           if (!(prefs.unlockedEggs || []).includes("task_hero")) {
             setTimeout(() => triggerEasterEgg("task_hero"), 450);
           }
         }
-        playClipOnce(cfg.clip, { bubble: cfg.label, tone: cfg.tone, durationMs: 6500, silentSound: true });
+        playClipOnce(cfg.clip, { bubble: workLabel, tone: cfg.tone, durationMs: 6500, silentSound: true });
       }
     }
 
@@ -3245,9 +3375,11 @@
         dailySpecial: 1,
       });
 
-      const unlockPrefix = alreadyUnlocked ? "" : `✦ 新彩蛋 (${nextUnlocked.length}/${EASTER_EGGS.length}) `;
+      const locEgg = localizeEggItem(egg);
+      const unlockPrefix = alreadyUnlocked ? "" : tt("toast.newEggPrefix", { c: nextUnlocked.length, t: EASTER_EGGS.length });
       if (!alreadyUnlocked) {
-        spawnTextPopup(W / 2, H * 0.20, `✦ 解锁 [${RARITY_LABEL[egg.rarity]}] ${egg.title}`, "#fde68a");
+        const rarName = tt("rarities." + egg.rarity) || RARITY_LABEL[egg.rarity];
+        spawnTextPopup(W / 2, H * 0.20, tt("toast.unlockedPopup", { rar: rarName, title: locEgg.title }), "#fde68a");
       }
 
       // Play SFX / WAV
@@ -3260,7 +3392,7 @@
       }
 
       // Signature particle & popup choreography per egg
-      if (egg.popup) spawnTextPopup(W / 2, H * 0.34, egg.popup, egg.rarity === "legend" ? "#fef08a" : "#e0e7ff");
+      if (locEgg.popup) spawnTextPopup(W / 2, H * 0.34, locEgg.popup, egg.rarity === "legend" ? "#fef08a" : "#e0e7ff");
       spawnShockwave(W / 2, H * 0.50, H * 0.46, egg.rarity === "legend" ? "rgba(253,224,71,0.82)" : "rgba(180,214,255,0.66)");
 
       if (eggId === "musicbox") {
@@ -3322,12 +3454,12 @@
       }
 
       const cameoLine = DB && typeof DB.pickAiCameo === "function" ? DB.pickAiCameo(eggId, kwHint) : "";
-      const chosenLine = cameoLine || egg.line;
+      const chosenLine = cameoLine || locEgg.line;
       const customPopup =
         kwHint === "防御龙" ? "🛡️ 防御龙护盾 ON!" :
         (kwHint === "八股鱼" || kwHint === "鱼八股") ? "🐟 八股鱼摸鱼中!" :
-        egg.popup;
-      if (customPopup && customPopup !== egg.popup) {
+        locEgg.popup;
+      if (customPopup && customPopup !== locEgg.popup) {
         spawnTextPopup(W / 2, H * 0.24, customPopup, "#fde68a");
       }
       playClipOnce(egg.clip || "click_happy", {
@@ -3763,7 +3895,7 @@
           spawnBurst(W / 2, H * 0.42, 22, ["#6ee7b7", "#fde68a", "#93c5fd", "#f5a6d8"], "star4");
           spawnTextPopup(W / 2, H * 0.28, "✦ 专注完成 +8 ♥", "#6ee7b7");
           savePrefsPatch({ affinity: (prefs.affinity || 0) + 8 });
-          playClipOnce("work_success", { bubble: "番茄钟完成！起身喝口水、伸个懒腰吧喵~", tone: "success", durationMs: 7000, silentSound: true });
+          playClipOnce("work_success", { bubble: tt("toast.pomoDone"), tone: "success", durationMs: 7000, silentSound: true });
           broadcastPetUiState();
         } else {
           const sec = Math.ceil(remain / 1000);
@@ -3815,7 +3947,7 @@
         lastChimeHour = curD.getHours();
         if (mode === "rest" && currentWorkState === "idle") {
           synthPlay("starChime");
-          showBubble(`整点报时 ${String(lastChimeHour).padStart(2, "0")}:00 啦，喝口水活动下肩膀吧喵~`, "", 5200);
+          showBubble(tt("toast.hourlyChime", { h: String(lastChimeHour).padStart(2, "0") }), "", 5200);
         }
       }
 
@@ -4055,7 +4187,7 @@
         spawnTextPopup(cx, cy - 16, `★ 抓到了 (${Math.min(3, wandCatchCount)}/3) +2 ♥`, "#fde68a");
         savePrefsPatch({ affinity: (prefs.affinity || 0) + 2 });
         mutateCare({ exp: 6, coins: 5, mood: 8, energy: -3 });
-        playClipOnce("click_happy", { bubble: DB ? DB.pickAction("wandCatch") : "嘿呀！抓到星光小点啦~ 反应很快吧喵✦", durationMs: 2800, silentSound: true });
+        playClipOnce("click_happy", { bubble: DB ? DB.pickAction("wandCatch") : tt("toast.wandCatch"), durationMs: 2800, silentSound: true });
       }
     }
 
@@ -4085,7 +4217,7 @@
         wandCatchAccum = 0;
         stageEl.classList.add("wand-active");
         btnWand.classList.add("active-on");
-        showBubble("逗猫星光棒已开启！在猫猫周围晃动/点击光标逗我扑击✦（右键/再点魔杖/Esc 收起）", "", 4200);
+        showBubble(tt("toast.wandOn"), "", 4200);
       } else {
         stageEl.classList.remove("wand-active");
         btnWand.classList.remove("active-on");
@@ -4093,7 +4225,7 @@
         wandPos.near = false;
         wandCatchAccum = 0;
         facingLeft = false;
-        showBubble("收起星光棒啦~", "", 1800);
+        showBubble(tt("toast.wandOff"), "", 1800);
       }
       broadcastPetUiState();
     }
@@ -4103,7 +4235,7 @@
       const c = ensureCareObj();
       const td = todayKey();
       if (c.checkInDate === td) {
-        showBubble(`今天已经签到过了哦（已连签 ${c.checkInStreak} 天）✦`, "", 2600);
+        showBubble(tt("toast.checkinAlready", { n: c.checkInStreak }), "", 2600);
         return;
       }
       const yest = new Date(Date.now() - 86400000);
@@ -4119,8 +4251,8 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("fortuneChime");
         spawnBurst(W / 2, H * 0.44, 18, ["#fde68a", "#93c5fd", "#f9a8d4"], "star4");
-        spawnTextPopup(W / 2, H * 0.30, `✦ 签到 +${rewardCoins}星币 +${rewardExp}EXP`, "#fde68a");
-        playClipOnce("click_wave", { bubble: `第 ${c.checkInStreak} 天星辰签到成功！拿到 ${rewardCoins} 星尘币✨`, tone: "egg", durationMs: 4400, silentSound: true });
+        spawnTextPopup(W / 2, H * 0.30, `✦ +${rewardCoins} · +${rewardExp} EXP`, "#fde68a");
+        playClipOnce("click_wave", { bubble: tt("toast.checkinOk", { n: c.checkInStreak, c: rewardCoins }), tone: "egg", durationMs: 4400, silentSound: true });
       }
     }
 
@@ -4139,9 +4271,9 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("helloChime");
         spawnBurst(W / 2, H * 0.34, 10, ["#fde68a", "#93c5fd", "#f9a8d4"], "star4");
-        spawnTextPopup(W / 2, H * 0.26, "☀ 睡醒满电!", "#fde68a");
+        spawnTextPopup(W / 2, H * 0.26, "☀ 100%⚡", "#fde68a");
         playClipOnce("click_wave", {
-          bubble: DB ? DB.pickAction("wakeUp") : "唔…揉揉眼睛醒来啦，睡饱满血复活✨",
+          bubble: DB ? DB.pickAction("wakeUp") : tt("toast.wakeUpBubble"),
           durationMs: 3800,
           silentSound: true,
         });
@@ -4167,11 +4299,11 @@
         synthPlay("zenBowl");
         squashX = 1.05;
         squashY = 0.96;
-        spawnTextPopup(W / 2, H * 0.28, "💤 闭眼小憩 +35 活力", "#bae6fd");
+        spawnTextPopup(W / 2, H * 0.28, tt("toast.napPopup"), "#bae6fd");
         // Smoothly settle into closed-eye rest pose instead of playing wide-eyed idle clip!
         if (mode !== "rest") transitionToRest(160);
         lastAmbientAt = performance.now();
-        showBubble(customLine || (DB ? DB.pickAction("nap") : "呼呼… 闭上眼睛盖好星云小毯子打个盹💤"), "", 4800);
+        showBubble(customLine || (DB ? DB.pickAction("nap") : tt("toast.napFallback")), "", 4800);
       }
     }
 
@@ -4184,8 +4316,8 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("prismHarp");
         spawnBurst(W / 2, H * 0.38, 14, ["#f9a8d4", "#fde68a", "#ddd6fe"], "heart");
-        spawnTextPopup(W / 2, H * 0.28, "✨ 心情 +16 · +10 EXP", "#f9a8d4");
-        playClipOnce("click_happy", { bubble: DB ? DB.pickAction("groom") : "毛茸茸的头发和猫耳都梳得亮晶晶啦♥", durationMs: 3600, silentSound: true });
+        spawnTextPopup(W / 2, H * 0.28, tt("toast.groomPopup"), "#f9a8d4");
+        playClipOnce("click_happy", { bubble: DB ? DB.pickAction("groom") : tt("toast.groomFallback"), durationMs: 3600, silentSound: true });
       }
     }
 
@@ -4202,14 +4334,16 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("fortuneChime");
         spawnBurst(W / 2, H * 0.42, 16, ["#fde68a", "#6ee7b7", "#93c5fd"], "star4");
-        spawnTextPopup(W / 2, H * 0.30, `✦ 委托奖励 +${q.coins}星币`, "#fde68a");
-        playClipOnce("click_happy", { bubble: `完成今日委托「${q.label}」，收获 ${q.coins} 星尘币✨`, tone: "success", durationMs: 3800, silentSound: true });
+        spawnTextPopup(W / 2, H * 0.30, `✦ +${q.coins}`, "#fde68a");
+        const qLbl = tt("quests." + q.id) || q.label;
+        playClipOnce("click_happy", { bubble: `${qLbl} ✓ +${q.coins} ${tt("care.coinsUnit")}✨`, tone: "success", durationMs: 3800, silentSound: true });
       }
     }
 
     function handleAccessoryClick(accId) {
       const acc = ACCESSORIES.find((a) => a.id === accId);
       if (!acc) return;
+      const accName = tt("accs." + acc.id + ".name") || acc.name;
       const c = ensureCareObj();
       const owned = Array.isArray(c.ownedAccs) ? c.ownedAccs : ["none"];
       if (owned.includes(accId)) {
@@ -4220,12 +4354,12 @@
           const H = canvasBox.clientHeight || prefs.sizePx;
           synthPlay("starChime");
           spawnBurst(W / 2, H * 0.36, 12, ["#fde68a", "#93c5fd", "#f9a8d4"], "star4");
-          playClipOnce("click_wave", { bubble: accId === "none" ? "换回经典原初造型啦~" : `戴上「${acc.name}」啦，好看吗喵✨`, durationMs: 3200, silentSound: true });
+          playClipOnce("click_wave", { bubble: `✦ ${accName}`, durationMs: 3200, silentSound: true });
         }
         return;
       }
       if ((c.starCoins || 0) < acc.cost) {
-        showBubble(`星尘币不足（需要 ${acc.cost} 币，当前 ${c.starCoins || 0} 币），签到或摸摸头就能攒够哦~`, "error", 3200);
+        showBubble(`${accName}: ${acc.cost} ${tt("care.coinsUnit")} (${c.starCoins || 0})`, "error", 3200);
         return;
       }
       c.starCoins -= acc.cost;
@@ -4237,8 +4371,8 @@
         const H = canvasBox.clientHeight || prefs.sizePx;
         synthPlay("konamiFanfare");
         spawnBurst(W / 2, H * 0.36, 20, ["#fde68a", "#f9a8d4", "#93c5fd", "#6ee7b7"], "star4");
-        spawnTextPopup(W / 2, H * 0.26, `✦ 解锁装扮：${acc.name}`, "#fde68a");
-        playClipOnce("click_happy", { bubble: `解锁并戴上新配饰「${acc.name}」！太喜欢了喵♥`, tone: "egg", durationMs: 4200, silentSound: true });
+        spawnTextPopup(W / 2, H * 0.26, `✦ ${accName}`, "#fde68a");
+        playClipOnce("click_happy", { bubble: `✦ ${accName} ♥`, tone: "egg", durationMs: 4200, silentSound: true });
       }
     }
 
@@ -4273,7 +4407,7 @@
       if (!minutes || minutes <= 0) {
         pomoEndAt = 0; pomoTotalMs = 0;
         pomoPill.classList.remove("show");
-        showBubble("已结束专注番茄钟~", "", 2200);
+        showBubble(tt("toast.pomoStop"), "", 2200);
         broadcastPetUiState();
         return;
       }
@@ -4283,7 +4417,7 @@
         triggerEasterEgg("pomo_zen");
       } else {
         synthPlay("zenBowl");
-        playClipOnce("work_think", { bubble: `开启 ${minutes} 分钟专注番茄钟，我陪你一起保持心流⏱`, tone: "work", durationMs: 3600, silentSound: true });
+        playClipOnce("work_think", { bubble: tt("toast.pomoStart", { n: minutes }), tone: "work", durationMs: 3600, silentSound: true });
       }
       broadcastPetUiState();
     }
@@ -4294,7 +4428,7 @@
       if (isSsr) {
         fortuneDrawsSession = 0;
         const today = new Date().toISOString().slice(0, 10);
-        const ssrTxt = "【SSR·星神眷顾】今日写下的每一行代码都将成为传世艺术🌟";
+        const ssrTxt = tt("toast.fortuneSsr");
         savePrefsPatch({ lastFortuneDate: today, lastFortuneText: ssrTxt });
         triggerEasterEgg("lucky_jackpot");
         return;
@@ -4317,15 +4451,15 @@
       const unlockedSet = new Set(prefs.unlockedEggs || []);
       const locked = EASTER_EGGS.filter((e) => !unlockedSet.has(e.id));
       if (!locked.length) {
-        showBubble(`太厉害了！${EASTER_EGGS.length} 个星海与 AI 娘彩蛋已被你全部收集完毕👑`, "egg", 5200);
+        showBubble(`👑 ${EASTER_EGGS.length}/${EASTER_EGGS.length}`, "egg", 5200);
         return;
       }
-      const pick = locked[Math.floor(Math.random() * locked.length)];
-      showBubble(`🔮 神秘线索：${pick.hint}`, "egg", 6200);
+      const pick = localizeEggItem(locked[Math.floor(Math.random() * locked.length)]);
+      showBubble(`🔮 ${pick.hint}`, "egg", 6200);
     }
 
     function fireMiniSpell(ms) {
-      const line = DB.pick("spell:" + ms.kw, ms.lines);
+      const line = DB ? (typeof DB.pickMiniSpellLine === "function" ? DB.pickMiniSpellLine(ms) : DB.pick("spell:" + ms.kw, ms.lines)) : ms.lines[0];
       const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
       const H = canvasBox.clientHeight || prefs.sizePx;
       squashX = 1.12; squashY = 0.89;
@@ -4374,7 +4508,7 @@
         }
         return true;
       }
-      showBubble("这条暗号未唤醒星轨，试试『防御龙 / 八股鱼 / MiniMax / 轮椅文心 / GLM / GPT / 极其猫』？", "", 3800);
+      showBubble(tt("toast.unrecognizedSpell"), "", 3800);
       return false;
     }
 
@@ -4401,7 +4535,7 @@
       else if (cmd === "stroll") {
         if (strollActive) {
           stopStroll();
-          showBubble("散步停下来歇会儿啦~", "", 1800);
+          showBubble(tt("toast.strollPause"), "", 1800);
         } else {
           mutateCare({ dailySpecial: 1, energy: -3, mood: 5 });
           startStroll(18000, true);
@@ -4428,19 +4562,19 @@
           synthPlay("royalTea");
           activeEggFx = { kind: "ojou", start: performance.now(), until: performance.now() + 4500 };
           spawnBurst(W / 2, H * 0.44, 16, ["#fde68a", "#d8b4fe", "#f9a8d4"], "star4");
-          spawnTextPopup(W / 2, H * 0.28, "👑 切换：克劳德大小姐", "#fde68a");
+          spawnTextPopup(W / 2, H * 0.28, tt("toast.cameoClaude"), "#fde68a");
           playClipOnce("click_shy", { bubble: line || "克劳德大小姐出山客串啦！小心她的风纪尺哦👑", tone: "egg", durationMs: 5600, silentSound: true });
         } else if (arg === "gpt") {
           synthPlay("helloChime");
           activeEggFx = { kind: "dragon", start: performance.now(), until: performance.now() + 4500 };
           spawnBurst(W / 2, H * 0.44, 16, ["#6ee7b7", "#ffffff", "#93c5fd"], "star4");
-          spawnTextPopup(W / 2, H * 0.28, "🐉 切换：千亿白龙娘", "#6ee7b7");
+          spawnTextPopup(W / 2, H * 0.28, tt("toast.cameoGpt"), "#6ee7b7");
           playClipOnce("click_wave", { bubble: line || "白龙娘大姐大上线客串啦🐉", tone: "egg", durationMs: 5600, silentSound: true });
         } else {
           synthPlay("twinStarChord");
           activeEggFx = { kind: "twinstar", start: performance.now(), until: performance.now() + 4500 };
           spawnBurst(W / 2, H * 0.44, 18, ["#f9a8d4", "#fde68a", "#93c5fd"], "heart");
-          spawnTextPopup(W / 2, H * 0.28, "🐱 双子星主场归位!", "#f9a8d4");
+          spawnTextPopup(W / 2, H * 0.28, tt("toast.cameoGemini"), "#f9a8d4");
           playClipOnce("click_happy", { bubble: line || "好耶！切回双子星哈基米主场啦🐱⚡", tone: "egg", durationMs: 5600, silentSound: true });
         }
       }
@@ -4473,10 +4607,62 @@
           body: JSON.stringify({ action }),
         });
         const d = await r.json();
-        if (d.ok) { playSound("nya"); showBubble(`已打开 ${label}`, "success", 2200); setPanelOpen(false); }
-        else if (d.needRelaunch) { playSound("alert"); showBubble("请先点击「加载 4K 壁纸与开关」", "error", 3400); }
-      } catch { showBubble("伴侣服务暂时无响应", "error", 2600); }
+        if (d.ok) { playSound("nya"); showBubble(tt("toast.opened", { label }), "success", 2200); setPanelOpen(false); }
+        else if (d.needRelaunch) { playSound("alert"); showBubble(tt("toast.needRelaunch"), "error", 3400); }
+      } catch { showBubble(tt("toast.companionDown"), "error", 2600); }
     }
+
+    async function triggerUpdateCheck(manual = true) {
+      if (manual) showBubble(tt("toast.checkingUpdate"), "", 2400);
+      updateState.checking = true;
+      renderUpdateBanner();
+      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      try {
+        const r = await fetch(`${BASE}/api/update/check`, { method: "POST" });
+        const d = await r.json();
+        updateState = { ...updateState, ...d };
+        renderUpdateBanner();
+        if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+        if (manual) {
+          if (updateState.error) showBubble(tt("set.updateErr", { err: updateState.error }), "error", 4200);
+          else if (updateState.hasUpdate) showBubble(tt("toast.updateReadyBubble", { rv: updateState.remoteVersion }), "egg", 5200);
+          else showBubble(tt("toast.noUpdate", { v: updateState.currentVersion }), "success", 2800);
+        }
+      } catch (e) {
+        updateState.checking = false;
+        if (manual) showBubble(tt("toast.updateFail", { err: String(e?.message || e) }), "error", 3600);
+        renderUpdateBanner();
+        if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      }
+    }
+
+    async function triggerUpdateInstall() {
+      if (updateState.installing) return;
+      showBubble(tt("toast.updateStart"), "work", 5000);
+      updateState.installing = true;
+      updateState.stage = "downloading";
+      renderUpdateBanner();
+      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      try {
+        const r = await fetch(`${BASE}/api/update/apply`, { method: "POST" });
+        const d = await r.json();
+        if (d) updateState = { ...updateState, ...d };
+        renderUpdateBanner();
+        if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+        if (d && d.ok === false && d.error) {
+          showBubble(tt("toast.updateFail", { err: d.error }), "error", 4200);
+        }
+      } catch (e) {
+        updateState.installing = false;
+        showBubble(tt("toast.updateFail", { err: String(e?.message || e) }), "error", 4200);
+        renderUpdateBanner();
+        if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      }
+    }
+
+    document.getElementById("qp-update-banner-btn")?.addEventListener("click", () => {
+      triggerUpdateInstall();
+    });
 
     function switchHtml(attr, checked) {
       return `<label class="mac-switch"><input type="checkbox" ${attr} ${checked ? "checked" : ""} /><span class="mac-slider"></span></label>`;
@@ -4484,6 +4670,7 @@
 
     function renderQuickPanel() {
       updateHeaderMeta();
+      updateStaticChromeLang();
       document.querySelectorAll(".qp-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === activeTab));
 
       const unlockedSet = new Set(prefs.unlockedEggs || []);
@@ -4500,35 +4687,35 @@
           <div class="qp-glass-box" style="padding:6px 9px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
               <span>Lv.${g.lv} <strong style="color:#f4d898;font-weight:550;">${g.stage.name}</strong> <span style="font-size:10px;color:${moodSt.color};margin-left:4px;">${moodSt.label}</span></span>
-              <span style="font-size:10.5px;color:#fde68a;">✦ ${c.starCoins || 0} 币</span>
+              <span style="font-size:10.5px;color:#fde68a;">✦ ${c.starCoins || 0} ${tt("care.coinsUnit")}</span>
             </div>
             <div class="bond-bar"><span style="width:${g.pct}%;"></span></div>
             <div style="display:flex;justify-content:space-between;font-size:9.5px;color:var(--ink-muted);margin-top:3px;">
-              <span>经验 ${g.exp} / ${g.nextMin} · ${g.stage.perk}</span>
-              <span>连签 ${c.checkInStreak || 0} 天</span>
+              <span>${tt("care.exp")} ${g.exp} / ${g.nextMin} · ${g.stage.perk}</span>
+              <span>${tt("care.streak", { n: c.checkInStreak || 0 })}</span>
             </div>
           </div>
           <div class="vital-grid">
             <div class="vital-card">
-              <div class="vital-top"><span>饱食</span><span style="color:#fde68a;">${c.hunger ?? 82}</span></div>
+              <div class="vital-top"><span>${tt("care.hunger")}</span><span style="color:#fde68a;">${c.hunger ?? 82}</span></div>
               <div class="vital-bar"><span style="width:${c.hunger ?? 82}%;background:linear-gradient(90deg,#fbbf24,#fde68a);"></span></div>
             </div>
             <div class="vital-card">
-              <div class="vital-top"><span>活力</span><span style="color:#93c5fd;">${c.energy ?? 88}</span></div>
+              <div class="vital-top"><span>${tt("care.energy")}</span><span style="color:#93c5fd;">${c.energy ?? 88}</span></div>
               <div class="vital-bar"><span style="width:${c.energy ?? 88}%;background:linear-gradient(90deg,#60a5fa,#67e8f9);"></span></div>
             </div>
             <div class="vital-card">
-              <div class="vital-top"><span>心情</span><span style="color:#f9a8d4;">${c.mood ?? 86}</span></div>
+              <div class="vital-top"><span>${tt("care.mood")}</span><span style="color:#f9a8d4;">${c.mood ?? 86}</span></div>
               <div class="vital-bar"><span style="width:${c.mood ?? 86}%;background:linear-gradient(90deg,#f472b6,#fbcfe8);"></span></div>
             </div>
           </div>
           <div class="qp-strip">
-            <button class="qp-chip ${checkedToday ? "" : "active"}" data-cmd="checkin" style="flex:1;">${checkedToday ? "已签到 ✓" : "每日签到 +币"}</button>
-            <button class="qp-chip" data-cmd="feed" style="flex:1;">喂零食</button>
-            <button class="qp-chip" data-cmd="groom" style="flex:1;">梳毛 +心情</button>
-            <button class="qp-chip ${Date.now() < napUntil ? "active" : ""}" data-cmd="nap" style="flex:1;">${Date.now() < napUntil ? "叫醒她 💤" : "小憩 +活力"}</button>
+            <button class="qp-chip ${checkedToday ? "" : "active"}" data-cmd="checkin" style="flex:1;">${checkedToday ? tt("care.checkedToday") : tt("care.checkinBtn")}</button>
+            <button class="qp-chip" data-cmd="feed" style="flex:1;">${tt("care.feedBtn")}</button>
+            <button class="qp-chip" data-cmd="groom" style="flex:1;">${tt("care.groomBtn")}</button>
+            <button class="qp-chip ${Date.now() < napUntil ? "active" : ""}" data-cmd="nap" style="flex:1;">${Date.now() < napUntil ? tt("care.wakeBtn") : tt("care.napBtn")}</button>
           </div>
-          <div class="qp-sec-title"><span>每日养成委托（完成领星尘币）</span></div>
+          <div class="qp-sec-title"><span>${tt("care.questsTitle")}</span></div>
           <div style="display:flex;flex-direction:column;gap:4px;">
             ${DAILY_QUESTS.map((q) => {
               const cur = Math.min(q.target, c[q.field] || 0);
@@ -4536,63 +4723,64 @@
               const ready = cur >= q.target && !claimed;
               return `
                 <div class="quest-row">
-                  <span>${q.label} <span style="color:var(--ink-muted);">(${cur}/${q.target})</span></span>
+                  <span>${tt("quests." + q.id) || q.label} <span style="color:var(--ink-muted);">(${cur}/${q.target})</span></span>
                   ${claimed
-                    ? `<span style="font-size:10px;color:#6ee7b7;">已领取 ✓</span>`
+                    ? `<span style="font-size:10px;color:#6ee7b7;">${tt("care.claimed")}</span>`
                     : ready
-                      ? `<button class="egg-badge" data-quest="${q.id}" type="button">领 +${q.coins}币</button>`
-                      : `<span style="font-size:10px;color:var(--ink-muted);">+${q.coins}币</span>`}
+                      ? `<button class="egg-badge" data-quest="${q.id}" type="button">${tt("care.claimBtn", { n: q.coins })}</button>`
+                      : `<span style="font-size:10px;color:var(--ink-muted);">+${q.coins}</span>`}
                 </div>
               `;
             }).join("")}
           </div>
-          <div class="qp-sec-title"><span>星光配饰衣橱（实时佩戴随身同步）</span></div>
+          <div class="qp-sec-title"><span>${tt("care.accTitle")}</span></div>
           <div class="acc-grid">
             ${ACCESSORIES.map((a) => {
               const isOwned = owned.has(a.id);
               const isEq = (c.equippedAcc || "none") === a.id;
               return `
                 <button class="acc-btn ${isEq ? "equipped" : ""}" data-acc="${a.id}" type="button">
-                  <span>${a.name}</span>
-                  <span style="font-size:9.5px;color:${isEq ? "#fde68a" : isOwned ? "#93c5fd" : "var(--ink-muted)"};">${isEq ? "佩戴中" : isOwned ? "点击佩戴" : `${a.cost} 币解锁`}</span>
+                  <span>${tt("accs." + a.id + ".name") || a.name}</span>
+                  <span style="font-size:9.5px;color:${isEq ? "#fde68a" : isOwned ? "#93c5fd" : "var(--ink-muted)"};">${isEq ? tt("care.equipped") : isOwned ? tt("care.clickEquip") : tt("care.unlockCoins", { n: a.cost })}</span>
                 </button>
               `;
             }).join("")}
           </div>
         `;
       } else if (activeTab === "shortcuts") {
+        const curVer = updateState?.currentVersion || "10.53";
         qpBody.innerHTML = `
           <div class="qp-grid">
-            <button class="qp-card-btn" data-agv="new_chat" data-label="新建对话">${ICONS.plus}<span>新建对话</span></button>
-            <button class="qp-card-btn" data-agv="settings" data-label="设置">${ICONS.settings}<span>打开设置</span></button>
-            <button class="qp-card-btn" data-agv="plugins" data-label="插件">${ICONS.plugins}<span>插件面板</span></button>
-            <button class="qp-card-btn" data-agv="automations" data-label="定时任务">${ICONS.clock}<span>定时任务</span></button>
-            <button class="qp-card-btn" data-cmd="preset">${ICONS.star}<span>切换质感</span></button>
-            <button class="qp-card-btn" data-cmd="dock">${ICONS.dock}<span>贴回角落</span></button>
+            <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
+            <button class="qp-card-btn" data-agv="settings" data-label="${tt("sc.openSettings")}">${ICONS.settings}<span>${tt("sc.openSettings")}</span></button>
+            <button class="qp-card-btn" data-agv="plugins" data-label="${tt("sc.plugins")}">${ICONS.plugins}<span>${tt("sc.plugins")}</span></button>
+            <button class="qp-card-btn" data-agv="automations" data-label="${tt("sc.automations")}">${ICONS.clock}<span>${tt("sc.automations")}</span></button>
+            <button class="qp-card-btn" data-cmd="preset">${ICONS.star}<span>${tt("sc.preset")}</span></button>
+            <button class="qp-card-btn" data-cmd="dock">${ICONS.dock}<span>${tt("sc.dock")}</span></button>
           </div>
           <div class="qp-strip">
-            <button class="qp-chip" data-cmd="pat">摸摸头</button>
-            <button class="qp-chip" data-cmd="feed">投喂星糖</button>
-            <button class="qp-chip ${wandMode ? "active" : ""}" data-cmd="wand">${wandMode ? "收星光棒" : "逗猫星光"}</button>
-            <button class="qp-chip" data-cmd="fortune">今日抽签</button>
+            <button class="qp-chip" data-cmd="pat">${tt("sc.pat")}</button>
+            <button class="qp-chip" data-cmd="feed">${tt("sc.feed")}</button>
+            <button class="qp-chip ${wandMode ? "active" : ""}" data-cmd="wand">${wandMode ? tt("sc.wandOn") : tt("sc.wandOff")}</button>
+            <button class="qp-chip" data-cmd="fortune">${tt("sc.fortune")}</button>
           </div>
           <div class="qp-strip">
-            <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll">${strollActive ? "停散步" : "去散步"}</button>
-            <button class="qp-chip" data-cmd="randomAi">AI娘串门</button>
-            <button class="qp-chip" data-cmd="entrance">入场动画</button>
-            <button class="qp-chip" data-cmd="reload">重载主题</button>
+            <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll">${strollActive ? tt("sc.strollStop") : tt("sc.strollStart")}</button>
+            <button class="qp-chip" data-cmd="randomAi">${tt("sc.randomAi")}</button>
+            <button class="qp-chip" data-cmd="entrance">${tt("sc.entrance")}</button>
+            <button class="qp-chip" data-cmd="reload">${tt("sc.reload")}</button>
           </div>
           <div class="qp-glass-box" style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;">
-            <span>星海彩蛋 ${eggCount}/${totalEggs} · 互动语录 ${DB ? DB.totalLines : 600}+ 条</span>
+            <span>${tt("sc.eggStats", { e: eggCount, t: totalEggs, l: DB ? DB.totalLines : 780 })}</span>
             ${IS_EMBEDDED_HOST
-              ? `<span style="color:#f4d898;font-weight:500;">内嵌随行</span>`
-              : `<button class="qp-chip ${prefs.boundToAgy === false ? "active" : ""}" data-cmd="toggle-detach" style="padding:2px 8px;font-size:10px;">${prefs.boundToAgy === false ? "全桌面自由 ✓" : "切全桌面自由"}</button>`}
+              ? `<span style="color:#f4d898;font-weight:500;">${tt("sc.embeddedBadge")}</span>`
+              : `<button class="qp-chip ${prefs.boundToAgy === false ? "active" : ""}" data-cmd="toggle-detach" style="padding:2px 8px;font-size:10px;">${prefs.boundToAgy === false ? tt("sc.freeDesktopOn") : tt("sc.freeDesktopOff")}</button>`}
           </div>
           <div class="qp-status">
-            <span><span class="s-dot ${cdpConnected ? "on" : "off"}"></span>${cdpConnected ? "已连接 Antigravity · v10.0" : "未连主题端口"}</span>
+            <span><span class="s-dot ${cdpConnected ? "on" : "off"}"></span>${cdpConnected ? tt("sc.connectedVer", { v: curVer }) : tt("sc.disconnectedPort")}</span>
             ${cdpConnected
-              ? `<button class="qp-chip" data-cmd="hide">隐藏桌宠</button>`
-              : `<button class="qp-chip active" data-cmd="relaunch">加载壁纸</button>`}
+              ? `<button class="qp-chip" data-cmd="hide">${tt("sc.hidePet")}</button>`
+              : `<button class="qp-chip active" data-cmd="relaunch">${tt("sc.loadWallpaper")}</button>`}
           </div>
         `;
       } else if (activeTab === "play") {
@@ -4600,146 +4788,134 @@
         const pomoRemMin = pomoRunning ? Math.max(1, Math.ceil((pomoEndAt - Date.now()) / 60000)) : 0;
         const keys = manifest ? Object.keys(manifest.clips) : Object.keys(CLIP_META);
         qpBody.innerHTML = `
-          <div class="qp-sec-title"><span>星光零食铺（4 口味全吃解锁彩蛋）</span><span>投喂 ${prefs.feeds || 0} 次</span></div>
+          <div class="qp-sec-title"><span>${tt("play.snackTitle")}</span><span>${tt("play.feedCount", { n: prefs.feeds || 0 })}</span></div>
           <div class="qp-grid-4">
             ${Object.entries(SNACKS).map(([k, s]) => `
               <button class="qp-card-btn" data-snack="${k}" style="padding:5px 2px;">
                 <span style="width:7px;height:7px;border-radius:99px;background:${s.dotColor};box-shadow:0 0 8px ${s.dotColor};"></span>
-                <span style="font-size:10.5px;">${s.name.replace("星光 ", "").replace("反重力", "")}</span>
-                <span class="qp-card-sub">${s.sub}</span>
+                <span style="font-size:10.5px;">${tt("snacks." + k + ".short") || s.name}</span>
+                <span class="qp-card-sub">${tt("snacks." + k + ".sub") || s.sub}</span>
               </button>
             `).join("")}
           </div>
-          <div class="qp-sec-title"><span>互动玩具与星象工具</span></div>
+          <div class="qp-sec-title"><span>${tt("play.toyTitle")}</span></div>
           <div class="qp-strip">
-            <button class="qp-chip ${wandMode ? "active" : ""}" data-cmd="wand" style="flex:1;">${ICONS.wand}<span>${wandMode ? "星光棒中" : "逗猫星光棒"}</span></button>
-            <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll" style="flex:1;">${ICONS.walk}<span>${strollActive ? "停止散步" : "自由散步"}</span></button>
-            <button class="qp-chip" data-cmd="fortune" style="flex:1;">${ICONS.fortune}<span>星象签</span></button>
-            <button class="qp-chip" data-cmd="randomAi" style="flex:1;"><span>🎭 AI娘串门</span></button>
+            <button class="qp-chip ${wandMode ? "active" : ""}" data-cmd="wand" style="flex:1;">${ICONS.wand}<span>${wandMode ? tt("play.wandActive") : tt("play.wandIdle")}</span></button>
+            <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll" style="flex:1;">${ICONS.walk}<span>${strollActive ? tt("play.strollStop") : tt("play.strollStart")}</span></button>
+            <button class="qp-chip" data-cmd="fortune" style="flex:1;">${ICONS.fortune}<span>${tt("play.fortuneBtn")}</span></button>
+            <button class="qp-chip" data-cmd="randomAi" style="flex:1;"><span>${tt("play.randomAiBtn")}</span></button>
           </div>
           <div class="qp-row">
-            <span>专注番茄钟 ${pomoRunning ? `（剩 ${pomoRemMin} 分）` : ""}</span>
+            <span>${tt("play.pomoLabel")} ${pomoRunning ? tt("play.pomoRem", { n: pomoRemMin }) : ""}</span>
             <div class="qp-seg">
-              <button class="qp-chip" data-pomo="1">1分</button>
-              <button class="qp-chip" data-pomo="15">15分</button>
-              <button class="qp-chip" data-pomo="25">25分</button>
-              <button class="qp-chip" data-pomo="45">45分</button>
-              ${pomoRunning ? `<button class="qp-chip active" data-pomo="0">停</button>` : ""}
+              <button class="qp-chip" data-pomo="1">${tt("play.minUnit", { n: 1 })}</button>
+              <button class="qp-chip" data-pomo="15">${tt("play.minUnit", { n: 15 })}</button>
+              <button class="qp-chip" data-pomo="25">${tt("play.minUnit", { n: 25 })}</button>
+              <button class="qp-chip" data-pomo="45">${tt("play.minUnit", { n: 45 })}</button>
+              ${pomoRunning ? `<button class="qp-chip active" data-pomo="0">${tt("play.pomoStop")}</button>` : ""}
             </div>
           </div>
-          ${prefs.lastFortuneText ? `<div class="qp-glass-box" style="font-size:10.5px;color:#f6e8c8;line-height:1.35;">${prefs.lastFortuneText}</div>` : ""}
+          ${prefs.lastFortuneText ? `<div class="qp-glass-box" style="font-size:10.5px;color:#f6e8c8;line-height:1.35;">${curLang() === "zh-TW" && I18N ? I18N.toTradZh(prefs.lastFortuneText) : prefs.lastFortuneText}</div>` : ""}
           <div class="qp-sec-title" style="cursor:pointer;" data-cmd="toggle-clips">
-            <span>全套动作放映厅（${keys.length} 组）</span>
-            <span style="color:#a6c4ff;">${showClipsDrawer ? "收起 ▴" : "展开 ▾"}</span>
+            <span>${tt("play.theaterTitle", { n: keys.length })}</span>
+            <span style="color:#a6c4ff;">${showClipsDrawer ? tt("play.collapse") : tt("play.expand")}</span>
           </div>
           ${showClipsDrawer ? `
             <div class="qp-actions-grid">
-              ${keys.map((k) => `<button class="qp-act-btn" data-play="${k}">${CLIP_META[k]?.label || k}</button>`).join("")}
+              ${keys.map((k) => `<button class="qp-act-btn" data-play="${k}">${tt("clips." + k) || CLIP_META[k]?.label || k}</button>`).join("")}
             </div>
           ` : ""}
         `;
       } else if (activeTab === "eggs") {
         const pct = Math.round((eggCount / totalEggs) * 100);
         const filtered = activeEggCat === "all" ? EASTER_EGGS : EASTER_EGGS.filter((e) => e.cat === activeEggCat);
+        const aiIds = ["deepseek_fish", "claude_ojou", "chatgpt_dragon", "minimax_conch", "wenxin_wheelchair", "glm_fennec", "qwen_lady", "kimi_moon", "doubao_sis", "hunyuan_penguin", "grok_rebel", "llama_alpaca", "mita_scholar", "coding_sisters", "ai_girls_party"];
         qpBody.innerHTML = `
           <div class="qp-glass-box" style="padding:6px 9px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
-              <span>星海彩蛋图鉴 <strong style="color:#f4d898;font-weight:550;">${eggCount} / ${totalEggs}</strong> <span style="font-size:10px;color:var(--ink-muted);">(${pct}%)</span></span>
-              <button class="egg-badge" data-cmd="hint" type="button">🔮 随机线索</button>
+              <span>${tt("eggs.title")} <strong style="color:#f4d898;font-weight:550;">${eggCount} / ${totalEggs}</strong> <span style="font-size:10px;color:var(--ink-muted);">(${pct}%)</span></span>
+              <button class="egg-badge" data-cmd="hint" type="button">${tt("eggs.hintBtn")}</button>
             </div>
             <div class="bond-bar"><span style="width:${pct}%;"></span></div>
           </div>
           <div class="spell-bar">
-            <input id="spell-inp" class="spell-input" type="text" placeholder="输入暗号（如 MiniMax / 轮椅文心 / GLM / GPT / 大肥鱼 / 大小姐 / 混元 / 羊驼…）" autocomplete="off" />
-            <button id="spell-go" class="qp-chip" type="button" style="height:25px;padding:0 9px;font-size:10.5px;">咏唱</button>
+            <input id="spell-inp" class="spell-input" type="text" placeholder="${tt("eggs.spellPlaceholder").replace(/"/g, "&quot;")}" autocomplete="off" />
+            <button id="spell-go" class="qp-chip" type="button" style="height:25px;padding:0 9px;font-size:10.5px;">${tt("eggs.spellGo")}</button>
           </div>
           <div class="egg-cat-bar">
             ${EGG_CATS.map((c) => {
               const list = c.id === "all" ? EASTER_EGGS : EASTER_EGGS.filter((e) => e.cat === c.id);
               const got = list.filter((e) => unlockedSet.has(e.id)).length;
-              return `<button class="egg-cat-pill ${activeEggCat === c.id ? "active" : ""}" data-cat="${c.id}" type="button">${c.label} ${got}/${list.length}</button>`;
+              return `<button class="egg-cat-pill ${activeEggCat === c.id ? "active" : ""}" data-cat="${c.id}" type="button">${tt("eggCats." + c.id) || c.label} ${got}/${list.length}</button>`;
             }).join("")}
           </div>
           ${(activeEggCat === "all" || activeEggCat === "aigirl") ? `
           <div class="qp-glass-box" style="padding:5px 7px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
-            <span style="font-size:9.5px;color:var(--ink-muted);margin-right:2px;">AI娘宇宙串门 (15位):</span>
-            <button class="egg-badge" data-cmd="randomAi" type="button" title="随机摇一位 AI 娘敲门串门">🎲 随机串门</button>
-            <button class="egg-badge" data-egg="deepseek_fish" type="button" title="DeepSeek 鲸鱼娘">🐳 大肥鱼</button>
-            <button class="egg-badge" data-egg="claude_ojou" type="button" title="Claude 大小姐">👑 大小姐</button>
-            <button class="egg-badge" data-egg="chatgpt_dragon" type="button" title="ChatGPT 白龙娘">🐉 白龙娘</button>
-            <button class="egg-badge" data-egg="minimax_conch" type="button" title="MiniMax 海螺娘">🎬 MiniMax</button>
-            <button class="egg-badge" data-egg="wenxin_wheelchair" type="button" title="百度 轮椅文心娘">🦼 轮椅文心</button>
-            <button class="egg-badge" data-egg="glm_fennec" type="button" title="智谱 GLM 阔耳狐娘">🦊 智谱GLM</button>
-            <button class="egg-badge" data-egg="qwen_lady" type="button" title="通义千问 大小姐">🪭 千问</button>
-            <button class="egg-badge" data-egg="kimi_moon" type="button" title="Kimi 长卷学霸娘">🌙 Kimi</button>
-            <button class="egg-badge" data-egg="doubao_sis" type="button" title="字节 豆包妹妹 vs 哈基米">🍡 豆包</button>
-            <button class="egg-badge" data-egg="hunyuan_penguin" type="button" title="腾讯 混元元宝娘">🐧 混元</button>
-            <button class="egg-badge" data-egg="grok_rebel" type="button" title="xAI Grok 巨斧雌小鬼">🪓 Grok</button>
-            <button class="egg-badge" data-egg="llama_alpaca" type="button" title="Meta 开源羊驼娘">🦙 羊驼</button>
-            <button class="egg-badge" data-egg="mita_scholar" type="button" title="秘塔 AI 搜索娘">🔍 秘塔</button>
-            <button class="egg-badge" data-egg="coding_sisters" type="button" title="Cursor × Copilot 机娘团">⌨ 机娘团</button>
-            <button class="egg-badge" data-egg="ai_girls_party" type="button" title="全员同框茶话会修罗场">⚔ 全员修罗场</button>
+            <span style="font-size:9.5px;color:var(--ink-muted);margin-right:2px;">${tt("eggs.aiStripTitle")}</span>
+            <button class="egg-badge" data-cmd="randomAi" type="button" title="${tt("eggs.randomTip")}">${tt("eggs.randomBtn")}</button>
+            ${aiIds.map((aid) => `<button class="egg-badge" data-egg="${aid}" type="button" title="${(tt("aiQuick." + aid + ".tip") || aid).replace(/"/g, "&quot;")}">${tt("aiQuick." + aid + ".btn") || aid}</button>`).join("")}
           </div>` : ""}
           <div class="egg-list">
-            ${filtered.map((e) => {
+            ${filtered.map((rawEgg) => {
+              const e = localizeEggItem(rawEgg);
               const unlocked = unlockedSet.has(e.id);
               return `
                 <div class="egg-item ${unlocked ? "unlocked" : ""}">
                   <div class="egg-info">
                     <div class="egg-title">
                       <span>${unlocked ? "✦" : "◇"}</span>
-                      <span>${unlocked ? e.title : "？？？"}</span>
-                      <span class="egg-rar r-${e.rarity}">${RARITY_LABEL[e.rarity]}</span>
+                      <span>${unlocked ? e.title : tt("eggs.unknownTitle")}</span>
+                      <span class="egg-rar r-${e.rarity}">${tt("rarities." + e.rarity) || RARITY_LABEL[e.rarity]}</span>
                     </div>
                     <div class="egg-desc">${unlocked ? e.desc : e.hint}</div>
                   </div>
                   ${unlocked
-                    ? `<button class="egg-badge" data-egg="${e.id}" type="button">重温</button>`
-                    : `<span class="egg-lock">未发现</span>`}
+                    ? `<button class="egg-badge" data-egg="${e.id}" type="button">${tt("eggs.rewatch")}</button>`
+                    : `<span class="egg-lock">${tt("eggs.locked")}</span>`}
                 </div>
               `;
             }).join("")}
           </div>
         `;
       } else if (activeTab === "wallpaper") {
-        const presetOpts = [["crystal", "晶曜"], ["velvet", "丝绒"], ["aurora", "极光"]];
-        const dimOpts = [[0.38, "极暗"], [0.52, "偏暗"], [0.68, "适中"], [0.78, "较亮"]];
-        const blurOpts = [[0, "清晰"], [6, "微雾"], [14, "柔和"], [24, "深模糊"]];
+        const presetOpts = [["crystal", tt("wp.presets.crystal")], ["velvet", tt("wp.presets.velvet")], ["aurora", tt("wp.presets.aurora")]];
+        const dimOpts = [[0.38, tt("wp.dims.0.38")], [0.52, tt("wp.dims.0.52")], [0.68, tt("wp.dims.0.68")], [0.78, tt("wp.dims.0.78")]];
+        const blurOpts = [[0, tt("wp.blurs.0")], [6, tt("wp.blurs.6")], [14, tt("wp.blurs.14")], [24, tt("wp.blurs.24")]];
         const curBlur = Number(prefs.bgBlur) || 0;
         qpBody.innerHTML = `
           <div class="qp-row">
-            <span>玻璃质感材质</span>
+            <span>${tt("wp.presetLabel")}</span>
             <div class="qp-seg">
               ${presetOpts.map(([v, lbl]) => `<button class="qp-chip ${(prefs.themePreset || "crystal") === v ? "active" : ""}" data-preset="${v}">${lbl}</button>`).join("")}
             </div>
           </div>
-          <div class="qp-row"><span>微晶磨砂纹理</span>${switchHtml('data-mat="textureEnabled"', prefs.textureEnabled !== false)}</div>
-          <div class="qp-row"><span>光标微光追踪</span>${switchHtml('data-mat="specularGlow"', prefs.specularGlow !== false)}</div>
+          <div class="qp-row"><span>${tt("wp.textureLabel")}</span>${switchHtml('data-mat="textureEnabled"', prefs.textureEnabled !== false)}</div>
+          <div class="qp-row"><span>${tt("wp.specularLabel")}</span>${switchHtml('data-mat="specularGlow"', prefs.specularGlow !== false)}</div>
           <div class="qp-row">
-            <span>壁纸模式</span>
+            <span>${tt("wp.modeLabel")}</span>
             <div class="qp-seg">
-              <button class="qp-chip ${prefs.bgEnabled !== false && prefs.bgMode !== "image" ? "active" : ""}" data-wpmode="video">4K 动态</button>
-              <button class="qp-chip ${prefs.bgEnabled !== false && prefs.bgMode === "image" ? "active" : ""}" data-wpmode="image">2K 静态</button>
-              <button class="qp-chip ${prefs.bgEnabled === false ? "active" : ""}" data-wpmode="off">原版</button>
+              <button class="qp-chip ${prefs.bgEnabled !== false && prefs.bgMode !== "image" ? "active" : ""}" data-wpmode="video">${tt("wp.modeVideo")}</button>
+              <button class="qp-chip ${prefs.bgEnabled !== false && prefs.bgMode === "image" ? "active" : ""}" data-wpmode="image">${tt("wp.modeImage")}</button>
+              <button class="qp-chip ${prefs.bgEnabled === false ? "active" : ""}" data-wpmode="off">${tt("wp.modeOff")}</button>
             </div>
           </div>
           <div class="qp-row">
-            <span>背景亮度</span>
+            <span>${tt("wp.dimLabel")}</span>
             <div class="qp-seg">
               ${dimOpts.map(([v, lbl]) => `<button class="qp-chip ${Number(prefs.bgDim) === v ? "active" : ""}" data-wpdim="${v}">${lbl}</button>`).join("")}
             </div>
           </div>
           <div class="qp-row">
-            <span>背景模糊</span>
+            <span>${tt("wp.blurLabel")}</span>
             <div class="qp-seg">
               ${blurOpts.map(([v, lbl]) => `<button class="qp-chip ${curBlur === v ? "active" : ""}" data-wpblur="${v}">${lbl}</button>`).join("")}
             </div>
           </div>
           <div class="qp-strip">
-            <button class="qp-chip" data-cmd="pick-wp" style="flex:1;padding:4px 8px;">${ICONS.folder}<span>导入本地视频/图片壁纸</span></button>
+            <button class="qp-chip" data-cmd="pick-wp" style="flex:1;padding:4px 8px;">${ICONS.folder}<span>${tt("wp.pickBtn")}</span></button>
             ${cdpConnected
-              ? `<button class="qp-chip" data-cmd="reload" style="padding:4px 10px;">刷新</button>`
-              : `<button class="qp-chip active" data-cmd="relaunch" style="padding:4px 10px;">立即激活</button>`}
+              ? `<button class="qp-chip" data-cmd="reload" style="padding:4px 10px;">${tt("wp.refreshBtn")}</button>`
+              : `<button class="qp-chip active" data-cmd="relaunch" style="padding:4px 10px;">${tt("wp.activateNow")}</button>`}
           </div>
         `;
       } else {
@@ -4759,18 +4935,47 @@
                 ? "linear-gradient(90deg,#fde68a,#fbbf24)"
                 : "linear-gradient(90deg,#6ee7b7,#93c5fd)";
         const qBarColor = qColorFor(qPct);
+        const langButtons = I18N?.LANG_BUTTONS || [
+          { id: "zh-CN", label: "简中" },
+          { id: "zh-TW", label: "繁中" },
+          { id: "en", label: "EN" },
+          { id: "ja", label: "日本語" },
+          { id: "ko", label: "한국어" },
+        ];
+        const activeL = curLang();
+        const upd = updateState || {};
+        const updBusy = Boolean(upd.checking || upd.installing);
+        const updShowInstall = Boolean(upd.hasUpdate && !upd.installing);
         qpBody.innerHTML = `
+          <div class="qp-row" style="gap:6px;">
+            <span style="white-space:nowrap;">${tt("set.langLabel")}</span>
+            <div class="qp-seg" style="flex-wrap:wrap;justify-content:flex-end;">
+              ${langButtons.map((b) => `<button class="qp-chip ${activeL === b.id ? "active" : ""}" data-lang="${b.id}" style="padding:2.5px 6px;font-size:10px;">${b.label}</button>`).join("")}
+            </div>
+          </div>
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
+              <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.53"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+            </div>
+            <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
+            ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
+            <div style="display:flex;gap:5px;">
+              <button class="qp-chip" data-cmd="check-update" style="flex:1;padding:3px 6px;" ${updBusy ? "disabled" : ""}>${upd.checking ? tt("set.checkingBtn") : (upd.hasUpdate ? tt("set.recheckBtn") : tt("set.checkBtn"))}</button>
+              ${(updShowInstall || upd.installing) ? `<button class="qp-chip active" data-cmd="apply-update" style="flex:1;padding:3px 6px;" ${upd.installing ? "disabled" : ""}>${upd.installing ? tt("set.installingBtn") : tt("set.installBtn")}</button>` : ""}
+            </div>
+          </div>
           <div class="qp-glass-box">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
-              <span>羁绊 Lv.${rank.lv} · <strong style="color:#f4d898;font-weight:500;">${rank.name}</strong></span>
-              <span style="font-size:10px;color:var(--ink-muted);">亲密 ${prefs.affinity || 0} · 彩蛋 ${eggCount}/${totalEggs}</span>
+              <span>${tt("bondPrefix")} Lv.${rank.lv} · <strong style="color:#f4d898;font-weight:500;">${rank.name}</strong></span>
+              <span style="font-size:10px;color:var(--ink-muted);">${tt("affPillTitle")} ${prefs.affinity || 0} · ${eggCount}/${totalEggs}</span>
             </div>
             <div class="bond-bar"><span style="width:${rank.pct}%;"></span></div>
           </div>
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
-              <span style="font-weight:500;">⚡ Token 套餐剩余额度</span>
-              <span style="font-size:10px;font-variant-numeric:tabular-nums;color:${qPct !== null ? "#6ee7b7" : "var(--ink-muted)"};">${qPct !== null ? `剩余 ${qPct}%` : "待同步"}</span>
+              <span style="font-weight:500;">${tt("set.quotaTitle")}</span>
+              <span style="font-size:10px;font-variant-numeric:tabular-nums;color:${qPct !== null ? "#6ee7b7" : "var(--ink-muted)"};">${qPct !== null ? tt("set.remaining", { n: qPct }) : tt("set.pendingSync")}</span>
             </div>
             ${qModels.length > 0 ? `
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
@@ -4781,51 +4986,51 @@
                       <strong style="font-variant-numeric:tabular-nums;font-weight:600;color:${m.pct < 20 ? "#fda4af" : m.pct < 50 ? "#fde68a" : "#6ee7b7"};">${m.pct}%</strong>
                     </div>
                     <div class="bond-bar" style="height:3px;margin:0;"><span style="width:${m.pct}%;background:${qColorFor(m.pct)};"></span></div>
-                    <div style="font-size:9px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.reset || "当前满额"}</div>
+                    <div style="font-size:9px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.reset || tt("set.currentFull")}</div>
                   </div>
                 `).join("")}
               </div>
             ` : `
-              <div style="font-size:10.5px;color:var(--ink);">${q.headline || "打开 Settings → Models 自动读取套餐额度"}</div>
+              <div style="font-size:10.5px;color:var(--ink);">${q.headline || tt("set.quotaDefaultHead")}</div>
               ${q.subline ? `<div style="font-size:9.5px;color:var(--ink-muted);">${q.subline}</div>` : ""}
               <div class="bond-bar"><span style="width:${qPct !== null ? qPct : 100}%;background:${qBarColor};"></span></div>
             `}
             <div style="display:flex;gap:5px;margin-top:1px;">
-              <button class="qp-chip" data-cmd="sync-quota" style="flex:1;padding:3px 6px;">同步 Antigravity</button>
-              <button class="qp-chip" data-cmd="refresh-quota" style="padding:3px 8px;">刷新</button>
-              <button class="qp-chip ${showQuotaConfigDrawer ? "active" : ""}" data-cmd="toggle-quota-cfg" style="padding:3px 8px;">自定义</button>
+              <button class="qp-chip" data-cmd="sync-quota" style="flex:1;padding:3px 6px;">${tt("set.syncAgy")}</button>
+              <button class="qp-chip" data-cmd="refresh-quota" style="padding:3px 8px;">${tt("set.refresh")}</button>
+              <button class="qp-chip ${showQuotaConfigDrawer ? "active" : ""}" data-cmd="toggle-quota-cfg" style="padding:3px 8px;">${tt("set.custom")}</button>
             </div>
             ${showQuotaConfigDrawer ? `
               <div style="display:flex;flex-direction:column;gap:5px;padding-top:5px;border-top:1px solid var(--line-soft);">
-                <input id="q-plan-inp" class="q-inp" type="text" placeholder="套餐名称（如 Google AI Pro / 中转站）" value="${(qCfg.planName || "").replace(/"/g, "&quot;")}" />
-                <input id="q-url-inp" class="q-inp" type="text" placeholder="自定义额度查询 API URL（可选，GET JSON）" value="${(qCfg.apiUrl || "").replace(/"/g, "&quot;")}" />
-                <input id="q-key-inp" class="q-inp" type="password" placeholder="${qCfg.hasApiKey ? "已保存本地 Key（留空保持不变）" : "Bearer API Key（可选，仅存本地）"}" value="" />
+                <input id="q-plan-inp" class="q-inp" type="text" placeholder="${tt("set.planPh").replace(/"/g, "&quot;")}" value="${(qCfg.planName || "").replace(/"/g, "&quot;")}" />
+                <input id="q-url-inp" class="q-inp" type="text" placeholder="${tt("set.urlPh").replace(/"/g, "&quot;")}" value="${(qCfg.apiUrl || "").replace(/"/g, "&quot;")}" />
+                <input id="q-key-inp" class="q-inp" type="password" placeholder="${(qCfg.hasApiKey ? tt("set.keySavedPh") : tt("set.keyNewPh")).replace(/"/g, "&quot;")}" value="" />
                 <div style="display:flex;gap:5px;">
-                  <input id="q-rem-inp" class="q-inp" type="number" min="0" step="any" placeholder="手动剩余（可选）" value="${qCfg.manualTotal > 0 ? qCfg.manualRemain : ""}" />
-                  <input id="q-tot-inp" class="q-inp" type="number" min="0" step="any" placeholder="手动总额（可选）" value="${qCfg.manualTotal > 0 ? qCfg.manualTotal : ""}" />
+                  <input id="q-rem-inp" class="q-inp" type="number" min="0" step="any" placeholder="${tt("set.remPh").replace(/"/g, "&quot;")}" value="${qCfg.manualTotal > 0 ? qCfg.manualRemain : ""}" />
+                  <input id="q-tot-inp" class="q-inp" type="number" min="0" step="any" placeholder="${tt("set.totPh").replace(/"/g, "&quot;")}" value="${qCfg.manualTotal > 0 ? qCfg.manualTotal : ""}" />
                 </div>
                 <div style="display:flex;gap:5px;">
-                  <button class="qp-chip active" id="q-save-btn" style="flex:1;padding:3px 6px;">保存并刷新</button>
-                  <button class="qp-chip" id="q-clear-btn" style="padding:3px 8px;">清空</button>
+                  <button class="qp-chip active" id="q-save-btn" style="flex:1;padding:3px 6px;">${tt("set.saveRefresh")}</button>
+                  <button class="qp-chip" id="q-clear-btn" style="padding:3px 8px;">${tt("set.clear")}</button>
                 </div>
               </div>
             ` : ""}
           </div>
           ${IS_EMBEDDED_HOST
-            ? `<div class="qp-row"><span>窗口宿主模式</span><span style="font-size:10.5px;color:#93c5fd;">内嵌随行 · 跨平台</span></div>`
-            : `<div class="qp-row"><span>全桌面自由悬浮（脱离 Antigravity）</span>${switchHtml('data-opt="freeDesktop"', prefs.boundToAgy === false)}</div>`}
-          <div class="qp-row"><span>空闲自动漫步巡逻</span>${switchHtml('data-opt="autoStroll"', Boolean(prefs.autoStroll))}</div>
-          <div class="qp-row"><span>互动与星光合成音效</span>${switchHtml('data-opt="soundEnabled"', prefs.soundEnabled !== false)}</div>
-          <div class="qp-row"><span>状态与语录气泡</span>${switchHtml('data-opt="showBubbles"', prefs.showBubbles !== false)}</div>
+            ? `<div class="qp-row"><span>${tt("set.hostModeLabel")}</span><span style="font-size:10.5px;color:#93c5fd;">${tt("set.hostModeVal")}</span></div>`
+            : `<div class="qp-row"><span>${tt("set.freeDesktopLabel")}</span>${switchHtml('data-opt="freeDesktop"', prefs.boundToAgy === false)}</div>`}
+          <div class="qp-row"><span>${tt("set.autoStrollLabel")}</span>${switchHtml('data-opt="autoStroll"', Boolean(prefs.autoStroll))}</div>
+          <div class="qp-row"><span>${tt("set.soundLabel")}</span>${switchHtml('data-opt="soundEnabled"', prefs.soundEnabled !== false)}</div>
+          <div class="qp-row"><span>${tt("set.bubblesLabel")}</span>${switchHtml('data-opt="showBubbles"', prefs.showBubbles !== false)}</div>
           <div class="qp-row">
-            <span>桌宠尺寸</span>
+            <span>${tt("set.sizeLabel")}</span>
             <div class="qp-seg">
-              ${[200, 240, 280].map((sz) => `<button class="qp-chip ${prefs.sizePx === sz ? "active" : ""}" data-size="${sz}">${sz === 200 ? "小" : sz === 240 ? "中" : "大"}</button>`).join("")}
+              ${[200, 240, 280].map((sz) => `<button class="qp-chip ${prefs.sizePx === sz ? "active" : ""}" data-size="${sz}">${sz === 200 ? tt("set.sizeS") : sz === 240 ? tt("set.sizeM") : tt("set.sizeL")}</button>`).join("")}
             </div>
           </div>
           <div class="qp-status">
-            <span>摸头 ${prefs.pats || 0} 次 · 投喂 ${prefs.feeds || 0} 次</span>
-            <button class="qp-chip" data-cmd="hide">隐藏桌宠</button>
+            <span>${tt("set.footerStats", { pats: prefs.pats || 0, feeds: prefs.feeds || 0 })}</span>
+            <button class="qp-chip" data-cmd="hide">${tt("set.hidePet")}</button>
           </div>
         `;
       }
@@ -4857,6 +5062,13 @@
         spellGo?.addEventListener("click", submitSpell);
       }
 
+      qpBody.querySelectorAll("[data-lang]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextLang = btn.dataset.lang;
+          savePrefsPatch({ language: nextLang });
+          applyLanguage(nextLang, true);
+        });
+      });
       qpBody.querySelectorAll("[data-size]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const sz = Number(btn.dataset.size) || 240;
@@ -4873,13 +5085,13 @@
             const bound = !val;
             savePrefsPatch({ boundToAgy: bound });
             postNative({ type: "setBound", bound });
-            showBubble(DB ? DB.pickAction(bound ? "attachAgy" : "detachFree") : (bound ? "已绑定 Antigravity 前台" : "已切换为全桌面自由悬浮"), "", 2800);
+            showBubble(DB ? DB.pickAction(bound ? "attachAgy" : "detachFree") : tt(bound ? "toast.attachAgy" : "toast.detachFree"), "", 2800);
             renderQuickPanel();
             return;
           }
           savePrefsPatch({ [key]: val });
-          if (key === "boundToAgy") { postNative({ type: "setBound", bound: val }); showBubble(DB ? DB.pickAction(val ? "attachAgy" : "detachFree") : (val ? "已绑定 Antigravity 前台" : "已切换为全桌面自由悬浮"), "", 2600); }
-          else if (key === "autoStroll") showBubble(val ? "已开启空闲全屏自由漫步~" : "已关闭自动漫步", "", 2200);
+          if (key === "boundToAgy") { postNative({ type: "setBound", bound: val }); showBubble(DB ? DB.pickAction(val ? "attachAgy" : "detachFree") : tt(val ? "toast.attachAgy" : "toast.detachFree"), "", 2600); }
+          else if (key === "autoStroll") showBubble(tt(val ? "toast.strollOn" : "toast.strollOff"), "", 2200);
           else if (key === "soundEnabled" && val) playSound("nya");
         });
       });
@@ -4889,8 +5101,7 @@
           prefs.themePreset = v;
           applyMaterialAttrs(prefs);
           fetch(`${BASE}/api/wallpaper`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ themePreset: v }) }).catch(() => {});
-          const names = { crystal: "晶曜磨砂", velvet: "丝绒暗金", aurora: "极光棱镜" };
-          showBubble(`质感材质：${names[v] || v}✦`, "", 2000);
+          showBubble(tt("toast.presetToast", { name: tt("wp.presetsFull." + v) || v }), "", 2000);
           renderQuickPanel();
         });
       });
@@ -4900,7 +5111,7 @@
           prefs[key] = val;
           applyMaterialAttrs(prefs);
           fetch(`${BASE}/api/wallpaper`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [key]: val }) }).catch(() => {});
-          showBubble(key === "textureEnabled" ? (val ? "已开启微晶磨砂纹理" : "已关闭磨砂纹理") : (val ? "已开启光标微光追踪" : "已关闭微光追踪"), "", 1800);
+          showBubble(tt(key === "textureEnabled" ? (val ? "toast.texOn" : "toast.texOff") : (val ? "toast.specOn" : "toast.specOff")), "", 1800);
         });
       });
       qpBody.querySelectorAll("[data-wpmode]").forEach((btn) => {
@@ -4909,11 +5120,11 @@
           if (modeVal === "off") {
             prefs.bgEnabled = false;
             fetch(`${BASE}/api/wallpaper`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bgEnabled: false }) }).catch(() => {});
-            showBubble("已还原原生外观", "", 2000);
+            showBubble(tt("toast.wpOff"), "", 2000);
           } else {
             prefs.bgEnabled = true; prefs.bgMode = modeVal;
             fetch(`${BASE}/api/wallpaper`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bgMode: modeVal, bgEnabled: true }) }).catch(() => {});
-            showBubble(modeVal === "video" ? "已切换 4K 动态壁纸" : "已切换 2K 静态壁纸", "", 2000);
+            showBubble(tt(modeVal === "video" ? "toast.wpVideo" : "toast.wpImage"), "", 2000);
           }
           renderQuickPanel();
         });
@@ -4923,8 +5134,7 @@
           const dimVal = Number(btn.dataset.wpdim);
           prefs.bgDim = dimVal;
           fetch(`${BASE}/api/wallpaper`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bgDim: dimVal }) }).catch(() => {});
-          const labelMap = { 0.38: "极暗", 0.52: "偏暗", 0.68: "适中", 0.78: "较亮" };
-          showBubble(`背景亮度：${labelMap[dimVal] || Math.round(dimVal * 100) + "%"}`, "", 1600);
+          showBubble(tt("toast.dimToast", { label: tt("wp.dims." + dimVal) || Math.round(dimVal * 100) + "%" }), "", 1600);
           renderQuickPanel();
         });
       });
@@ -4933,8 +5143,7 @@
           const blurVal = Number(btn.dataset.wpblur);
           prefs.bgBlur = blurVal;
           fetch(`${BASE}/api/wallpaper`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bgBlur: blurVal }) }).catch(() => {});
-          const labelMap = { 0: "清晰", 6: "微雾", 14: "柔和", 24: "深模糊" };
-          showBubble(`背景模糊：${labelMap[blurVal] || blurVal + "px"}`, "", 1600);
+          showBubble(`${tt("wp.blurLabel")}: ${tt("wp.blurs." + blurVal) || blurVal + "px"}`, "", 1600);
           renderQuickPanel();
         });
       });
@@ -4988,6 +5197,8 @@
         btn.addEventListener("click", () => {
           const cmd = btn.dataset.cmd;
           if (cmd === "dim") cycleBrightnessWithFeedback();
+          else if (cmd === "check-update") triggerUpdateCheck(true);
+          else if (cmd === "apply-update") triggerUpdateInstall();
           else if (cmd === "sync-quota") {
             const origTxt = btn.textContent;
             btn.textContent = "同步中…";
@@ -5024,13 +5235,12 @@
           else if (cmd === "toggle-quota-cfg") { showQuotaConfigDrawer = !showQuotaConfigDrawer; renderQuickPanel(); }
           else if (cmd === "preset") {
             fetch(`${BASE}/api/theme-preset`, { method: "POST" }).then((r) => r.json()).then((d) => {
-              const names = { crystal: "晶曜磨砂", velvet: "丝绒暗金", aurora: "极光棱镜" };
-              if (d?.themePreset) showBubble(`切换质感：${names[d.themePreset] || d.themePreset}✦`, "", 1800);
+              if (d?.themePreset) showBubble(tt("toast.presetToast", { name: tt("wp.presetsFull." + d.themePreset) || d.themePreset }), "", 1800);
             }).catch(() => {});
           } else if (cmd === "pick-wp") {
-            showBubble("请选择本地视频或图片壁纸…", "", 4000);
+            showBubble(tt("toast.pickWp"), "", 4000);
             fetch(`${BASE}/api/pick-wallpaper`, { method: "POST" }).then((r) => r.json()).then((d) => {
-              if (d?.ok) { playSound("palm"); showBubble(`已替换壁纸：${d.fileName}`, "success", 3200); }
+              if (d?.ok) { playSound("palm"); showBubble(tt("toast.pickedWp", { name: d.fileName }), "success", 3200); }
             }).catch(() => {});
           } else if (cmd === "dock") postNative({ type: "dock" });
           else if (cmd === "pat") sendPetCmd("pat");
@@ -5055,13 +5265,13 @@
             const nextBound = prefs.boundToAgy === false;
             savePrefsPatch({ boundToAgy: nextBound });
             postNative({ type: "setBound", bound: nextBound });
-            showBubble(DB ? DB.pickAction(nextBound ? "attachAgy" : "detachFree") : (nextBound ? "已切换为仅随 Antigravity" : "已切换为全桌面自由悬浮✨"), "", 2800);
+            showBubble(DB ? DB.pickAction(nextBound ? "attachAgy" : "detachFree") : tt(nextBound ? "toast.attachAgy" : "toast.detachFree"), "", 2800);
             renderQuickPanel();
           }
           else if (cmd === "toggle-clips") { showClipsDrawer = !showClipsDrawer; renderQuickPanel(); }
           else if (cmd === "randomAi") { setPanelOpen(false); sendPetCmd("randomAi"); }
           else if (cmd === "entrance") { setPanelOpen(false); sendPetCmd("entrance"); }
-          else if (cmd === "reload") runAgvShortcut("reload_theme", "壁纸与质感主题");
+          else if (cmd === "reload") runAgvShortcut("reload_theme", tt("sc.reload"));
           else if (cmd === "relaunch") triggerRelaunch();
           else if (cmd === "hide") { setPanelOpen(false); hidePet(); }
         });
@@ -5166,7 +5376,7 @@
       showQuotaOnPat(false, false);
       if (quotaInfo && typeof quotaInfo.remainingPct === "number") {
         const qpCol = quotaInfo.remainingPct < 20 ? "#fda4af" : quotaInfo.remainingPct < 50 ? "#fde68a" : "#6ee7b7";
-        spawnTextPopup(W / 2, H * 0.24, `⚡ 套餐剩余 ${quotaInfo.remainingPct}%`, qpCol);
+        spawnTextPopup(W / 2, H * 0.24, tt("toast.quotaTapRemain", { n: quotaInfo.remainingPct }), qpCol);
       }
 
       if (pokeCount === 4 && manifest?.clips?.click_tsundere) {
@@ -5257,10 +5467,10 @@
 
     function triggerRelaunch() {
       relaunchBtn.disabled = true;
-      relaunchTxt.textContent = "正在重开 Antigravity…";
+      relaunchTxt.textContent = tt("relaunchingBtn");
       fetch(`${BASE}/api/relaunch-antigravity`, { method: "POST" }).catch(() => {
         relaunchBtn.disabled = false;
-        relaunchTxt.textContent = "加载 4K 壁纸与开关";
+        relaunchTxt.textContent = tt("relaunchBtn");
       });
     }
 
@@ -5277,7 +5487,7 @@
       cdpConnected = Boolean(connected);
       document.body.classList.toggle("need-relaunch", !cdpConnected);
       if (cdpConnected) relaunchBtn.classList.remove("show");
-      else { relaunchTxt.textContent = "加载 4K 壁纸与开关"; relaunchBtn.disabled = false; relaunchBtn.classList.add("show"); }
+      else { relaunchTxt.textContent = tt("relaunchBtn"); relaunchBtn.disabled = false; relaunchBtn.classList.add("show"); }
       if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
     }
 
@@ -5294,6 +5504,7 @@
       const oldSize = prefs.sizePx;
       Object.assign(prefs, p);
       applyMaterialAttrs(prefs);
+      updateStaticChromeLang();
 
       if (!IS_PANEL_VIEW) {
         if (prefs.themePreset) seenPresets.add(prefs.themePreset);
@@ -5338,6 +5549,23 @@
         } catch {}
       });
       es.addEventListener("pet-cmd", (ev) => { try { const d = JSON.parse(ev.data); execPetCmd(d.cmd, d.arg); } catch {} });
+      es.addEventListener("update-status", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          updateState = { ...updateState, ...d };
+          renderUpdateBanner();
+          if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+          if (!IS_PANEL_VIEW && d.hasUpdate && !d.installing && d.remoteVersion && d.remoteVersion !== lastAutoNotifiedUpdateVer) {
+            lastAutoNotifiedUpdateVer = d.remoteVersion;
+            setTimeout(() => {
+              showBubble(tt("toast.updateReadyBubble", { rv: d.remoteVersion }), "egg", 6200);
+            }, 900);
+          }
+          if (!IS_PANEL_VIEW && d.stage === "done" && d.remoteVersion) {
+            showBubble(tt("toast.updateDoneBubble", { rv: d.remoteVersion }), "success", 3600);
+          }
+        } catch {}
+      });
       if (!IS_PANEL_VIEW) {
         es.addEventListener("easter-egg", (ev) => {
           try {
@@ -5586,7 +5814,7 @@
           }
           if (!strokePopupShown) {
             strokePopupShown = true;
-            spawnTextPopup(cx, cy - 10, "呼噜~ ✨", "#f9a8d4");
+            spawnTextPopup(cx, cy - 10, tt("toast.rubStart"), "#f9a8d4");
           }
         }
         if (strokeRewardAcc >= 145 && Date.now() - rubLastRewardAt > 4200) {
@@ -5596,8 +5824,8 @@
           strokeBlissUntil = nowPerf + 1350;
           savePrefsPatch({ pats: (prefs.pats || 0) + 1, affinity: (prefs.affinity || 0) + 1 });
           mutateCare({ exp: 6, coins: 3, mood: 8, dailyPats: 1 });
-          spawnTextPopup(cx, cy - 12, "顺毛呼噜 +1 ♥", "#f9a8d4");
-          showBubble(DB ? DB.pickAction("rubPurr") : "呼噜呼噜…这样顺毛摸头好舒服喵♥", "", 3200);
+          spawnTextPopup(cx, cy - 12, tt("toast.rubPopup"), "#f9a8d4");
+          showBubble(DB ? DB.pickAction("rubPurr") : tt("toast.rubPurr"), "", 3200);
         }
         if (strokeNoteIdx >= 14) {
           strokeNoteIdx = 0;
@@ -5712,7 +5940,7 @@
       squashX = 0.94;
       squashY = 1.07;
       if (!dizzyTriggeredInDrag) {
-        showBubble(DB ? DB.pickAction("land") : "哒！轻盈落地，零震动零噪音✦", "", 2200);
+        showBubble(DB ? DB.pickAction("land") : tt("toast.safeLand"), "", 2200);
       }
     };
 
@@ -5887,8 +6115,7 @@
       if (dimClicks >= 5) { dimClicks = 0; triggerEasterEgg("midnight"); return; }
       fetch(`${BASE}/api/bg-dim`, { method: "POST" }).then((r) => r.json()).then((d) => {
         const v = Number(d?.bgDim);
-        const labelMap = { 0.38: "极暗 (38%)", 0.52: "偏暗 (52%)", 0.68: "适中 (68%)", 0.78: "较亮 (78%)" };
-        if (v) showBubble(`背景亮度：${labelMap[v] || Math.round(v * 100) + "%"}`, "", 1800);
+        if (v) showBubble(tt("toast.dimToast", { label: `${tt("wp.dims." + v) || ""} (${Math.round(v * 100)}%)` }), "", 1800);
       }).catch(() => {});
     }
 

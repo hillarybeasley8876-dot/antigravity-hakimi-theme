@@ -1,0 +1,14 @@
+{
+  "version": "10.53",
+  "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
+  "branch": "main",
+  "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
+  "updatedAt": "2026-12-11T00:30:00+08:00",
+  "notes": {
+    "zh-CN": "新增 简中 / 繁中 / English / 日本語 / 한국어 多语言切换，以及检查更新 + 自动同步提示 + 一键下载解压覆盖安装",
+    "zh-TW": "新增 簡中 / 繁中 / English / 日本語 / 한국어 多語言切換，以及檢查更新 + 自動同步提示 + 一鍵下載解壓縮覆蓋安裝",
+    "en": "Added 5-language switching (SC / TC / EN / JA / KO), auto update detection & one-click zip download/extract/overwrite",
+    "ja": "簡体字/繁体字/英語/日本語/韓国語の5言語切替と、自動更新通知＋ワンクリック展開上書きアップデートを追加",
+    "ko": "간체/번체/영어/일본어/한국어 5개 언어 전환 및 자동 업데이트 알림·원클릭 압축 해제 덮어쓰기 설치 추가"
+  }
+}

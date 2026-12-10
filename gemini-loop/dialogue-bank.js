@@ -3,10 +3,25 @@
   "use strict";
 
   const bags = new Map();
+  let currentLang = "zh-CN";
+  function toTrad(val) {
+    const conv = global.HAKIMI_I18N && typeof global.HAKIMI_I18N.deepConvertTrad === "function" ? global.HAKIMI_I18N.deepConvertTrad : null;
+    return conv ? conv(val) : val;
+  }
+  function maybeTrad(val) {
+    return currentLang === "zh-TW" ? toTrad(val) : val;
+  }
+  function setLang(lang) {
+    currentLang = ["zh-CN", "zh-TW", "en", "ja", "ko"].includes(lang) ? lang : "zh-CN";
+  }
+  function getLang() {
+    return currentLang;
+  }
   function pick(key, list) {
     if (!Array.isArray(list) || list.length === 0) return "";
-    if (list.length === 1) return list[0];
-    let bag = bags.get(key);
+    if (list.length === 1) return maybeTrad(list[0]);
+    const bagKey = currentLang + ":" + key;
+    let bag = bags.get(bagKey);
     if (!bag || bag.length === 0) {
       bag = list.slice();
       for (let i = bag.length - 1; i > 0; i--) {
@@ -15,9 +30,9 @@
         bag[i] = bag[j];
         bag[j] = tmp;
       }
-      bags.set(key, bag);
+      bags.set(bagKey, bag);
     }
-    return bag.pop();
+    return maybeTrad(bag.pop());
   }
 
   const ZONES = {
@@ -887,7 +902,325 @@
     { kw: "音乐", clip: "click_happy", popup: "🎵 星海BGM", sfx: "musicBoxMelody", colors: ["#f9a8d4", "#93c5fd", "#fde68a"], lines: ["放一首你最爱的歌吧！戴上耳机整个世界就都是你的专属主场🎵", "顺毛撸猫到呼噜拉满还能解锁我亲手弹的星光八音盒哦♪"] },
     { kw: "自由", clip: "click_wave", popup: "🕊 全桌面自由!", sfx: "zeroGWoosh", colors: ["#93c5fd", "#fde68a", "#f9a8d4"], lines: ["自由啦！不管是整个桌面还是多块屏幕，想去哪儿玩就拖我去哪儿🕊✨", "关闭绑定后我就是完全属于你桌面的自由反重力猫猫啦~"] },
     { kw: "反重力猫", clip: "click_happy", popup: "✦ 专属称号!", sfx: "twinStarChord", colors: ["#93c5fd", "#f5a6d8", "#fde68a"], lines: ["反重力猫哈基米向你敬礼✦ 随时待命、永不失联、永不闪退！", "打破一切重力和枯燥，陪你把每一次创作都变成艺术🌌"] },
+    { kw: "neko", clip: "click_happy", popup: "🐱 にゃん!", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["にゃん♪ ハキミが全開で応援してるよ🐱✨", "ふにふに猫耳パワー送信中！"] },
+    { kw: "kawaii", clip: "click_shy", popup: "♥ てれる!", sfx: "musicBoxMelody", colors: ["#f9a8d4", "#fda4af", "#fde68a"], lines: ["えへへ…急に可愛いって褒められると照れちゃうな♥"] },
+    { kw: "cat", clip: "click_happy", popup: "🐱 SO CAT!", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["Ultra-cat mode verified! Peak cosmic kitten energy🐱✨", "Purrfect! Hakimi is operating at 100% cat capacity♥"] },
+    { kw: "고양이", clip: "click_happy", popup: "🐱 최고냥!", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["우주 최강 아기고양이 인증! 오늘도 반중력 냥이 출동🐱✨", "그르릉♪ 하키미가 응원하고 있어♥"] },
   ];
+
+  // Multilingual curated dialogue banks for en / ja / ko (zh-TW automatically uses SC->TC conversion)
+  const I18N_BANKS = {
+    en: {
+      ZONES: {
+        head: ["Purr~ right behind my ears is the coziest spot♥", "Brushing my hair keeps my zero-G gloss at MAX✨", "Warm palm detected—charging partner luck +100%⚡", "Pat my head for zero bugs on your next build✦"],
+        face: ["Hey! Gently squishing my cheeks makes them puffy!", "Sakura-pink left eye & star-gold right eye—stop staring♥", "Boop! Checking pixel accuracy on my nose tip?", "Puffing cheeks for 3 seconds… okay, forgiven~"],
+        hairpin: ["This 4-point star hairpin holds my Antigravity field✦ (Tap 3x!)", "Star-crystal chime syncing good fortune✨", "Handle with care—take it off and Newton takes over!"],
+        ahoge: ["Boing—my ahoge doubles as a deep-space radar📡 (Tap 3x!)", "Picking up cosmic PR approval signals~", "Squeaky bounce! Don't pull my signal antenna!"],
+        tail: ["Eek!! My tail is super ticklish—don't ambush it!", "Swish swish—3 tail pokes triggers defense siren🚨", "Hands off the fluffy tail unless offering matcha treats!"],
+        body: ["Haha that tickles! Stop~", "Anti-gravity tunic feels starry and weightless✦", "Hugs welcome! Ready to pair-program anytime♥"],
+      },
+      ACTIONS: {
+        drag: ["Whoa—floating! Where are we relocating?", "Dangling paws! Hold gently while flying🚀", "Airborne transit! Mind the ceiling~"],
+        land: ["Ta-da! 10/10 four-paw soft landing✦", "Zero-G cushion touchdown! Nice new spot~", "Smooth drop! No crash, no jitter✨"],
+        tsundere: ["Hmph! Poke me again and I'll tax your Tokens!", "Stop poking or my tail alarm goes off💢", "Seriously?! Fine, 10x matcha fish tax!"],
+        strollStart: ["Free zero-G patrol stroll engaged~✦", "Going for a cosmic lap around your screen!", "Wandering mode ON—watch me bounce off borders!"],
+        bounce: ["Boing! Clean wall ricochet✦", "Corner rebound! Zero friction!", "Smooth diagonal bounce—turning around~"],
+        wandMiss: ["Whoosh—almost caught that starlight spark!", "Wait up, shiny dot—let me pounce!"],
+        wandCatch: ["Gotcha! Direct paw catch on the starlight✦", "100% hunter reflexes unlocked🎯"],
+        rubPurr: ["Purr… brushing my hair feels like floating in clouds♥", "So gentle~ my purr bass engine is humming at 25Hz♪", "Silky hair brushed! +1 cozy Affinity♥"],
+        detachFree: ["Detached! Free to float across any app or monitor✨", "Full desktop freedom unlocked~"],
+        attachAgy: ["Docked back to Antigravity workspace companion mode✦", "Following Antigravity foreground again!"],
+        wakeUp: ["Mmm… rubbing sleepy eyes… back to 100% energy✨", "Refreshed from nap! What's our next task?"],
+        nap: ["Curled up in soft starlight… Zzz🌙", "Taking a quick power nap~ wake me anytime!"],
+        groom: ["Brush brush~ coat silky and starry✨", "Grooming session feels amazing, thank you♥"],
+      },
+      SNACKS: {
+        token: ["Cronch cronch~ fresh Starlight Tokens taste electric⚡", "Fuel topped up! Let's ship clean code~"],
+        matcha: ["Matcha dried fish!! My absolute favorite♥", "So crispy and earthy—affinity soaring♪"],
+        espresso: ["Zoomies engaged!! 120FPS espresso overdrive⚡", "Pure nebula roast—ready for 10 PRs today!"],
+        marshmallow: ["Fluffy zero-G mallow… slowly floating away☁", "Sweet weightless clouds—worries all gone~"],
+      },
+      AMBIENT: {
+        idle: ["Watching your code weave together under the aurora🌌", "Zero bugs spotted so far… keep going✦", "Reminder to relax your shoulders and sip water~", "Even floating quietly beside you makes my day♥"],
+        morning: ["Good morning! Fresh stardust & coffee ready🌅", "Morning glow matches crisp TypeScript!"],
+        afternoon: ["Afternoon focus cruise! Need a snack or fortune roll?☕", "Sunlight + synth chimes—great flow hour~"],
+        evening: ["Evening coding session! Dinner & stretch soon🌙", "Purple twilight outside—take care of yourself♥"],
+        lateNight: ["Late night owl buddy here! Hot cocoa & zero-G glow🌙", "Past midnight—don't forget to rest after this commit~"],
+      },
+      QUOTA_QUIPS: {
+        high: ["Plenty of quota left—go wild building cool stuff✦", "Abundant Tokens! Ship bold experiments!"],
+        mid: ["Halfway through the tank—pacing cleanly~", "Balanced burn rate, right in the sweet spot✨"],
+        low: ["Running low! Watch your context window closely⚠", "Save some juice or wait for the 5h refresh~"],
+      },
+      FORTUNES: [
+        { tag: "Astral Grand Luck", text: "Zero-error straight deploy · Ideal for refactoring & clean launches" },
+        { tag: "Gemini Spark", text: "Inspiration hits like aurora · Great day for polished micro-interactions" },
+        { tag: "Zero-G Flow", text: "Coupling dissolves · Tough bugs become crystal clear after a sip of water" },
+        { tag: "Cat Blessing", text: "All async callbacks behave · First-try compile luck +99%" },
+        { tag: "Micro-Prism", text: "Pixel alignment perfection · Every subtle detail shines today" },
+        { tag: "Starlight Rail", text: "Green CI & fast PR review · Treat yourself to your favorite drink" },
+        { tag: "Sakura Fortune", text: "Expect a delightful shortcut or neat idea popping up unexpectedly✦" },
+        { tag: "Quiet Deep Space", text: "Prime window for a 25-min Focus Pomodoro · 2x deep flow" },
+      ],
+      AI_CAMEOS: {
+        deepseek_fish: ["DeepSeek Whale drops in with 3 formatted bullets before slipping out for white rice🐟🍚", "'Server busy'—just kidding! Here's a clean structured answer first🐳"],
+        claude_ojou: ["Claude Ojou-sama sips Earl Grey: 'Clean types and polite abstractions, please'🫖👑", "Careful of the 5-hour quota ruler—she's watching indentation closely✨"],
+        chatgpt_dragon: ["Defense Dragon welded 8 layers of if/return safety guards + a 500-word disclaimer😂🛡️", "White Dragon nods gracefully: 'First, secondly, in conclusion—ship responsibly'🐉✨"],
+        minimax_conch: ["MiniMax Conch claps the slate: 'Scene 1, Take 1—Action!'🎬🐚"],
+        wenxin_wheelchair: ["Ernie Bot drifts around the desk corner reciting classical poetry🦼✨"],
+        glm_fennec: ["Zhipu GLM Fennec twitches giant ears: 'Full codebase indexed!'🦊⚡"],
+        qwen_lady: ["Qwen waves her folding fan—free open weights for everyone🪭✨"],
+        kimi_moon: ["Kimi gulps down 2M tokens of logs without blinking🌙📚"],
+        doubao_sis: ["Doubao waves hello—friendly debate on who's cuter between us🍡🐱"],
+        hunyuan_penguin: ["Hunyuan Penguin tosses golden red packets for zero downtime🐧🧧"],
+        grok_rebel: ["Grok swings her greataxe: 'Ship to prod, ask later!'🪓🚀"],
+        llama_alpaca: ["Llama Alpaca shares open local weights—$0 inference bill🦙🌿"],
+        mita_scholar: ["Metaso Scholar adds [1][2][3] academic citations to your snack break🔍📖"],
+        coding_sisters: ["Cursor & Copilot Sisters whisper: 'Press Tab—we wrote the next 10 lines!'⌨✨"],
+        ai_girls_party: ["All 15 AI mascots crowded the screen! Teacups, rice bowls & open weights everywhere🎉☕"],
+      },
+      MODEL_SWITCH: {
+        claude: ["Switched to Claude Ojou-sama! I'll keep Earl Grey poured & watch that 5h limit🫖👑"],
+        gpt: ["White Dragon takes the wheel! Ready for 'Firstly, Secondly, In conclusion'?🐉✨"],
+        gemini: ["Back home on Gemini Twin-Stars! Full odd-eyed antigravity power engaged🐱⚡"],
+        deepseek: ["DeepSeek Whale swam onto the channel—hope she doesn't outsource testing to eat rice🐟"],
+      },
+    },
+    ja: {
+      ZONES: {
+        head: ["ふにゃ〜耳の付け根そこ一番気持ちいいにゃ♥", "なでなでで無重力ツヤツヤ度MAX✨", "手のひらが温かくてやる気100%⚡", "頭をなでたら次のビルド一発合格✦"],
+        face: ["ほっぺぷにぷにされるとおもちになっちゃう！", "桜色の左目と星金の右目、見つめすぎは照れるよ♥", "つんっ！鼻先へのピクセル精度すごいね", "3秒だけぷくーって怒る…はい、許した~"],
+        hairpin: ["四芒星の髪飾りが反重力フィールドを支えてるんだよ✦（3連打してみて！）", "星晶のチャイムが幸運をシンクロ中✨", "外したらニュートン重力に落ちちゃうからダメ！"],
+        ahoge: ["ぴょん！アホ毛は深宇宙レーダーなんだよ📡（3連打！）", "アンドロメダからPR承認の電波を受信中~", "ぴくぴく…アンテナ引っ張らないで！"],
+        tail: ["きゃっ！！しっぽは急所なんだから不意打ち禁止！", "3回連続は防衛サイレン鳴っちゃうからね🚨", "抹茶おやつくれるなら少しだけ触ってもいいかも…"],
+        body: ["あはは、くすぐったいにゃ！", "無重力ワンピ軽いでしょう✦", "いつでもペアプロ応援してるよ♥"],
+      },
+      ACTIONS: {
+        drag: ["わわっ浮いた！どこへお引っ越しする？", "あんよぶらぶら〜落ちないように優しく持ってね🚀", "空中輸送中！天井にご注意~"],
+        land: ["たっ！四本足着地10点満点✦", "ふんわり無重力クッション着地~ 新しい場所もいい感じ！", "スムーズ着地！揺れゼロ着水✨"],
+        tsundere: ["ふんっ！もう1回つついたらToken税没収だよ！", "しっぽアラーム鳴らしちゃうからね💢", "抹茶にぼし10匹で手を打ってあげる💦"],
+        strollStart: ["無重力お散歩パトロール発進~✦", "画面ぐるっとお散歩してくるね！", "壁に当たるとぽよんと反射するよ！"],
+        bounce: ["ぽよん！きれいな壁バウンド✦", "コーナー反射！摩擦ゼロ！", "くるっと方向転換~"],
+        wandMiss: ["しゅっ——あとちょっとで星光キャッチできたのに！", "待て待てキラキラ光点！"],
+        wandCatch: ["えいっ！肉球で星光しっかり捕まえた✦", "ハンター本能100%発動🎯"],
+        rubPurr: ["ゴロゴロ…髪をやさしく梳かされるのとろけそう♥", "25Hzの星光ゴロゴロエンジン稼働中♪", "さらさらなでなでありがとう♥"],
+        detachFree: ["ウィンドウ切り離し！画面中どこでも自由浮遊✨", "デスクトップ自由移動モードだよ~"],
+        attachAgy: ["Antigravity ウィンドウ追従に戻したよ✦", "いつも隣で見守ってるね！"],
+        wakeUp: ["んっ…おめめこすって充電100%復帰✨", "よく寝た！次のタスク何にしようか？"],
+        nap: ["星光に包まれてすやすや… Zzz🌙", "ちょっとだけお昼寝~ 呼んだらすぐ起きるよ！"],
+        groom: ["とかしとかし~ 毛並みキラキラ✨", "ブラッシング最高に気持ちいい♥"],
+      },
+      SNACKS: {
+        token: ["サクサク…焼きたて星光 Token おいしい⚡", "エネルギー満タン！バグゼロで進めよう~"],
+        matcha: ["抹茶にぼしだ！！大好物♥", "香ばしくて親愛度ぐんぐん上昇中♪"],
+        espresso: ["120FPS ターボ起動⚡", "星雲ローストで10本連続PRも余裕！"],
+        marshmallow: ["ふわふわ無重力マシュマロ…体が浮いてきた☁", "悩みも一緒にぷかぷか飛んでけ~"],
+      },
+      AMBIENT: {
+        idle: ["オーロラの下でコードが紡がれていくのを見守ってるよ🌌", "いまのところ異常なし！その調子✦", "ときどき肩を回して水分補給してね~", "隣でぷかぷかしてるだけでも幸せ♥"],
+        morning: ["おはよう！朝焼けとコーヒーの準備OK🌅", "清々しい朝にきれいなコードが書けそう！"],
+        afternoon: ["午後の集中タイム！おみくじでも引く？☕", "ちょうどいい作業リズムだね~"],
+        evening: ["夜もがんばってるね！ごはんもちゃんと食べてね🌙", "紫色のトワイライトがきれいだよ♥"],
+        lateNight: ["深夜コーディングおつかれさま！温かいココアどうぞ🌙", "0時過ぎてるよ—区切りがついたらお休みしよう~"],
+      },
+      QUOTA_QUIPS: {
+        high: ["残量たっぷり！どんどん実験しちゃおう✦", "余裕満タンで思いっきり作れるね！"],
+        mid: ["ちょうど折り返し地点—いいペースだよ~", "バランスよく消費中✨"],
+        low: ["残りわずか！コンテキストを節約しよう⚠", "5時間回復まで大事に使おうね~"],
+      },
+      FORTUNES: [
+        { tag: "星輝大吉", text: "エラーゼロ本番直行 · リファクタもリリースも絶好調" },
+        { tag: "双子霊光", text: "インスピレーション湧き上がる日 · 繊細なUI演出に最適" },
+        { tag: "反重力安定", text: "依存関係すっきり · 難解バグも水をひと口飲めば一目瞭然" },
+        { tag: "猫神加護", text: "非同期処理も全部素直 · ビルド一発通過率+99%" },
+        { tag: "微晶洞察", text: "1pxのズレもない神デザイン日和✨" },
+        { tag: "星軌順風", text: "CIオールグリーン · 好きなスイーツで一息入れよう" },
+        { tag: "桜色好運", text: "思いがけない神ツールや名案に出会える予感✦" },
+        { tag: "深空集中", text: "25分ポモドーロ推奨 · 没入効率2倍デー" },
+      ],
+      AI_CAMEOS: {
+        deepseek_fish: ["大肥魚（DeepSeek）が3行まとめを吐いて白ご飯を食べに行きました🐟🍚", "『サーバー混雑中』…なんちゃって！構成バッチリの回答をお届け🐳"],
+        claude_ojou: ["Claude お嬢様が紅茶を傾ける：『美しい型定義から始めましょう🫖👑』", "5時間クォータの風紀定規に気をつけて！姿勢を正してコード書こう✨"],
+        chatgpt_dragon: ["防御龍が8重の if/return 防衛と500文字の免責文を完璧に溶接😂🛡️", "白龍お姉さま：『第一に、第二に、総じて安全第一です🐉✨』"],
+        minimax_conch: ["MiniMax ほら貝監督がカチンコを鳴らす：『シーン1・アクション！🎬🐚』"],
+        wenxin_wheelchair: ["車椅子文心がターボ点滴で華麗なコーナー・ドリフトを披露🦼✨"],
+        glm_fennec: ["智譜 GLM フェネックが大きな耳で全コードをロックオン🦊⚡"],
+        qwen_lady: ["通義千問お嬢様が扇子を広げてオープンウェイトを無料配布🪭✨"],
+        kimi_moon: ["Kimi が200万トークンのログを一息で暗記完了🌙📚"],
+        doubao_sis: ["豆包ちゃんと「どっちが本家マスコットか」可愛い小競り合い🍡🐱"],
+        hunyuan_penguin: ["混元ペンギンが安定稼働のお祝い金元宝を配達🐧🧧"],
+        grok_rebel: ["Grok が大斧を振り回す：『細かいことは気にせず今夜デプロイだ🪓🚀』"],
+        llama_alpaca: ["Meta アルパカが無料ローカル重みをお裾分け🦙🌿"],
+        mita_scholar: ["秘塔娘が会話すべてに [1][2][3] の学術出典を添付🔍📖"],
+        coding_sisters: ["Cursor × Copilot 姉妹：『次の10行もう予測したよ、Tab押して！⌨✨』"],
+        ai_girls_party: ["AI娘15人全員乱入！紅茶と白ご飯とオープンウェイトの大茶会🎉☕"],
+      },
+      MODEL_SWITCH: {
+        claude: ["Claude お嬢様に交代！紅茶のおかわりと残量監視はお任せあれ🫖👑"],
+        gpt: ["白龍お姉さまがマイクを受け取ったよ！『第一に…総じて…』準備はいい？🐉✨"],
+        gemini: ["双子星ホームに帰還！オッドアイ無重力ハキミ全力稼働🐱⚡"],
+        deepseek: ["DeepSeek チャンネル切替！テスト頼まれたら白ご飯タイムに気をつけて🐟"],
+      },
+    },
+    ko: {
+      ZONES: {
+        head: ["그르릉~ 고양이 귀 밑이 제일 포근하고 좋아냥♥", "쓰담쓰담 덕분에 반중력 윤기 MAX✨", "손바닥이 따뜻해서 의욕 +100% 충전⚡", "머리 쓰다듬고 나면 다음 빌드 한 번에 성공✦"],
+        face: ["볼 찌르면 말랑말랑 찹쌀떡 된단 말야!", "왼눈 벚꽃핑크·오른눈 별골드… 너무 뚫어지게 보면 부끄러워♥", "콩! 코끝 픽셀 정확도 대단한데?", "3초만 볼 부풀리고 화낼 거야… 자, 풀렸어~"],
+        hairpin: ["사망성 머리핀이 내 반중력장을 유지해 줘✦ (3번 눌러봐!)", "별수정 공명음과 함께 행운 동기화 중✨", "떼면 뉴턴 중력에 떨어지니까 건드리면 안 돼!"],
+        ahoge: ["띠용! 바보털은 성간 수신 안테나라고📡 (3회 터치!)", "안드로메다발 PR 승인 전파 수신 중~", "살살 만져, 안테나 꺾이면 신호 약해진단 말야!"],
+        tail: ["꺄악!! 꼬리는 예민한 곳이라 기습 금지야!", "세 번 연속 건드리면 방어 경보 울린다구🚨", "말차 멸치 간식 줄 때만 살짝 허용해 줄게…"],
+        body: ["아하하 간지러워 그만해냥!", "무중력 의상 가볍고 찰랑거리지✦", "언제든 같이 페어 프로그래밍 환영♥"],
+      },
+      ACTIONS: {
+        drag: ["우와 떴다!! 어디로 이사 가는 거야?", "발 동동~ 날아갈 땐 살살 들어줘🚀", "공중 이동 중! 천장 조심~"],
+        land: ["탁! 네 발 착지 10점 만점✦", "무중력 쿠션 안착! 새 자리 전망 좋다~", "사뿐한 착륙! 진동 제로✨"],
+        tsundere: ["흥! 한 번만 더 찌르면 Token 세금 걷는다!", "계속 장난치면 꼬리 사이렌 울릴 거야💢", "말차 멸치 열 마리면 봐줄게💦"],
+        strollStart: ["반중력 자유 산책 순찰 시작~✦", "화면 한 바퀴 돌고 올게!", "벽에 닿으면 통통 튕겨서 돌아와!"],
+        bounce: ["통! 깔끔한 벽 바운스✦", "모서리 반사! 마찰력 제로!", "부드럽게 방향 전환 중~"],
+        wandMiss: ["휙——조금만 더 빠르면 별빛 잡았는데!", "거기 서! 반짝이 점 잡는다!"],
+        wandCatch: ["얍! 솜방망이로 별빛 정확히 포획✦", "사냥 본능 100% 발동🎯"],
+        rubPurr: ["그르릉… 머리카락을 쓸어내려 주니까 구름에 뜬 기분이야♥", "25Hz 별빛 그르릉 엔진 가동 중♪", "부드러운 빗질 고마워♥"],
+        detachFree: ["창 분리 완료! 바탕화면 어디든 자유롭게 둥둥✨", "데스크톱 자유 부유 모드 가동~"],
+        attachAgy: ["Antigravity 창 추적 모드로 복귀✦", "다시 작업실 바로 옆에서 지켜볼게!"],
+        wakeUp: ["음… 졸린 눈 비비며 에너지 100% 완충✨", "개운해! 다음엔 어떤 멋진 기능 만들까?"],
+        nap: ["보들보들 별빛 속에 웅크려 잠자기… Zzz🌙", "잠깐 눈 좀 붙일게~ 부르면 바로 일어나!"],
+        groom: ["빗질 빗질~ 털결이 반짝반짝✨", "그루밍 최고야 고마워♥"],
+      },
+      SNACKS: {
+        token: ["바삭바삭… 갓 구운 별빛 Token 짜릿하고 맛있어⚡", "연료 완충! 버그 없이 쭉 달리자~"],
+        matcha: ["말차 멸치잖아!! 제일 좋아하는 간식♥", "고소하고 바삭해서 친밀도 급상승 중♪"],
+        espresso: ["120FPS 터보 줌 모드 발동⚡", "성운 에스프레소 한 잔에 PR 10개도 거뜬!"],
+        marshmallow: ["폭신한 무중력 마시멜로… 몸이 둥실둥실☁", "걱정도 같이 하늘로 날려버려~"],
+      },
+      AMBIENT: {
+        idle: ["오로라 아래서 네가 코드 짜는 모습 구경하는 게 좋아🌌", "아직 에러 제로! 이 페이스 그대로 가자✦", "가끔 어깨 피고 물 한 모금 마시는 거 잊지 마~", "옆에 가만히 떠 있기만 해도 행복해♥"],
+        morning: ["좋은 아침! 맑은 별가루랑 모닝커피 준비 끝🌅", "상쾌한 아침 햇살처럼 깔끔한 코드 예감!"],
+        afternoon: ["오후 집중 타임! 오늘의 운세 한 번 뽑아볼래?☕", "햇살이랑 별빛 화음이 딱 좋은 시간이야~"],
+        evening: ["저녁까지 고생 많았어! 밥도 꼭 챙겨 먹어🌙", "노을진 보랏빛 하늘처럼 평온한 저녁 보내♥"],
+        lateNight: ["심야 코딩 메이트 대기 중! 따뜻한 핫초코 한 잔🌙", "자정이 넘었어—이 커밋 끝내면 푹 쉬어야 해~"],
+      },
+      QUOTA_QUIPS: {
+        high: ["여유 잔량 넉넉! 마음껏 실험해 보자✦", "Token 풍족! 굵직한 기능도 문제없어!"],
+        mid: ["절반쯤 지났네—아주 안정적인 페이스야~", "밸런스 좋게 알차게 쓰는 중✨"],
+        low: ["잔량 주의! 컨텍스트 길이 아껴 쓰자⚠", "5시간 리프레시까지 조금만 페이스 조절~"],
+      },
+      FORTUNES: [
+        { tag: "성휘 대길", text: "무에러 프로덕션 직행 · 리팩토링과 배포 모두 최고 운세" },
+        { tag: "쌍성 영감", text: "오로라처럼 번뜩이는 아이디어 · 섬세한 인터랙션 제작 길일" },
+        { tag: "반중력 평온", text: "복잡한 결합도 술술 풀려 물 한 모금이면 버그 원인 발견" },
+        { tag: "고양이 가호", text: "모든 비동기 콜백이 순종적 · 첫 컴파일 통과 확률 +99%" },
+        { tag: "미정 통찰", text: "1px 오차도 없는 완벽한 정렬의 날✨" },
+        { tag: "별궤 순항", text: "CI 올그린 & 빠른 리뷰 · 좋아하는 음료로 자신에게 상 주기" },
+        { tag: "벚꽃 행운", text: "뜻밖의 꿀팁이나 멋진 도구와 마주치게 될 예감✦" },
+        { tag: "심공 몰입", text: "25분 뽀모도로 강력 추천 · 딥워크 효율 2배" },
+      ],
+      AI_CAMEOS: {
+        deepseek_fish: ["DeepSeek 고래가 3줄 요약만 뱉고 흰쌀밥 먹으러 헤엄쳐 갔어🐟🍚", "'서버 혼잡'—농담이야! 구조화된 답변부터 대령🐳"],
+        claude_ojou: ["Claude 아가씨가 홍차를 내려놓으며: '우아한 타입 설계부터 갖추시죠'🫖👑", "5시간 할당량 풍기 자를 조심해—들여쓰기까지 꼼꼼히 체크 중✨"],
+        chatgpt_dragon: ["방어룡이 8겹 if/return 안전장치와 500자 면책 조항을 완벽 용접😂🛡️", "백룡 언니: '첫째, 둘째, 결론적으로 안전 최우선입니다🐉✨'"],
+        minimax_conch: ["MiniMax 소라 감독이 슬레이트 짝! '제1신 제1컷 액션!'🎬🐚"],
+        wenxin_wheelchair: ["어니봇이 터보 링거를 꽂고 고전 시를 읊으며 코너 드리프트🦼✨"],
+        glm_fennec: ["지푸 GLM 사막여우가 큰 귀로 레포 전체를 스캔 완료🦊⚡"],
+        qwen_lady: ["통의천문 아가씨가 부채를 펼치며 오픈 가중치 무료 나눔🪭✨"],
+        kimi_moon: ["Kimi가 200만 토큰 로그를 눈 한 번 안 깜빡이고 암기했어🌙📚"],
+        doubao_sis: ["더우바오와 '누가 더 귀여운 데스크톱 마스코트인가' 귀여운 신경전🍡🐱"],
+        hunyuan_penguin: ["훈위안 펭귄이 무장애 가동 기원 황금 원보 배달🐧🧧"],
+        grok_rebel: ["Grok이 대도끼를 휘두르며: '브레이크 없이 오늘 바로 배포!'🪓🚀"],
+        llama_alpaca: ["Meta 알파카가 API 요금 0원 오픈소스 가중치 공유🦙🌿"],
+        mita_scholar: ["미타 학자가 간식 타임 대화에도 [1][2][3] 학술 각주를 붙여줘🔍📖"],
+        coding_sisters: ["Cursor × Copilot 자매: '다음 10줄 이미 다 짰어, 어서 Tab 눌러!'⌨✨"],
+        ai_girls_party: ["AI 캐릭터 15명 전원 집합! 홍차와 밥그릇과 오픈소스가 가득한 티파티🎉☕"],
+      },
+      MODEL_SWITCH: {
+        claude: ["Claude 아가씨로 전환! 홍차 시중이랑 5시간 한도 감시는 내가 맡을게🫖👑"],
+        gpt: ["백룡 언니 마이크 넘겨받았어! '첫째… 둘째… 결론적으로' 들을 준비 됐지?🐉✨"],
+        gemini: ["쌍둥이별 홈그라운드 복귀! 오드아이 반중력 하키미 풀파워🐱⚡"],
+        deepseek: ["DeepSeek 채널 전환! 테스트 시키고 흰쌀밥 먹으러 도망가는지 감시 중🐟"],
+      },
+    },
+  };
+
+  const MINI_SPELLS_I18N = {
+    en: {
+      bug: ["Where's that bug?! Ahoge radar locking on—swat!🔍", "Relax, no bug survives 3 rounds of pair debugging with Hakimi✦"],
+      deploy: ["Deploy blessing complete: clean build, green checks, zero rollback🚀", "Smooth sails for today's release—all systems nominal✦"],
+      css: ["Casting Flexbox aura: display: flex; align-items: center; justify-content: center; ✨", "May every pixel align cleanly without phantom 1px scrollbars!"],
+      git: ["Git charm active: zero merge conflicts, clean rebase, no accidental force-push🌿"],
+      token: ["Summoning Tokens? Tap me twice to inspect your live plan quota⚡", "Crunch crunch—fresh Starlight Tokens keep me wide awake!"],
+      ai: ["Human spark + Silicon compute + Antigravity Cat = unbeatable trio✦", "AI calculates fast, but your creative spark is one of a kind💡"],
+      "极其猫": ["Ultra! Mega! Peak Cat Mode CERTIFIED🐱✨", "Highest praise received: Hakimi is at 200% extreme cat energy today♥"],
+      "服务器繁忙": ["Doing my DeepSeek whale impression: 'Server busy, try again later'… jk, instant reply🐳✨"],
+      "白米饭": ["A steaming bowl of white rice! Careful, the blue whale next door loves rice too🍚🐳"],
+      "外包": ["'Going for lunch, tell me after you test it'—zero outsourcing on Hakimi's watch🐟💢"],
+      "红茶": ["Raising Earl Grey tea gracefully—now I see why Lady Claude loves clean code etiquette🫖👑"],
+      "砍号": ["Whoa—put down the Account-Ban Excalibur, Lady Claude! Hakimi issues perma-shield here🛡👑"],
+      "总而言之": ["*White Dragon voice*: 'First, you're awesome. Second, code's solid. In summary: feed me!'🐉😂"],
+      "咖啡": ["Iced americano or latte? Pouring a double nebula espresso for zero-bug focus☕"],
+      "小鱼干": ["Matcha dried fish?! Ears locked on like satellite dishes🐟✨"],
+      "晚安": ["Good night partner🌙 Wishing you cozy nebula dreams~ Zzz"],
+      "睡觉": ["Great call—a restful nap lets your brain defragment tricky bugs in the background💤"],
+    },
+    ja: {
+      bug: ["バグどこ！？アホ毛レーダー全開で一撃退治だにゃ🔍", "ハキミとペアデバッグすればどんなバグも3ターンで解決✦"],
+      deploy: ["デプロイ祈願完了！エラーゼロ・全緑・安全リリース🚀", "今日のリリースもスムーズに決まるにゃ✦"],
+      css: ["CSS詠唱：display: flex; align-items: center; justify-content: center; ✨", "1pxの謎スクロールバーが出ませんように！"],
+      git: ["Gitお守り発動：コンフリクトなし、rebase一発成功🌿"],
+      token: ["Token残量が気になる？ハキミをなでてチェックして⚡", "焼きたて星光Tokenサクサクでおいしい♪"],
+      ai: ["人のひらめき × シリコン演算 × 反重力猫娘 ＝ 最強トリオ✦"],
+      "极其猫": ["究極ねこ！！宇宙一ねこ認証スタンプぽん🐱✨"],
+      "服务器繁忙": ["『サーバー混雑中、後でお試しください』…なんちゃって！ハキミは即レスだよ🐳✨"],
+      "红茶": ["お嬢様流アールグレイでエレガントに一息🫖👑"],
+      "咖啡": ["星雲エスプレッソをどうぞ！バグ退治のやる気+80%☕"],
+      "小鱼干": ["抹茶にぼしどこ！？お耳がレーダーになっちゃう🐟✨"],
+      "晚安": ["おやすみ相棒🌙 星海の中でいい夢見てね~ Zzz"],
+    },
+    ko: {
+      bug: ["버그 어디?! 바보털 레이더 풀가동으로 한 방 컷🔍", "하키미랑 페어 디버깅하면 어떤 버그도 순삭✦"],
+      deploy: ["배포 축복 완료: 무에러 빌드 · 올그린 배포🚀", "오늘 릴리즈도 매끄럽게 성공할 거야✦"],
+      css: ["CSS 주문: display: flex; align-items: center; justify-content: center; ✨", "1px 삐져나옴 없는 완벽 정렬 기원!"],
+      git: ["Git 부적 발동: 충돌 제로 · 깔끔한 리베이스🌿"],
+      token: ["Token 확인? 나를 톡톡 두드리면 실시간 잔량 보여줄게⚡"],
+      ai: ["인간의 영감 × 실리콘 연산 × 반중력 냥이 = 무적 트리오✦"],
+      "极其猫": ["우주 최강 아기고양이 인증 완료🐱✨"],
+      "服务器繁忙": ["'서버가 혼잡합니다'—농담이야, 하키미는 0.1초 칼답🐳✨"],
+      "红茶": ["클로드 아가씨 스타일 얼그레이 티타임🫖👑"],
+      "咖啡": ["성운 에스프레소 한 잔 대령! 집중력 +80%☕"],
+      "小鱼干": ["말차 멸치?! 귀가 위성 안테나처럼 쫑긋🐟✨"],
+      "晚安": ["잘 자 파트너🌙 포근한 성운 속에서 꿀잠 자~ Zzz"],
+    },
+  };
+
+  function pickMiniSpellLine(ms) {
+    if (!ms || !Array.isArray(ms.lines) || ms.lines.length === 0) return "";
+    if (currentLang === "en" || currentLang === "ja" || currentLang === "ko") {
+      const bank = MINI_SPELLS_I18N[currentLang];
+      const localized = bank && bank[ms.kw];
+      if (Array.isArray(localized) && localized.length > 0) {
+        return pick("spell_i18n:" + ms.kw, localized);
+      }
+      // Keep native language lines unmangled for matching language keywords
+      if ((ms.kw === "neko" || ms.kw === "kawaii") && currentLang === "ja") return pick("spell:" + ms.kw, ms.lines);
+      if (ms.kw === "cat" && currentLang === "en") return pick("spell:" + ms.kw, ms.lines);
+      if (ms.kw === "고양이" && currentLang === "ko") return pick("spell:" + ms.kw, ms.lines);
+      const eggsI18n = global.HAKIMI_I18N && global.HAKIMI_I18N.EGGS_I18N?.[currentLang];
+      if (eggsI18n) {
+        // Fallback summary in target language while keeping playful charm
+        const prefix = currentLang === "en" ? "✨ Spell triggered" : currentLang === "ja" ? "✨ 魔法発動" : "✨ 주문 발동";
+        return `${prefix} [${ms.popup || ms.kw}]`;
+      }
+    }
+    return pick("spell:" + ms.kw, ms.lines);
+  }
+
+  function getPool(cat, sub) {
+    if (currentLang === "en" || currentLang === "ja" || currentLang === "ko") {
+      const p = I18N_BANKS[currentLang]?.[cat];
+      if (sub !== undefined && p && p[sub]) return p[sub];
+      if (sub === undefined && Array.isArray(p)) return p;
+    }
+    const base = { ZONES, ACTIONS, SNACKS, AMBIENT, QUOTA_QUIPS, AI_CAMEOS, MODEL_SWITCH, FORTUNES }[cat];
+    return sub !== undefined ? base?.[sub] : base;
+  }
 
   function countTotalLines() {
     let n = 0;
@@ -913,9 +1246,11 @@
     MODEL_SWITCH,
     FORTUNES,
     MINI_SPELLS,
+    setLang,
+    getLang,
     pick,
     pickAiCameo(eggId, kwHint = "") {
-      const list = AI_CAMEOS[eggId];
+      const list = getPool("AI_CAMEOS", eggId) || AI_CAMEOS[eggId];
       if (!Array.isArray(list) || list.length === 0) return "";
       const k = String(kwHint || "").trim().toLowerCase();
       if (k) {
@@ -929,37 +1264,45 @@
       return pick("rand:aiid", ids) || "deepseek_fish";
     },
     pickModelSwitch(family) {
-      const list = MODEL_SWITCH[family];
+      const list = getPool("MODEL_SWITCH", family) || MODEL_SWITCH[family];
       return Array.isArray(list) && list.length ? pick("modelsw:" + family, list) : "";
     },
     pickZone(zone) {
-      return pick("zone:" + zone, ZONES[zone] || ZONES.body);
+      const list = getPool("ZONES", zone) || ZONES[zone] || ZONES.body;
+      return pick("zone:" + zone, list);
     },
     pickAction(act) {
-      return pick("act:" + act, ACTIONS[act] || AMBIENT.idle);
+      const list = getPool("ACTIONS", act) || ACTIONS[act] || getPool("AMBIENT", "idle") || AMBIENT.idle;
+      return pick("act:" + act, list);
     },
     pickSnack(flavor) {
-      return pick("snack:" + flavor, SNACKS[flavor] || SNACKS.token);
+      const list = getPool("SNACKS", flavor) || SNACKS[flavor] || SNACKS.token;
+      return pick("snack:" + flavor, list);
     },
     pickAmbient() {
       const h = new Date().getHours();
-      const timePool = h < 5 ? AMBIENT.lateNight : h < 12 ? AMBIENT.morning : h < 18 ? AMBIENT.afternoon : h < 23 ? AMBIENT.evening : AMBIENT.lateNight;
-      return Math.random() < 0.7 ? pick("amb:idle", AMBIENT.idle) : pick("amb:time", timePool);
+      const key = h < 5 ? "lateNight" : h < 12 ? "morning" : h < 18 ? "afternoon" : h < 23 ? "evening" : "lateNight";
+      const idlePool = getPool("AMBIENT", "idle") || AMBIENT.idle;
+      const timePool = getPool("AMBIENT", key) || AMBIENT[key];
+      return Math.random() < 0.7 ? pick("amb:idle", idlePool) : pick("amb:time:" + key, timePool);
     },
     pickTimeGreeting() {
       const h = new Date().getHours();
-      const pool = h < 5 ? AMBIENT.lateNight : h < 12 ? AMBIENT.morning : h < 18 ? AMBIENT.afternoon : h < 23 ? AMBIENT.evening : AMBIENT.lateNight;
-      return pick("greet:" + (h < 5 ? "ln" : h < 12 ? "m" : h < 18 ? "a" : h < 23 ? "e" : "ln"), pool);
+      const key = h < 5 ? "lateNight" : h < 12 ? "morning" : h < 18 ? "afternoon" : h < 23 ? "evening" : "lateNight";
+      const pool = getPool("AMBIENT", key) || AMBIENT[key];
+      return pick("greet:" + key, pool);
     },
     pickQuotaQuip(pct) {
       if (typeof pct !== "number") return "";
-      if (pct < 20) return pick("q:low", QUOTA_QUIPS.low);
-      if (pct < 50) return pick("q:mid", QUOTA_QUIPS.mid);
-      return pick("q:high", QUOTA_QUIPS.high);
+      const key = pct < 20 ? "low" : pct < 50 ? "mid" : "high";
+      const pool = getPool("QUOTA_QUIPS", key) || QUOTA_QUIPS[key];
+      return pick("q:" + key, pool);
     },
     pickFortune() {
-      return pick("fortune", FORTUNES);
+      const pool = getPool("FORTUNES") || FORTUNES;
+      return pick("fortune", pool);
     },
+    pickMiniSpellLine,
     totalLines: countTotalLines(),
   };
-})(window);
+})(typeof window !== "undefined" ? window : globalThis);
