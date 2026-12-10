@@ -150,7 +150,7 @@ function run() {
     return $.NSScreen.mainScreen.visibleFrame;
   }
 
-  // Native smooth drag, 120Hz stroll & transparent click-through state
+  // Native smooth drag, 120Hz stroll & pixel-accurate click-through state
   var nativeDragging = false;
   var nativeStrolling = false;
   var nativeStrollVx = 0;
@@ -164,16 +164,27 @@ function run() {
   var lastWandSentInside = false;
   var lastWandSentNear = false;
   var lastIgnoresMouse = false;
+  var wasInsideWin = false;
+  var alphaMaskW = 0;
+  var alphaMaskH = 0;
+  var alphaMaskBits = null;
+  var probeHitPending = false;
+  var probeHitLastAt = 0;
+  var probeHitLastSent = 0;
   var dragMouseStartX = 0;
   var dragMouseStartY = 0;
   var dragWinStartX = 0;
   var dragWinStartY = 0;
   var dragLastMX = 0;
+  var dragVelX = 0;
   var dragLastTiltSentAt = 0;
   var dragShakeDir = 0;
   var dragShakeFlips = 0;
   var dragShakeAt = 0;
   var dragDizzySent = false;
+  var landCoastActive = false;
+  var landCoastVx = 0;
+  var landCoastUntil = 0;
 
   function setWinIgnoresMouse(flag) {
     var next = Boolean(flag);
@@ -182,10 +193,87 @@ function run() {
     try { win.setIgnoresMouseEvents(next); } catch (e) {}
   }
 
+  function decodeAlphaMaskHex(w, h, hex) {
+    var total = w * h;
+    if (!total || !hex || typeof hex !== "string") return;
+    var arr = new Uint8Array(total);
+    var len = hex.length;
+    for (var i = 0; i < len; i++) {
+      var nib = parseInt(hex.charAt(i), 16) || 0;
+      var base = i * 4;
+      for (var b = 0; b < 4; b++) {
+        if (base + b < total) arr[base + b] = (nib >> b) & 1;
+      }
+    }
+    alphaMaskW = w;
+    alphaMaskH = h;
+    alphaMaskBits = arr;
+  }
+
+  function checkSyncAlphaMask(relTopX, relTopY, winW, winH) {
+    var catW = Math.round(savedSizeH * ASPECT);
+    var catX0 = (winW - catW) / 2.0;
+    var catY0 = 50.0;
+    var nx = (relTopX - catX0) / catW;
+    var ny = (relTopY - catY0) / savedSizeH;
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return false;
+    if (alphaMaskBits && alphaMaskW > 0 && alphaMaskH > 0) {
+      var fx = nx * alphaMaskW - 0.5;
+      var fy = ny * alphaMaskH - 0.5;
+      var x0 = Math.max(0, Math.min(alphaMaskW - 1, Math.floor(fx)));
+      var y0 = Math.max(0, Math.min(alphaMaskH - 1, Math.floor(fy)));
+      var x1 = Math.min(alphaMaskW - 1, x0 + 1);
+      var y1 = Math.min(alphaMaskH - 1, y0 + 1);
+      for (var py = y0; py <= y1; py++) {
+        for (var px = x0; px <= x1; px++) {
+          if (alphaMaskBits[py * alphaMaskW + px]) return true;
+        }
+      }
+      return false;
+    }
+    return nx >= 0.35 && nx <= 0.65 && ny >= 0.22 && ny <= 0.96;
+  }
+
+  // Persistent JXA completion handler avoids block bridge crashes across frequent hit probes
+  var probeHitHandler = function (res, err) {
+    probeHitPending = false;
+    try {
+      var errObj = (err === undefined || err === null) ? null : ObjC.unwrap(err);
+      if (errObj !== undefined && errObj !== null) return;
+      if (!isShowingOnScreen || nativeDragging || isOrbMode || wandActive) return;
+      if (!wasInsideWin) return;
+      if (!lastIgnoresMouse && ((Number($.NSEvent.pressedMouseButtons) || 0) & 1) !== 0) return;
+      var raw = (res === undefined || res === null) ? null : ((typeof res === "number" || typeof res === "string") ? res : ObjC.unwrap(res));
+      if (raw === undefined || raw === null) return;
+      var v = Number(raw);
+      if (v === 1 || v === 0) {
+        setWinIgnoresMouse(v === 0);
+      }
+    } catch (e) {}
+  };
+
+  function finishNativeDrag() {
+    if (!nativeDragging) return;
+    nativeDragging = false;
+    strollSubX = null;
+    strollSubY = null;
+    var rvx = Math.max(-18, Math.min(18, dragVelX));
+    dragVelX = 0;
+    if (Math.abs(rvx) >= 1.4 && !isOrbMode) {
+      landCoastActive = true;
+      landCoastVx = rvx * 0.55;
+      landCoastUntil = Date.now() + 170;
+    } else {
+      landCoastActive = false;
+      landCoastVx = 0;
+    }
+    evalPetJs("window.__petDragEnd && window.__petDragEnd(" + rvx.toFixed(1) + ");");
+  }
+
   function fastMotionTick() {
     try {
       if (!isShowingOnScreen) return;
-      if (!nativeDragging && !nativeStrolling) {
+      if (!nativeDragging && !nativeStrolling && !landCoastActive) {
         if (isOrbMode) {
           setWinIgnoresMouse(false);
           return;
@@ -220,7 +308,7 @@ function run() {
           return;
         }
         var nowIdleMs = Date.now();
-        if (nowIdleMs - lastIdleHitCheckMs < 32) {
+        if (nowIdleMs - lastIdleHitCheckMs < 18) {
           return;
         }
         lastIdleHitCheckMs = nowIdleMs;
@@ -236,14 +324,12 @@ function run() {
         setWinIgnoresMouse(false);
         var btns = Number($.NSEvent.pressedMouseButtons) || 0;
         if ((btns & 1) === 0) {
-          nativeDragging = false;
-          strollSubX = null;
-          strollSubY = null;
-          evalPetJs("window.__petDragEnd && window.__petDragEnd();");
+          finishNativeDrag();
           return;
         }
         var dx = m.x - dragLastMX;
         dragLastMX = m.x;
+        dragVelX = dragVelX * 0.55 + dx * 0.45;
         var curVf = getScreenVisibleFrameAtPoint(m.x, m.y);
         var padX = Math.round(f.size.width * 0.28);
         var minX = curVf.origin.x - padX;
@@ -292,6 +378,28 @@ function run() {
           }
         }
         return;
+      }
+
+      if (landCoastActive && !nativeDragging && !isOrbMode) {
+        var nowCoast = Date.now();
+        if (nowCoast >= landCoastUntil || Math.abs(landCoastVx) < 0.25) {
+          landCoastActive = false;
+          landCoastVx = 0;
+        } else {
+          var coastVf = getPetScreenVisibleFrame();
+          var padCX = Math.round(f.size.width * 0.28);
+          var minCX = coastVf.origin.x - padCX;
+          var maxCX = coastVf.origin.x + coastVf.size.width - f.size.width + padCX;
+          var cnx = Math.max(minCX, Math.min(maxCX, Math.round(f.origin.x + landCoastVx)));
+          landCoastVx *= 0.84;
+          if (cnx !== Math.round(f.origin.x)) {
+            win.setFrameOrigin($.NSMakePoint(cnx, Math.round(f.origin.y)));
+            savedFullOrigin = { x: cnx, y: Math.round(f.origin.y) };
+            strollSubX = cnx;
+            strollSubY = Math.round(f.origin.y);
+            if (isPanelOpen) positionPanelNearPet();
+          }
+        }
       }
 
       // 120Hz frame-rate-independent 2D native stroll with 4-border bounce (zero per-frame WebKit IPC)
@@ -387,14 +495,42 @@ function run() {
         m.y <= f.origin.y + f.size.height;
       if (!inWin) {
         setWinIgnoresMouse(true);
+        if (wasInsideWin) {
+          wasInsideWin = false;
+          probeHitPending = false;
+          evalPetJs("window.__petNativeLeave && window.__petNativeLeave();");
+        }
         return;
       }
-      var relX = m.x - f.origin.x;
-      var relY = m.y - f.origin.y;
-      var catW = Math.round(savedSizeH * ASPECT);
-      var inCat = Math.abs(relX - f.size.width / 2.0) <= catW * 0.22 && relY >= 46 && relY <= f.size.height - 46;
-      var inDock = relY >= 8 && relY <= 96 && Math.abs(relX - f.size.width / 2.0) <= Math.min(188, f.size.width / 2.0 - 18);
-      setWinIgnoresMouse(!(inCat || inDock));
+      var relTopX = m.x - f.origin.x;
+      var relTopY = (f.origin.y + f.size.height) - m.y;
+      var syncFirstEntry = !wasInsideWin;
+      wasInsideWin = true;
+      if (syncFirstEntry) {
+        setWinIgnoresMouse(!checkSyncAlphaMask(relTopX, relTopY, f.size.width, f.size.height));
+      }
+      var nowProbeMs = Date.now();
+      if (probeHitPending && nowProbeMs - probeHitLastSent > 320) {
+        probeHitPending = false;
+      }
+      if (!probeHitPending && nowProbeMs - probeHitLastAt >= 18) {
+        probeHitLastAt = nowProbeMs;
+        probeHitLastSent = nowProbeMs;
+        probeHitPending = true;
+        try {
+          if (wv) {
+            wv.evaluateJavaScriptCompletionHandler(
+              "window.__petNativeProbe ? window.__petNativeProbe(" +
+                relTopX.toFixed(1) + "," + relTopY.toFixed(1) + ") : -1",
+              probeHitHandler
+            );
+          } else {
+            probeHitPending = false;
+          }
+        } catch (e) {
+          probeHitPending = false;
+        }
+      }
     } catch (e) {}
   }
 
@@ -700,6 +836,9 @@ function run() {
                 isFinite(rawGrabX) &&
                 isFinite(rawGrabY);
               nativeDragging = true;
+              landCoastActive = false;
+              landCoastVx = 0;
+              dragVelX = 0;
               setWinIgnoresMouse(false);
               dragMouseStartX = dm.x;
               dragMouseStartY = dm.y;
@@ -710,8 +849,18 @@ function run() {
               dragShakeFlips = 0;
               dragShakeAt = Date.now();
               dragDizzySent = false;
+            } else if (type === "dragRelease") {
+              finishNativeDrag();
             } else if (type === "dragCancel") {
               nativeDragging = false;
+              dragVelX = 0;
+              landCoastActive = false;
+            } else if (type === "alphaMask") {
+              var mw = Number(ObjC.unwrap(body.objectForKey("w"))) || 0;
+              var mh = Number(ObjC.unwrap(body.objectForKey("h"))) || 0;
+              var mhex = "";
+              try { mhex = String(ObjC.unwrap(body.objectForKey("hex")) || ""); } catch (e) {}
+              decodeAlphaMaskHex(mw, mh, mhex);
             } else if (type === "setWand") {
               wandActive = Boolean(ObjC.unwrap(body.objectForKey("active")));
               lastWandTickMs = 0;

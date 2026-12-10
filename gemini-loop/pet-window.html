@@ -258,6 +258,7 @@
         inset 0 1px 0 rgba(236, 242, 255, 0.24),
         inset 0 -1px 0 rgba(246, 170, 222, 0.14);
       opacity: 0;
+      pointer-events: none;
       transition: opacity 0.16s ease, bottom 0.16s ease;
       z-index: 16;
       -webkit-backdrop-filter: blur(26px) saturate(185%);
@@ -267,7 +268,7 @@
     #pet-stage.cat-hovered #pet-controls,
     #pet-controls:hover,
     body.panel-open #pet-controls,
-    #pet-stage.wand-active #pet-controls { opacity: 1; }
+    #pet-stage.wand-active #pet-controls { opacity: 1; pointer-events: auto; }
 
     .gh-btn {
       width: 24px;
@@ -956,8 +957,8 @@
     const ctx = canvas.getContext("2d", { alpha: true });
     const fxCanvas = document.getElementById("fx-canvas");
     const fxCtx = fxCanvas.getContext("2d", { alpha: true });
-    const HIT_W = 90;
-    const HIT_H = 60;
+    const HIT_W = 120;
+    const HIT_H = 80;
     const hitCanvas = document.createElement("canvas");
     hitCanvas.width = HIT_W;
     hitCanvas.height = HIT_H;
@@ -1270,8 +1271,13 @@
         if (!d || d.__ghPetHost !== true) return;
         try {
           if (d.call === "__petDragTilt" && typeof window.__petDragTilt === "function") window.__petDragTilt(d.arg);
-          else if (d.call === "__petDragEnd" && typeof window.__petDragEnd === "function") window.__petDragEnd();
-          else if (d.call === "__petOnShakeDizzy" && typeof window.__petOnShakeDizzy === "function") window.__petOnShakeDizzy();
+          else if (d.call === "__petDragEnd" && typeof window.__petDragEnd === "function") window.__petDragEnd(d.arg);
+          else if (d.call === "__petNativeProbe" && typeof window.__petNativeProbe === "function" && d.arg) {
+            const hit = window.__petNativeProbe(d.arg.x, d.arg.y);
+            window.parent.postMessage({ __ghPet: true, view: "pet", payload: { type: "probeHit", hit: Boolean(hit) } }, "*");
+          } else if (d.call === "__petNativeLeave" && typeof window.__petNativeLeave === "function") {
+            window.__petNativeLeave();
+          } else if (d.call === "__petOnShakeDizzy" && typeof window.__petOnShakeDizzy === "function") window.__petOnShakeDizzy();
           else if (d.call === "__petOnEdge" && typeof window.__petOnEdge === "function") window.__petOnEdge(d.arg);
           else if (d.call === "__petOnBoundary" && typeof window.__petOnBoundary === "function") window.__petOnBoundary(d.arg);
           else if (d.call === "__petOnDock" && typeof window.__petOnDock === "function") window.__petOnDock(d.arg);
@@ -1842,6 +1848,9 @@
     let squashX = 1.0;
     let squashY = 1.0;
     let entranceAnim = { active: false, start: 0, duration: 680 };
+    let landAnim = { active: false, start: 0, dropDur: 165, totalDur: 820, impacted: false, vx: 0, startY: -11, startTilt: 0 };
+    let dragLiftBlend = 0;
+    let strokeBlissUntil = 0;
     let tiltDeg = 0;
     let targetTilt = 0;
 
@@ -2675,6 +2684,7 @@
     const restImg = new Image();
     restImg.decoding = "sync";
     restImg.crossOrigin = "anonymous";
+    restImg.onload = () => publishRestAlphaMask(restImg);
     restImg.src = `${BASE}/sheets/rest.png`;
     let restBitmap = null;
 
@@ -2690,9 +2700,34 @@
     sleepImg.src = `${BASE}/sheets/sleep.png`;
     let sleepBitmap = null;
 
+    let restAlphaMaskSent = false;
+    function publishRestAlphaMask(src) {
+      if (IS_PANEL_VIEW || restAlphaMaskSent || !src) return;
+      const sw = src.width || src.naturalWidth;
+      const sh = src.height || src.naturalHeight;
+      if (!sw || !sh) return;
+      try {
+        hitCtx.clearRect(0, 0, HIT_W, HIT_H);
+        hitCtx.drawImage(src, 0, 0, sw, sh, 0, 0, HIT_W, HIT_H);
+        hitCacheKey = "rest";
+        const data = hitCtx.getImageData(0, 0, HIT_W, HIT_H).data;
+        const total = HIT_W * HIT_H;
+        let hex = "";
+        for (let i = 0; i < total; i += 4) {
+          let nib = 0;
+          for (let b = 0; b < 4; b++) {
+            if (i + b < total && data[(i + b) * 4 + 3] >= 36) nib |= (1 << b);
+          }
+          hex += nib.toString(16);
+        }
+        restAlphaMaskSent = true;
+        postNative({ type: "alphaMask", w: HIT_W, h: HIT_H, hex });
+      } catch {}
+    }
+
     if (typeof createImageBitmap === "function" && !IS_PANEL_VIEW) {
       for (const [fn, assign] of [
-        ["rest.png", (b) => { restBitmap = b; }],
+        ["rest.png", (b) => { restBitmap = b; publishRestAlphaMask(b); }],
         ["drowsy.png", (b) => { drowsyBitmap = b; }],
         ["sleep.png", (b) => { sleepBitmap = b; }],
       ]) {
@@ -3115,7 +3150,7 @@
       const prev = currentWorkState;
       currentWorkState = state;
       if (!manifest) { pendingWorkState = state; return; }
-      if (mode === "drag") return;
+      if (mode === "drag" || landAnim.active) return;
       if (Date.now() < napUntil && state !== "error") return;
       if (state === "idle") {
         if (mode === "workloop" || pendingTransition?.mode === "workloop") {
@@ -3483,10 +3518,75 @@
       let extraRotDeg = 0, extraY = 0, extraX = 0, wantFloatY = 0;
 
       // Smoothly ramped 120Hz continuous micro-float (zero step jump on mode switch!)
-      const wantMicroFloat = mode !== "rest" && !entranceAnim.active ? 1 : 0;
+      const wantMicroFloat = mode !== "rest" && !landAnim.active && !entranceAnim.active ? 1 : 0;
       microFloatBlend += (wantMicroFloat - microFloatBlend) * 0.14;
       if (microFloatBlend > 0.005) {
         extraY += Math.sin(now / 640) * 1.05 * microFloatBlend;
+      }
+
+      const wantDragLift = mode === "drag" && !landAnim.active ? 1 : 0;
+      dragLiftBlend += (wantDragLift - dragLiftBlend) * 0.22;
+      if (dragLiftBlend > 0.01) {
+        extraY -= 11 * dragLiftBlend;
+      }
+
+      if (landAnim.active) {
+        const elapsed = now - landAnim.start;
+        if (elapsed >= landAnim.totalDur) {
+          landAnim.active = false;
+        } else if (elapsed < landAnim.dropDur) {
+          const dp = Math.max(0, Math.min(1, elapsed / landAnim.dropDur));
+          const g = dp * dp;
+          extraY += landAnim.startY * (1 - g) + 5.2 * g;
+          squashX += (0.94 + 0.16 * g - squashX) * 0.42;
+          squashY += (1.07 - 0.18 * g - squashY) * 0.42;
+          targetTilt = landAnim.vx * 0.55 * (1 - dp * 0.7);
+        } else {
+          if (!landAnim.impacted) {
+            landAnim.impacted = true;
+            if (mode === "drag" || pendingTransition?.mode === "drag") {
+              transitionToRest(340);
+            }
+            squashX = 1.24;
+            squashY = 0.78;
+            nextBlinkAt = now + 260;
+            blinkDouble = false;
+            playSound("land");
+            spawnShockwave(W / 2, H * 0.90, H * 0.28, "rgba(196, 218, 255, 0.64)");
+            const landCols = ["#e0e7ff", "#bae6fd", "#f5a6d8", "#fde68a"];
+            for (let side = -1; side <= 1; side += 2) {
+              for (let i = 0; i < 4; i++) {
+                particles.push({
+                  x: W * (0.5 + side * (0.04 + Math.random() * 0.03)),
+                  y: H * 0.90,
+                  vx: side * (1.1 + Math.random() * 1.3),
+                  vy: -(0.35 + Math.random() * 0.85),
+                  r: 3.0 + Math.random() * 2.2,
+                  alpha: 0.92,
+                  decay: 0.022,
+                  color: landCols[i % landCols.length],
+                  shape: i % 2 === 0 ? "bokeh" : "star4",
+                  antiGrav: false,
+                  rot: Math.random() * Math.PI,
+                  vrot: (Math.random() - 0.5) * 0.1,
+                  glyph: "",
+                });
+              }
+            }
+            if (currentWorkState && currentWorkState !== "idle" && currentWorkState !== "success" && currentWorkState !== "error") {
+              const landStateSnap = currentWorkState;
+              setTimeout(() => {
+                if (!dragging && !landAnim.active && currentWorkState === landStateSnap) {
+                  applyWorkState(landStateSnap);
+                }
+              }, 700);
+            }
+          }
+          const rp = Math.max(0, Math.min(1, (elapsed - landAnim.dropDur) / Math.max(1, landAnim.totalDur - landAnim.dropDur)));
+          extraY += Math.exp(-rp * 4.4) * Math.cos(rp * Math.PI * 2.4) * 5.4;
+          extraX += Math.max(-14, Math.min(14, landAnim.vx * 0.45)) * Math.exp(-rp * 5.0) * Math.sin(rp * Math.PI * 1.4);
+          targetTilt = Math.exp(-rp * 4.5) * Math.sin(rp * Math.PI * 1.4) * Math.max(-7, Math.min(7, -landAnim.vx * 0.48));
+        }
       }
 
       if (activeEggFx.kind === "zerog" && now < activeEggFx.until) {
@@ -3581,6 +3681,9 @@
         // Late-night low energy only: half-closed drowsy eyes, slowly nodding shut every ~3.4s
         const nodPhase = now % 3400;
         return { src: nodPhase > 2650 ? closedSrc : halfSrc, sleeping: false };
+      }
+      if (now < strokeBlissUntil) {
+        return { src: halfSrc, sleeping: false };
       }
       // Natural spontaneous anime blinking when awake!
       const dtBlink = now - nextBlinkAt;
@@ -5312,7 +5415,7 @@
         }
       }
       if (!srcImg) {
-        return nx >= 0.34 && nx <= 0.66 && ny >= 0.21 && ny <= 0.96;
+        return nx >= 0.35 && nx <= 0.65 && ny >= 0.22 && ny <= 0.96;
       }
       try {
         if (hitCacheKey !== key) {
@@ -5320,19 +5423,19 @@
           hitCtx.drawImage(srcImg, sx, sy, sw, sh, 0, 0, HIT_W, HIT_H);
           hitCacheKey = key;
         }
-        const hx = Math.min(HIT_W - 1, Math.max(0, Math.round(nx * HIT_W)));
-        const hy = Math.min(HIT_H - 1, Math.max(0, Math.round(ny * HIT_H)));
-        const x0 = Math.max(0, hx - 1);
-        const y0 = Math.max(0, hy - 1);
-        const rw = Math.min(HIT_W - x0, 3);
-        const rh = Math.min(HIT_H - y0, 3);
+        const fx = nx * HIT_W - 0.5;
+        const fy = ny * HIT_H - 0.5;
+        const x0 = Math.min(HIT_W - 1, Math.max(0, Math.floor(fx)));
+        const y0 = Math.min(HIT_H - 1, Math.max(0, Math.floor(fy)));
+        const rw = x0 < HIT_W - 1 ? 2 : 1;
+        const rh = y0 < HIT_H - 1 ? 2 : 1;
         const data = hitCtx.getImageData(x0, y0, rw, rh).data;
         for (let i = 3; i < data.length; i += 4) {
-          if (data[i] >= 20) return true;
+          if (data[i] >= 36) return true;
         }
         return false;
       } catch {
-        return nx >= 0.34 && nx <= 0.66 && ny >= 0.21 && ny <= 0.96;
+        return nx >= 0.35 && nx <= 0.65 && ny >= 0.22 && ny <= 0.96;
       }
     }
 
@@ -5347,69 +5450,221 @@
       }
     }
 
-    // --- Hover-Rub Purr Detection, Subtle Gaze Tilt & Starlight Wand ---
-    let rubLastX = 0, rubDir = 0, rubFlips = 0, rubLastFlipAt = 0, rubLastRewardAt = 0;
+    // --- Pixel-Exact Zero-Conflict Native/Embedded Probe + Smooth Hair-Stroking ---
+    const controlsEl = document.getElementById("pet-controls");
+    let hoverBridgeGraceUntil = 0;
+    let strokeLastX = null;
+    let strokeLastY = null;
+    let strokeLastMoveAt = 0;
+    let strokeDist = 0;
+    let strokeRewardAcc = 0;
+    let strokeSoundAt = 0;
+    let strokeNoteIdx = 0;
+    let strokePopupShown = false;
+    let rubLastRewardAt = 0;
 
-    stageEl.addEventListener("mousemove", (e) => {
-      if (IS_PANEL_VIEW || dragging) return;
-      const rect = canvasBox.getBoundingClientRect();
-      const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
-      const W = rect.width || Math.round(prefs.sizePx * 1.5), H = rect.height || prefs.sizePx;
+    function resetStrokeTracker() {
+      strokeLastX = null;
+      strokeLastY = null;
+      strokeDist = 0;
+      strokePopupShown = false;
+    }
+
+    function rectContains(r, x, y, padX = 2, padY = padX) {
+      return Boolean(
+        r &&
+          r.width > 0 &&
+          r.height > 0 &&
+          x >= r.left - padX &&
+          x <= r.right + padX &&
+          y >= r.top - padY &&
+          y <= r.bottom + padY
+      );
+    }
+
+    function probeInteractiveUi(winX, winY, boxRect, nowPerf) {
+      if (document.body.classList.contains("orb-mode")) {
+        return rectContains(restoreOrb?.getBoundingClientRect(), winX, winY, 4);
+      }
+      if (pomoPill?.classList.contains("show") && rectContains(pomoPill.getBoundingClientRect(), winX, winY, 3)) return true;
+      if (quotaPill?.classList.contains("show") && rectContains(quotaPill.getBoundingClientRect(), winX, winY, 3)) return true;
+      if (relaunchBtn?.classList.contains("show") && rectContains(relaunchBtn.getBoundingClientRect(), winX, winY, 3)) return true;
+
+      const cRect = controlsEl ? controlsEl.getBoundingClientRect() : null;
+      const dockShown =
+        stageEl.classList.contains("cat-hovered") ||
+        (controlsEl && controlsEl.matches(":hover")) ||
+        document.body.classList.contains("panel-open") ||
+        stageEl.classList.contains("wand-active") ||
+        nowPerf < hoverBridgeGraceUntil;
+
+      if (dockShown && cRect && cRect.width > 0) {
+        if (rectContains(cRect, winX, winY, 2, 4)) return true;
+        // Narrow vertical bridge only directly between shoes and revealed pill so mouse stays uninterrupted moving down
+        if (catHovered && winX >= cRect.left && winX <= cRect.right && winY >= boxRect.top + boxRect.height * 0.84 && winY <= cRect.top) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function processHairStroke(cx, cy, W, H, onCat, nowPerf) {
+      if (!onCat || mode === "drag" || Date.now() < napUntil) {
+        resetStrokeTracker();
+        return;
+      }
+      let nx = cx / W;
+      if (facingLeft) nx = 1 - nx;
+      const ny = cy / H;
+      const onUpperHair = ny >= 0.19 && ny <= 0.48 && nx >= 0.34 && nx <= 0.66;
+      const onSideHair = ny > 0.48 && ny <= 0.69 && nx >= 0.31 && nx <= 0.69 && (nx <= 0.45 || nx >= 0.55 || nowPerf < strokeBlissUntil);
+      if (!onUpperHair && !onSideHair) {
+        resetStrokeTracker();
+        return;
+      }
+      if (strokeLastX === null || nowPerf - strokeLastMoveAt > 1200) {
+        strokeLastX = cx;
+        strokeLastY = cy;
+        strokeLastMoveAt = nowPerf;
+        strokeDist = 0;
+        strokePopupShown = false;
+        return;
+      }
+      const dx = cx - strokeLastX;
+      const dy = cy - strokeLastY;
+      const step = Math.hypot(dx, dy);
+      if (step < 2.2) return;
+      if (step > 64) {
+        strokeLastX = cx;
+        strokeLastY = cy;
+        strokeLastMoveAt = nowPerf;
+        return;
+      }
+      strokeLastX = cx;
+      strokeLastY = cy;
+      strokeLastMoveAt = nowPerf;
+
+      // Boost smooth downward hair brushing as well as left-right head-patting
+      const downwardBonus = dy > 0.5 && Math.abs(dy) >= Math.abs(dx) * 0.6 ? 1.28 : 1.0;
+      const weighted = step * downwardBonus;
+      strokeDist += weighted;
+      strokeRewardAcc += weighted;
+
+      if (strokeDist >= 18) {
+        strokeBlissUntil = nowPerf + 560;
+        if (mode === "oneshot" && (activeClip === "idle" || activeClip === "turn") && strokeDist >= 26) {
+          transitionToRest(160);
+        }
+        const nxTilt = (cx / W - 0.5) * 14 + Math.max(-5, Math.min(5, dx * 0.35));
+        targetTilt = Math.max(-7.5, Math.min(7.5, nxTilt));
+
+        if (nowPerf - strokeSoundAt >= 165) {
+          strokeSoundAt = nowPerf;
+          strokeNoteIdx += 1;
+          squashX = 1.045;
+          squashY = 0.962;
+          const cols = ["#f9a8d4", "#fde68a", "#bae6fd"];
+          for (let i = 0; i < 2; i++) {
+            particles.push({
+              x: cx + (Math.random() - 0.5) * 8,
+              y: cy + (Math.random() - 0.5) * 6,
+              vx: dx * 0.08 + (Math.random() - 0.5) * 0.65,
+              vy: dy > 0.5 ? Math.min(1.4, 0.28 + dy * 0.06) : -(0.45 + Math.random() * 0.6),
+              r: strokeNoteIdx >= 8 ? 4.4 : 4.0,
+              alpha: 0.95,
+              decay: 0.017,
+              color: cols[(strokeNoteIdx + i) % cols.length],
+              shape: strokeNoteIdx >= 8 && i === 0 ? "note" : i === 0 ? "heart" : "star4",
+              antiGrav: false,
+              rot: Math.random() * Math.PI,
+              vrot: (Math.random() - 0.5) * 0.08,
+              glyph: "♪",
+            });
+          }
+          if (strokeNoteIdx % 2 === 1) {
+            synthPlay("purrNote", Math.floor(strokeNoteIdx / 2));
+          }
+          if (!strokePopupShown) {
+            strokePopupShown = true;
+            spawnTextPopup(cx, cy - 10, "呼噜~ ✨", "#f9a8d4");
+          }
+        }
+        if (strokeRewardAcc >= 145 && Date.now() - rubLastRewardAt > 4200) {
+          rubLastRewardAt = Date.now();
+          strokeRewardAcc = 0;
+          strokePopupShown = false;
+          strokeBlissUntil = nowPerf + 1350;
+          savePrefsPatch({ pats: (prefs.pats || 0) + 1, affinity: (prefs.affinity || 0) + 1 });
+          mutateCare({ exp: 6, coins: 3, mood: 8, dailyPats: 1 });
+          spawnTextPopup(cx, cy - 12, "顺毛呼噜 +1 ♥", "#f9a8d4");
+          showBubble(DB ? DB.pickAction("rubPurr") : "呼噜呼噜…这样顺毛摸头好舒服喵♥", "", 3200);
+        }
+        if (strokeNoteIdx >= 14) {
+          strokeNoteIdx = 0;
+          triggerEasterEgg("musicbox");
+        }
+      }
+    }
+
+    function processPetHoverMove(winX, winY) {
+      if (IS_PANEL_VIEW || dragging || nativeDragActive) return true;
+      const nowPerf = performance.now();
+      const boxRect = canvasBox.getBoundingClientRect();
+      const W = boxRect.width || Math.round(prefs.sizePx * 1.5);
+      const H = boxRect.height || prefs.sizePx;
+      const cx = winX - boxRect.left;
+      const cy = winY - boxRect.top;
 
       if (wandMode) {
         updateWandCoords(cx, cy, W, H, true, true);
-        return;
+        return true;
       }
 
-      const nowMs = performance.now();
-      if (nowMs - lastAlphaCheckAt > 36) {
-        lastAlphaCheckAt = nowMs;
-        const onCat = isPointOnCat(cx, cy);
-        setCatHoverState(onCat);
-        if (onCat) {
-          // Thoughtful craft touch: curious subtle gaze tilt toward cursor!
-          const nxNorm = (cx / W - 0.5) * 2;
+      const onCat = isPointOnCat(cx, cy);
+      const onUi = probeInteractiveUi(winX, winY, boxRect, nowPerf);
+      if (onCat || onUi) {
+        hoverBridgeGraceUntil = nowPerf + 220;
+      } else {
+        hoverBridgeGraceUntil = 0;
+      }
+      setCatHoverState(onCat || onUi);
+
+      if (onCat) {
+        const nxNorm = (cx / W - 0.5) * 2;
+        if (nowPerf >= strokeBlissUntil) {
           targetTilt = Math.max(-3.6, Math.min(3.6, nxNorm * 9.5));
         }
+        processHairStroke(cx, cy, W, H, true, nowPerf);
+      } else {
+        resetStrokeTracker();
       }
+      return onCat || onUi;
+    }
 
-      if (!catHovered) return;
+    window.__petNativeProbe = function (winX, winY) {
+      if (IS_PANEL_VIEW) return 0;
+      const wx = Number(winX);
+      const wy = Number(winY);
+      if (!Number.isFinite(wx) || !Number.isFinite(wy)) return 0;
+      if (dragging || nativeDragActive) return 1;
+      return processPetHoverMove(wx, wy) ? 1 : 0;
+    };
 
-      const nx = cx / W, ny = cy / H;
-      if (nx >= 0.34 && nx <= 0.66 && ny >= 0.16 && ny <= 0.44) {
-        const dx = cx - rubLastX;
-        if (Math.abs(dx) > 7) {
-          const dir = dx > 0 ? 1 : -1;
-          rubLastX = cx;
-          const now = Date.now();
-          if (now - rubLastFlipAt > 1800) rubFlips = 0;
-          if (rubDir !== 0 && dir !== rubDir) {
-            rubFlips += 1;
-            rubLastFlipAt = now;
-            squashX = 1.05; squashY = 0.96;
-            if (rubFlips % 2 === 0) {
-              synthPlay("purrNote", rubFlips / 2);
-              spawnBurst(cx, cy, 2, ["#f9a8d4", "#fde68a", "#ddd6fe"], rubFlips >= 8 ? "note" : "heart");
-            }
-            if (rubFlips === 6 && now - rubLastRewardAt > 4500) {
-              rubLastRewardAt = now;
-              savePrefsPatch({ pats: (prefs.pats || 0) + 1, affinity: (prefs.affinity || 0) + 1 });
-              mutateCare({ exp: 6, coins: 3, mood: 8, dailyPats: 1 });
-              spawnTextPopup(cx, cy - 10, "呼噜呼噜 +1 ♥", "#f9a8d4");
-              showBubble(DB ? DB.pickAction("rubPurr") : "呼噜呼噜…这样顺毛摸头好舒服喵♥", "", 3000);
-            }
-            if (rubFlips >= 12) { rubFlips = 0; triggerEasterEgg("musicbox"); }
-          }
-          rubDir = dir;
-        }
-      }
+    window.__petNativeLeave = function () {
+      wandPos.inside = false;
+      wandPos.near = false;
+      hoverBridgeGraceUntil = 0;
+      resetStrokeTracker();
+      setCatHoverState(false);
+    };
+
+    stageEl.addEventListener("mousemove", (e) => {
+      if (IS_PANEL_VIEW || dragging) return;
+      processPetHoverMove(e.clientX, e.clientY);
     });
 
     stageEl.addEventListener("mouseleave", () => {
-      wandPos.inside = false;
-      wandPos.near = false;
-      rubDir = 0;
-      setCatHoverState(false);
+      window.__petNativeLeave();
     });
 
     // --- Rock-Solid Native 120Hz AppKit Drag + Zero-Lag Click / Smart Double-Click ---
@@ -5434,26 +5689,30 @@
       triggerEasterEgg("dizzy");
     };
 
-    window.__petDragEnd = function () {
-      const wasDrag = nativeDragActive || moved;
+    window.__petDragEnd = function (releaseVx = 0) {
+      const wasDrag = nativeDragActive || moved || mode === "drag" || pendingTransition?.mode === "drag";
       dragging = false;
       moved = false;
       nativeDragActive = false;
       stageEl.classList.remove("cat-dragging");
-      if (wasDrag) {
-        if (mode === "drag" || pendingTransition?.mode === "drag") {
-          transitionToRest(135);
-        }
-        squashX = 1.14;
-        squashY = 0.87;
-        const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
-        const H = canvasBox.clientHeight || prefs.sizePx;
-        spawnShockwave(W / 2, H * 0.78, H * 0.30);
-        playSound("land");
-        if (!dizzyTriggeredInDrag) showBubble(DB ? DB.pickAction("land") : "安全着陆~", "", 1800);
-        if (currentWorkState && currentWorkState !== "idle" && currentWorkState !== "success" && currentWorkState !== "error") {
-          setTimeout(() => applyWorkState(currentWorkState), 900);
-        }
+      if (!wasDrag) return;
+      const vx = Math.max(-18, Math.min(18, Number(releaseVx) || 0));
+      landAnim = {
+        active: true,
+        start: performance.now(),
+        dropDur: 165,
+        totalDur: 820,
+        impacted: false,
+        vx,
+        startY: -11 * Math.max(0.55, dragLiftBlend),
+        startTilt: tiltDeg || Math.max(-14, Math.min(14, vx * 1.1)),
+      };
+      dragLiftBlend = 0;
+      targetTilt = vx * 0.45;
+      squashX = 0.94;
+      squashY = 1.07;
+      if (!dizzyTriggeredInDrag) {
+        showBubble(DB ? DB.pickAction("land") : "哒！轻盈落地，零震动零噪音✦", "", 2200);
       }
     };
 
@@ -5486,6 +5745,9 @@
       }
       if (!isPointOnCat(cx, cy)) return;
       e.preventDefault();
+      landAnim.active = false;
+      dragLiftBlend = 0;
+      resetStrokeTracker();
       dragging = true;
       moved = false;
       nativeDragActive = false;
@@ -5531,8 +5793,16 @@
     window.addEventListener("mouseup", (e) => {
       if (!dragging) return;
       if (nativeDragActive) {
-        postNative({ type: "dragCancel" });
-        window.__petDragEnd();
+        const hasNativeBridge = Boolean(
+          window.webkit?.messageHandlers?.pet?.postMessage ||
+          window.chrome?.webview?.postMessage ||
+          IS_EMBEDDED_HOST
+        );
+        if (hasNativeBridge) {
+          postNative({ type: "dragRelease" });
+        } else {
+          window.__petDragEnd(0);
+        }
         return;
       }
       dragging = false;

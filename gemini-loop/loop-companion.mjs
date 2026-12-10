@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.50";
+const VERSION = "10.51";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -5206,12 +5206,19 @@ function buildInjectionScript(
     let dragGrabX = 0;
     let dragGrabTopY = 0;
     let dragLastX = 0;
+    let embDragVelX = 0;
     let dragLastTiltAt = 0;
     let dragShakeDir = 0;
     let dragShakeFlips = 0;
     let dragShakeAt = 0;
     let dragDizzySent = false;
     let lastEdgeAt = 0;
+    let embWasInside = false;
+    let embLastProbeAt = 0;
+    let embAlphaW = 0;
+    let embAlphaH = 0;
+    let embAlphaBits = null;
+    let embCoastRaf = 0;
     let embStrolling = false;
     let embStrollVx = 0;
     let embStrollVy = 0;
@@ -5361,11 +5368,76 @@ function buildInjectionScript(
       embStrollRaf = requestAnimationFrame(runEmbStroll);
     }
 
+    function decodeEmbAlphaHex(w, h, hex) {
+      const total = w * h;
+      if (!total || !hex || typeof hex !== "string") return;
+      const arr = new Uint8Array(total);
+      for (let i = 0; i < hex.length; i++) {
+        const nib = parseInt(hex.charAt(i), 16) || 0;
+        const base = i * 4;
+        for (let b = 0; b < 4; b++) {
+          if (base + b < total) arr[base + b] = (nib >> b) & 1;
+        }
+      }
+      embAlphaW = w;
+      embAlphaH = h;
+      embAlphaBits = arr;
+    }
+
+    function checkEmbSyncAlpha(rx, ry) {
+      const catW = Math.round(petSizeH * ASPECT);
+      const catX0 = (petW - catW) / 2;
+      const nx = (rx - catX0) / catW;
+      const ny = (ry - 50) / petSizeH;
+      if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return false;
+      if (embAlphaBits && embAlphaW > 0 && embAlphaH > 0) {
+        const fx = nx * embAlphaW - 0.5;
+        const fy = ny * embAlphaH - 0.5;
+        const x0 = Math.max(0, Math.min(embAlphaW - 1, Math.floor(fx)));
+        const y0 = Math.max(0, Math.min(embAlphaH - 1, Math.floor(fy)));
+        const x1 = Math.min(embAlphaW - 1, x0 + 1);
+        const y1 = Math.min(embAlphaH - 1, y0 + 1);
+        for (let py = y0; py <= y1; py++) {
+          for (let px = x0; px <= x1; px++) {
+            if (embAlphaBits[py * embAlphaW + px]) return true;
+          }
+        }
+        return false;
+      }
+      return nx >= 0.35 && nx <= 0.65 && ny >= 0.22 && ny <= 0.96;
+    }
+
     function endEmbDrag(notifyPet = true) {
       if (!embDragging) return;
       embDragging = false;
       dragShield.style.display = "none";
-      if (notifyPet) sendToPet("__petDragEnd");
+      const rvx = Math.max(-18, Math.min(18, embDragVelX));
+      embDragVelX = 0;
+      if (embCoastRaf) { cancelAnimationFrame(embCoastRaf); embCoastRaf = 0; }
+      if (notifyPet) {
+        sendToPet("__petDragEnd", rvx);
+        if (Math.abs(rvx) >= 1.4 && !embOrb) {
+          let cvx = rvx * 0.55;
+          const coastUntil = performance.now() + 170;
+          const stepCoast = (now) => {
+            if (embDragging || now >= coastUntil || Math.abs(cvx) < 0.25) {
+              embCoastRaf = 0;
+              return;
+            }
+            const padX = Math.round(petW * 0.28);
+            const nx = Math.max(-padX, Math.min(window.innerWidth - petW + padX, Math.round(petX + cvx)));
+            cvx *= 0.84;
+            if (nx !== petX) {
+              petX = nx;
+              savedFullPos = { x: petX, y: petY };
+              embStrollSubX = petX;
+              applyPetBox();
+            }
+            embCoastRaf = requestAnimationFrame(stepCoast);
+          };
+          embCoastRaf = requestAnimationFrame(stepCoast);
+        }
+      }
     }
 
     const onShieldMove = (ev) => {
@@ -5376,6 +5448,7 @@ function buildInjectionScript(
       }
       const dx = ev.clientX - dragLastX;
       dragLastX = ev.clientX;
+      embDragVelX = embDragVelX * 0.55 + dx * 0.45;
       const padX = Math.round(petW * 0.28);
       const minX = -padX;
       const maxX = window.innerWidth - petW + padX;
@@ -5447,12 +5520,22 @@ function buildInjectionScript(
       const ry = ev.clientY - (petY - floatOffY);
       if (rx < 0 || rx > petW || ry < 0 || ry > petH) {
         setPetInteractive(false);
+        if (embWasInside) {
+          embWasInside = false;
+          sendToPet("__petNativeLeave");
+        }
         return;
       }
-      const catW = Math.round(petSizeH * ASPECT);
-      const inCat = Math.abs(rx - petW / 2) <= catW * 0.23 && ry >= 44 && ry <= petH - 46;
-      const inDock = ry >= petH - 96 && ry <= petH - 6 && Math.abs(rx - petW / 2) <= Math.min(188, petW / 2 - 18);
-      setPetInteractive(inCat || inDock);
+      const firstIn = !embWasInside;
+      embWasInside = true;
+      if (firstIn) {
+        setPetInteractive(checkEmbSyncAlpha(rx, ry));
+      }
+      const nowHoverMs = performance.now();
+      if (nowHoverMs - embLastProbeAt >= 18) {
+        embLastProbeAt = nowHoverMs;
+        sendToPet("__petNativeProbe", { x: rx, y: ry });
+      }
     };
     window.addEventListener("mousemove", onHostHoverMove, { passive: true });
 
@@ -5475,9 +5558,11 @@ function buildInjectionScript(
       if (type === "dragStart") {
         if (embOrb) return;
         stopEmbStroll();
+        if (embCoastRaf) { cancelAnimationFrame(embCoastRaf); embCoastRaf = 0; }
         floatOffX = 0;
         floatOffY = 0;
         embDragging = true;
+        embDragVelX = 0;
         setPetInteractive(true);
         dragGrabX = Number.isFinite(Number(msg.grabX)) ? Number(msg.grabX) : petW / 2;
         const rawGrabY = Number.isFinite(Number(msg.grabY)) ? Number(msg.grabY) : petH / 2;
@@ -5488,8 +5573,16 @@ function buildInjectionScript(
         dragShakeAt = Date.now();
         dragDizzySent = false;
         dragShield.style.display = "block";
+      } else if (type === "dragRelease") {
+        endEmbDrag(true);
       } else if (type === "dragCancel") {
         endEmbDrag(false);
+      } else if (type === "alphaMask") {
+        decodeEmbAlphaHex(Number(msg.w) || 0, Number(msg.h) || 0, msg.hex);
+      } else if (type === "probeHit") {
+        if (embWasInside && !embDragging && !embWand && !embOrb) {
+          setPetInteractive(Boolean(msg.hit));
+        }
       } else if (type === "setWand") {
         embWand = Boolean(msg.active);
         if (embWand) setPetInteractive(true);
@@ -5589,6 +5682,7 @@ function buildInjectionScript(
 
     cleanupEmbeddedPet = () => {
       stopEmbStroll();
+      if (embCoastRaf) { cancelAnimationFrame(embCoastRaf); embCoastRaf = 0; }
       window.removeEventListener("message", onPetMessage);
       window.removeEventListener("mousemove", onHostHoverMove);
       window.removeEventListener("resize", onHostResize);
