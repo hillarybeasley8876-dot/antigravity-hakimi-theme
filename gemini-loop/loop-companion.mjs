@@ -17,11 +17,8 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
-const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
-  ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
-  : !IS_MAC;
 
-const VERSION = "10.51";
+const VERSION = "10.52";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -32,11 +29,67 @@ const PLATES_DIR = path.join(BASE_DIR, "plates");
 const PET_HTML_PATH = path.join(BASE_DIR, "pet-window.html");
 const DIALOGUE_BANK_PATH = path.join(BASE_DIR, "dialogue-bank.js");
 const PET_SCRIPT_PATH = path.join(BASE_DIR, "floating-pet.js");
+const PET_WIN_SRC_PATH = path.join(BASE_DIR, "floating-pet-win.cs");
+const PET_WIN_EXE_PATH = path.join(BASE_DIR, "floating-pet-win.exe");
 const PET_LOG_PATH = path.join(BASE_DIR, "floating-pet.log");
 const PREFS_PATH = path.join(BASE_DIR, "prefs.json");
 const BRAIN_DIR = path.join(os.homedir(), ".gemini", "antigravity", "brain");
 const BG_PATH = path.join(THEME_ROOT, "themes", "custom", "bg.jpg");
 const BG_VIDEO_PATH = path.join(THEME_ROOT, "themes", "custom", "bg.mp4");
+
+function findWindowsCscPath() {
+  if (!IS_WIN) return "";
+  const windir = process.env.WINDIR || "C:\\Windows";
+  const candidates = [
+    path.join(windir, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"),
+    path.join(windir, "Microsoft.NET", "Framework", "v4.0.30319", "csc.exe"),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return "";
+}
+
+function hasWindowsWebView2Runtime() {
+  if (!IS_WIN) return false;
+  if (fs.existsSync(path.join(BASE_DIR, "WebView2Loader.dll"))) return true;
+  const roots = [
+    path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "EdgeWebView", "Application"),
+    path.join(process.env.ProgramFiles || "C:\\Program Files", "Microsoft", "EdgeWebView", "Application"),
+    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Microsoft", "EdgeWebView", "Application"),
+    path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application"),
+    path.join(process.env.ProgramFiles || "C:\\Program Files", "Microsoft", "Edge", "Application"),
+  ];
+  for (const root of roots) {
+    try {
+      if (!fs.existsSync(root)) continue;
+      for (const entry of fs.readdirSync(root)) {
+        if (fs.existsSync(path.join(root, entry, "EBWebView", "x64", "EmbeddedBrowserWebView.dll"))) {
+          return true;
+        }
+      }
+    } catch {}
+  }
+  return false;
+}
+
+function canUseWindowsNativePet() {
+  if (!IS_WIN) return false;
+  const hasHost = fs.existsSync(PET_WIN_EXE_PATH) || (fs.existsSync(PET_WIN_SRC_PATH) && Boolean(findWindowsCscPath()));
+  return hasHost && hasWindowsWebView2Runtime();
+}
+
+const EXPLICIT_PET_MODE = (process.env.PET_HOST_MODE || "").trim().toLowerCase();
+let USE_EMBEDDED_PET =
+  EXPLICIT_PET_MODE === "embedded"
+    ? true
+    : EXPLICIT_PET_MODE === "native"
+      ? false
+      : IS_MAC
+        ? false
+        : IS_WIN
+          ? !canUseWindowsNativePet()
+          : true;
 
 function getDevToolsPortFiles() {
   if (IS_MAC) {
@@ -722,31 +775,129 @@ function setWorkState(nextState, source = "api") {
   }
 }
 
-async function ensureFloatingPetRunning() {
-  if (USE_EMBEDDED_PET || !IS_MAC) {
-    return true;
+async function ensureWindowsPetBinaryBuilt() {
+  if (!IS_WIN) return false;
+  let needBuild = !fs.existsSync(PET_WIN_EXE_PATH);
+  if (!needBuild && fs.existsSync(PET_WIN_SRC_PATH)) {
+    try {
+      needBuild = fs.statSync(PET_WIN_SRC_PATH).mtimeMs > fs.statSync(PET_WIN_EXE_PATH).mtimeMs + 1000;
+    } catch {}
   }
+  if (!needBuild) return true;
+  if (!fs.existsSync(PET_WIN_SRC_PATH)) return false;
+  const csc = findWindowsCscPath();
+  if (!csc) return fs.existsSync(PET_WIN_EXE_PATH);
+
+  const tmpExe = PET_WIN_EXE_PATH + ".tmp.exe";
   try {
-    const { stdout } = await execFileAsync("pgrep", [
-      "-f",
-      `^/usr/bin/osascript -l JavaScript ${PET_SCRIPT_PATH}$`,
-    ]);
-    if (stdout.trim()) return true;
-  } catch {}
-  try {
-    const logFd = fs.openSync(PET_LOG_PATH, "a");
-    const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", PET_SCRIPT_PATH], {
-      detached: true,
-      stdio: ["ignore", logFd, logFd],
-    });
-    child.unref();
-    fs.closeSync(logFd);
-    console.log(`[loop-companion] Spawned floating-pet.js (pid=${child.pid})`);
+    console.log("[loop-companion] Compiling floating-pet-win.cs via built-in csc.exe...");
+    await execFileAsync(
+      csc,
+      [
+        "/nologo",
+        "/optimize+",
+        "/platform:x64",
+        "/target:winexe",
+        "/r:System.dll",
+        "/r:System.Windows.Forms.dll",
+        "/r:System.Drawing.dll",
+        "/r:System.Web.Extensions.dll",
+        `/out:${tmpExe}`,
+        PET_WIN_SRC_PATH,
+      ],
+      { windowsHide: true, timeout: 30000 }
+    );
+    try {
+      fs.renameSync(tmpExe, PET_WIN_EXE_PATH);
+    } catch {
+      fs.copyFileSync(tmpExe, PET_WIN_EXE_PATH);
+      try { fs.unlinkSync(tmpExe); } catch {}
+    }
+    console.log("[loop-companion] Built floating-pet-win.exe ready.");
     return true;
   } catch (err) {
-    console.error("[loop-companion] Failed to spawn floating-pet.js:", err?.message || err);
-    return false;
+    try { fs.unlinkSync(tmpExe); } catch {}
+    console.error("[loop-companion] Failed to compile floating-pet-win.cs:", err?.stderr || err?.stdout || err?.message || err);
+    return fs.existsSync(PET_WIN_EXE_PATH);
   }
+}
+
+let winPetLaunchInFlight = null;
+async function ensureFloatingPetRunning() {
+  if (USE_EMBEDDED_PET) {
+    return true;
+  }
+  if (IS_MAC) {
+    try {
+      const { stdout } = await execFileAsync("pgrep", [
+        "-f",
+        `^/usr/bin/osascript -l JavaScript ${PET_SCRIPT_PATH}$`,
+      ]);
+      if (stdout.trim()) return true;
+    } catch {}
+    try {
+      const logFd = fs.openSync(PET_LOG_PATH, "a");
+      const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", PET_SCRIPT_PATH], {
+        detached: true,
+        stdio: ["ignore", logFd, logFd],
+      });
+      child.unref();
+      fs.closeSync(logFd);
+      console.log(`[loop-companion] Spawned floating-pet.js (pid=${child.pid})`);
+      return true;
+    } catch (err) {
+      console.error("[loop-companion] Failed to spawn floating-pet.js:", err?.message || err);
+      return false;
+    }
+  }
+  if (IS_WIN) {
+    if (winPetLaunchInFlight) return winPetLaunchInFlight;
+    winPetLaunchInFlight = (async () => {
+      try {
+        const { stdout } = await execFileAsync(
+          "tasklist.exe",
+          ["/FI", "IMAGENAME eq floating-pet-win.exe", "/NH"],
+          { windowsHide: true, timeout: 3000 }
+        );
+        if (/floating-pet-win\.exe/i.test(stdout)) return true;
+      } catch {}
+
+      const built = await ensureWindowsPetBinaryBuilt();
+      if (!built || !fs.existsSync(PET_WIN_EXE_PATH)) {
+        if (EXPLICIT_PET_MODE !== "native") {
+          console.warn("[loop-companion] Windows native pet host unavailable; falling back to embedded pet mode.");
+          USE_EMBEDDED_PET = true;
+        }
+        return false;
+      }
+
+      try {
+        const child = spawn(
+          PET_WIN_EXE_PATH,
+          ["--port", String(PORT), "--base-dir", BASE_DIR, "--companion-pid", String(process.pid)],
+          {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: false,
+            cwd: BASE_DIR,
+          }
+        );
+        child.unref();
+        console.log(`[loop-companion] Spawned floating-pet-win.exe (pid=${child.pid})`);
+        return true;
+      } catch (err) {
+        console.error("[loop-companion] Failed to spawn floating-pet-win.exe:", err?.message || err);
+        if (EXPLICIT_PET_MODE !== "native") USE_EMBEDDED_PET = true;
+        return false;
+      }
+    })();
+    try {
+      return await winPetLaunchInFlight;
+    } finally {
+      winPetLaunchInFlight = null;
+    }
+  }
+  return true;
 }
 
 function readJsonBody(req) {
@@ -5175,13 +5326,13 @@ function buildInjectionScript(
     pushDomWorkState("idle");
   }
 
-  // --- Cross-Platform Embedded Floating Pet & Quick-Panel Host (Windows / Linux zero-dependency mode) ---
+  // --- Cross-Platform Embedded Floating Pet & Quick-Panel Host (fallback when native host disabled) ---
   let cleanupEmbeddedPet = null;
   let embeddedClosePanel = null;
+  document.getElementById(PET_HOST_ID)?.remove();
+  document.getElementById(PANEL_HOST_ID)?.remove();
+  document.getElementById(DRAG_SHIELD_ID)?.remove();
   if (USE_EMBEDDED_PET) {
-    document.getElementById(PET_HOST_ID)?.remove();
-    document.getElementById(PANEL_HOST_ID)?.remove();
-    document.getElementById(DRAG_SHIELD_ID)?.remove();
 
     const PET_ORIGIN = "http://127.0.0.1:${PORT}";
     const ASPECT = 1.5;
@@ -6117,6 +6268,9 @@ function pollTranscriptTaskState() {
 }
 
 createHttpServer();
+if (!USE_EMBEDDED_PET && IS_WIN && currentPrefs.petVisible) {
+  ensureFloatingPetRunning().catch(() => {});
+}
 setInterval(() => {
   tick().catch(() => {});
 }, 3000);

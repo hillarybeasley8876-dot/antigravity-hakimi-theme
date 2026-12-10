@@ -35,7 +35,8 @@ powershell -ExecutionPolicy Bypass -File .\install-windows-autostart.ps1
 - 停止后台服务：双击 `stop-windows.bat`
 - 卸载自启与快捷方式：运行 `uninstall-windows-autostart.ps1`
 
-## 5. Windows 与 macOS 差异说明
-- **桌宠宿主**：macOS 使用原生 `AppKit / WKWebView` 悬浮窗；Windows 自动切换为 **内置 GPU 合成悬浮层**（无需额外安装 WebView2 SDK 或 Electron），同样支持 120Hz 顺滑拖拽、2D 四边弹射散步、边缘撞击、晃晕彩蛋、星光逗猫棒、快捷面板、本地壁纸选择器及全部 51 个彩蛋（含 15 位 AI 娘联动）。
+## 5. Windows 原生全桌面悬浮与说明
+- **桌宠宿主（默认原生全桌面悬浮）**：Windows 10/11 现已自动使用 **`floating-pet-win.cs`**（首次运行由系统内置 `.NET Framework csc.exe` 自动编译为 `floating-pet-win.exe`，复用系统预装的 Edge WebView2 Runtime，零额外安装依赖），创建独立无边框每像素透明置顶悬浮窗，完整支持 **全桌面/多显示器自由悬浮**、一键切换“跟随 Antigravity 联动”、120Hz 顺滑拖拽、2D 四边弹射散步、像素级点击穿透、60Hz 星光逗猫棒、独立快捷面板及全部 51 个彩蛋（含 15 位 AI 娘联动）。
+  - 如需切回窗口内嵌模式，可设置环境变量 `PET_HOST_MODE=embedded`；若本机缺少 WebView2 Runtime 也会自动平滑回退为内嵌模式。
 - **自定义 Antigravity 安装路径**：如果 `Antigravity.exe` 安装在非默认目录且未在运行，启动前设置一次用户环境变量 `ANTIGRAVITY_BIN` 指向 `Antigravity.exe` 即可。
 - **端口冲突**：默认使用 `127.0.0.1:19829`，可通过环境变量 `HAKIMI_PORT` 自定义。

@@ -3,9 +3,10 @@
 Thumbs.db
 desktop.ini
 
-# Runtime logs & personal local state (affinity, API keys, eggs)
+# Runtime logs, auto-compiled Windows pet host binary & personal local state (affinity, API keys, eggs)
 *.log
 gemini-loop/prefs.json
+gemini-loop/floating-pet-win.exe
 
 # Legacy / backup large media not needed at runtime
 gemini-loop/webm/

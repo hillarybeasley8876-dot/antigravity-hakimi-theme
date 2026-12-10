@@ -950,7 +950,7 @@
     const IS_PANEL_VIEW = new URLSearchParams(window.location.search).get("view") === "panel";
     if (IS_PANEL_VIEW) document.body.classList.add("panel-only");
 
-    const BASE = "http://127.0.0.1:19829";
+    const BASE = (window.location && /^https?:\/\//i.test(window.location.origin)) ? window.location.origin : "http://127.0.0.1:19829";
     const stageEl = document.getElementById("pet-stage");
     const canvasBox = document.getElementById("canvas-box");
     const canvas = document.getElementById("pet-canvas");

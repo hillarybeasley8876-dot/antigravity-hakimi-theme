@@ -12,7 +12,8 @@
   - **51 个星海彩蛋（含 15 位 AI 娘宇宙联动）+ 780+ 条不重复语录**：6 分区触控、头顶顺毛呼噜八音盒、60Hz 原生逗猫星光棒、专注番茄钟、养成衣橱，以及 DeepSeek 大肥鱼、Claude 大小姐、GPT 白龙娘、MiniMax 海螺娘、轮椅文心、智谱 GLM 阔耳狐、千问、Kimi、豆包、混元、Grok、羊驼娘、秘塔等跨界联动剧场。
 - **跨平台无缝架构**：
   - **macOS**：原生 `AppKit / WKWebView` 透明悬浮桌宠窗口（125Hz 原生拖拽、60Hz 逗猫追踪与透明点击穿透），并通过 LaunchServices 启动 Antigravity 保障原生麦克风权限完整可用。
-  - **Windows / Linux**：零依赖内嵌 GPU 合成悬浮层，完整支持拖拽、2D 散步、撞墙/晃晕彩蛋、快捷面板与原生文件选择器。
+  - **Windows**：零外部依赖原生 `Win32 / Edge WebView2` 透明置顶悬浮窗宿主（[`floating-pet-win.cs`](gemini-loop/floating-pet-win.cs)，首次启动通过系统内置 `.NET Framework csc.exe` 秒级自动编译），完整支持全桌面/多显示器自由悬浮、随 Antigravity 联动切换、120Hz 原生拖拽、2D 四边弹射散步、60Hz 逗猫棒与像素级点击穿透；若系统缺少 WebView2 Runtime 或设置 `PET_HOST_MODE=embedded`，自动降级为内嵌悬浮层。
+  - **Linux**：零依赖内嵌 GPU 合成悬浮层，完整支持拖拽、2D 散步、撞墙/晃晕彩蛋、快捷面板与原生文件选择器。
 
 ## 环境要求
 - **Node.js 22+**（需使用内置 `fetch` 与 `WebSocket`）
@@ -52,6 +53,7 @@
 │   ├── pet-window.html                 # 哈基米渲染引擎（Web Worker ImageBitmap + WebAudio + 面板）
 │   ├── dialogue-bank.js                # 780+ 条互动语录、代码星象签与 AI 娘联动台词库
 │   ├── floating-pet.js                 # macOS 原生 AppKit/WKWebView 透明悬浮窗宿主
+│   ├── floating-pet-win.cs             # Windows 原生 Win32/WebView2 透明全桌面悬浮窗宿主（零依赖自动编译）
 │   ├── relaunch-antigravity-themed.mjs # 跨平台 Antigravity CDP 主题模式启动器
 │   ├── start-windows.bat / .ps1 / .vbs # Windows 一键启动与无黑框自启脚本
 │   ├── sheets/                         # 16 组 WebP 动画雪碧图、闭眼/眨眼静帧与 manifest.json

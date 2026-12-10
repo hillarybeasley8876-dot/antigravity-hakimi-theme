@@ -7,6 +7,12 @@ $DesktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Antigravity (
 if (Test-Path $StartupLnk) { Remove-Item $StartupLnk -Force; Write-Host "Removed: $StartupLnk" }
 if (Test-Path $DesktopLnk) { Remove-Item $DesktopLnk -Force; Write-Host "Removed: $DesktopLnk" }
 
+Get-Process -Name "floating-pet-win" -ErrorAction SilentlyContinue |
+  ForEach-Object {
+    Stop-Process -Id $_.Id -Force
+    Write-Host ("Stopped Hakimi floating pet PID=" + $_.Id)
+  }
+
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
   Where-Object { $_.CommandLine -like '*loop-companion.mjs*' } |
   ForEach-Object {
