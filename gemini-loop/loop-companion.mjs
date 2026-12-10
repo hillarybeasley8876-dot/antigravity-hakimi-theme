@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.44";
+const VERSION = "10.45";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -2267,8 +2267,18 @@ function buildInjectionScript(
     }
 
     @keyframes ghComposerBreathe {
-      0%, 100% { filter: drop-shadow(0 0 12px rgba(146, 184, 255, 0.16)); }
-      50% { filter: drop-shadow(0 0 18px rgba(246, 168, 222, 0.24)); }
+      0%, 100% {
+        box-shadow:
+          0 6px 16px rgba(4, 6, 22, 0.56),
+          0 26px 62px rgba(8, 10, 34, 0.64),
+          0 0 28px rgba(146, 184, 255, 0.20);
+      }
+      50% {
+        box-shadow:
+          0 6px 18px rgba(4, 6, 22, 0.58),
+          0 26px 64px rgba(8, 10, 34, 0.66),
+          0 0 36px rgba(246, 168, 222, 0.26);
+      }
     }
     @keyframes ghVeilZeroG {
       0% { opacity: 0; transform: scale(1.015); }
@@ -2644,20 +2654,17 @@ function buildInjectionScript(
     }
     html .surface-composer:focus-within {
       background: linear-gradient(128deg, rgba(168, 210, 255, 0.80) 0%, rgba(248, 226, 178, 0.56) 32%, rgba(216, 178, 255, 0.58) 62%, rgba(254, 176, 228, 0.78) 100%) !important;
-      box-shadow:
-        0 6px 16px rgba(4, 6, 22, 0.56),
-        0 26px 62px rgba(8, 10, 34, 0.64),
-        0 0 32px rgba(148, 184, 255, 0.22) !important;
       animation: ghComposerBreathe 7s ease-in-out infinite;
     }
     html .surface-composer-card {
+      --gh-composer-plate-layer: url("${COMPOSER_PLATE_URL}");
       background-color: transparent !important;
       background-image:
         radial-gradient(290px circle at var(--gh-mx, -999px) var(--gh-my, -999px), var(--gh-spec-core), var(--gh-spec-mid) 44%, transparent 72%),
         var(--gh-grain-img),
         linear-gradient(90deg, transparent 8%, rgba(186, 220, 255, 0.50) 34%, rgba(248, 228, 180, 0.52) 50%, rgba(250, 178, 226, 0.46) 66%, transparent 92%),
         linear-gradient(180deg, var(--gh-top-sheen) 0%, transparent 28%),
-        url("${COMPOSER_PLATE_URL}"),
+        var(--gh-composer-plate-layer),
         radial-gradient(ellipse 48% 95% at 6% 0%, rgba(122, 174, 255, 0.22), transparent 72%),
         radial-gradient(ellipse 48% 95% at 94% 100%, rgba(246, 156, 216, 0.20), transparent 72%),
         linear-gradient(135deg, var(--gh-glass-a) 0%, var(--gh-glass-b) 54%, var(--gh-glass-c) 100%) !important;
@@ -2671,6 +2678,13 @@ function buildInjectionScript(
         inset 0 0 0 4px var(--gh-bevel-inner-light) !important;
       -webkit-backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel));
       backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel));
+    }
+    /* Let Antigravity's native typing-reactive frost/snow crystals shine cleanly without right-corner plate collision */
+    html .surface-composer-card:has([data-testid="holiday-frost-overlay"]) {
+      --gh-composer-plate-layer: linear-gradient(transparent, transparent);
+    }
+    html [data-testid="holiday-frost-overlay"] canvas {
+      filter: brightness(1.26) contrast(1.10) drop-shadow(0 0 5px rgba(196, 232, 255, 0.50));
     }
 
     /* Right Overview Card: Frosted Crystal Micro-Grain + Cursor Specular + Concentric Double-Bezel */
