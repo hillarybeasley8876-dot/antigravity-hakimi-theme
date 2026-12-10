@@ -977,7 +977,7 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.53",
+      currentVersion: "10.54",
       remoteVersion: "",
       notes: null,
       stage: "idle",
@@ -998,7 +998,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.53";
+      const v = u.currentVersion || "10.54";
       const rv = u.remoteVersion || v;
       if (u.installing) {
         if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
@@ -4748,7 +4748,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.53";
+        const curVer = updateState?.currentVersion || "10.54";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -4956,7 +4956,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.53"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.54"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
