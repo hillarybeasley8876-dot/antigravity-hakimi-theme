@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.48";
+const VERSION = "10.50";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -1159,12 +1159,14 @@ function createHttpServer() {
         const eggId = String(body?.eggId || "");
         const themeFx = typeof body?.themeFx === "string" ? body.themeFx : eggId;
         const source = typeof body?.source === "string" ? body.source : "pet";
+        const kw = typeof body?.kw === "string" ? body.kw.slice(0, 32) : "";
         const result = recordEasterEggUnlock(eggId);
         broadcastEvent("prefs", publicPrefs(currentPrefs));
         broadcastEvent("easter-egg", {
           eggId,
           themeFx,
           source,
+          kw,
           unlockedNow: result.unlockedNow,
           unlockedEggs: result.unlockedEggs,
           ts: Date.now(),
@@ -3104,6 +3106,8 @@ function buildInjectionScript(
   const AGY_CN_CAMEOS = [
     { kw: "大肥鱼", eggId: "deepseek_fish", themeFx: "deepsea" },
     { kw: "胖头鱼", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "八股鱼", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "鱼八股", eggId: "deepseek_fish", themeFx: "deepsea" },
     { kw: "鲸鱼娘", eggId: "deepseek_fish", themeFx: "deepsea" },
     { kw: "鱼灾", eggId: "deepseek_fish", themeFx: "deepsea" },
     { kw: "深度求索", eggId: "deepseek_fish", themeFx: "deepsea" },
@@ -3111,6 +3115,12 @@ function buildInjectionScript(
     { kw: "克劳德", eggId: "claude_ojou", themeFx: "ojou" },
     { kw: "小c", eggId: "claude_ojou", themeFx: "ojou" },
     { kw: "风纪委员", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "笼中雀", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "圣女", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "防御龙", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "破防龙", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "免责声明", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "防御编程", eggId: "chatgpt_dragon", themeFx: "matrix" },
     { kw: "白龙娘", eggId: "chatgpt_dragon", themeFx: "matrix" },
     { kw: "大姐大", eggId: "chatgpt_dragon", themeFx: "matrix" },
     { kw: "海螺", eggId: "minimax_conch", themeFx: "sunset" },
@@ -3206,6 +3216,7 @@ function buildInjectionScript(
       }
     }
 
+    if (ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === "Backspace") {
       agyTypedBuf = agyTypedBuf.slice(0, -1);
     } else if (key.length === 1 && /[a-z0-9]/.test(key) && !ev.metaKey && !ev.ctrlKey) {
@@ -3218,7 +3229,7 @@ function buildInjectionScript(
           fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ eggId: sp.eggId, themeFx: sp.themeFx, source: "agy" }),
+            body: JSON.stringify({ eggId: sp.eggId, themeFx: sp.themeFx, kw: sp.kw, source: "agy" }),
           }).catch(() => {});
           break;
         }
@@ -3228,52 +3239,127 @@ function buildInjectionScript(
   document.addEventListener("keydown", onKonamiKey, true);
 
   // --- Chinese & English Composer AI Mascot Girl Cameo Watcher ---
-  let lastComposerTextForCameo = "";
-  const allComposerCameos = [...AGY_CN_CAMEOS, ...AGY_SPELLS.filter((s) => s.kw.length >= 3)];
-  const onComposerCameoInput = (ev) => {
-    if (!ev.target || !ev.target.closest || !ev.target.closest(".surface-composer")) return;
-    const ed = document.querySelector(
+  const getComposerEditorEl = () =>
+    document.querySelector(
       '.surface-composer [data-lexical-editor], .surface-composer [contenteditable="true"], .surface-composer textarea'
     );
+  const readComposerCleanText = () => {
+    const ed = getComposerEditorEl();
     const raw = ed ? (typeof ed.value === "string" ? ed.value : ed.textContent || "") : "";
-    const clean = raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s]/g, "").toLowerCase();
+    return raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s]/g, "").toLowerCase();
+  };
+  let lastComposerTextForCameo = readComposerCleanText();
+  const allComposerCameos = [...AGY_CN_CAMEOS, ...AGY_SPELLS.filter((s) => s.kw.length >= 3)];
+  const findNewKwPos = (clean, lcp, committed, kw) => {
+    const searchFrom = Math.max(0, lcp - kw.length + 1);
+    const idx = clean.indexOf(kw, searchFrom);
+    if (idx >= 0 && idx + kw.length > lcp) return idx;
+    if (committed) {
+      const cIdx = committed.indexOf(kw);
+      if (cIdx >= 0) return clean.length + cIdx;
+    }
+    return -1;
+  };
+  const scanComposerCameo = (committed = "") => {
+    const clean = readComposerCleanText();
     const prevClean = lastComposerTextForCameo;
     const grew = clean.length > prevClean.length;
     lastComposerTextForCameo = clean;
-    const committed = ev.type === "compositionend" && typeof ev.data === "string" ? ev.data.replace(/[\\s]/g, "").toLowerCase() : "";
     if (!grew && !committed) return;
-    const addedLen = grew ? Math.max(1, clean.length - prevClean.length) : 0;
-    const freshSlice = addedLen > 0 ? clean.slice(-Math.min(clean.length, addedLen + 14)) : "";
-    const tail = clean.slice(-14);
+    let lcp = 0;
+    while (lcp < prevClean.length && lcp < clean.length && prevClean[lcp] === clean[lcp]) lcp++;
     const now = Date.now();
+    const hits = [];
+    const seenKeys = new Set();
     for (const sp of allComposerCameos) {
-      const hit = tail.endsWith(sp.kw) || (freshSlice && freshSlice.includes(sp.kw)) || (committed && committed.includes(sp.kw));
-      if (hit && now - (agySpellCool[sp.eggId] || 0) > 8000) {
-        agySpellCool[sp.eggId] = now;
-        if (sp.themeFx) triggerThemeResonance(sp.themeFx);
-        fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ eggId: sp.eggId, themeFx: sp.themeFx, source: "agy" }),
-        }).catch(() => {});
-        return;
+      const seenKey = "egg:" + sp.eggId;
+      if (seenKeys.has(seenKey) || now - (agySpellCool[sp.eggId] || 0) <= 8000) continue;
+      const pos = findNewKwPos(clean, lcp, committed, sp.kw);
+      if (pos >= 0) {
+        seenKeys.add(seenKey);
+        hits.push({ kind: "egg", eggId: sp.eggId, kw: sp.kw, themeFx: sp.themeFx, pos });
       }
     }
     for (const kw of AGY_CN_MINISPELLS) {
-      const hit = tail.endsWith(kw) || (freshSlice && freshSlice.includes(kw)) || (committed && committed.includes(kw));
-      if (hit && now - (agySpellCool["mini:" + kw] || 0) > 8000) {
-        agySpellCool["mini:" + kw] = now;
-        fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cmd: "spell", arg: kw }),
-        }).catch(() => {});
-        return;
+      const seenKey = "mini:" + kw;
+      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= 8000) continue;
+      const pos = findNewKwPos(clean, lcp, committed, kw);
+      if (pos >= 0) {
+        seenKeys.add(seenKey);
+        hits.push({ kind: "mini", key: seenKey, kw, pos });
       }
     }
+    if (!hits.length) return;
+    hits.sort((a, b) => a.pos - b.pos);
+    const batch = hits.slice(0, 5);
+    batch.forEach((item, idx) => {
+      if (item.kind === "egg") {
+        agySpellCool[item.eggId] = now;
+        const dispatch = () => {
+          if (item.themeFx) triggerThemeResonance(item.themeFx);
+          fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ eggId: item.eggId, themeFx: item.themeFx, kw: item.kw, source: "agy" }),
+          }).catch(() => {});
+        };
+        if (idx === 0) dispatch();
+        else setTimeout(dispatch, idx * 60);
+      } else {
+        agySpellCool[item.key] = now;
+        const dispatch = () => {
+          fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ cmd: "spell", arg: item.kw }),
+          }).catch(() => {});
+        };
+        if (idx === 0) dispatch();
+        else setTimeout(dispatch, idx * 60);
+      }
+    });
+  };
+  let cameoSyncTimer = null;
+  let observedComposerEl = null;
+  const scheduleComposerCameoSync = (delay = 20) => {
+    if (cameoSyncTimer) clearTimeout(cameoSyncTimer);
+    cameoSyncTimer = setTimeout(() => {
+      cameoSyncTimer = null;
+      scanComposerCameo("");
+    }, delay);
+  };
+  const cameoObserver =
+    typeof MutationObserver !== "undefined"
+      ? new MutationObserver(() => scheduleComposerCameoSync(16))
+      : null;
+  const ensureComposerObserver = () => {
+    if (!cameoObserver) return;
+    const ed = getComposerEditorEl();
+    if (ed && ed !== observedComposerEl) {
+      cameoObserver.disconnect();
+      observedComposerEl = ed;
+      try {
+        cameoObserver.observe(ed, { childList: true, characterData: true, subtree: true });
+      } catch {}
+    }
+  };
+  ensureComposerObserver();
+  const onComposerCameoInput = (ev) => {
+    if (!ev.target || !ev.target.closest || !ev.target.closest(".surface-composer")) return;
+    ensureComposerObserver();
+    if (ev.type === "compositionend" || ev.type === "input") {
+      const committed =
+        ev.type === "compositionend" && typeof ev.data === "string"
+          ? ev.data.replace(/[\\s]/g, "").toLowerCase()
+          : "";
+      scanComposerCameo(committed);
+    }
+    scheduleComposerCameoSync(24);
   };
   document.addEventListener("compositionend", onComposerCameoInput, true);
+  document.addEventListener("beforeinput", onComposerCameoInput, true);
   document.addEventListener("input", onComposerCameoInput, true);
+  document.addEventListener("paste", onComposerCameoInput, true);
 
   // --- Typing-Reactive Accumulated Snow Ridge Melting (holiday-snow-overlay Path2D hook) ---
   if (!window.__ghOrigCtx2DFill && typeof CanvasRenderingContext2D !== "undefined") {
@@ -5550,7 +5636,11 @@ function buildInjectionScript(
     document.removeEventListener("pointerleave", onSpecLeave);
     document.removeEventListener("keydown", onKonamiKey, true);
     document.removeEventListener("compositionend", onComposerCameoInput, true);
+    document.removeEventListener("beforeinput", onComposerCameoInput, true);
     document.removeEventListener("input", onComposerCameoInput, true);
+    document.removeEventListener("paste", onComposerCameoInput, true);
+    if (cameoSyncTimer) clearTimeout(cameoSyncTimer);
+    if (cameoObserver) cameoObserver.disconnect();
     document.removeEventListener("keydown", onSnowKeyDown, true);
     document.removeEventListener("input", onSnowInput, true);
     document.removeEventListener("compositionupdate", onSnowInput, true);
