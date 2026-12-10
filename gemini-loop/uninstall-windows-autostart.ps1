@@ -1,4 +1,4 @@
-﻿﻿$ErrorActionPreference = "SilentlyContinue"
+﻿$ErrorActionPreference = "SilentlyContinue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $StartupLnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Antigravity Hakimi Theme.lnk"

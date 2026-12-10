@@ -1,4 +1,4 @@
-﻿﻿$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -24,8 +24,10 @@ $sc2.Arguments = "//B //Nologo `"$SilentVbs`""
 $sc2.WorkingDirectory = $ScriptDir
 $sc2.Description = "启动带 4K 动态壁纸与哈基米桌宠的 Antigravity"
 
-# Use Antigravity.exe icon if installed in standard path
+# Use Antigravity.exe icon if installed in standard path or ANTIGRAVITY_BIN
 $IconCandidates = @(
+  $env:ANTIGRAVITY_BIN,
+  ([Environment]::GetEnvironmentVariable("ANTIGRAVITY_BIN", "User")),
   (Join-Path $env:LOCALAPPDATA "Programs\Antigravity\Antigravity.exe"),
   (Join-Path $env:LOCALAPPDATA "Antigravity\Antigravity.exe"),
   (Join-Path $env:ProgramFiles "Antigravity\Antigravity.exe")
