@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.47";
+const VERSION = "10.48";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -107,13 +107,20 @@ const VALID_EGG_IDS = new Set([
   "task_hero",
   "bond_contract",
   "grand_constellation",
-  // AI Mascot Girls Universe (8)
+  // AI Mascot Girls Universe (15)
   "deepseek_fish",
   "claude_ojou",
   "chatgpt_dragon",
-  "us_doubao_duel",
+  "minimax_conch",
+  "wenxin_wheelchair",
+  "glm_fennec",
+  "qwen_lady",
+  "kimi_moon",
+  "doubao_sis",
+  "hunyuan_penguin",
   "grok_rebel",
-  "kimi_qwen",
+  "llama_alpaca",
+  "mita_scholar",
   "coding_sisters",
   "ai_girls_party",
 ]);
@@ -125,7 +132,7 @@ function classifyModelFamily(modelName) {
   if (!s) return "";
   if (/claude|sonnet|opus|haiku|anthropic/.test(s)) return "claude";
   if (/\bgpt\b|\bo[134]\b|openai/.test(s)) return "gpt";
-  if (/gemini|carbon|neon/.test(s)) return "gemini";
+  if (/gemini|carbon|neon|hydrogen|oxygen|helium|lithium/.test(s)) return "gemini";
   return "";
 }
 const VALID_ACCS = new Set(["none", "halo", "crown", "glasses", "wings", "orbit"]);
@@ -3074,12 +3081,24 @@ function buildInjectionScript(
     { kw: "anthropic", eggId: "claude_ojou", themeFx: "ojou" },
     { kw: "chatgpt", eggId: "chatgpt_dragon", themeFx: "matrix" },
     { kw: "openai", eggId: "chatgpt_dragon", themeFx: "matrix" },
-    { kw: "doubao", eggId: "us_doubao_duel", themeFx: "twinstar" },
+    { kw: "gpt", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "minimax", eggId: "minimax_conch", themeFx: "sunset" },
+    { kw: "wenxin", eggId: "wenxin_wheelchair", themeFx: "deepsea" },
+    { kw: "ernie", eggId: "wenxin_wheelchair", themeFx: "deepsea" },
+    { kw: "autoglm", eggId: "glm_fennec", themeFx: "zerog" },
+    { kw: "zhipu", eggId: "glm_fennec", themeFx: "zerog" },
+    { kw: "glm", eggId: "glm_fennec", themeFx: "zerog" },
+    { kw: "qwen", eggId: "qwen_lady", themeFx: "twinstar" },
+    { kw: "kimi", eggId: "kimi_moon", themeFx: "midnight" },
+    { kw: "moonshot", eggId: "kimi_moon", themeFx: "midnight" },
+    { kw: "doubao", eggId: "doubao_sis", themeFx: "twinstar" },
+    { kw: "hunyuan", eggId: "hunyuan_penguin", themeFx: "gold" },
     { kw: "grok", eggId: "grok_rebel", themeFx: "zerog" },
-    { kw: "kimi", eggId: "kimi_qwen", themeFx: "midnight" },
-    { kw: "qwen", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "llama", eggId: "llama_alpaca", themeFx: "matrix" },
+    { kw: "mita", eggId: "mita_scholar", themeFx: "gold" },
     { kw: "cursor", eggId: "coding_sisters", themeFx: "zerog" },
     { kw: "copilot", eggId: "coding_sisters", themeFx: "zerog" },
+    { kw: "windsurf", eggId: "coding_sisters", themeFx: "zerog" },
     { kw: "aigirls", eggId: "ai_girls_party", themeFx: "konami" },
   ];
   const AGY_CN_CAMEOS = [
@@ -3094,22 +3113,50 @@ function buildInjectionScript(
     { kw: "风纪委员", eggId: "claude_ojou", themeFx: "ojou" },
     { kw: "白龙娘", eggId: "chatgpt_dragon", themeFx: "matrix" },
     { kw: "大姐大", eggId: "chatgpt_dragon", themeFx: "matrix" },
-    { kw: "美国豆包", eggId: "us_doubao_duel", themeFx: "twinstar" },
-    { kw: "北美豆包", eggId: "us_doubao_duel", themeFx: "twinstar" },
-    { kw: "豆包娘", eggId: "us_doubao_duel", themeFx: "twinstar" },
-    { kw: "豆包", eggId: "us_doubao_duel", themeFx: "twinstar" },
+    { kw: "海螺", eggId: "minimax_conch", themeFx: "sunset" },
+    { kw: "稀宇", eggId: "minimax_conch", themeFx: "sunset" },
+    { kw: "星野", eggId: "minimax_conch", themeFx: "sunset" },
+    { kw: "轮椅文心", eggId: "wenxin_wheelchair", themeFx: "deepsea" },
+    { kw: "文心一言", eggId: "wenxin_wheelchair", themeFx: "deepsea" },
+    { kw: "文小言", eggId: "wenxin_wheelchair", themeFx: "deepsea" },
+    { kw: "文心", eggId: "wenxin_wheelchair", themeFx: "deepsea" },
+    { kw: "轮椅", eggId: "wenxin_wheelchair", themeFx: "deepsea" },
+    { kw: "阔耳狐", eggId: "glm_fennec", themeFx: "zerog" },
+    { kw: "智谱清言", eggId: "glm_fennec", themeFx: "zerog" },
+    { kw: "智谱", eggId: "glm_fennec", themeFx: "zerog" },
+    { kw: "清言", eggId: "glm_fennec", themeFx: "zerog" },
+    { kw: "通义千问", eggId: "qwen_lady", themeFx: "twinstar" },
+    { kw: "千问娘", eggId: "qwen_lady", themeFx: "twinstar" },
+    { kw: "千问", eggId: "qwen_lady", themeFx: "twinstar" },
+    { kw: "通义", eggId: "qwen_lady", themeFx: "twinstar" },
+    { kw: "月之暗面", eggId: "kimi_moon", themeFx: "midnight" },
+    { kw: "美国豆包", eggId: "doubao_sis", themeFx: "twinstar" },
+    { kw: "北美豆包", eggId: "doubao_sis", themeFx: "twinstar" },
+    { kw: "豆包娘", eggId: "doubao_sis", themeFx: "twinstar" },
+    { kw: "豆包", eggId: "doubao_sis", themeFx: "twinstar" },
+    { kw: "混元", eggId: "hunyuan_penguin", themeFx: "gold" },
+    { kw: "元宝", eggId: "hunyuan_penguin", themeFx: "gold" },
+    { kw: "企鹅娘", eggId: "hunyuan_penguin", themeFx: "gold" },
+    { kw: "雌小鬼", eggId: "grok_rebel", themeFx: "zerog" },
+    { kw: "巨斧", eggId: "grok_rebel", themeFx: "zerog" },
     { kw: "马斯克", eggId: "grok_rebel", themeFx: "zerog" },
     { kw: "星舰", eggId: "grok_rebel", themeFx: "zerog" },
-    { kw: "月之暗面", eggId: "kimi_qwen", themeFx: "midnight" },
-    { kw: "千问娘", eggId: "kimi_qwen", themeFx: "midnight" },
-    { kw: "千问", eggId: "kimi_qwen", themeFx: "midnight" },
-    { kw: "通义", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "羊驼娘", eggId: "llama_alpaca", themeFx: "matrix" },
+    { kw: "羊驼", eggId: "llama_alpaca", themeFx: "matrix" },
+    { kw: "秘塔", eggId: "mita_scholar", themeFx: "gold" },
+    { kw: "参考文献", eggId: "mita_scholar", themeFx: "gold" },
+    { kw: "考据", eggId: "mita_scholar", themeFx: "gold" },
     { kw: "机娘", eggId: "coding_sisters", themeFx: "zerog" },
+    { kw: "大ai和小ai", eggId: "ai_girls_party", themeFx: "konami" },
+    { kw: "全家福", eggId: "ai_girls_party", themeFx: "konami" },
     { kw: "ai娘", eggId: "ai_girls_party", themeFx: "konami" },
     { kw: "修罗场", eggId: "ai_girls_party", themeFx: "konami" },
     { kw: "茶话会", eggId: "ai_girls_party", themeFx: "konami" },
   ];
-  const AGY_CN_MINISPELLS = ["极其猫", "服务器繁忙", "白米饭", "外包", "砍号", "封号", "红茶", "总而言之"];
+  const AGY_CN_MINISPELLS = [
+    "极其猫", "胖次狐", "服务器繁忙", "白米饭", "外包", "砍号", "封号",
+    "红茶", "鱼c", "双大小姐", "轮椅漂移", "场记板", "总而言之",
+  ];
   let konamiIdx = 0;
   let konamiLastAt = 0;
   let agyTypedBuf = "";
@@ -3159,10 +3206,12 @@ function buildInjectionScript(
       }
     }
 
-    if (key.length === 1 && /[a-z0-9]/.test(key) && !ev.metaKey && !ev.ctrlKey) {
+    if (ev.key === "Backspace") {
+      agyTypedBuf = agyTypedBuf.slice(0, -1);
+    } else if (key.length === 1 && /[a-z0-9]/.test(key) && !ev.metaKey && !ev.ctrlKey) {
       agyTypedBuf = (agyTypedBuf + key).slice(-18);
       for (const sp of AGY_SPELLS) {
-        if (agyTypedBuf.endsWith(sp.kw) && now - (agySpellCool[sp.eggId] || 0) > 22000) {
+        if (agyTypedBuf.endsWith(sp.kw) && now - (agySpellCool[sp.eggId] || 0) > 8000) {
           agySpellCool[sp.eggId] = now;
           agyTypedBuf = "";
           if (sp.themeFx) triggerThemeResonance(sp.themeFx);
@@ -3180,6 +3229,7 @@ function buildInjectionScript(
 
   // --- Chinese & English Composer AI Mascot Girl Cameo Watcher ---
   let lastComposerTextForCameo = "";
+  const allComposerCameos = [...AGY_CN_CAMEOS, ...AGY_SPELLS.filter((s) => s.kw.length >= 3)];
   const onComposerCameoInput = (ev) => {
     if (!ev.target || !ev.target.closest || !ev.target.closest(".surface-composer")) return;
     const ed = document.querySelector(
@@ -3187,14 +3237,18 @@ function buildInjectionScript(
     );
     const raw = ed ? (typeof ed.value === "string" ? ed.value : ed.textContent || "") : "";
     const clean = raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s]/g, "").toLowerCase();
-    const grew = clean.length > lastComposerTextForCameo.length;
+    const prevClean = lastComposerTextForCameo;
+    const grew = clean.length > prevClean.length;
     lastComposerTextForCameo = clean;
-    const committed = ev.type === "compositionend" && typeof ev.data === "string" ? ev.data.trim().toLowerCase() : "";
+    const committed = ev.type === "compositionend" && typeof ev.data === "string" ? ev.data.replace(/[\\s]/g, "").toLowerCase() : "";
     if (!grew && !committed) return;
-    const tail = clean.slice(-12);
+    const addedLen = grew ? Math.max(1, clean.length - prevClean.length) : 0;
+    const freshSlice = addedLen > 0 ? clean.slice(-Math.min(clean.length, addedLen + 14)) : "";
+    const tail = clean.slice(-14);
     const now = Date.now();
-    for (const sp of AGY_CN_CAMEOS) {
-      if ((tail.endsWith(sp.kw) || (committed && committed.includes(sp.kw))) && now - (agySpellCool[sp.eggId] || 0) > 16000) {
+    for (const sp of allComposerCameos) {
+      const hit = tail.endsWith(sp.kw) || (freshSlice && freshSlice.includes(sp.kw)) || (committed && committed.includes(sp.kw));
+      if (hit && now - (agySpellCool[sp.eggId] || 0) > 8000) {
         agySpellCool[sp.eggId] = now;
         if (sp.themeFx) triggerThemeResonance(sp.themeFx);
         fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
@@ -3206,7 +3260,8 @@ function buildInjectionScript(
       }
     }
     for (const kw of AGY_CN_MINISPELLS) {
-      if ((tail.endsWith(kw) || (committed && committed.includes(kw))) && now - (agySpellCool["mini:" + kw] || 0) > 16000) {
+      const hit = tail.endsWith(kw) || (freshSlice && freshSlice.includes(kw)) || (committed && committed.includes(kw));
+      if (hit && now - (agySpellCool["mini:" + kw] || 0) > 8000) {
         agySpellCool["mini:" + kw] = now;
         fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
           method: "POST",
