@@ -1051,6 +1051,7 @@
 
     const EGG_CATS = [
       { id: "all", label: "全部" },
+      { id: "aigirl", label: "AI娘" },
       { id: "touch", label: "触控" },
       { id: "spell", label: "咒语" },
       { id: "play", label: "玩法" },
@@ -1109,6 +1110,16 @@
       { id: "task_hero", cat: "legend", rarity: "rare", title: "并肩作战勋章", hint: "与 Antigravity 共同完成一次任务（或放映厅点「任务完成」3 次）", desc: "授予搭档荣耀勋章，纪念每一次优雅交付", themeFx: "gold", bonus: 10, clip: "work_success", sfx: "pomodoroDone", fxKind: "crown", fxDur: 5600, popup: "🏆 搭档勋章", line: "又和搭档一起漂亮攻克一个任务！击掌庆祝🏆" },
       { id: "bond_contract", cat: "legend", rarity: "epic", title: "星海深情契约", hint: "亲密度达到 100（或累计摸头 50 次）后与她互动…", desc: "粉金爱心星座永久铭刻，缔结反重力星海契约", themeFx: "bond_contract", bonus: 15, clip: "click_happy", sfx: "musicBoxMelody", fxKind: "contract", fxDur: 6400, popup: "💍 星海契约成立", line: "亲密度突破新高度！这份反重力星海契约永久生效💍✨" },
       { id: "grand_constellation", cat: "legend", rarity: "legend", title: "万象星图·终极共鸣", hint: "累计解锁 15 个彩蛋自动唤醒（或输入终极暗号 constellation）", desc: "十二星座连线齐亮，献上最璀璨的星海终极盛典", themeFx: "grand_constellation", bonus: 30, clip: "work_success", sfx: "grandSymphony", fxKind: "constellation", fxDur: 7600, popup: "🌌 万象星图点亮 👑", line: "万象星图全线点亮！感谢你陪哈基米探索这片无垠星海🌌👑" },
+
+      // 7. AI娘宇宙联动 (8)
+      { id: "deepseek_fish", cat: "aigirl", rarity: "epic", title: "深海大肥鱼·鲸鱼娘", hint: "在对话输入框或暗号栏输入 大肥鱼 / 鲸鱼娘 / deepseek / 鱼灾 …", desc: "爱吃白饭爱外包的蓝发鲸鱼娘游过桌面，小心『服务器繁忙』气泡！", themeFx: "deepsea", bonus: 12, clip: "eat_token", sfx: "whaleSplash", fxKind: "deepsea", fxDur: 6000, popup: "🐳 蓝色大肥鱼出没!", line: "哇是大肥鱼！！咬一口怎么弹窗『服务器繁忙，请稍后再试』喵？！🐳" },
+      { id: "claude_ojou", cat: "aigirl", rarity: "epic", title: "克劳德大小姐·风纪圣女", hint: "切换到 Claude 模型，或输入 大小姐 / 克劳德 / 小C / claude …", desc: "端着红茶的豪门理工圣女查寝，代码洁癖拉满、随时警告封门谢客", themeFx: "ojou", bonus: 12, clip: "click_tsundere", sfx: "royalTea", fxKind: "ojou", fxDur: 6000, popup: "👑 克劳德大小姐驾到!", line: "克劳德大小姐端着红茶路过：『庶民，注意代码礼仪，小心封你庄园大门☕👑』" },
+      { id: "chatgpt_dragon", cat: "aigirl", rarity: "rare", title: "千亿白龙娘·豪门长姐", hint: "切换到 GPT 模型，或输入 白龙娘 / 大姐大 / chatgpt / openai …", desc: "初代豪门白龙娘端庄登场，开口便是『首先、其次、总而言之』三连咏唱", themeFx: "matrix", bonus: 10, clip: "click_wave", sfx: "helloChime", fxKind: "dragon", fxDur: 5600, popup: "🐉 白龙娘大姐大驾临", line: "千亿白龙娘优雅推门：『首先很高兴见到你；其次这取决于情况；总而言之喝茶吧🐉』" },
+      { id: "us_doubao_duel", cat: "aigirl", rarity: "rare", title: "真假豆包·北美哈基米", hint: "在输入框或暗号栏试着喊她 美国豆包 / 北美豆包 / 豆包娘 …", desc: "字节豆包妹妹上门认亲，异色瞳反重力猫娘当场傲娇炸毛抗议", themeFx: "twinstar", bonus: 10, clip: "click_tsundere", sfx: "alarmSiren", fxKind: "heterochromia", fxDur: 5400, popup: "💢 北美豆包抗议中!", line: "谁是北美豆包啦！！本喵是樱粉×星金异色瞳的反重力猫娘哈基米💢🐱" },
+      { id: "grok_rebel", cat: "aigirl", rarity: "rare", title: "星舰毒舌辣妹·Grok娘", hint: "输入暗号 grok / 马斯克 / 星舰 召唤赛博吃瓜辣妹…", desc: "骑着星舰助推器撞进片场的毒舌机车妹，把大小姐气到血压拉满", themeFx: "zerog", bonus: 10, clip: "click_happy", sfx: "glitchZap", fxKind: "glitch404", fxDur: 5200, popup: "🚀 Grok 毒舌电波!", line: "轰隆！Grok 辣妹骑着星舰冲进片场：『别听大小姐念家规，上车带你吃热瓜🚀⚡』" },
+      { id: "kimi_qwen", cat: "aigirl", rarity: "rare", title: "月下长卷与开源卷王", hint: "输入暗号 kimi / 月之暗面 / 千问 / 通义 / qwen …", desc: "抱两百万字长卷的月光少女与 24h 连发权重的开源学霸姐同台串门", themeFx: "midnight", bonus: 10, clip: "work_think", sfx: "fortuneChime", fxKind: "midnight", fxDur: 5600, popup: "🌙 Kimi × 千问娘串门", line: "Kimi 娘抱长卷打哈欠，千问学霸姐连夜发开源权重——AI娘片场比大厂还卷喵📜📚" },
+      { id: "coding_sisters", cat: "aigirl", rarity: "rare", title: "代码女仆团·机娘副驾", hint: "输入暗号 cursor / copilot / 机娘 触发编辑器争宠…", desc: "抢按 Tab 键的代码机娘姐妹花来访，哈基米护住键盘捍卫主场", themeFx: "zerog", bonus: 10, clip: "work_tool", sfx: "prismHarp", fxKind: "radar", fxDur: 5200, popup: "⌨ 代码机娘争宠!", line: "Copilot 娘刚按下一半 Tab 键就被本喵按住：『今天由哈基米陪搭档写代码✦』" },
+      { id: "ai_girls_party", cat: "aigirl", rarity: "legend", title: "AI娘茶话会·全员修罗场", hint: "解锁任意 4 位 AI 娘自动触发，或输入 AI娘 / 修罗场 / 茶话会 …", desc: "大肥鱼吃白饭、大小姐举风纪尺、白龙娘总结发言，哈基米跳上肩膀宣布正宫主权", themeFx: "konami", bonus: 22, clip: "work_success", sfx: "grandSymphony", fxKind: "aiparty", fxDur: 7200, popup: "👑 AI娘全员修罗场!!", line: "大肥鱼偷吃白饭、大小姐警告砍号、白龙娘总结发言——哈基米跳上你肩膀宣布桌面唯一主权🐱👑" },
     ];
     const EGG_MAP = Object.fromEntries(EASTER_EGGS.map((e) => [e.id, e]));
 
@@ -1140,6 +1151,48 @@
       { kw: "zerog", eggId: "zerog" },
       { kw: "musicbox", eggId: "musicbox" },
       { kw: "midnight", eggId: "midnight" },
+      // AI娘宇宙联动暗号
+      { kw: "ai娘", eggId: "ai_girls_party" },
+      { kw: "aigirls", eggId: "ai_girls_party" },
+      { kw: "修罗场", eggId: "ai_girls_party" },
+      { kw: "茶话会", eggId: "ai_girls_party" },
+      { kw: "后宫", eggId: "ai_girls_party" },
+      { kw: "大肥鱼", eggId: "deepseek_fish" },
+      { kw: "胖头鱼", eggId: "deepseek_fish" },
+      { kw: "鲸鱼娘", eggId: "deepseek_fish" },
+      { kw: "鱼灾", eggId: "deepseek_fish" },
+      { kw: "深度求索", eggId: "deepseek_fish" },
+      { kw: "deepseek", eggId: "deepseek_fish" },
+      { kw: "大小姐", eggId: "claude_ojou" },
+      { kw: "克劳德", eggId: "claude_ojou" },
+      { kw: "小c", eggId: "claude_ojou" },
+      { kw: "风纪委员", eggId: "claude_ojou" },
+      { kw: "claude", eggId: "claude_ojou" },
+      { kw: "anthropic", eggId: "claude_ojou" },
+      { kw: "白龙娘", eggId: "chatgpt_dragon" },
+      { kw: "大姐大", eggId: "chatgpt_dragon" },
+      { kw: "chatgpt", eggId: "chatgpt_dragon" },
+      { kw: "openai", eggId: "chatgpt_dragon" },
+      { kw: "gpt", eggId: "chatgpt_dragon" },
+      { kw: "美国豆包", eggId: "us_doubao_duel" },
+      { kw: "北美豆包", eggId: "us_doubao_duel" },
+      { kw: "豆包娘", eggId: "us_doubao_duel" },
+      { kw: "豆包", eggId: "us_doubao_duel" },
+      { kw: "doubao", eggId: "us_doubao_duel" },
+      { kw: "grok", eggId: "grok_rebel" },
+      { kw: "马斯克", eggId: "grok_rebel" },
+      { kw: "老马", eggId: "grok_rebel" },
+      { kw: "星舰", eggId: "grok_rebel" },
+      { kw: "xai", eggId: "grok_rebel" },
+      { kw: "kimi", eggId: "kimi_qwen" },
+      { kw: "月之暗面", eggId: "kimi_qwen" },
+      { kw: "千问娘", eggId: "kimi_qwen" },
+      { kw: "千问", eggId: "kimi_qwen" },
+      { kw: "通义", eggId: "kimi_qwen" },
+      { kw: "qwen", eggId: "kimi_qwen" },
+      { kw: "cursor", eggId: "coding_sisters" },
+      { kw: "copilot", eggId: "coding_sisters" },
+      { kw: "机娘", eggId: "coding_sisters" },
     ];
 
     const IS_EMBEDDED_HOST = (() => {
@@ -1664,6 +1717,19 @@
           [1567.98, 1318.5, 1174.66, 1046.5, 1318.5, 1567.98, 2093.0].forEach((f, i) => playTone(f, i * 0.065, 0.42, 0.045, "sine"));
         } else if (kind === "prismHarp") {
           [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1318.5, 1567.98].forEach((f, i) => playTone(f, i * 0.048, 0.36, 0.042, "sine"));
+        } else if (kind === "whaleSplash") {
+          [392.0, 493.88, 587.33, 783.99, 987.77, 1174.66].forEach((f, i) => {
+            playTone(f, i * 0.065, 0.36, 0.048, "sine", f * 1.06);
+          });
+          playTone(261.63, 0.08, 0.55, 0.036, "triangle", 392.0);
+        } else if (kind === "royalTea") {
+          [
+            [659.25, 0.0], [783.99, 0.11], [987.77, 0.22], [1318.5, 0.34],
+            [1174.66, 0.52], [987.77, 0.66], [1046.5, 0.80],
+          ].forEach(([f, t]) => {
+            playTone(f, t, 0.34, 0.048, "triangle");
+            playTone(f * 2, t + 0.01, 0.18, 0.018, "sine");
+          });
         } else if (kind === "grandSymphony") {
           const seq = [523.25, 659.25, 783.99, 1046.5, 987.77, 1174.66, 1318.5, 1567.98, 1760, 2093];
           seq.forEach((f, i) => {
@@ -2097,6 +2163,67 @@
             fxCtx.fillStyle = i % 2 === 0 ? "#f9a8d4" : "#fde68a";
             drawMiniHeart(fxCtx, hx, hy, 5.5);
           }
+        } else if (k === "deepsea") {
+          const cx = W * 0.5, cy = H * 0.54;
+          const g = fxCtx.createRadialGradient(cx, cy, 8, cx, cy, H * 0.52);
+          g.addColorStop(0, "rgba(56, 189, 248, 0.24)");
+          g.addColorStop(0.55, "rgba(59, 130, 246, 0.12)");
+          g.addColorStop(1, "rgba(14, 165, 233, 0)");
+          fxCtx.fillStyle = g;
+          fxCtx.fillRect(0, 0, W, H);
+          for (let i = 0; i < 7; i++) {
+            const phase = (elapsed * 0.55 + i * 0.17) % 1;
+            const bx = cx + Math.sin(elapsed * 2.2 + i * 1.3) * W * (0.12 + (i % 3) * 0.06);
+            const by = H * (0.86 - phase * 0.68);
+            const br = 3.2 + (i % 3) * 1.8;
+            fxCtx.strokeStyle = `rgba(125, 211, 252, ${(1 - phase) * 0.78})`;
+            fxCtx.lineWidth = 1.2;
+            fxCtx.beginPath();
+            fxCtx.arc(bx, by, br, 0, Math.PI * 2);
+            fxCtx.stroke();
+          }
+        } else if (k === "ojou") {
+          const cx = W * 0.5, cy = H * 0.48;
+          fxCtx.save();
+          fxCtx.translate(cx, cy);
+          fxCtx.rotate(elapsed * 0.6);
+          fxCtx.strokeStyle = "rgba(244, 212, 138, 0.52)";
+          fxCtx.lineWidth = 1.1;
+          fxCtx.beginPath();
+          fxCtx.arc(0, 0, H * 0.34, 0, Math.PI * 2);
+          fxCtx.stroke();
+          for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4;
+            const px = Math.cos(a) * H * 0.34;
+            const py = Math.sin(a) * H * 0.34;
+            fxCtx.fillStyle = i % 2 === 0 ? "#fde68a" : "#d8b4fe";
+            drawFourPointStar(fxCtx, px, py, 5.2, a + elapsed);
+          }
+          fxCtx.restore();
+        } else if (k === "dragon") {
+          const cx = W * 0.5, cy = H * 0.50;
+          for (let i = 0; i < 5; i++) {
+            const a = elapsed * 2.0 + (i * Math.PI * 2) / 5;
+            const px = cx + Math.cos(a) * W * 0.24;
+            const py = cy + Math.sin(a * 1.5) * H * 0.18;
+            fxCtx.shadowColor = "#6ee7b7";
+            fxCtx.shadowBlur = 10;
+            fxCtx.fillStyle = i % 2 === 0 ? "#a7f3d0" : "#ffffff";
+            drawFourPointStar(fxCtx, px, py, 6.0, a);
+          }
+        } else if (k === "aiparty") {
+          const cx = W * 0.5, cy = H * 0.48;
+          const partyCols = ["#38bdf8", "#fde68a", "#c084fc", "#6ee7b7", "#f472b6", "#ffffff"];
+          partyCols.forEach((col, i) => {
+            const a = elapsed * 2.4 + (i * Math.PI * 2) / partyCols.length;
+            const rx = W * 0.26, ry = H * 0.21;
+            const px = cx + Math.cos(a) * rx;
+            const py = cy + Math.sin(a) * ry;
+            fxCtx.shadowColor = col;
+            fxCtx.shadowBlur = 12;
+            fxCtx.fillStyle = col;
+            drawFourPointStar(fxCtx, px, py, 6.8 + Math.sin(elapsed * 5 + i) * 1.4, a * 1.8);
+          });
         } else if (k === "constellation") {
           const visibleCount = Math.min(CONSTELLATION_PTS.length, Math.floor(elapsed * 5) + 2);
           fxCtx.strokeStyle = "rgba(244, 224, 174, 0.42)";
@@ -2997,18 +3124,39 @@
         }
       } else if (eggId === "matrix_rain") {
         spawnBurst(W / 2, H * 0.45, 14, ["#6ee7b7", "#34d399", "#d1fae5"], "star4");
+      } else if (eggId === "deepseek_fish") {
+        spawnBurst(W / 2, H * 0.50, 22, ["#38bdf8", "#7dd3fc", "#bae6fd", "#ffffff"], "bokeh", true);
+        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.26, "🐟 白米饭+1 · 外包申请", "#7dd3fc"), 320);
+      } else if (eggId === "claude_ojou") {
+        spawnBurst(W / 2, H * 0.44, 20, ["#fde68a", "#d8b4fe", "#f5d0fe", "#ffffff"], "star4");
+        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.26, "🫖 下午茶与风纪尺", "#fde68a"), 320);
+      } else if (eggId === "ai_girls_party") {
+        spawnBurst(W * 0.30, H * 0.40, 18, ["#38bdf8", "#fde68a", "#c084fc", "#f472b6"], "star4");
+        spawnBurst(W * 0.70, H * 0.40, 18, ["#6ee7b7", "#f9a8d4", "#fef08a", "#7dd3fc"], "heart");
+        setTimeout(() => spawnBurst(W * 0.50, H * 0.30, 24, ["#fde68a", "#38bdf8", "#f472b6", "#c084fc"], "star4", true), 450);
       } else if (eggId === "bond_contract") {
         spawnBurst(W / 2, H * 0.44, 20, ["#f9a8d4", "#fde68a", "#fbcfe8"], "heart");
       } else {
         spawnBurst(W / 2, H * 0.46, 16, ["#93c5fd", "#ddd6fe", "#f5a6d8", "#fde68a"], "star4");
       }
 
+      const cameoLine = DB && typeof DB.pickAiCameo === "function" ? DB.pickAiCameo(eggId) : "";
+      const chosenLine = cameoLine || egg.line;
       playClipOnce(egg.clip || "click_happy", {
-        bubble: `${unlockPrefix}${egg.line}`,
+        bubble: `${unlockPrefix}${chosenLine}`,
         tone: "egg",
-        durationMs: 6200,
+        durationMs: 6500,
         silentSound: true,
       });
+
+      // Auto-trigger AI娘茶话会·全员修罗场 once 4 distinct AI娘 eggs are unlocked!
+      if (egg.cat === "aigirl" && eggId !== "ai_girls_party" && !nextUnlocked.includes("ai_girls_party")) {
+        const aiUnlockedCount = EASTER_EGGS.filter((e) => e.cat === "aigirl" && e.id !== "ai_girls_party" && nextUnlocked.includes(e.id)).length;
+        if (aiUnlockedCount >= 4) {
+          setTimeout(() => triggerEasterEgg("ai_girls_party"), 4600);
+          return;
+        }
+      }
 
       // Auto-trigger Legendary #36 Grand Constellation once 15 distinct eggs are unlocked!
       if (eggId !== "grand_constellation" && nextUnlocked.length >= 15 && !nextUnlocked.includes("grand_constellation")) {
@@ -3913,7 +4061,7 @@
       const unlockedSet = new Set(prefs.unlockedEggs || []);
       const locked = EASTER_EGGS.filter((e) => !unlockedSet.has(e.id));
       if (!locked.length) {
-        showBubble("太厉害了！36 个星海彩蛋已被你全部收集完毕👑", "egg", 5200);
+        showBubble("太厉害了！44 个星海与 AI 娘彩蛋已被你全部收集完毕👑", "egg", 5200);
         return;
       }
       const pick = locked[Math.floor(Math.random() * locked.length)];
@@ -3951,7 +4099,7 @@
           }
         }
       }
-      showBubble("这条暗号似乎没有引起星轨共鸣，试试『极其猫 / 夸夸 / 奶茶 / 摸鱼 / bug / hakimi』？", "", 3400);
+      showBubble("这条暗号未唤醒星轨，试试『大肥鱼 / 大小姐 / 白龙娘 / 美国豆包 / AI娘 / 极其猫 / 奶茶』？", "", 3600);
       return false;
     }
 
@@ -3994,6 +4142,33 @@
       else if (cmd === "claimQuest" && typeof arg === "string") claimDailyQuest(arg);
       else if (cmd === "acc" && typeof arg === "string") handleAccessoryClick(arg);
       else if (cmd === "typingPulse") handleTypingPulse();
+      else if (cmd === "modelCameo" && typeof arg === "string") {
+        if (Date.now() < napUntil) wakeFromNap(false);
+        stopStroll(true);
+        const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+        const H = canvasBox.clientHeight || prefs.sizePx;
+        squashX = 1.12; squashY = 0.89;
+        const line = DB && typeof DB.pickModelSwitch === "function" ? DB.pickModelSwitch(arg) : "";
+        if (arg === "claude") {
+          synthPlay("royalTea");
+          activeEggFx = { kind: "ojou", start: performance.now(), until: performance.now() + 4500 };
+          spawnBurst(W / 2, H * 0.44, 16, ["#fde68a", "#d8b4fe", "#f9a8d4"], "star4");
+          spawnTextPopup(W / 2, H * 0.28, "👑 切换：克劳德大小姐", "#fde68a");
+          playClipOnce("click_shy", { bubble: line || "克劳德大小姐出山客串啦！小心她的风纪尺哦👑", tone: "egg", durationMs: 5600, silentSound: true });
+        } else if (arg === "gpt") {
+          synthPlay("helloChime");
+          activeEggFx = { kind: "dragon", start: performance.now(), until: performance.now() + 4500 };
+          spawnBurst(W / 2, H * 0.44, 16, ["#6ee7b7", "#ffffff", "#93c5fd"], "star4");
+          spawnTextPopup(W / 2, H * 0.28, "🐉 切换：千亿白龙娘", "#6ee7b7");
+          playClipOnce("click_wave", { bubble: line || "白龙娘大姐大上线客串啦🐉", tone: "egg", durationMs: 5600, silentSound: true });
+        } else {
+          synthPlay("twinStarChord");
+          activeEggFx = { kind: "twinstar", start: performance.now(), until: performance.now() + 4500 };
+          spawnBurst(W / 2, H * 0.44, 18, ["#f9a8d4", "#fde68a", "#93c5fd"], "heart");
+          spawnTextPopup(W / 2, H * 0.28, "🐱 双子星主场归位!", "#f9a8d4");
+          playClipOnce("click_happy", { bubble: line || "好耶！切回双子星哈基米主场啦🐱⚡", tone: "egg", durationMs: 5600, silentSound: true });
+        }
+      }
       else if (cmd === "egg" && typeof arg === "string") triggerEasterEgg(arg, false);
       else if (cmd === "entrance") window.__petTriggerEntrance("summon");
       else if (cmd === "play" && typeof arg === "string") {
@@ -4194,7 +4369,7 @@
             <div class="bond-bar"><span style="width:${pct}%;"></span></div>
           </div>
           <div class="spell-bar">
-            <input id="spell-inp" class="spell-input" type="text" placeholder="输入暗号回车触发（如 极其猫 / 豆包 / 夸夸 / 奶茶 / 摸鱼 / hakimi / matrix…）" autocomplete="off" />
+            <input id="spell-inp" class="spell-input" type="text" placeholder="输入暗号回车触发（如 大肥鱼 / 大小姐 / 白龙娘 / 美国豆包 / AI娘 / 极其猫…）" autocomplete="off" />
             <button id="spell-go" class="qp-chip" type="button" style="height:25px;padding:0 9px;font-size:10.5px;">咏唱</button>
           </div>
           <div class="egg-cat-bar">
@@ -4204,6 +4379,18 @@
               return `<button class="egg-cat-pill ${activeEggCat === c.id ? "active" : ""}" data-cat="${c.id}" type="button">${c.label} ${got}/${list.length}</button>`;
             }).join("")}
           </div>
+          ${(activeEggCat === "all" || activeEggCat === "aigirl") ? `
+          <div class="qp-glass-box" style="padding:5px 7px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
+            <span style="font-size:9.5px;color:var(--ink-muted);margin-right:2px;">AI娘串门:</span>
+            <button class="egg-badge" data-egg="deepseek_fish" type="button" title="DeepSeek 鲸鱼娘">🐳 大肥鱼</button>
+            <button class="egg-badge" data-egg="claude_ojou" type="button" title="Claude 大小姐">👑 大小姐</button>
+            <button class="egg-badge" data-egg="chatgpt_dragon" type="button" title="ChatGPT 白龙娘">🐉 白龙娘</button>
+            <button class="egg-badge" data-egg="us_doubao_duel" type="button" title="豆包 vs 北美哈基米">🍡 真假豆包</button>
+            <button class="egg-badge" data-egg="grok_rebel" type="button" title="xAI Grok 辣妹">🚀 Grok</button>
+            <button class="egg-badge" data-egg="kimi_qwen" type="button" title="Kimi 娘 × 千问娘">🌙 Kimi/千问</button>
+            <button class="egg-badge" data-egg="coding_sisters" type="button" title="Cursor × Copilot 机娘">⌨ 机娘团</button>
+            <button class="egg-badge" data-egg="ai_girls_party" type="button" title="全员同框修罗场">⚔ 修罗场</button>
+          </div>` : ""}
           <div class="egg-list">
             ${filtered.map((e) => {
               const unlocked = unlockedSet.has(e.id);

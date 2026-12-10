@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.46";
+const VERSION = "10.47";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -107,7 +107,27 @@ const VALID_EGG_IDS = new Set([
   "task_hero",
   "bond_contract",
   "grand_constellation",
+  // AI Mascot Girls Universe (8)
+  "deepseek_fish",
+  "claude_ojou",
+  "chatgpt_dragon",
+  "us_doubao_duel",
+  "grok_rebel",
+  "kimi_qwen",
+  "coding_sisters",
+  "ai_girls_party",
 ]);
+
+let lastDetectedModelFamily = "";
+let lastModelCameoAt = 0;
+function classifyModelFamily(modelName) {
+  const s = String(modelName || "").toLowerCase();
+  if (!s) return "";
+  if (/claude|sonnet|opus|haiku|anthropic/.test(s)) return "claude";
+  if (/\bgpt\b|\bo[134]\b|openai/.test(s)) return "gpt";
+  if (/gemini|carbon|neon/.test(s)) return "gemini";
+  return "";
+}
 const VALID_ACCS = new Set(["none", "halo", "crown", "glasses", "wings", "orbit"]);
 const VALID_WORK_STATES = new Set(["idle", "think", "tool", "wait", "result", "success", "error"]);
 
@@ -1195,8 +1215,39 @@ function createHttpServer() {
         if (typeof body?.activeModel === "string" && body.activeModel.trim()) {
           const m = body.activeModel.trim().slice(0, 80);
           if (m !== quotaRuntime.activeModel) {
+            const prevFam = lastDetectedModelFamily || classifyModelFamily(quotaRuntime.activeModel);
+            const nextFam = classifyModelFamily(m);
             quotaRuntime.activeModel = m;
+            if (nextFam) lastDetectedModelFamily = nextFam;
             changed = true;
+            if (prevFam && nextFam && prevFam !== nextFam && Date.now() - lastModelCameoAt > 2500) {
+              lastModelCameoAt = Date.now();
+              if (nextFam === "claude" && !(currentPrefs.unlockedEggs || []).includes("claude_ojou")) {
+                const resEgg = recordEasterEggUnlock("claude_ojou");
+                broadcastEvent("prefs", publicPrefs(currentPrefs));
+                broadcastEvent("easter-egg", {
+                  eggId: "claude_ojou",
+                  themeFx: "ojou",
+                  source: "agy",
+                  unlockedNow: resEgg.unlockedNow,
+                  unlockedEggs: resEgg.unlockedEggs,
+                  ts: Date.now(),
+                });
+              } else if (nextFam === "gpt" && !(currentPrefs.unlockedEggs || []).includes("chatgpt_dragon")) {
+                const resEgg = recordEasterEggUnlock("chatgpt_dragon");
+                broadcastEvent("prefs", publicPrefs(currentPrefs));
+                broadcastEvent("easter-egg", {
+                  eggId: "chatgpt_dragon",
+                  themeFx: "matrix",
+                  source: "agy",
+                  unlockedNow: resEgg.unlockedNow,
+                  unlockedEggs: resEgg.unlockedEggs,
+                  ts: Date.now(),
+                });
+              } else {
+                broadcastEvent("pet-cmd", { cmd: "modelCameo", arg: nextFam, ts: Date.now() });
+              }
+            }
           }
         }
         if (typeof body?.planName === "string" && body.planName.trim()) {
@@ -2530,6 +2581,20 @@ function buildInjectionScript(
       box-shadow: inset 0 0 0 1.5px rgba(253, 164, 175, 0.50);
       animation: ghVeilZeroG 2.4s ease-out forwards;
     }
+    #\${FX_VEIL_ID}.fx-deepsea {
+      background:
+        radial-gradient(ellipse 85% 22% at 50% 0%, rgba(56, 189, 248, 0.30), transparent 74%),
+        radial-gradient(ellipse 90% 26% at 50% 100%, rgba(37, 99, 235, 0.28), transparent 74%);
+      box-shadow: inset 0 0 0 1.5px rgba(125, 211, 252, 0.52), inset 0 0 54px rgba(14, 165, 233, 0.24);
+      animation: ghVeilZeroG 4.0s ease-in-out forwards;
+    }
+    #\${FX_VEIL_ID}.fx-ojou {
+      background:
+        radial-gradient(ellipse 85% 22% at 50% 0%, rgba(253, 224, 138, 0.28), transparent 74%),
+        radial-gradient(ellipse 85% 26% at 50% 100%, rgba(192, 132, 252, 0.28), transparent 74%);
+      box-shadow: inset 0 0 0 1.8px rgba(250, 216, 152, 0.52), inset 0 0 56px rgba(192, 132, 252, 0.24);
+      animation: ghVeilAurora 4.2s ease-in-out forwards;
+    }
 
     /* Keep ALL structural containers transparent even when browser split pane is open */
     body, body.theme-dark, body.theme-light,
@@ -2919,6 +2984,11 @@ function buildInjectionScript(
       dawn_chorus: "fx-sunset",
       alert: "fx-alert",
       sudo_rm: "fx-alert",
+      deepsea: "fx-deepsea",
+      deepseek_fish: "fx-deepsea",
+      ojou: "fx-ojou",
+      claude_ojou: "fx-ojou",
+      ai_girls_party: "fx-konami",
     };
     const cls = clsMap[fxName];
     if (!cls) return;
@@ -2998,7 +3068,48 @@ function buildInjectionScript(
     { kw: "1111", eggId: "angel_clock", themeFx: "gold" },
     { kw: "makeawish", eggId: "angel_clock", themeFx: "gold" },
     { kw: "constellation", eggId: "grand_constellation", themeFx: "gold" },
+    // AI Mascot Girls English Keywords
+    { kw: "deepseek", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "claude", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "anthropic", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "chatgpt", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "openai", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "doubao", eggId: "us_doubao_duel", themeFx: "twinstar" },
+    { kw: "grok", eggId: "grok_rebel", themeFx: "zerog" },
+    { kw: "kimi", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "qwen", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "cursor", eggId: "coding_sisters", themeFx: "zerog" },
+    { kw: "copilot", eggId: "coding_sisters", themeFx: "zerog" },
+    { kw: "aigirls", eggId: "ai_girls_party", themeFx: "konami" },
   ];
+  const AGY_CN_CAMEOS = [
+    { kw: "大肥鱼", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "胖头鱼", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "鲸鱼娘", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "鱼灾", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "深度求索", eggId: "deepseek_fish", themeFx: "deepsea" },
+    { kw: "大小姐", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "克劳德", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "小c", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "风纪委员", eggId: "claude_ojou", themeFx: "ojou" },
+    { kw: "白龙娘", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "大姐大", eggId: "chatgpt_dragon", themeFx: "matrix" },
+    { kw: "美国豆包", eggId: "us_doubao_duel", themeFx: "twinstar" },
+    { kw: "北美豆包", eggId: "us_doubao_duel", themeFx: "twinstar" },
+    { kw: "豆包娘", eggId: "us_doubao_duel", themeFx: "twinstar" },
+    { kw: "豆包", eggId: "us_doubao_duel", themeFx: "twinstar" },
+    { kw: "马斯克", eggId: "grok_rebel", themeFx: "zerog" },
+    { kw: "星舰", eggId: "grok_rebel", themeFx: "zerog" },
+    { kw: "月之暗面", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "千问娘", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "千问", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "通义", eggId: "kimi_qwen", themeFx: "midnight" },
+    { kw: "机娘", eggId: "coding_sisters", themeFx: "zerog" },
+    { kw: "ai娘", eggId: "ai_girls_party", themeFx: "konami" },
+    { kw: "修罗场", eggId: "ai_girls_party", themeFx: "konami" },
+    { kw: "茶话会", eggId: "ai_girls_party", themeFx: "konami" },
+  ];
+  const AGY_CN_MINISPELLS = ["极其猫", "服务器繁忙", "白米饭", "外包", "砍号", "封号", "红茶", "总而言之"];
   let konamiIdx = 0;
   let konamiLastAt = 0;
   let agyTypedBuf = "";
@@ -3066,6 +3177,48 @@ function buildInjectionScript(
     }
   };
   document.addEventListener("keydown", onKonamiKey, true);
+
+  // --- Chinese & English Composer AI Mascot Girl Cameo Watcher ---
+  let lastComposerTextForCameo = "";
+  const onComposerCameoInput = (ev) => {
+    if (!ev.target || !ev.target.closest || !ev.target.closest(".surface-composer")) return;
+    const ed = document.querySelector(
+      '.surface-composer [data-lexical-editor], .surface-composer [contenteditable="true"], .surface-composer textarea'
+    );
+    const raw = ed ? (typeof ed.value === "string" ? ed.value : ed.textContent || "") : "";
+    const clean = raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s]/g, "").toLowerCase();
+    const grew = clean.length > lastComposerTextForCameo.length;
+    lastComposerTextForCameo = clean;
+    const committed = ev.type === "compositionend" && typeof ev.data === "string" ? ev.data.trim().toLowerCase() : "";
+    if (!grew && !committed) return;
+    const tail = clean.slice(-12);
+    const now = Date.now();
+    for (const sp of AGY_CN_CAMEOS) {
+      if ((tail.endsWith(sp.kw) || (committed && committed.includes(sp.kw))) && now - (agySpellCool[sp.eggId] || 0) > 16000) {
+        agySpellCool[sp.eggId] = now;
+        if (sp.themeFx) triggerThemeResonance(sp.themeFx);
+        fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eggId: sp.eggId, themeFx: sp.themeFx, source: "agy" }),
+        }).catch(() => {});
+        return;
+      }
+    }
+    for (const kw of AGY_CN_MINISPELLS) {
+      if ((tail.endsWith(kw) || (committed && committed.includes(kw))) && now - (agySpellCool["mini:" + kw] || 0) > 16000) {
+        agySpellCool["mini:" + kw] = now;
+        fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cmd: "spell", arg: kw }),
+        }).catch(() => {});
+        return;
+      }
+    }
+  };
+  document.addEventListener("compositionend", onComposerCameoInput, true);
+  document.addEventListener("input", onComposerCameoInput, true);
 
   // --- Typing-Reactive Accumulated Snow Ridge Melting (holiday-snow-overlay Path2D hook) ---
   if (!window.__ghOrigCtx2DFill && typeof CanvasRenderingContext2D !== "undefined") {
@@ -3188,16 +3341,17 @@ function buildInjectionScript(
   document.addEventListener("compositionupdate", onSnowInput, true);
 
   if (origCtxFill && typeof Path2D !== "undefined") {
-    CanvasRenderingContext2D.prototype.fill = function (arg0, ...rest) {
+    CanvasRenderingContext2D.prototype.fill = function () {
       if (
-        arg0 instanceof Path2D &&
+        arguments.length > 0 &&
+        arguments[0] instanceof Path2D &&
         this.canvas &&
         this.canvas.parentElement &&
         this.canvas.parentElement.getAttribute("data-testid") === "holiday-snow-overlay"
       ) {
         const s = stepSnowRemain();
         if (s >= 0.995) {
-          return origCtxFill.call(this, arg0, ...rest);
+          return origCtxFill.apply(this, arguments);
         }
         if (s <= 0.015) {
           return;
@@ -3210,24 +3364,25 @@ function buildInjectionScript(
         this.scale(1, s);
         this.translate(0, -anchorY);
         this.globalAlpha = prevAlpha * Math.min(1, s / 0.32);
-        origCtxFill.call(this, arg0, ...rest);
+        origCtxFill.apply(this, arguments);
         this.restore();
         return;
       }
-      return origCtxFill.call(this, arg0, ...rest);
+      return origCtxFill.apply(this, arguments);
     };
   }
   if (origCtxStroke && typeof Path2D !== "undefined") {
-    CanvasRenderingContext2D.prototype.stroke = function (arg0, ...rest) {
+    CanvasRenderingContext2D.prototype.stroke = function () {
       if (
-        arg0 instanceof Path2D &&
+        arguments.length > 0 &&
+        arguments[0] instanceof Path2D &&
         this.canvas &&
         this.canvas.parentElement &&
         this.canvas.parentElement.getAttribute("data-testid") === "holiday-snow-overlay"
       ) {
         const s = snowVisual;
         if (s >= 0.995) {
-          return origCtxStroke.call(this, arg0, ...rest);
+          return origCtxStroke.apply(this, arguments);
         }
         if (s <= 0.015) {
           return;
@@ -3240,11 +3395,11 @@ function buildInjectionScript(
         this.scale(1, s);
         this.translate(0, -anchorY);
         this.globalAlpha = prevAlpha * Math.min(1, s / 0.32);
-        origCtxStroke.call(this, arg0, ...rest);
+        origCtxStroke.apply(this, arguments);
         this.restore();
         return;
       }
-      return origCtxStroke.call(this, arg0, ...rest);
+      return origCtxStroke.apply(this, arguments);
     };
   }
   window.__ghSnowState = (testBump) => {
@@ -4042,6 +4197,10 @@ function buildInjectionScript(
       if (artCanvas && !artCtx) artCtx = artCanvas.getContext("2d", { alpha: true });
     }
     syncSidebarArtBounds();
+    if (!document.hidden && !artRaf) {
+      artLastTs = 0;
+      artRaf = requestAnimationFrame(renderSidebarArtFrame);
+    }
   }
 
   function renderSidebarArtFrame(now) {
@@ -5335,6 +5494,8 @@ function buildInjectionScript(
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);
     document.removeEventListener("keydown", onKonamiKey, true);
+    document.removeEventListener("compositionend", onComposerCameoInput, true);
+    document.removeEventListener("input", onComposerCameoInput, true);
     document.removeEventListener("keydown", onSnowKeyDown, true);
     document.removeEventListener("input", onSnowInput, true);
     document.removeEventListener("compositionupdate", onSnowInput, true);
