@@ -21,7 +21,7 @@ const USE_EMBEDDED_PET = process.env.PET_HOST_MODE
   ? process.env.PET_HOST_MODE.toLowerCase() === "embedded"
   : !IS_MAC;
 
-const VERSION = "10.45";
+const VERSION = "10.46";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -3067,6 +3067,198 @@ function buildInjectionScript(
   };
   document.addEventListener("keydown", onKonamiKey, true);
 
+  // --- Typing-Reactive Accumulated Snow Ridge Melting (holiday-snow-overlay Path2D hook) ---
+  if (!window.__ghOrigCtx2DFill && typeof CanvasRenderingContext2D !== "undefined") {
+    window.__ghOrigCtx2DFill = CanvasRenderingContext2D.prototype.fill;
+    window.__ghOrigCtx2DStroke = CanvasRenderingContext2D.prototype.stroke;
+  }
+  const origCtxFill = window.__ghOrigCtx2DFill;
+  const origCtxStroke = window.__ghOrigCtx2DStroke;
+  let snowHeat = 0;
+  let snowVisual = 1;
+  let snowLastStepMs = 0;
+  let snowLastTypeMs = 0;
+  let snowLastImpulseMs = 0;
+  let snowLastPuffMs = 0;
+
+  function getComposerCleanLen() {
+    const ed = document.querySelector(
+      '.surface-composer [data-lexical-editor], .surface-composer [contenteditable="true"], .surface-composer textarea'
+    );
+    if (!ed) return 0;
+    const raw = typeof ed.value === "string" ? ed.value : ed.textContent || "";
+    return raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s]/g, "").length;
+  }
+
+  function nudgeNativeSnowPuff(count) {
+    const now = performance.now();
+    if (now - snowLastPuffMs < 75) return;
+    snowLastPuffMs = now;
+    try {
+      const snowEl = document.querySelector('[data-testid="holiday-snow-overlay"]');
+      if (!snowEl) return;
+      const fk = Object.keys(snowEl).find((k) => k.indexOf("__reactFiber$") === 0);
+      let fib = fk ? snowEl[fk] : null;
+      for (let i = 0; i < 6 && fib; i++) {
+        let hk = fib.memoizedState;
+        for (let j = 0; j < 24 && hk; j++) {
+          const cur = hk.memoizedState && hk.memoizedState.current;
+          if (cur && typeof cur === "object" && typeof cur.puff === "function") {
+            cur.puff(count, 0.58);
+            return;
+          }
+          hk = hk.next;
+        }
+        fib = fib.return;
+      }
+    } catch {}
+  }
+
+  function bumpSnowTyping(deltaHeat, puffCount) {
+    const now = performance.now();
+    snowLastTypeMs = now;
+    if (now - snowLastImpulseMs >= 42) {
+      snowLastImpulseMs = now;
+      snowHeat = Math.min(1, snowHeat + deltaHeat);
+    }
+    if (puffCount > 0 && snowVisual > 0.04) {
+      nudgeNativeSnowPuff(puffCount);
+    }
+  }
+
+  function stepSnowRemain() {
+    const now = performance.now();
+    const rawDt = snowLastStepMs > 0 ? Math.max(0.001, (now - snowLastStepMs) / 1000) : 0.016;
+    snowLastStepMs = now;
+
+    const len = getComposerCleanLen();
+    if (snowHeat > 0 && now - snowLastTypeMs > 2200) {
+      const decayWindow = Math.min(rawDt, (now - snowLastTypeMs - 2200) / 1000);
+      snowHeat = Math.max(0, snowHeat - decayWindow * 0.12);
+    }
+    const lenMelt = len <= 0 ? 0 : Math.min(1, 0.22 + len * 0.08);
+    const targetMelt = Math.min(1, Math.max(snowHeat, lenMelt));
+    const targetRemain = 1 - targetMelt;
+    const rate = targetRemain < snowVisual ? 12.0 : 1.6;
+    snowVisual += (targetRemain - snowVisual) * (1 - Math.exp(-rawDt * rate));
+    if (snowVisual < 0.004) snowVisual = 0;
+    if (snowVisual > 0.998) snowVisual = 1;
+    return snowVisual;
+  }
+
+  const NON_TYPING_KEYS = new Set([
+    "Shift",
+    "Control",
+    "Alt",
+    "Meta",
+    "CapsLock",
+    "Tab",
+    "Escape",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+  ]);
+  const isInsideComposer = (target) =>
+    Boolean(target && target.closest && target.closest(".surface-composer"));
+
+  const onSnowKeyDown = (ev) => {
+    if (!isInsideComposer(ev.target)) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (NON_TYPING_KEYS.has(ev.key)) return;
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      if (getComposerCleanLen() > 0) {
+        snowLastTypeMs = performance.now();
+        snowHeat = 1;
+      }
+      return;
+    }
+    bumpSnowTyping(0.25, 4);
+  };
+  const onSnowInput = (ev) => {
+    if (!isInsideComposer(ev.target)) return;
+    bumpSnowTyping(0.25, 3);
+  };
+  document.addEventListener("keydown", onSnowKeyDown, true);
+  document.addEventListener("input", onSnowInput, true);
+  document.addEventListener("compositionupdate", onSnowInput, true);
+
+  if (origCtxFill && typeof Path2D !== "undefined") {
+    CanvasRenderingContext2D.prototype.fill = function (arg0, ...rest) {
+      if (
+        arg0 instanceof Path2D &&
+        this.canvas &&
+        this.canvas.parentElement &&
+        this.canvas.parentElement.getAttribute("data-testid") === "holiday-snow-overlay"
+      ) {
+        const s = stepSnowRemain();
+        if (s >= 0.995) {
+          return origCtxFill.call(this, arg0, ...rest);
+        }
+        if (s <= 0.015) {
+          return;
+        }
+        const topCss = Math.abs(parseFloat(this.canvas.style.top) || -101);
+        const anchorY = topCss - 4.4;
+        const prevAlpha = this.globalAlpha;
+        this.save();
+        this.translate(0, anchorY);
+        this.scale(1, s);
+        this.translate(0, -anchorY);
+        this.globalAlpha = prevAlpha * Math.min(1, s / 0.32);
+        origCtxFill.call(this, arg0, ...rest);
+        this.restore();
+        return;
+      }
+      return origCtxFill.call(this, arg0, ...rest);
+    };
+  }
+  if (origCtxStroke && typeof Path2D !== "undefined") {
+    CanvasRenderingContext2D.prototype.stroke = function (arg0, ...rest) {
+      if (
+        arg0 instanceof Path2D &&
+        this.canvas &&
+        this.canvas.parentElement &&
+        this.canvas.parentElement.getAttribute("data-testid") === "holiday-snow-overlay"
+      ) {
+        const s = snowVisual;
+        if (s >= 0.995) {
+          return origCtxStroke.call(this, arg0, ...rest);
+        }
+        if (s <= 0.015) {
+          return;
+        }
+        const topCss = Math.abs(parseFloat(this.canvas.style.top) || -101);
+        const anchorY = topCss - 4.4;
+        const prevAlpha = this.globalAlpha;
+        this.save();
+        this.translate(0, anchorY);
+        this.scale(1, s);
+        this.translate(0, -anchorY);
+        this.globalAlpha = prevAlpha * Math.min(1, s / 0.32);
+        origCtxStroke.call(this, arg0, ...rest);
+        this.restore();
+        return;
+      }
+      return origCtxStroke.call(this, arg0, ...rest);
+    };
+  }
+  window.__ghSnowState = (testBump) => {
+    if (typeof testBump === "number") {
+      if (testBump < 0) {
+        snowHeat = 0;
+        snowVisual = 1;
+      } else {
+        bumpSnowTyping(testBump, 5);
+      }
+    }
+    return { snowHeat, snowVisual, len: getComposerCleanLen() };
+  };
+
   // Mount 4K Seamless Looping Live Wallpaper Video Layer (or edge-safe blurred static image layer)
   let bgLayer = null;
   let bgVideo = null;
@@ -5143,6 +5335,16 @@ function buildInjectionScript(
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);
     document.removeEventListener("keydown", onKonamiKey, true);
+    document.removeEventListener("keydown", onSnowKeyDown, true);
+    document.removeEventListener("input", onSnowInput, true);
+    document.removeEventListener("compositionupdate", onSnowInput, true);
+    if (window.__ghOrigCtx2DFill && typeof CanvasRenderingContext2D !== "undefined") {
+      CanvasRenderingContext2D.prototype.fill = window.__ghOrigCtx2DFill;
+    }
+    if (window.__ghOrigCtx2DStroke && typeof CanvasRenderingContext2D !== "undefined") {
+      CanvasRenderingContext2D.prototype.stroke = window.__ghOrigCtx2DStroke;
+    }
+    delete window.__ghSnowState;
     window.removeEventListener("pointermove", onArtPointerMove);
     window.removeEventListener("pointerleave", onArtPointerLeave);
     window.removeEventListener("pointerdown", onArtPointerDown, true);
