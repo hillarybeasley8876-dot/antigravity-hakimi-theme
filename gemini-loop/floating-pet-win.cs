@@ -356,6 +356,9 @@ namespace HakimiFloatingPetWin
         [DllImport("user32.dll")]
         public static extern uint GetDpiForWindow(IntPtr hwnd);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool DestroyIcon(IntPtr hIcon);
+
         [DllImport("winmm.dll")]
         public static extern uint timeBeginPeriod(uint uPeriod);
 
@@ -682,9 +685,15 @@ namespace HakimiFloatingPetWin
         private int _dragMouseStartY = 0;
         private int _dragWinStartX = 0;
         private int _dragWinStartY = 0;
+        private double _dragWinCurX = 0;
+        private double _dragWinCurY = 0;
         private int _dragLastMX = 0;
+        private int _dragLastMY = 0;
+        private long _dragLastTickMs = 0;
         private double _dragVelX = 0;
+        private double _dragVelY = 0;
         private long _dragLastTiltSentAt = 0;
+        private bool _dragTiltZeroSent = true;
         private int _dragShakeDir = 0;
         private int _dragShakeFlips = 0;
         private long _dragShakeAt = 0;
@@ -693,11 +702,19 @@ namespace HakimiFloatingPetWin
 
         private bool _landCoastActive = false;
         private double _landCoastVx = 0;
+        private double _landCoastVy = 0;
+        private double _landCoastSubX = 0;
+        private double _landCoastSubY = 0;
+        private long _landCoastLastMs = 0;
         private long _landCoastUntil = 0;
 
         private long _lastHealthCheckMs = 0;
         private int _healthFailCount = 0;
         private bool _healthProbeInFlight = false;
+        private DateTime _lastPrefsWriteUtc = DateTime.MinValue;
+        private NotifyIcon _trayIcon = null;
+        private IntPtr _trayIconHandle = IntPtr.Zero;
+        private ToolStripMenuItem _trayToggleItem = null;
 
         public HakimiPetApp(int port, string baseDir, int companionPid)
         {
@@ -746,7 +763,116 @@ namespace HakimiFloatingPetWin
             else HidePetWindow();
             HidePanelWindow();
 
+            InitTrayIcon();
             InitWebView2();
+        }
+
+        private Icon CreateStarGemTrayIcon()
+        {
+            using (var bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    g.Clear(Color.Transparent);
+                    using (var bgBrush = new SolidBrush(Color.FromArgb(235, 18, 22, 54)))
+                    using (var rimPen = new Pen(Color.FromArgb(220, 166, 198, 255), 2.0f))
+                    {
+                        g.FillEllipse(bgBrush, 2, 2, 28, 28);
+                        g.DrawEllipse(rimPen, 2, 2, 28, 28);
+                    }
+                    var starPts = new PointF[]
+                    {
+                        new PointF(16f, 5f),
+                        new PointF(19.2f, 12.8f),
+                        new PointF(27f, 16f),
+                        new PointF(19.2f, 19.2f),
+                        new PointF(16f, 27f),
+                        new PointF(12.8f, 19.2f),
+                        new PointF(5f, 16f),
+                        new PointF(12.8f, 12.8f),
+                    };
+                    using (var starBrush = new SolidBrush(Color.FromArgb(255, 245, 198, 232)))
+                    using (var coreBrush = new SolidBrush(Color.FromArgb(255, 253, 238, 172)))
+                    {
+                        g.FillPolygon(starBrush, starPts);
+                        g.FillEllipse(coreBrush, 13.5f, 13.5f, 5f, 5f);
+                    }
+                }
+                _trayIconHandle = bmp.GetHicon();
+                return Icon.FromHandle(_trayIconHandle);
+            }
+        }
+
+        private void UpdateTrayMenuText()
+        {
+            try
+            {
+                if (_trayToggleItem != null)
+                {
+                    _trayToggleItem.Text = _isPetVisible ? "隐藏哈基米桌宠" : "显示哈基米桌宠";
+                }
+                if (_trayIcon != null)
+                {
+                    _trayIcon.Text = _isPetVisible ? "哈基米桌宠（左键隐藏 / 右键菜单）" : "哈基米桌宠（左键显示 / 右键菜单）";
+                }
+            }
+            catch { }
+        }
+
+        private void TogglePetFromTray()
+        {
+            bool nextVis = !_isPetVisible;
+            ApplyVisibility(nextVis, false, nextVis);
+            PostCompanion("/api/pet-toggle", "{\"visible\":" + (nextVis ? "true" : "false") + "}");
+            UpdateTrayMenuText();
+        }
+
+        private void InitTrayIcon()
+        {
+            try
+            {
+                var menu = new ContextMenuStrip();
+                _trayToggleItem = new ToolStripMenuItem("隐藏哈基米桌宠", null, delegate { TogglePetFromTray(); });
+                var panelItem = new ToolStripMenuItem("打开 / 收起快捷面板", null, delegate
+                {
+                    if (!_isPetVisible)
+                    {
+                        ApplyVisibility(true, false, false);
+                        PostCompanion("/api/pet-toggle", "{\"visible\":true}");
+                    }
+                    SetPanelOpenState(!_isPanelOpen);
+                });
+                var dockItem = new ToolStripMenuItem("一键归位停靠", null, delegate
+                {
+                    if (!_isPetVisible)
+                    {
+                        ApplyVisibility(true, false, false);
+                        PostCompanion("/api/pet-toggle", "{\"visible\":true}");
+                    }
+                    DockToAntigravity();
+                });
+                var quitItem = new ToolStripMenuItem("退出哈基米桌宠", null, delegate { ExitThread(); });
+                menu.Items.Add(_trayToggleItem);
+                menu.Items.Add(panelItem);
+                menu.Items.Add(dockItem);
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(quitItem);
+
+                _trayIcon = new NotifyIcon();
+                _trayIcon.Icon = CreateStarGemTrayIcon();
+                _trayIcon.ContextMenuStrip = menu;
+                _trayIcon.MouseClick += delegate(object sender, MouseEventArgs e)
+                {
+                    if (e.Button == MouseButtons.Left) TogglePetFromTray();
+                };
+                _trayIcon.Visible = true;
+                UpdateTrayMenuText();
+            }
+            catch (Exception ex)
+            {
+                Log("InitTrayIcon warning: " + ex.Message);
+            }
         }
 
         private void Log(string msg)
@@ -799,6 +925,7 @@ namespace HakimiFloatingPetWin
             {
                 string prefsPath = Path.Combine(_baseDir, "prefs.json");
                 if (!File.Exists(prefsPath)) return;
+                _lastPrefsWriteUtc = File.GetLastWriteTimeUtc(prefsPath);
                 string raw = File.ReadAllText(prefsPath, Encoding.UTF8);
                 var obj = _json.DeserializeObject(raw) as Dictionary<string, object>;
                 if (obj == null) return;
@@ -1255,20 +1382,37 @@ namespace HakimiFloatingPetWin
             if (!_nativeDragging) return;
             _nativeDragging = false;
             _hasStrollSub = false;
-            double rvx = Math.Max(-18.0, Math.Min(18.0, _dragVelX));
+            double rvx = Math.Max(-22.0, Math.Min(22.0, _dragVelX));
+            double rvy = Math.Max(-22.0, Math.Min(22.0, _dragVelY));
             _dragVelX = 0;
-            if (Math.Abs(rvx) >= 1.4 && !_isOrbMode)
+            _dragVelY = 0;
+            _dragTiltZeroSent = true;
+            double rSpeed = Math.Sqrt(rvx * rvx + rvy * rvy);
+            if (rSpeed >= 0.9 && !_isOrbMode)
             {
+                RECT curF;
+                if (Native.GetWindowRect(_petWin.Handle, out curF))
+                {
+                    _landCoastSubX = curF.Left;
+                    _landCoastSubY = curF.Top;
+                }
                 _landCoastActive = true;
-                _landCoastVx = rvx * 0.55;
-                _landCoastUntil = NowMs() + 170;
+                _landCoastVx = rvx * 0.48;
+                _landCoastVy = Math.Max(-4.8, Math.Min(4.8, rvy * 0.28));
+                _landCoastLastMs = NowMs();
+                _landCoastUntil = _landCoastLastMs + 240;
             }
             else
             {
                 _landCoastActive = false;
                 _landCoastVx = 0;
+                _landCoastVy = 0;
             }
-            EvalPetJs("window.__petDragEnd && window.__petDragEnd(" + rvx.ToString("F1", CultureInfo.InvariantCulture) + ");");
+            EvalPetJs(
+                "window.__petDragEnd && window.__petDragEnd(" +
+                rvx.ToString("F1", CultureInfo.InvariantCulture) + "," +
+                rvy.ToString("F1", CultureInfo.InvariantCulture) + ");"
+            );
         }
 
         private void FastMotionTick()
@@ -1333,19 +1477,34 @@ namespace HakimiFloatingPetWin
                         FinishNativeDrag();
                         return;
                     }
-                    double dxCss = (m.X - _dragLastMX) / scale;
+                    long nowMs = NowMs();
+                    double dtDrag = _dragLastTickMs > 0 ? Math.Min(0.04, Math.Max(0.002, (nowMs - _dragLastTickMs) / 1000.0)) : 0.008;
+                    _dragLastTickMs = nowMs;
+                    double normScale = 0.008 / dtDrag;
+                    double dxCss = ((m.X - _dragLastMX) / scale) * normScale;
+                    double dyCss = ((m.Y - _dragLastMY) / scale) * normScale;
                     _dragLastMX = m.X;
-                    _dragVelX = _dragVelX * 0.55 + dxCss * 0.45;
+                    _dragLastMY = m.Y;
+                    _dragVelX = _dragVelX * 0.62 + dxCss * 0.38;
+                    _dragVelY = _dragVelY * 0.62 + dyCss * 0.38;
+                    if (Math.Abs(_dragVelX) < 0.04) _dragVelX = 0;
+                    if (Math.Abs(_dragVelY) < 0.04) _dragVelY = 0;
+
                     RECT curWa = Native.GetWorkAreaForPoint(m);
                     int padX = (int)Math.Round(f.Width * 0.28);
                     int minX = curWa.Left - padX;
                     int maxX = curWa.Right - f.Width + padX;
                     int minY = curWa.Top - ScalePx(16, scale);
                     int maxY = curWa.Bottom - f.Height + ScalePx(24, scale);
-                    int rawNx = _dragWinStartX + (m.X - _dragMouseStartX);
-                    int rawNy = _dragWinStartY + (m.Y - _dragMouseStartY);
-                    int nx = Math.Max(minX, Math.Min(maxX, rawNx));
-                    int ny = Math.Max(minY, Math.Min(maxY, rawNy));
+                    double targetNx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
+                    double targetNy = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
+                    double follow = 1.0 - Math.Exp(-dtDrag * 58.0);
+                    _dragWinCurX += (targetNx - _dragWinCurX) * follow;
+                    _dragWinCurY += (targetNy - _dragWinCurY) * follow;
+                    if (Math.Abs(targetNx - _dragWinCurX) < 0.35) _dragWinCurX = targetNx;
+                    if (Math.Abs(targetNy - _dragWinCurY) < 0.35) _dragWinCurY = targetNy;
+                    int nx = (int)Math.Round(_dragWinCurX);
+                    int ny = (int)Math.Round(_dragWinCurY);
                     if (nx != f.Left || ny != f.Top)
                     {
                         MovePetWindowOrigin(nx, ny);
@@ -1353,11 +1512,22 @@ namespace HakimiFloatingPetWin
                         _strollSubX = nx; _strollSubY = ny; _hasStrollSub = true;
                         if (_isPanelOpen) PositionPanelNearPet();
                     }
-                    long nowMs = NowMs();
-                    if (Math.Abs(dxCss) >= 1.0 && nowMs - _dragLastTiltSentAt > 28)
+                    bool movingTilt = Math.Abs(_dragVelX) >= 0.14 || Math.Abs(_dragVelY) >= 0.14;
+                    if (movingTilt && nowMs - _dragLastTiltSentAt >= 16)
                     {
                         _dragLastTiltSentAt = nowMs;
-                        EvalPetJs("window.__petDragTilt && window.__petDragTilt(" + dxCss.ToString("F1", CultureInfo.InvariantCulture) + ");");
+                        _dragTiltZeroSent = false;
+                        EvalPetJs(
+                            "window.__petDragTilt && window.__petDragTilt(" +
+                            _dragVelX.ToString("F2", CultureInfo.InvariantCulture) + "," +
+                            _dragVelY.ToString("F2", CultureInfo.InvariantCulture) + ");"
+                        );
+                    }
+                    else if (!movingTilt && !_dragTiltZeroSent && nowMs - _dragLastTiltSentAt >= 16)
+                    {
+                        _dragLastTiltSentAt = nowMs;
+                        _dragTiltZeroSent = true;
+                        EvalPetJs("window.__petDragTilt && window.__petDragTilt(0,0);");
                     }
                     if (Math.Abs(dxCss) >= 5.0)
                     {
@@ -1396,10 +1566,13 @@ namespace HakimiFloatingPetWin
                 if (_landCoastActive && !_nativeDragging && !_isOrbMode)
                 {
                     long nowCoast = NowMs();
-                    if (nowCoast >= _landCoastUntil || Math.Abs(_landCoastVx) < 0.25)
+                    double dtCoast = _landCoastLastMs > 0 ? Math.Min(0.04, Math.Max(0.002, (nowCoast - _landCoastLastMs) / 1000.0)) : 0.008;
+                    _landCoastLastMs = nowCoast;
+                    if (nowCoast >= _landCoastUntil || (Math.Abs(_landCoastVx) < 0.16 && Math.Abs(_landCoastVy) < 0.16))
                     {
                         _landCoastActive = false;
                         _landCoastVx = 0;
+                        _landCoastVy = 0;
                     }
                     else
                     {
@@ -1407,13 +1580,33 @@ namespace HakimiFloatingPetWin
                         int padCX = (int)Math.Round(f.Width * 0.28);
                         int minCX = coastWa.Left - padCX;
                         int maxCX = coastWa.Right - f.Width + padCX;
-                        int cnx = Math.Max(minCX, Math.Min(maxCX, (int)Math.Round(f.Left + _landCoastVx * scale)));
-                        _landCoastVx *= 0.84;
-                        if (cnx != f.Left)
+                        int minCY = coastWa.Top - ScalePx(16, scale);
+                        int maxCY = coastWa.Bottom - f.Height + ScalePx(24, scale);
+                        double stepScale = dtCoast / 0.008;
+                        double rawCx = _landCoastSubX + _landCoastVx * scale * stepScale;
+                        double rawCy = _landCoastSubY + _landCoastVy * scale * stepScale;
+                        if (rawCx <= minCX || rawCx >= maxCX)
                         {
-                            MovePetWindowOrigin(cnx, f.Top);
-                            _savedFullX = cnx; _savedFullY = f.Top;
-                            _strollSubX = cnx; _strollSubY = f.Top; _hasStrollSub = true;
+                            rawCx = Math.Max(minCX, Math.Min(maxCX, rawCx));
+                            _landCoastVx *= -0.35;
+                        }
+                        if (rawCy <= minCY || rawCy >= maxCY)
+                        {
+                            rawCy = Math.Max(minCY, Math.Min(maxCY, rawCy));
+                            _landCoastVy *= -0.25;
+                        }
+                        _landCoastSubX = rawCx;
+                        _landCoastSubY = rawCy;
+                        double damp = Math.Exp(-dtCoast * 14.5);
+                        _landCoastVx *= damp;
+                        _landCoastVy *= damp;
+                        int cnx = (int)Math.Round(_landCoastSubX);
+                        int cny = (int)Math.Round(_landCoastSubY);
+                        if (cnx != f.Left || cny != f.Top)
+                        {
+                            MovePetWindowOrigin(cnx, cny);
+                            _savedFullX = cnx; _savedFullY = cny;
+                            _strollSubX = cnx; _strollSubY = cny; _hasStrollSub = true;
                             if (_isPanelOpen) PositionPanelNearPet();
                         }
                     }
@@ -1718,14 +1911,45 @@ namespace HakimiFloatingPetWin
             PostCompanion("/api/pet-entrance", "{\"reason\":\"" + safe + "\"}");
         }
 
+        private void SyncPrefsFileVisibility()
+        {
+            try
+            {
+                string prefsPath = Path.Combine(_baseDir, "prefs.json");
+                if (!File.Exists(prefsPath)) return;
+                DateTime mtime = File.GetLastWriteTimeUtc(prefsPath);
+                if (mtime <= _lastPrefsWriteUtc) return;
+                _lastPrefsWriteUtc = mtime;
+                string raw = File.ReadAllText(prefsPath, Encoding.UTF8);
+                var obj = _json.DeserializeObject(raw) as Dictionary<string, object>;
+                if (obj == null) return;
+                object v;
+                if (obj.TryGetValue("boundToAgy", out v) && v is bool)
+                {
+                    _boundToAgy = (bool)v;
+                }
+                if (obj.TryGetValue("petVisible", out v) && v is bool)
+                {
+                    bool nextVis = (bool)v;
+                    if (nextVis != _isPetVisible)
+                    {
+                        ApplyVisibility(nextVis, false, nextVis);
+                    }
+                }
+            }
+            catch { }
+        }
+
         private void ApplyVisibility(bool visible, bool useOrb, bool playEntrance)
         {
+            bool wasVisible = _isPetVisible;
+            bool wasOrb = _isOrbMode;
             _isPetVisible = visible;
             if (_isPetVisible)
             {
                 ExitOrbMode();
                 ShowPetWindowNoActivate();
-                if (playEntrance) TriggerEntrance("summon");
+                if (playEntrance && (!wasVisible || wasOrb)) TriggerEntrance("summon");
             }
             else if (useOrb)
             {
@@ -1741,6 +1965,7 @@ namespace HakimiFloatingPetWin
                 ExitOrbMode();
                 HidePetWindow();
             }
+            UpdateTrayMenuText();
         }
 
         private void CheckCompanionLiveness()
@@ -1794,6 +2019,7 @@ namespace HakimiFloatingPetWin
             try
             {
                 CheckCompanionLiveness();
+                SyncPrefsFileVisibility();
                 if (_nativeDragging) return;
 
                 if (!_boundToAgy)
@@ -1967,16 +2193,23 @@ namespace HakimiFloatingPetWin
                     _nativeDragging = true;
                     _landCoastActive = false;
                     _landCoastVx = 0;
+                    _landCoastVy = 0;
                     _dragVelX = 0;
+                    _dragVelY = 0;
+                    _dragTiltZeroSent = true;
                     SetWinIgnoresMouse(false);
                     _dragMouseStartX = dm.X;
                     _dragMouseStartY = dm.Y;
                     _dragWinStartX = hasGrab ? (dm.X - ScalePx(rawGrabX, scale)) : df.Left;
                     _dragWinStartY = hasGrab ? (dm.Y - ScalePx(grabTopCss, scale)) : df.Top;
+                    _dragWinCurX = df.Left;
+                    _dragWinCurY = df.Top;
                     _dragLastMX = dm.X;
+                    _dragLastMY = dm.Y;
+                    _dragLastTickMs = NowMs();
                     _dragShakeDir = 0;
                     _dragShakeFlips = 0;
-                    _dragShakeAt = NowMs();
+                    _dragShakeAt = _dragLastTickMs;
                     _dragDizzySent = false;
                 }
                 else if (type == "dragRelease")
@@ -1987,7 +2220,10 @@ namespace HakimiFloatingPetWin
                 {
                     _nativeDragging = false;
                     _dragVelX = 0;
+                    _dragVelY = 0;
                     _landCoastActive = false;
+                    _landCoastVx = 0;
+                    _landCoastVy = 0;
                 }
                 else if (type == "alphaMask")
                 {
@@ -2178,6 +2414,25 @@ namespace HakimiFloatingPetWin
         {
             try { _fastTimer.Stop(); } catch { }
             try { _bindTimer.Stop(); } catch { }
+            try
+            {
+                if (_trayIcon != null)
+                {
+                    _trayIcon.Visible = false;
+                    _trayIcon.Dispose();
+                    _trayIcon = null;
+                }
+            }
+            catch { }
+            try
+            {
+                if (_trayIconHandle != IntPtr.Zero)
+                {
+                    Native.DestroyIcon(_trayIconHandle);
+                    _trayIconHandle = IntPtr.Zero;
+                }
+            }
+            catch { }
             try { if (_petCtrl != null) _petCtrl.Close(); } catch { }
             try { if (_panelCtrl != null) _panelCtrl.Close(); } catch { }
             try { if (_petWin != null && !_petWin.IsDisposed) _petWin.Dispose(); } catch { }

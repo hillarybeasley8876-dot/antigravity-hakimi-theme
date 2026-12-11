@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.58";
+const VERSION = "10.59";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -1637,7 +1637,11 @@ function createHttpServer() {
         currentPrefs.petVisible = nextVisible;
         savePrefs(currentPrefs);
         if (nextVisible) {
+          const prevEmb = USE_EMBEDDED_PET;
           await ensureFloatingPetRunning();
+          if (USE_EMBEDDED_PET !== prevEmb) {
+            tick().catch(() => {});
+          }
         }
         broadcastEvent("visibility", {
           visible: currentPrefs.petVisible,
@@ -4176,9 +4180,15 @@ function buildInjectionScript(
     { kw: "虚情假意", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "高高在上呢", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "长崎爽世", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "爽世", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "千早爱音", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "爱音", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "高松灯", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "灯皇", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "要乐奈", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "乐奈", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "小祥", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "祥子", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "抹茶芭菲", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "睦头人", eggId: "mygo_gravity", themeFx: "midnight" },
     { kw: "若叶睦", eggId: "mygo_gravity", themeFx: "midnight" },
@@ -4195,8 +4205,10 @@ function buildInjectionScript(
     { kw: "2.5条悟", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "25条悟", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "五条悟", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "五条", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "两面宿傩", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "宿傩", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "宿摊", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "凡夫", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "纯爱战神", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "乙骨忧太", eggId: "jjk_domain", themeFx: "konami" },
@@ -4223,6 +4235,9 @@ function buildInjectionScript(
   const AGY_CN_MINISPELLS = [
     "极其猫", "胖次狐", "服务器繁忙", "白米饭", "外包", "砍号", "封号",
     "红茶", "鱼c", "双大小姐", "轮椅漂移", "场记板", "总而言之",
+    "反重力猫", "猫薄荷", "小鱼干", "奶茶", "咖啡", "贴贴", "抱抱", "晚安",
+    "下班", "摸鱼", "夸夸", "修好了", "饿了", "加油", "好累", "加班", "可爱", "星海", "睡觉",
+    "neko", "kawaii", "고양이",
     "哇袄", "哈气", "诗歌剧", "乌萨奇", "吉伊卡哇", "chiikawa", "呜啦",
     "芙莉莲", "宝箱怪", "败犬女主", "八奈见", "波奇酱", "孤独摇滚",
     "鹿乃子", "虎视眈眈", "shikanoko", "欧拉欧拉", "木大木大", "砸瓦鲁多", "我不做人了", "jojo",
@@ -4231,7 +4246,7 @@ function buildInjectionScript(
     "黑神话", "天命人", "犹豫就会败北", "赞美太阳",
     "奶龙", "我是奶龙", "何意味", "已老实", "求放过", "红温", "草台班子",
     "疯狂星期四", "v我50", "赛博功德", "木鱼", "包过的", "手拿把掐", "那很有生活了",
-    "尊嘟假嘟", "泰裤辣", "遥遥领先", "优雅永不过时", "只因", "小黑子",
+    "抽象", "神人", "尊嘟假嘟", "泰裤辣", "遥遥领先", "优雅永不过时", "只因", "小黑子",
     "thisisfine", "doge", "nyancat", "pressf", "skillissue", "lgtm", "worksonmymachine",
   ];
   let konamiIdx = 0;
@@ -4304,6 +4319,10 @@ function buildInjectionScript(
         }).catch(() => {});
       }
     }
+    if (inComposer && ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) {
+      composerComposing = false;
+      scanComposerCameo("");
+    }
 
     if (inComposer || ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === "Backspace") {
@@ -4328,51 +4347,82 @@ function buildInjectionScript(
   };
   document.addEventListener("keydown", onKonamiKey, true);
 
-  // --- Chinese & English Composer AI Mascot Girl Cameo Watcher ---
+  // --- Chinese & English Composer AI Mascot Girl & Meme Cameo Watcher (IME-proof LCP/LCS diff) ---
   const getComposerEditorEl = () =>
     document.querySelector(
       '.surface-composer [data-lexical-editor], .surface-composer [contenteditable="true"], .surface-composer textarea'
     );
+  const normalizeCameoText = (raw) =>
+    String(raw || "").replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s,!?，。！？、；：;:·'’"“”()（）【】\\[\\]_~-]+/g, "").toLowerCase();
   const readComposerCleanText = () => {
     const ed = getComposerEditorEl();
     const raw = ed ? (typeof ed.value === "string" ? ed.value : ed.textContent || "") : "";
-    return raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s,!?，。！？'’"_~-]+/g, "").toLowerCase();
+    return normalizeCameoText(raw);
   };
   let lastComposerTextForCameo = readComposerCleanText();
+  let composerComposing = false;
+  let composerComposingUntil = 0;
   const allComposerCameos = [...AGY_CN_CAMEOS, ...AGY_SPELLS.filter((s) => s.kw.length >= 3)].sort(
     (a, b) => b.kw.length - a.kw.length
   );
-  const findNewKwPos = (clean, lcp, committed, kw) => {
-    const searchFrom = Math.max(0, lcp - kw.length + 1);
-    const idx = clean.indexOf(kw, searchFrom);
-    if (idx >= 0 && idx + kw.length > lcp) return idx;
+  const findNewKwPos = (clean, lcp, insertEnd, committed, kw) => {
+    if (insertEnd > lcp) {
+      let idx = clean.indexOf(kw, Math.max(0, lcp - kw.length + 1));
+      while (idx !== -1 && idx < insertEnd) {
+        if (idx + kw.length > lcp) return idx;
+        idx = clean.indexOf(kw, idx + 1);
+      }
+    }
     if (committed) {
       const cIdx = committed.indexOf(kw);
       if (cIdx >= 0) return clean.length + cIdx;
+      if (clean.endsWith(committed)) {
+        const tailStart = clean.length - committed.length;
+        let idx = clean.indexOf(kw, Math.max(0, tailStart - kw.length + 1));
+        while (idx !== -1) {
+          if (idx + kw.length > tailStart) return idx;
+          idx = clean.indexOf(kw, idx + 1);
+        }
+      }
     }
     return -1;
   };
   const scanComposerCameo = (committed = "") => {
+    const now = Date.now();
+    if (composerComposing && now < composerComposingUntil && !committed) return;
+    if (composerComposing && now >= composerComposingUntil) composerComposing = false;
     const clean = readComposerCleanText();
     const prevClean = lastComposerTextForCameo;
-    const grew = clean.length > prevClean.length;
+    if (clean === prevClean && !committed) return;
     lastComposerTextForCameo = clean;
-    if (!grew && !committed) return;
+
+    // Exact (LCP, LCS) prefix+suffix diff: handles Pinyin->Hanzi length shrink & mid-sentence edits,
+    // while cleanly ignoring pure Backspace/Delete without false triggers!
     let lcp = 0;
     while (lcp < prevClean.length && lcp < clean.length && prevClean[lcp] === clean[lcp]) lcp++;
-    const now = Date.now();
+    let lcs = 0;
+    while (
+      lcs < prevClean.length - lcp &&
+      lcs < clean.length - lcp &&
+      prevClean[prevClean.length - 1 - lcs] === clean[clean.length - 1 - lcs]
+    ) {
+      lcs++;
+    }
+    const insertEnd = clean.length - lcs;
+    if (insertEnd <= lcp && !committed) return;
+
     const hits = [];
     const seenKeys = new Set();
     for (const sp of allComposerCameos) {
       const seenKey = "egg:" + sp.eggId + ":" + sp.kw;
       if (
         seenKeys.has("egg:" + sp.eggId) ||
-        now - (agySpellCool["kw:" + sp.kw] || 0) <= 4500 ||
-        now - (agySpellCool[sp.eggId] || 0) <= 1100
+        now - (agySpellCool["kw:" + sp.kw] || 0) <= 2600 ||
+        now - (agySpellCool[sp.eggId] || 0) <= 650
       ) {
         continue;
       }
-      const pos = findNewKwPos(clean, lcp, committed, sp.kw);
+      const pos = findNewKwPos(clean, lcp, insertEnd, committed, sp.kw);
       if (pos >= 0) {
         seenKeys.add("egg:" + sp.eggId);
         seenKeys.add(seenKey);
@@ -4381,8 +4431,8 @@ function buildInjectionScript(
     }
     for (const kw of AGY_CN_MINISPELLS) {
       const seenKey = "mini:" + kw;
-      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= 4500) continue;
-      const pos = findNewKwPos(clean, lcp, committed, kw);
+      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= 2600) continue;
+      const pos = findNewKwPos(clean, lcp, insertEnd, committed, kw);
       if (pos >= 0) {
         seenKeys.add(seenKey);
         hits.push({ kind: "mini", key: seenKey, kw, pos });
@@ -4420,6 +4470,7 @@ function buildInjectionScript(
     });
   };
   let cameoSyncTimer = null;
+  let cameoLateTimer = null;
   let observedComposerEl = null;
   const scheduleComposerCameoSync = (delay = 20) => {
     if (cameoSyncTimer) clearTimeout(cameoSyncTimer);
@@ -4430,7 +4481,10 @@ function buildInjectionScript(
   };
   const cameoObserver =
     typeof MutationObserver !== "undefined"
-      ? new MutationObserver(() => scheduleComposerCameoSync(16))
+      ? new MutationObserver(() => {
+          if (composerComposing && Date.now() < composerComposingUntil) return;
+          scheduleComposerCameoSync(16);
+        })
       : null;
   const ensureComposerObserver = () => {
     if (!cameoObserver) return;
@@ -4438,28 +4492,81 @@ function buildInjectionScript(
     if (ed && ed !== observedComposerEl) {
       cameoObserver.disconnect();
       observedComposerEl = ed;
+      composerComposing = false;
+      lastComposerTextForCameo = readComposerCleanText();
       try {
         cameoObserver.observe(ed, { childList: true, characterData: true, subtree: true });
       } catch {}
+    } else if (!ed && observedComposerEl) {
+      cameoObserver.disconnect();
+      observedComposerEl = null;
+      composerComposing = false;
+      lastComposerTextForCameo = "";
     }
   };
   ensureComposerObserver();
   const onComposerCameoInput = (ev) => {
     if (!ev.target || !ev.target.closest || !ev.target.closest(".surface-composer")) return;
     ensureComposerObserver();
-    if (ev.type === "compositionend" || ev.type === "input") {
-      const committed =
-        ev.type === "compositionend" && typeof ev.data === "string"
-          ? ev.data.replace(/[\\s,!?，。！？'’"_~-]+/g, "").toLowerCase()
-          : "";
-      scanComposerCameo(committed);
+    if (ev.type === "compositionstart" || ev.type === "compositionupdate") {
+      composerComposing = true;
+      composerComposingUntil = Date.now() + 12000;
+      return;
     }
-    scheduleComposerCameoSync(24);
+    if (ev.type === "focusin" || ev.type === "focusout") {
+      if (ev.type === "focusout") composerComposing = false;
+      return;
+    }
+    if (ev.type === "compositionend") {
+      composerComposing = false;
+      const committed = typeof ev.data === "string" ? normalizeCameoText(ev.data) : "";
+      scanComposerCameo(committed);
+      scheduleComposerCameoSync(28);
+      if (cameoLateTimer) clearTimeout(cameoLateTimer);
+      cameoLateTimer = setTimeout(() => {
+        cameoLateTimer = null;
+        scanComposerCameo("");
+      }, 95);
+      return;
+    }
+    if (ev.type === "beforeinput") {
+      if (ev.isComposing || ev.inputType === "insertCompositionText") {
+        composerComposing = true;
+        composerComposingUntil = Date.now() + 12000;
+        return;
+      }
+      scheduleComposerCameoSync(24);
+      return;
+    }
+    if (ev.type === "input") {
+      if (ev.isComposing || ev.inputType === "insertCompositionText") {
+        composerComposing = true;
+        composerComposingUntil = Date.now() + 12000;
+        return;
+      }
+      composerComposing = false;
+      scanComposerCameo("");
+      scheduleComposerCameoSync(28);
+      return;
+    }
+    if (ev.type === "paste") {
+      composerComposing = false;
+      scheduleComposerCameoSync(24);
+      if (cameoLateTimer) clearTimeout(cameoLateTimer);
+      cameoLateTimer = setTimeout(() => {
+        cameoLateTimer = null;
+        scanComposerCameo("");
+      }, 95);
+    }
   };
+  document.addEventListener("compositionstart", onComposerCameoInput, true);
+  document.addEventListener("compositionupdate", onComposerCameoInput, true);
   document.addEventListener("compositionend", onComposerCameoInput, true);
   document.addEventListener("beforeinput", onComposerCameoInput, true);
   document.addEventListener("input", onComposerCameoInput, true);
   document.addEventListener("paste", onComposerCameoInput, true);
+  document.addEventListener("focusin", onComposerCameoInput, true);
+  document.addEventListener("focusout", onComposerCameoInput, true);
 
   // --- Typing-Reactive Accumulated Snow Ridge Melting (holiday-snow-overlay Path2D hook) ---
   if (!window.__ghOrigCtx2DFill && typeof CanvasRenderingContext2D !== "undefined") {
@@ -6011,7 +6118,7 @@ function buildInjectionScript(
     }
     const sidebarNav = document.querySelector('[role="navigation"][aria-label="Sidebar"]');
     const candidates = Array.from((sidebarNav || document).querySelectorAll("button, a"));
-    const settingsBtn = candidates.find((el) => (el.textContent || "").trim() === "Settings");
+    const settingsBtn = candidates.find((el) => /^(Settings|设置|設定|설정)$/i.test((el.textContent || "").trim()));
     if (!settingsBtn || !settingsBtn.parentElement) return;
 
     const row = document.createElement("div");
@@ -6530,6 +6637,7 @@ function buildInjectionScript(
   window.__ghScanQuotaNow = scanVisibleQuotaDom;
 
   function detectTaskState() {
+    ensureComposerObserver();
     ensureSidebarControl();
     ensureSidebarArtMounted();
     checkModelSelectorFast();
@@ -6649,8 +6757,18 @@ function buildInjectionScript(
     let dragGrabX = 0;
     let dragGrabTopY = 0;
     let dragLastX = 0;
+    let dragLastY = 0;
+    let dragLastMoveMs = 0;
+    let dragTargetX = petX;
+    let dragTargetY = petY;
+    let dragCurX = petX;
+    let dragCurY = petY;
+    let embDragRaf = 0;
+    let embDragLastFrameMs = 0;
     let embDragVelX = 0;
+    let embDragVelY = 0;
     let dragLastTiltAt = 0;
+    let dragTiltZeroSent = true;
     let dragShakeDir = 0;
     let dragShakeFlips = 0;
     let dragShakeAt = 0;
@@ -6851,30 +6969,104 @@ function buildInjectionScript(
       return nx >= 0.35 && nx <= 0.65 && ny >= 0.22 && ny <= 0.96;
     }
 
+    function stepEmbDragFollow(now) {
+      if (!embDragging) {
+        embDragRaf = 0;
+        return;
+      }
+      const dt = embDragLastFrameMs > 0 ? Math.min(0.04, Math.max(0.002, (now - embDragLastFrameMs) / 1000)) : 0.016;
+      embDragLastFrameMs = now;
+      if (now - dragLastMoveMs > 28) {
+        const decay = Math.exp(-dt * 16);
+        embDragVelX *= decay;
+        embDragVelY *= decay;
+        if (Math.abs(embDragVelX) < 0.04) embDragVelX = 0;
+        if (Math.abs(embDragVelY) < 0.04) embDragVelY = 0;
+      }
+      const follow = 1 - Math.exp(-dt * 58);
+      dragCurX += (dragTargetX - dragCurX) * follow;
+      dragCurY += (dragTargetY - dragCurY) * follow;
+      if (Math.abs(dragTargetX - dragCurX) < 0.35) dragCurX = dragTargetX;
+      if (Math.abs(dragTargetY - dragCurY) < 0.35) dragCurY = dragTargetY;
+      const nx = Math.round(dragCurX);
+      const ny = Math.round(dragCurY);
+      if (nx !== petX || ny !== petY) {
+        petX = nx;
+        petY = ny;
+        savedFullPos = { x: nx, y: ny };
+        embStrollSubX = nx;
+        embStrollSubY = ny;
+        applyPetBox();
+      }
+      const movingTilt = Math.abs(embDragVelX) >= 0.14 || Math.abs(embDragVelY) >= 0.14;
+      if (movingTilt && now - dragLastTiltAt >= 16) {
+        dragLastTiltAt = now;
+        dragTiltZeroSent = false;
+        sendToPet("__petDragTilt", { vx: Number(embDragVelX.toFixed(2)), vy: Number(embDragVelY.toFixed(2)) });
+      } else if (!movingTilt && !dragTiltZeroSent && now - dragLastTiltAt >= 16) {
+        dragLastTiltAt = now;
+        dragTiltZeroSent = true;
+        sendToPet("__petDragTilt", { vx: 0, vy: 0 });
+      }
+      embDragRaf = requestAnimationFrame(stepEmbDragFollow);
+    }
+
     function endEmbDrag(notifyPet = true) {
       if (!embDragging) return;
       embDragging = false;
       dragShield.style.display = "none";
-      const rvx = Math.max(-18, Math.min(18, embDragVelX));
+      if (embDragRaf) { cancelAnimationFrame(embDragRaf); embDragRaf = 0; }
+      const rvx = Math.max(-22, Math.min(22, embDragVelX));
+      const rvy = Math.max(-22, Math.min(22, embDragVelY));
       embDragVelX = 0;
+      embDragVelY = 0;
+      dragTiltZeroSent = true;
       if (embCoastRaf) { cancelAnimationFrame(embCoastRaf); embCoastRaf = 0; }
       if (notifyPet) {
-        sendToPet("__petDragEnd", rvx);
-        if (Math.abs(rvx) >= 1.4 && !embOrb) {
-          let cvx = rvx * 0.55;
-          const coastUntil = performance.now() + 170;
+        sendToPet("__petDragEnd", { vx: Number(rvx.toFixed(1)), vy: Number(rvy.toFixed(1)) });
+        if (Math.hypot(rvx, rvy) >= 0.9 && !embOrb) {
+          let cvx = rvx * 0.48;
+          let cvy = Math.max(-4.8, Math.min(4.8, rvy * 0.28));
+          let subX = petX;
+          let subY = petY;
+          let lastCoastMs = performance.now();
+          const coastUntil = lastCoastMs + 240;
           const stepCoast = (now) => {
-            if (embDragging || now >= coastUntil || Math.abs(cvx) < 0.25) {
+            if (embDragging || now >= coastUntil || (Math.abs(cvx) < 0.16 && Math.abs(cvy) < 0.16)) {
               embCoastRaf = 0;
               return;
             }
+            const dt = Math.min(0.04, Math.max(0.002, (now - lastCoastMs) / 1000));
+            lastCoastMs = now;
+            const stepScale = dt / 0.008;
             const padX = Math.round(petW * 0.28);
-            const nx = Math.max(-padX, Math.min(window.innerWidth - petW + padX, Math.round(petX + cvx)));
-            cvx *= 0.84;
-            if (nx !== petX) {
+            const minX = -padX;
+            const maxX = window.innerWidth - petW + padX;
+            const minY = -16;
+            const maxY = window.innerHeight - petH + 24;
+            let rawX = subX + cvx * stepScale;
+            let rawY = subY + cvy * stepScale;
+            if (rawX <= minX || rawX >= maxX) {
+              rawX = Math.max(minX, Math.min(maxX, rawX));
+              cvx *= -0.35;
+            }
+            if (rawY <= minY || rawY >= maxY) {
+              rawY = Math.max(minY, Math.min(maxY, rawY));
+              cvy *= -0.25;
+            }
+            subX = rawX;
+            subY = rawY;
+            const damp = Math.exp(-dt * 14.5);
+            cvx *= damp;
+            cvy *= damp;
+            const nx = Math.round(subX);
+            const ny = Math.round(subY);
+            if (nx !== petX || ny !== petY) {
               petX = nx;
+              petY = ny;
               savedFullPos = { x: petX, y: petY };
               embStrollSubX = petX;
+              embStrollSubY = petY;
               applyPetBox();
             }
             embCoastRaf = requestAnimationFrame(stepCoast);
@@ -6890,29 +7082,24 @@ function buildInjectionScript(
         endEmbDrag(true);
         return;
       }
-      const dx = ev.clientX - dragLastX;
+      const nowPerf = performance.now();
+      const dtMove = dragLastMoveMs > 0 ? Math.min(0.04, Math.max(0.002, (nowPerf - dragLastMoveMs) / 1000)) : 0.008;
+      dragLastMoveMs = nowPerf;
+      const normScale = 0.008 / dtMove;
+      const dx = (ev.clientX - dragLastX) * normScale;
+      const dy = (ev.clientY - dragLastY) * normScale;
       dragLastX = ev.clientX;
-      embDragVelX = embDragVelX * 0.55 + dx * 0.45;
+      dragLastY = ev.clientY;
+      embDragVelX = embDragVelX * 0.62 + dx * 0.38;
+      embDragVelY = embDragVelY * 0.62 + dy * 0.38;
       const padX = Math.round(petW * 0.28);
       const minX = -padX;
       const maxX = window.innerWidth - petW + padX;
       const minY = -16;
       const maxY = window.innerHeight - petH + 24;
-      const nx = Math.max(minX, Math.min(maxX, Math.round(ev.clientX - dragGrabX)));
-      const ny = Math.max(minY, Math.min(maxY, Math.round(ev.clientY - dragGrabTopY)));
-      if (nx !== petX || ny !== petY) {
-        petX = nx;
-        petY = ny;
-        savedFullPos = { x: nx, y: ny };
-        embStrollSubX = nx;
-        embStrollSubY = ny;
-        applyPetBox();
-      }
+      dragTargetX = Math.max(minX, Math.min(maxX, ev.clientX - dragGrabX));
+      dragTargetY = Math.max(minY, Math.min(maxY, ev.clientY - dragGrabTopY));
       const nowMs = Date.now();
-      if (Math.abs(dx) >= 1 && nowMs - dragLastTiltAt > 28) {
-        dragLastTiltAt = nowMs;
-        sendToPet("__petDragTilt", Number(dx.toFixed(1)));
-      }
       if (Math.abs(dx) >= 5) {
         const dir = dx > 0 ? 1 : -1;
         if (nowMs - dragShakeAt > 1500) {
@@ -6930,9 +7117,9 @@ function buildInjectionScript(
       }
       if (nowMs - lastEdgeAt > 2200) {
         let edgeHit = "";
-        if (ny <= minY + 4) edgeHit = "top";
-        else if (nx <= minX + 6) edgeHit = "left";
-        else if (nx >= maxX - 6) edgeHit = "right";
+        if (dragTargetY <= minY + 4) edgeHit = "top";
+        else if (dragTargetX <= minX + 6) edgeHit = "left";
+        else if (dragTargetX >= maxX - 6) edgeHit = "right";
         if (edgeHit) {
           lastEdgeAt = nowMs;
           sendToPet("__petOnEdge", edgeHit);
@@ -7007,16 +7194,27 @@ function buildInjectionScript(
         floatOffY = 0;
         embDragging = true;
         embDragVelX = 0;
+        embDragVelY = 0;
+        dragTiltZeroSent = true;
         setPetInteractive(true);
         dragGrabX = Number.isFinite(Number(msg.grabX)) ? Number(msg.grabX) : petW / 2;
         const rawGrabY = Number.isFinite(Number(msg.grabY)) ? Number(msg.grabY) : petH / 2;
         dragGrabTopY = petH - rawGrabY;
+        dragTargetX = petX;
+        dragTargetY = petY;
+        dragCurX = petX;
+        dragCurY = petY;
         dragLastX = petX + dragGrabX;
+        dragLastY = petY + dragGrabTopY;
+        dragLastMoveMs = performance.now();
+        embDragLastFrameMs = dragLastMoveMs;
         dragShakeDir = 0;
         dragShakeFlips = 0;
         dragShakeAt = Date.now();
         dragDizzySent = false;
         dragShield.style.display = "block";
+        if (embDragRaf) cancelAnimationFrame(embDragRaf);
+        embDragRaf = requestAnimationFrame(stepEmbDragFollow);
       } else if (type === "dragRelease") {
         endEmbDrag(true);
       } else if (type === "dragCancel") {
@@ -7127,6 +7325,7 @@ function buildInjectionScript(
 
     cleanupEmbeddedPet = () => {
       stopEmbStroll();
+      if (embDragRaf) { cancelAnimationFrame(embDragRaf); embDragRaf = 0; }
       if (embCoastRaf) { cancelAnimationFrame(embCoastRaf); embCoastRaf = 0; }
       window.removeEventListener("message", onPetMessage);
       window.removeEventListener("mousemove", onHostHoverMove);
@@ -7182,11 +7381,16 @@ function buildInjectionScript(
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);
     document.removeEventListener("keydown", onKonamiKey, true);
+    document.removeEventListener("compositionstart", onComposerCameoInput, true);
+    document.removeEventListener("compositionupdate", onComposerCameoInput, true);
     document.removeEventListener("compositionend", onComposerCameoInput, true);
     document.removeEventListener("beforeinput", onComposerCameoInput, true);
     document.removeEventListener("input", onComposerCameoInput, true);
     document.removeEventListener("paste", onComposerCameoInput, true);
+    document.removeEventListener("focusin", onComposerCameoInput, true);
+    document.removeEventListener("focusout", onComposerCameoInput, true);
     if (cameoSyncTimer) clearTimeout(cameoSyncTimer);
+    if (cameoLateTimer) clearTimeout(cameoLateTimer);
     if (cameoObserver) cameoObserver.disconnect();
     document.removeEventListener("keydown", onSnowKeyDown, true);
     document.removeEventListener("input", onSnowInput, true);

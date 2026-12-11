@@ -205,15 +205,25 @@ function run() {
   var dragMouseStartY = 0;
   var dragWinStartX = 0;
   var dragWinStartY = 0;
+  var dragWinCurX = 0;
+  var dragWinCurY = 0;
   var dragLastMX = 0;
+  var dragLastMY = 0;
+  var dragLastTickMs = 0;
   var dragVelX = 0;
+  var dragVelY = 0;
   var dragLastTiltSentAt = 0;
+  var dragTiltZeroSent = true;
   var dragShakeDir = 0;
   var dragShakeFlips = 0;
   var dragShakeAt = 0;
   var dragDizzySent = false;
   var landCoastActive = false;
   var landCoastVx = 0;
+  var landCoastVy = 0;
+  var landCoastSubX = 0;
+  var landCoastSubY = 0;
+  var landCoastLastMs = 0;
   var landCoastUntil = 0;
 
   function setWinIgnoresMouse(flag) {
@@ -287,17 +297,28 @@ function run() {
     nativeDragging = false;
     strollSubX = null;
     strollSubY = null;
-    var rvx = Math.max(-18, Math.min(18, dragVelX));
+    var rvx = Math.max(-22, Math.min(22, dragVelX));
+    var rvy = Math.max(-22, Math.min(22, dragVelY));
     dragVelX = 0;
-    if (Math.abs(rvx) >= 1.4 && !isOrbMode) {
+    dragVelY = 0;
+    dragTiltZeroSent = true;
+    var rSpeed = Math.hypot(rvx, rvy);
+    if (rSpeed >= 0.9 && !isOrbMode) {
+      var curF = win.frame;
       landCoastActive = true;
-      landCoastVx = rvx * 0.55;
-      landCoastUntil = Date.now() + 170;
+      landCoastSubX = curF.origin.x;
+      landCoastSubY = curF.origin.y;
+      landCoastVx = rvx * 0.48;
+      // AppKit Y increases upward, screen rvy increases downward; keep vertical carry gentle so pet lands where placed!
+      landCoastVy = Math.max(-4.8, Math.min(4.8, -rvy * 0.28));
+      landCoastLastMs = Date.now();
+      landCoastUntil = landCoastLastMs + 240;
     } else {
       landCoastActive = false;
       landCoastVx = 0;
+      landCoastVy = 0;
     }
-    evalPetJs("window.__petDragEnd && window.__petDragEnd(" + rvx.toFixed(1) + ");");
+    evalPetJs("window.__petDragEnd && window.__petDragEnd(" + rvx.toFixed(1) + "," + rvy.toFixed(1) + ");");
   }
 
   function fastMotionTick() {
@@ -357,19 +378,35 @@ function run() {
           finishNativeDrag();
           return;
         }
-        var dx = m.x - dragLastMX;
+        var nowMs = Date.now();
+        var dtDrag = dragLastTickMs > 0 ? Math.min(0.04, Math.max(0.002, (nowMs - dragLastTickMs) / 1000.0)) : 0.008;
+        dragLastTickMs = nowMs;
+        var normScale = 0.008 / dtDrag;
+        var dx = (m.x - dragLastMX) * normScale;
+        var dyScreen = -(m.y - dragLastMY) * normScale;
         dragLastMX = m.x;
-        dragVelX = dragVelX * 0.55 + dx * 0.45;
+        dragLastMY = m.y;
+        dragVelX = dragVelX * 0.62 + dx * 0.38;
+        dragVelY = dragVelY * 0.62 + dyScreen * 0.38;
+        if (Math.abs(dragVelX) < 0.04) dragVelX = 0;
+        if (Math.abs(dragVelY) < 0.04) dragVelY = 0;
+
         var curVf = getScreenVisibleFrameAtPoint(m.x, m.y);
         var padX = Math.round(f.size.width * 0.28);
         var minX = curVf.origin.x - padX;
         var maxX = curVf.origin.x + curVf.size.width - f.size.width + padX;
         var minY = curVf.origin.y - 24;
         var maxY = curVf.origin.y + curVf.size.height - f.size.height + 16;
-        var rawNx = Math.round(dragWinStartX + (m.x - dragMouseStartX));
-        var rawNy = Math.round(dragWinStartY + (m.y - dragMouseStartY));
-        var nx = Math.max(minX, Math.min(maxX, rawNx));
-        var ny = Math.max(minY, Math.min(maxY, rawNy));
+        var targetNx = Math.max(minX, Math.min(maxX, dragWinStartX + (m.x - dragMouseStartX)));
+        var targetNy = Math.max(minY, Math.min(maxY, dragWinStartY + (m.y - dragMouseStartY)));
+        // Silky micro-damped subpixel cursor follow (~45ms settle: zero pixel-step jitter, instant response!)
+        var follow = 1 - Math.exp(-dtDrag * 58.0);
+        dragWinCurX += (targetNx - dragWinCurX) * follow;
+        dragWinCurY += (targetNy - dragWinCurY) * follow;
+        if (Math.abs(targetNx - dragWinCurX) < 0.35) dragWinCurX = targetNx;
+        if (Math.abs(targetNy - dragWinCurY) < 0.35) dragWinCurY = targetNy;
+        var nx = Math.round(dragWinCurX);
+        var ny = Math.round(dragWinCurY);
         if (nx !== Math.round(f.origin.x) || ny !== Math.round(f.origin.y)) {
           win.setFrameOrigin($.NSMakePoint(nx, ny));
           if (!isOrbMode) savedFullOrigin = { x: nx, y: ny };
@@ -377,10 +414,15 @@ function run() {
           strollSubY = ny;
           if (isPanelOpen) positionPanelNearPet();
         }
-        var nowMs = Date.now();
-        if (Math.abs(dx) >= 1 && nowMs - dragLastTiltSentAt > 28) {
+        var movingTilt = Math.abs(dragVelX) >= 0.14 || Math.abs(dragVelY) >= 0.14;
+        if (movingTilt && nowMs - dragLastTiltSentAt >= 16) {
           dragLastTiltSentAt = nowMs;
-          evalPetJs("window.__petDragTilt && window.__petDragTilt(" + dx.toFixed(1) + ");");
+          dragTiltZeroSent = false;
+          evalPetJs("window.__petDragTilt && window.__petDragTilt(" + dragVelX.toFixed(2) + "," + dragVelY.toFixed(2) + ");");
+        } else if (!movingTilt && !dragTiltZeroSent && nowMs - dragLastTiltSentAt >= 16) {
+          dragLastTiltSentAt = nowMs;
+          dragTiltZeroSent = true;
+          evalPetJs("window.__petDragTilt && window.__petDragTilt(0,0);");
         }
         if (Math.abs(dx) >= 5) {
           var curDir = dx > 0 ? 1 : -1;
@@ -412,21 +454,42 @@ function run() {
 
       if (landCoastActive && !nativeDragging && !isOrbMode) {
         var nowCoast = Date.now();
-        if (nowCoast >= landCoastUntil || Math.abs(landCoastVx) < 0.25) {
+        var dtCoast = landCoastLastMs > 0 ? Math.min(0.04, Math.max(0.002, (nowCoast - landCoastLastMs) / 1000.0)) : 0.008;
+        landCoastLastMs = nowCoast;
+        if (nowCoast >= landCoastUntil || (Math.abs(landCoastVx) < 0.16 && Math.abs(landCoastVy) < 0.16)) {
           landCoastActive = false;
           landCoastVx = 0;
+          landCoastVy = 0;
         } else {
           var coastVf = getPetScreenVisibleFrame();
           var padCX = Math.round(f.size.width * 0.28);
           var minCX = coastVf.origin.x - padCX;
           var maxCX = coastVf.origin.x + coastVf.size.width - f.size.width + padCX;
-          var cnx = Math.max(minCX, Math.min(maxCX, Math.round(f.origin.x + landCoastVx)));
-          landCoastVx *= 0.84;
-          if (cnx !== Math.round(f.origin.x)) {
-            win.setFrameOrigin($.NSMakePoint(cnx, Math.round(f.origin.y)));
-            savedFullOrigin = { x: cnx, y: Math.round(f.origin.y) };
+          var minCY = coastVf.origin.y - 24;
+          var maxCY = coastVf.origin.y + coastVf.size.height - f.size.height + 16;
+          var stepScale = dtCoast / 0.008;
+          var rawCx = landCoastSubX + landCoastVx * stepScale;
+          var rawCy = landCoastSubY + landCoastVy * stepScale;
+          if (rawCx <= minCX || rawCx >= maxCX) {
+            rawCx = Math.max(minCX, Math.min(maxCX, rawCx));
+            landCoastVx *= -0.35;
+          }
+          if (rawCy <= minCY || rawCy >= maxCY) {
+            rawCy = Math.max(minCY, Math.min(maxCY, rawCy));
+            landCoastVy *= -0.25;
+          }
+          landCoastSubX = rawCx;
+          landCoastSubY = rawCy;
+          var damp = Math.exp(-dtCoast * 14.5);
+          landCoastVx *= damp;
+          landCoastVy *= damp;
+          var cnx = Math.round(landCoastSubX);
+          var cny = Math.round(landCoastSubY);
+          if (cnx !== Math.round(f.origin.x) || cny !== Math.round(f.origin.y)) {
+            win.setFrameOrigin($.NSMakePoint(cnx, cny));
+            savedFullOrigin = { x: cnx, y: cny };
             strollSubX = cnx;
-            strollSubY = Math.round(f.origin.y);
+            strollSubY = cny;
             if (isPanelOpen) positionPanelNearPet();
           }
         }
@@ -872,23 +935,33 @@ function run() {
               nativeDragging = true;
               landCoastActive = false;
               landCoastVx = 0;
+              landCoastVy = 0;
               dragVelX = 0;
+              dragVelY = 0;
+              dragTiltZeroSent = true;
               setWinIgnoresMouse(false);
               dragMouseStartX = dm.x;
               dragMouseStartY = dm.y;
               dragWinStartX = hasGrab ? dm.x - rawGrabX : df.origin.x;
               dragWinStartY = hasGrab ? dm.y - rawGrabY : df.origin.y;
+              dragWinCurX = df.origin.x;
+              dragWinCurY = df.origin.y;
               dragLastMX = dm.x;
+              dragLastMY = dm.y;
+              dragLastTickMs = Date.now();
               dragShakeDir = 0;
               dragShakeFlips = 0;
-              dragShakeAt = Date.now();
+              dragShakeAt = dragLastTickMs;
               dragDizzySent = false;
             } else if (type === "dragRelease") {
               finishNativeDrag();
             } else if (type === "dragCancel") {
               nativeDragging = false;
               dragVelX = 0;
+              dragVelY = 0;
               landCoastActive = false;
+              landCoastVx = 0;
+              landCoastVy = 0;
             } else if (type === "alphaMask") {
               var mw = Number(ObjC.unwrap(body.objectForKey("w"))) || 0;
               var mh = Number(ObjC.unwrap(body.objectForKey("h"))) || 0;

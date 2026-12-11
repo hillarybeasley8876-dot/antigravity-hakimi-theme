@@ -1,14 +1,14 @@
 {
-  "version": "10.58",
+  "version": "10.59",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T13:26:00+08:00",
+  "updatedAt": "2026-12-11T15:18:00+08:00",
   "notes": {
-    "zh-CN": "新增思考强度（Low / Medium / High / Extra / Max）实时切换彩蛋 + 全明星热梗宇宙大更新：收录哈基米本家（南北绿豆/曼波/圆头耄耋）、MyGO×Mujica（春日影/客服小祥/组一辈子）、咒术回战（领域展开/会赢的/宿傩/黑闪）、Never Gonna Give You Up 原曲合成器、复仇滚木（棍母/说的道理）及吉伊卡哇/芙莉莲/波奇/败犬/黑神话/V我50等 8 枚新图鉴与 60+ 实时热梗联动",
-    "zh-TW": "新增思考強度（Low / Medium / High / Extra / Max）即時切換彩蛋 + 全明星熱梗宇宙大更新：收錄哈基米本家（南北綠豆/曼波/圓頭耄耋）、MyGO×Mujica（春日影/客服小祥/組一輩子）、咒術迴戰（領域展開/會贏的/宿儺/黑閃）、Never Gonna Give You Up 原曲合成器、復仇滾木（棍母/說的道理）及吉伊卡哇/芙莉蓮/波奇/敗犬/黑神話/V我50等 8 枚新圖鑑與 60+ 即時熱梗聯動",
-    "en": "Added Thinking Effort (Low / Medium / High / Extra / Max) switch Easter eggs + Mega Meme & ACG Pack: Hakimi Nanbei Ludou/Mambo, BanG Dream! MyGO!!!!! & Ave Mujica (Haruhikage), Jujutsu Kaisen (Domain Expansion / Nah, I'd win), live synth Rickroll (Never Gonna Give You Up), Clash Royale Log / streamer lore, Chiikawa, Frieren, Bocchi, This Is Fine & 60+ live triggers",
-    "ja": "思考強度（Low / Medium / High / Extra / Max）切替イースターエッグ＋大型ミーム＆アニメ連動パック：南北緑豆・お祭りマンボ、MyGO!!!!!×Ave Mujica（春日影）、呪術廻戦（領域展開・勝つさ）、生シンセ演奏リックロール（Never Gonna Give You Up）、ちいかわ・フリーレン・ぼっち等60種以上の連動を追加",
-    "ko": "사고 강도(Low / Medium / High / Extra / Max) 전환 이스터에그 + 대형 밈 & 서브컬처 팩: 하키미 남북녹두·맘보, MyGO!!!!!×Ave Mujica(하루히카게), 주술회전(영역 전개·이겨), 신디사이저 릭롤(Never Gonna Give You Up), 통나무, 치이카와, 프리렌, 봇치 등 60종 이상 실시간 트리거 추가"
+    "zh-CN": "修复输入框打字偶尔不触发彩蛋（重构输入法 LCP/LCS 精准差分引擎，彻底解决拼音上屏长度变短、组词污染与切对话失联问题，补全 30+ 触发词）；全面升级二阶弹簧果冻弹性物理（拎起弹性拉伸、2D 丝滑阻尼跟手与钟摆晃动、放手 2D 惯性滑行与无重影 Q 弹落地）；Windows 同步增强侧边栏开关即时唤醒与系统托盘图标（左键显隐/右键面板与归位）",
+    "zh-TW": "修復輸入框打字偶爾不觸發彩蛋（重構輸入法 LCP/LCS 精準差分引擎，徹底解決拼音上屏長度變短、組詞污染與切對話失聯問題，補全 30+ 觸發詞）；全面升級二階彈簧果凍彈性物理（拎起彈性拉伸、2D 絲滑阻尼跟手與鐘擺晃動、放手 2D 慣性滑行與無重影 Q 彈落地）；Windows 同步增強側邊欄開關即時喚醒與系統托盤圖示（左鍵顯隱/右鍵面板與歸位）",
+    "en": "Fixed intermittent missed typing Easter egg triggers (IME-safe LCP/LCS diff engine + 30+ keywords); upgraded pet animation to 2nd-order spring-damper jelly physics with silky damped drag, 2D scruff-pivot pendulum stretch/squish, inertial glide, and ghost-free landing bounce; added Windows system tray quick-toggle icon & native prefs visibility wake sync alongside the Antigravity sidebar switch",
+    "ja": "入力欄タイピング連動の取りこぼし修正（IME対応LCP/LCS差分エンジン＋30語以上補完）、2次バネ減衰によるもちもち弾性物理（滑らか追従・振り子揺れ・慣性滑空・残像なし着地）、Windowsシステムトレイ常駐アイコン＆サイドバー即時同期を追加",
+    "ko": "입력창 타이핑 이스터에그 간헐적 미발동 수정(IME 안전 LCP/LCS 차분 엔진 + 30+ 키워드), 2차 스프링 젤리 탄성 물리(부드러운 드래그·진자 스윙·관성 활강·잔상 없는 착지), Windows 시스템 트레이 빠른 토글 및 사이드바 즉시 동기화 추가"
   }
 }

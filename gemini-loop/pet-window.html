@@ -977,7 +977,7 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.58",
+      currentVersion: "10.59",
       remoteVersion: "",
       notes: null,
       stage: "idle",
@@ -998,7 +998,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.58";
+      const v = u.currentVersion || "10.59";
       const rv = u.remoteVersion || v;
       if (u.installing) {
         if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
@@ -1330,11 +1330,17 @@
       { kw: "虚情假意", eggId: "mygo_gravity" },
       { kw: "高高在上呢", eggId: "mygo_gravity" },
       { kw: "长崎爽世", eggId: "mygo_gravity" },
+      { kw: "爽世", eggId: "mygo_gravity" },
       { kw: "soyo", eggId: "mygo_gravity" },
       { kw: "千早爱音", eggId: "mygo_gravity" },
+      { kw: "爱音", eggId: "mygo_gravity" },
       { kw: "anon", eggId: "mygo_gravity" },
       { kw: "高松灯", eggId: "mygo_gravity" },
+      { kw: "灯皇", eggId: "mygo_gravity" },
       { kw: "要乐奈", eggId: "mygo_gravity" },
+      { kw: "乐奈", eggId: "mygo_gravity" },
+      { kw: "小祥", eggId: "mygo_gravity" },
+      { kw: "祥子", eggId: "mygo_gravity" },
       { kw: "抹茶芭菲", eggId: "mygo_gravity" },
       { kw: "睦头人", eggId: "mygo_gravity" },
       { kw: "若叶睦", eggId: "mygo_gravity" },
@@ -1355,8 +1361,10 @@
       { kw: "2.5条悟", eggId: "jjk_domain" },
       { kw: "25条悟", eggId: "jjk_domain" },
       { kw: "五条悟", eggId: "jjk_domain" },
+      { kw: "五条", eggId: "jjk_domain" },
       { kw: "两面宿傩", eggId: "jjk_domain" },
       { kw: "宿傩", eggId: "jjk_domain" },
+      { kw: "宿摊", eggId: "jjk_domain" },
       { kw: "凡夫", eggId: "jjk_domain" },
       { kw: "纯爱战神", eggId: "jjk_domain" },
       { kw: "乙骨忧太", eggId: "jjk_domain" },
@@ -1488,8 +1496,14 @@
         const d = ev.data;
         if (!d || d.__ghPetHost !== true) return;
         try {
-          if (d.call === "__petDragTilt" && typeof window.__petDragTilt === "function") window.__petDragTilt(d.arg);
-          else if (d.call === "__petDragEnd" && typeof window.__petDragEnd === "function") window.__petDragEnd(d.arg);
+          if (d.call === "__petDragTilt" && typeof window.__petDragTilt === "function") {
+            if (d.arg && typeof d.arg === "object") window.__petDragTilt(d.arg.vx, d.arg.vy);
+            else window.__petDragTilt(d.arg, 0);
+          }
+          else if (d.call === "__petDragEnd" && typeof window.__petDragEnd === "function") {
+            if (d.arg && typeof d.arg === "object") window.__petDragEnd(d.arg.vx, d.arg.vy);
+            else window.__petDragEnd(d.arg, 0);
+          }
           else if (d.call === "__petNativeProbe" && typeof window.__petNativeProbe === "function" && d.arg) {
             const hit = window.__petNativeProbe(d.arg.x, d.arg.y);
             window.parent.postMessage({ __ghPet: true, view: "pet", payload: { type: "probeHit", hit: Boolean(hit) } }, "*");
@@ -2101,19 +2115,51 @@
       }
     }
 
-    // --- Rich Canvas FX Engine ---
+    // --- Rich Canvas FX & 2nd-Order Spring-Damper Elastic Physics Engine ---
     const particles = [];
     const shockwaves = [];
     const floatingTexts = [];
     let thrownTreat = null;
+    let physLastNow = performance.now();
     let squashX = 1.0;
     let squashY = 1.0;
+    let squashVx = 0.0;
+    let squashVy = 0.0;
+    let bodyOffX = 0.0;
+    let bodyOffY = 0.0;
+    let bodyVx = 0.0;
+    let bodyVy = 0.0;
+    let pivotNormY = 0.90; // 0.90 = feet planted on ground, 0.24 = lifted by scruff
     let entranceAnim = { active: false, start: 0, duration: 680 };
-    let landAnim = { active: false, start: 0, dropDur: 165, totalDur: 820, impacted: false, vx: 0, startY: -11, startTilt: 0 };
+    let landAnim = {
+      active: false,
+      start: 0,
+      dropDur: 162,
+      totalDur: 780,
+      poseDur: 230,
+      impacted: false,
+      vx: 0,
+      vy: 0,
+      startY: -12,
+      startPivotY: 0.24,
+      fromFrame: -1,
+      blinkUntil: 0,
+    };
     let dragLiftBlend = 0;
+    let dragFeedVx = 0;
+    let dragFeedVy = 0;
+    let dragFeedAt = 0;
     let strokeBlissUntil = 0;
     let tiltDeg = 0;
+    let tiltVel = 0;
     let targetTilt = 0;
+
+    function impulseJelly(dx = 0, dy = 0, vx = 0, vy = 0) {
+      squashX = Math.max(0.68, Math.min(1.40, squashX + dx));
+      squashY = Math.max(0.65, Math.min(1.38, squashY + dy));
+      squashVx = Math.max(-8.0, Math.min(8.0, squashVx + vx));
+      squashVy = Math.max(-8.0, Math.min(8.0, squashVy + vy));
+    }
 
     function spawnBurst(cx, cy, count = 10, colors = ["#93c5fd", "#ddd6fe", "#f5a6d8", "#fef3c7"], shape = "bokeh", antiGrav = false) {
       for (let i = 0; i < count; i++) {
@@ -3361,7 +3407,10 @@
       strollNextDriftAt = now + 2600 + Math.random() * 2000;
       if (hitH) {
         squashX = 0.80;
-        squashY = 1.18;
+        squashY = 1.20;
+        squashVx = -1.25;
+        squashVy = 1.45;
+        tiltVel += (strollDirX > 0 ? -95 : 95);
         strollTurnUntil = now + 520;
         if (manifest?.clips?.turn) {
           transitionToClip("stroll", "turn", { xfadeMs: 110, facingLeft: nextFacing });
@@ -3370,8 +3419,10 @@
           facingLeft = nextFacing;
         }
       } else {
-        squashX = 1.18;
-        squashY = 0.82;
+        squashX = 1.20;
+        squashY = 0.80;
+        squashVx = 1.45;
+        squashVy = -1.25;
         facingLeft = nextFacing;
         strollTurnUntil = 0;
         syncNativeStrollMotion(now);
@@ -3388,8 +3439,11 @@
       if (edge === "top") {
         triggerEasterEgg("sky_high");
       } else if (edge === "left" || edge === "right") {
-        squashX = 0.72;
+        squashX = 0.74;
         squashY = 1.24;
+        squashVx = -1.6;
+        squashVy = 1.7;
+        tiltVel += (edge === "left" ? 130 : -130);
         triggerEasterEgg("wall_bonk");
       }
     };
@@ -3495,12 +3549,12 @@
     function scheduleComboReaction(fn) {
       const now = performance.now();
       if (now >= nextReactionSlotMs) {
-        nextReactionSlotMs = now + 2100;
+        nextReactionSlotMs = now + 1750;
         fn();
         return;
       }
-      const runAt = Math.min(now + 6500, nextReactionSlotMs);
-      nextReactionSlotMs = runAt + 2100;
+      const runAt = Math.min(now + 6000, nextReactionSlotMs);
+      nextReactionSlotMs = runAt + 1750;
       setTimeout(fn, Math.max(40, Math.round(runAt - now)));
     }
 
@@ -3522,7 +3576,9 @@
       lastEggTriggeredAt[eggId] = now;
       lastEggTriggeredAt[dedupKey] = now;
 
+      if (Date.now() < napUntil) wakeFromNap(false);
       stopStroll(true);
+      impulseJelly(0.11, -0.10, 0.95, -0.95);
       const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
       const H = canvasBox.clientHeight || prefs.sizePx;
       const alreadyUnlocked =
@@ -3854,15 +3910,50 @@
       targetCtx.restore();
     }
 
-    // --- Main High-Refresh Metal GPU Animation Loop ---
+    // --- Main High-Refresh Metal GPU Animation & 2nd-Order Spring Loop ---
     function drawTransformed(now, drawFn) {
       const W = viewW || Math.round(prefs.sizePx * 1.5);
       const H = viewH || prefs.sizePx;
 
-      squashX += (1.0 - squashX) * 0.20;
-      squashY += (1.0 - squashY) * 0.20;
-      tiltDeg += (targetTilt - tiltDeg) * 0.18;
-      if (mode !== "drag" && !wandMode && !catHovered) targetTilt *= 0.85;
+      const dtTotal = Math.min(0.033, Math.max(0.001, (now - physLastNow) / 1000));
+      physLastNow = now;
+
+      const isDraggingPose = (mode === "drag" || nativeDragActive) && !landAnim.active;
+      if (isDraggingPose) {
+        // Decay fed velocity automatically if host pauses between mouse moves so pendulum always swings smoothly back!
+        const staleMs = now - dragFeedAt;
+        if (staleMs > 26) {
+          const decay = Math.exp(-dtTotal * (staleMs > 70 ? 15.0 : 7.5));
+          dragFeedVx *= decay;
+          dragFeedVy *= decay;
+        }
+      } else {
+        dragFeedVx *= Math.exp(-dtTotal * 18.0);
+        dragFeedVy *= Math.exp(-dtTotal * 18.0);
+      }
+
+      let squashTargetX = 1.0;
+      let squashTargetY = 1.0;
+      let bodyTargetX = 0.0;
+      let bodyTargetY = 0.0;
+      let wantPivotY = 0.90;
+
+      if (isDraggingPose) {
+        wantPivotY = 0.24; // Hang naturally by scruff/head while lifted!
+        // Pulling UP (dragFeedVy < 0) stretches vertically; swooping DOWN (dragFeedVy > 0) fluffs wider
+        const vyStretch = Math.max(-0.11, Math.min(0.14, -dragFeedVy * 0.0085));
+        const vxStretch = Math.min(0.06, Math.abs(dragFeedVx) * 0.0028);
+        squashTargetY = 1.0 + vyStretch + vxStretch * 0.55;
+        squashTargetX = 1.0 / Math.max(0.84, Math.min(1.18, squashTargetY));
+        // Silky elastic pendulum + subtle trailing body lag
+        targetTilt = Math.max(-24, Math.min(24, dragFeedVx * 1.25));
+        bodyTargetX = Math.max(-13, Math.min(13, -dragFeedVx * 0.78));
+        bodyTargetY = Math.max(-10, Math.min(10, -dragFeedVy * 0.62));
+      } else {
+        if (!wandMode && !catHovered && !landAnim.active) {
+          targetTilt *= Math.exp(-dtTotal * 11.0);
+        }
+      }
 
       let entScale = 1.0, entY = 0, entAlpha = 1.0;
       if (entranceAnim.active) {
@@ -3881,15 +3972,15 @@
 
       // Smoothly ramped 120Hz continuous micro-float (zero step jump on mode switch!)
       const wantMicroFloat = mode !== "rest" && !landAnim.active && !entranceAnim.active ? 1 : 0;
-      microFloatBlend += (wantMicroFloat - microFloatBlend) * 0.14;
+      microFloatBlend += (wantMicroFloat - microFloatBlend) * (1 - Math.exp(-dtTotal * 9.5));
       if (microFloatBlend > 0.005) {
-        extraY += Math.sin(now / 640) * 1.05 * microFloatBlend;
+        extraY += Math.sin(now / 640) * 1.1 * microFloatBlend;
       }
 
-      const wantDragLift = mode === "drag" && !landAnim.active ? 1 : 0;
-      dragLiftBlend += (wantDragLift - dragLiftBlend) * 0.22;
-      if (dragLiftBlend > 0.01) {
-        extraY -= 11 * dragLiftBlend;
+      const wantDragLift = isDraggingPose ? 1 : 0;
+      dragLiftBlend += (wantDragLift - dragLiftBlend) * (1 - Math.exp(-dtTotal * 16.0));
+      if (dragLiftBlend > 0.01 && !landAnim.active) {
+        extraY -= 12 * dragLiftBlend;
       }
 
       if (landAnim.active) {
@@ -3898,30 +3989,42 @@
           landAnim.active = false;
         } else if (elapsed < landAnim.dropDur) {
           const dp = Math.max(0, Math.min(1, elapsed / landAnim.dropDur));
+          // Smooth gravity arc: if tossed slightly upward (vy < 0), tiny cute apex before falling to ground!
+          const apexLift = landAnim.vy < -1.5 ? Math.sin(dp * Math.PI) * Math.max(-10, landAnim.vy * 0.48) : 0;
           const g = dp * dp;
-          extraY += landAnim.startY * (1 - g) + 5.2 * g;
-          squashX += (0.94 + 0.16 * g - squashX) * 0.42;
-          squashY += (1.07 - 0.18 * g - squashY) * 0.42;
-          targetTilt = landAnim.vx * 0.55 * (1 - dp * 0.7);
+          extraY += landAnim.startY * (1 - g) + apexLift;
+          // Stretch slightly vertically during airborne drop, and glide pivot smoothly from scruff -> planted shoes
+          squashTargetX = 0.93 + 0.05 * (1 - dp);
+          squashTargetY = 1.07 - 0.04 * (1 - dp);
+          wantPivotY = landAnim.startPivotY + (0.90 - landAnim.startPivotY) * (dp * dp * (3 - 2 * dp));
+          targetTilt = Math.max(-11, Math.min(11, landAnim.vx * 0.42 * (1 - dp * 0.72)));
         } else {
+          wantPivotY = 0.90;
           if (!landAnim.impacted) {
             landAnim.impacted = true;
-            if (mode === "drag" || pendingTransition?.mode === "drag") {
-              transitionToRest(340);
-            }
-            squashX = 1.24;
-            squashY = 0.78;
-            nextBlinkAt = now + 260;
+            const releaseSpeed = Math.hypot(landAnim.vx, landAnim.vy);
+            const imp = Math.max(0.82, Math.min(1.36, 0.86 + releaseSpeed * 0.036));
+            // Juicy grounded mochi squash-and-rebound impulse (feet stay glued at pivotNormY = 0.90!)
+            squashX = 1.0 + 0.23 * imp;
+            squashY = 1.0 - 0.20 * imp;
+            squashVx = 0.92 * imp;
+            squashVy = -0.92 * imp;
+            bodyVx += Math.max(-210, Math.min(210, landAnim.vx * 11.5));
+            bodyVy += Math.min(95, 36 * imp);
+            tiltVel += Math.max(-165, Math.min(165, -landAnim.vx * 11.5));
+            targetTilt = 0;
+            landAnim.blinkUntil = now + 150;
+            nextBlinkAt = now + 2400 + Math.random() * 2000;
             blinkDouble = false;
             playSound("land");
-            spawnShockwave(W / 2, H * 0.90, H * 0.28, "rgba(196, 218, 255, 0.64)");
+            spawnShockwave(W / 2, H * 0.90, H * (0.24 + 0.05 * imp), "rgba(196, 218, 255, 0.68)");
             const landCols = ["#e0e7ff", "#bae6fd", "#f5a6d8", "#fde68a"];
             for (let side = -1; side <= 1; side += 2) {
               for (let i = 0; i < 4; i++) {
                 particles.push({
                   x: W * (0.5 + side * (0.04 + Math.random() * 0.03)),
                   y: H * 0.90,
-                  vx: side * (1.1 + Math.random() * 1.3),
+                  vx: side * (1.15 + Math.random() * 1.4) + landAnim.vx * 0.08,
                   vy: -(0.35 + Math.random() * 0.85),
                   r: 3.0 + Math.random() * 2.2,
                   alpha: 0.92,
@@ -3941,17 +4044,15 @@
                 if (!dragging && !landAnim.active && currentWorkState === landStateSnap) {
                   applyWorkState(landStateSnap);
                 }
-              }, 700);
+              }, 680);
             }
           }
-          const rp = Math.max(0, Math.min(1, (elapsed - landAnim.dropDur) / Math.max(1, landAnim.totalDur - landAnim.dropDur)));
-          extraY += Math.exp(-rp * 4.4) * Math.cos(rp * Math.PI * 2.4) * 5.4;
-          extraX += Math.max(-14, Math.min(14, landAnim.vx * 0.45)) * Math.exp(-rp * 5.0) * Math.sin(rp * Math.PI * 1.4);
-          targetTilt = Math.exp(-rp * 4.5) * Math.sin(rp * Math.PI * 1.4) * Math.max(-7, Math.min(7, -landAnim.vx * 0.48));
+          targetTilt = 0;
         }
       }
 
       if (activeEggFx.kind === "zerog" && now < activeEggFx.until) {
+        wantPivotY = 0.54;
         const t = (now - activeEggFx.start) / 1000;
         const dur = (activeEggFx.until - activeEggFx.start) / 1000;
         const env = Math.min(1, t / 0.85) * Math.min(1, (dur - t) / 0.9);
@@ -3983,6 +4084,41 @@
         extraY = -Math.abs(Math.sin(now / 110)) * 5;
       }
 
+      // Sub-stepped semi-implicit Euler 2nd-order spring integration (rock-solid at 30Hz..240Hz!)
+      const subSteps = Math.max(1, Math.ceil(dtTotal / 0.0085));
+      const sdt = dtTotal / subSteps;
+      const kSq = isDraggingPose ? 195 : 220;
+      const cSq = isDraggingPose ? 13.0 : 13.4;
+      const kTilt = isDraggingPose ? 132 : 168;
+      const cTilt = isDraggingPose ? 9.6 : 12.6;
+      const kBody = isDraggingPose ? 175 : 210;
+      const cBody = isDraggingPose ? 14.5 : 15.8;
+
+      for (let s = 0; s < subSteps; s++) {
+        squashVx += (-kSq * (squashX - squashTargetX) - cSq * squashVx) * sdt;
+        squashVy += (-kSq * (squashY - squashTargetY) - cSq * squashVy) * sdt;
+        squashX += squashVx * sdt;
+        squashY += squashVy * sdt;
+
+        tiltVel += (-kTilt * (tiltDeg - targetTilt) - cTilt * tiltVel) * sdt;
+        tiltDeg += tiltVel * sdt;
+
+        bodyVx += (-kBody * (bodyOffX - bodyTargetX) - cBody * bodyVx) * sdt;
+        bodyVy += (-kBody * (bodyOffY - bodyTargetY) - cBody * bodyVy) * sdt;
+        bodyOffX += bodyVx * sdt;
+        bodyOffY += bodyVy * sdt;
+      }
+      squashX = Math.max(0.68, Math.min(1.40, squashX));
+      squashY = Math.max(0.65, Math.min(1.38, squashY));
+      tiltDeg = Math.max(-28, Math.min(28, tiltDeg));
+      bodyOffX = Math.max(-18, Math.min(18, bodyOffX));
+      bodyOffY = Math.max(-16, Math.min(16, bodyOffY));
+      if (landAnim.active && now - landAnim.start < landAnim.dropDur) {
+        pivotNormY = wantPivotY;
+      } else {
+        pivotNormY += (wantPivotY - pivotNormY) * (1 - Math.exp(-dtTotal * 18.0));
+      }
+
       if (!dragging && !strollActive && Math.abs(wantFloatY - floatOffsetCur) >= 1) {
         floatOffsetCur += (wantFloatY - floatOffsetCur) * 0.14;
         if (Math.abs(wantFloatY - floatOffsetCur) < 0.6) floatOffsetCur = wantFloatY;
@@ -4004,11 +4140,13 @@
       targetCtx.clearRect(0, 0, W, H);
       targetCtx.save();
       targetCtx.globalAlpha = entAlpha;
-      targetCtx.translate(W / 2 + extraX, H / 2 + entY + extraY);
+      const pivotX = W * 0.5;
+      const pivotY = H * pivotNormY;
+      targetCtx.translate(pivotX + extraX + bodyOffX, pivotY + entY + extraY + bodyOffY);
       const totalRot = tiltDeg + extraRotDeg;
-      if (Math.abs(totalRot) > 0.05) targetCtx.rotate((totalRot * Math.PI) / 180);
+      if (Math.abs(totalRot) > 0.04) targetCtx.rotate((totalRot * Math.PI) / 180);
       targetCtx.scale(squashX * entScale * (facingLeft ? -1 : 1), squashY * entScale);
-      targetCtx.translate(-W / 2, -H / 2);
+      targetCtx.translate(-pivotX, -pivotY);
       drawAccessoryBehind(targetCtx, W, H, now);
       drawFn(targetCtx, W, H, entAlpha);
       drawAccessoryFront(targetCtx, W, H, now);
@@ -4044,6 +4182,9 @@
         const nodPhase = now % 3400;
         return { src: nodPhase > 2650 ? closedSrc : halfSrc, sleeping: false };
       }
+      if (landAnim.active && now < landAnim.blinkUntil) {
+        return { src: halfSrc, sleeping: false };
+      }
       if (now < strokeBlissUntil) {
         return { src: halfSrc, sleeping: false };
       }
@@ -4076,7 +4217,7 @@
       if (sleeping && !wandMode && !catHovered && mode === "rest") {
         targetTilt = Math.sin(now / 2600) * 2.4;
       }
-      drawTransformed(now, (targetCtx, W, H) => {
+      drawTransformed(now, (targetCtx, W, H, baseAlpha) => {
         const period = sleeping ? 4800 : 3400;
         const phase = (now / period) * Math.PI * 2;
         const sway = Math.sin(now / (sleeping ? 3100 : 2100)) * (sleeping ? 1.15 : 0.85);
@@ -4084,6 +4225,41 @@
         const breathScaleY = 1.0 + (sleeping ? 0.022 : 0.017) * breathWave;
         const breathY = (sleeping ? -1.4 : -2.2) * breathWave;
         const dh = H * breathScaleY;
+
+        // Seamless sprite-level drag->rest landing crossfade INSIDE the shared spring transform (zero ghosting!)
+        if (landAnim.active && landAnim.fromFrame >= 0 && manifest?.clips?.drag) {
+          const poseP = (now - landAnim.start) / Math.max(1, landAnim.poseDur);
+          if (poseP >= 0 && poseP < 1) {
+            const perSheet = manifest.framesPerSheet;
+            const dSheet = Math.floor(landAnim.fromFrame / perSheet);
+            const dLocal = landAnim.fromFrame % perSheet;
+            const dragBmp = getReadySheetBitmap("drag", dSheet);
+            if (dragBmp) {
+              const eased = poseP * poseP * (3 - 2 * poseP);
+              const dCol = dLocal % manifest.cols;
+              const dRow = Math.floor(dLocal / manifest.cols);
+              targetCtx.save();
+              targetCtx.globalAlpha = baseAlpha * (1 - eased);
+              targetCtx.drawImage(
+                dragBmp,
+                dCol * manifest.frameW,
+                dRow * manifest.frameH,
+                manifest.frameW,
+                manifest.frameH,
+                0,
+                0,
+                W,
+                H
+              );
+              if (HAS_PLUS_LIGHTER) targetCtx.globalCompositeOperation = "plus-lighter";
+              targetCtx.globalAlpha = baseAlpha * eased;
+              targetCtx.drawImage(src, 0, 0, sw, sh, sway * eased, H - dh + breathY * eased, W, dh);
+              targetCtx.restore();
+              return;
+            }
+          }
+        }
+
         targetCtx.drawImage(src, 0, 0, sw, sh, sway, H - dh + breathY, W, dh);
 
         // Cute translucent starlight sleep bubble expanding & contracting with her breath!
@@ -4405,8 +4581,7 @@
       wandCatchAccum = 0;
       wandLastCatchAt = now;
       wandCatchCount += 1;
-      squashX = 1.18;
-      squashY = 0.85;
+      impulseJelly(0.18, -0.15, 1.45, -1.45);
       if (wandCatchCount >= 3 && !(prefs.unlockedEggs || []).includes("wand_master")) {
         triggerEasterEgg("wand_master");
       } else {
@@ -4615,8 +4790,7 @@
 
     function handleTypingPulse() {
       if (IS_PANEL_VIEW || dragging || mode === "workloop") return;
-      squashX = 1.025;
-      squashY = 0.978;
+      impulseJelly(0.038, -0.034, 0.42, -0.42);
       if (Math.random() < 0.45) {
         const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
         const H = canvasBox.clientHeight || prefs.sizePx;
@@ -4696,10 +4870,12 @@
     }
 
     function fireMiniSpell(ms) {
+      if (Date.now() < napUntil) wakeFromNap(false);
+      stopStroll(true);
       const line = DB ? (typeof DB.pickMiniSpellLine === "function" ? DB.pickMiniSpellLine(ms) : DB.pick("spell:" + ms.kw, ms.lines)) : ms.lines[0];
       const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
       const H = canvasBox.clientHeight || prefs.sizePx;
-      squashX = 1.12; squashY = 0.89;
+      impulseJelly(0.13, -0.12, 1.05, -1.05);
       if (ms.sfx) synthPlay(ms.sfx);
       if (ms.wav) playSound(ms.wav);
       spawnShockwave(W / 2, H * 0.48, H * 0.34, "rgba(248, 174, 226, 0.72)");
@@ -5043,7 +5219,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.58";
+        const curVer = updateState?.currentVersion || "10.59";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5251,7 +5427,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.58"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.59"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
@@ -5564,63 +5740,7 @@
             renderQuickPanel();
           }
           else if (cmd === "toggle-clips") { showClipsDrawer = !showClipsDrawer; renderQuickPanel(); }
-          else if (cmd === "effortCameo" && arg) {
-        const tierRaw = typeof arg === "string" ? arg : String(arg?.effort || "");
-        const prevRaw = typeof arg === "object" && arg ? String(arg?.prevEffort || "") : "";
-        const tier = ["low", "medium", "high", "xhigh", "max"].includes(tierRaw) ? tierRaw : "high";
-        if (["low", "medium", "high", "xhigh", "max"].includes(prevRaw)) seenEfforts.add(prevRaw);
-        seenEfforts.add(tier);
-        if (dragging || nativeDragActive || mode === "drag") return;
-        if (Date.now() < napUntil) wakeFromNap(false);
-        stopStroll(true);
-        scheduleComboReaction(() => {
-          if (dragging || nativeDragActive || mode === "drag") return;
-          const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
-          const H = canvasBox.clientHeight || prefs.sizePx;
-          squashX = tier === "max" || tier === "xhigh" ? 1.16 : 1.11;
-          squashY = tier === "max" || tier === "xhigh" ? 0.86 : 0.90;
-          const line = DB && typeof DB.pickEffortSwitch === "function" ? DB.pickEffortSwitch(tier) : "";
-          const nowFx = performance.now();
-          if (tier === "low") {
-            synthPlay("flashZip");
-            activeEggFx = { kind: "radar", start: nowFx, until: nowFx + 3800 };
-            spawnBurst(W / 2, H * 0.44, 15, ["#67e8f9", "#6ee7b7", "#bae6fd"], "star4");
-            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortLow"), "#67e8f9");
-            playClipOnce("click_wave", { bubble: line || "⚡ 思考强度切至极速轻量 Low！", tone: "egg", durationMs: 5200, silentSound: true });
-          } else if (tier === "medium") {
-            synthPlay("twinStarChord");
-            activeEggFx = { kind: "zen", start: nowFx, until: nowFx + 4000 };
-            spawnBurst(W / 2, H * 0.44, 15, ["#93c5fd", "#f9a8d4", "#fde68a"], "star4");
-            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortMedium"), "#93c5fd");
-            playClipOnce("click_happy", { bubble: line || "⚖️ 思考强度调回黄金均衡 Medium！", tone: "egg", durationMs: 5200, silentSound: true });
-          } else if (tier === "high") {
-            synthPlay("radarPing");
-            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 4600 };
-            spawnBurst(W / 2, H * 0.38, 18, ["#fde68a", "#93c5fd", "#c4b5fd"], "star4", true);
-            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortHigh"), "#fde68a");
-            playClipOnce("work_think", { bubble: line || "🧠 思考强度拉至深度推演 High！", tone: "egg", durationMs: 5600, silentSound: true });
-          } else if (tier === "xhigh") {
-            synthPlay("overclockSynth");
-            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 5200 };
-            spawnShockwave(W / 2, H * 0.40, H * 0.36, "rgba(253, 224, 138, 0.72)");
-            spawnBurst(W / 2, H * 0.36, 22, ["#fde68a", "#f472b6", "#67e8f9", "#ffffff"], "star4", true);
-            spawnTextPopup(W / 2, H * 0.26, tt("toast.effortXhigh"), "#f9a8d4");
-            playClipOnce("work_think", { bubble: line || "🔥 思考强度飙上超频深思 Extra！", tone: "egg", durationMs: 5800, silentSound: true });
-          } else {
-            synthPlay("konamiFanfare");
-            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 5800 };
-            spawnShockwave(W / 2, H * 0.44, H * 0.44, "rgba(253, 224, 71, 0.84)");
-            spawnBurst(W * 0.34, H * 0.38, 16, ["#fde68a", "#f472b6", "#67e8f9"], "star4", true);
-            spawnBurst(W * 0.66, H * 0.38, 16, ["#fef08a", "#c084fc", "#93c5fd"], "heart", true);
-            spawnTextPopup(W / 2, H * 0.25, tt("toast.effortMax"), "#fef08a");
-            playClipOnce("work_success", { bubble: line || "🌌 思考强度轰至满血超限 Max！！", tone: "egg", durationMs: 6200, silentSound: true });
-          }
-          if (seenEfforts.size >= 3 && !(prefs.unlockedEggs || []).includes("effort_master")) {
-            setTimeout(() => scheduleComboReaction(() => triggerEasterEgg("effort_master")), 2600);
-          }
-        });
-      }
-      else if (cmd === "randomAi") { setPanelOpen(false); sendPetCmd("randomAi"); }
+          else if (cmd === "randomAi") { setPanelOpen(false); sendPetCmd("randomAi"); }
           else if (cmd === "entrance") { setPanelOpen(false); sendPetCmd("entrance"); }
           else if (cmd === "reload") runAgvShortcut("reload_theme", tt("sc.reload"));
           else if (cmd === "relaunch") triggerRelaunch();
@@ -5721,7 +5841,8 @@
       }
       if (checkTimeAndMilestoneEggs()) return;
 
-      squashX = 1.13; squashY = 0.88;
+      impulseJelly(0.14, -0.13, 1.15, -1.15);
+      tiltVel += ((fxX / W - 0.5) * 2) * 58;
       savePrefsPatch({ pats: (prefs.pats || 0) + 1, affinity: (prefs.affinity || 0) + 1 });
       mutateCare({ exp: 4, coins: 2, mood: 5, energy: -1, dailyPats: 1 });
       showQuotaOnPat(false, false);
@@ -5758,7 +5879,7 @@
         const msg = DB ? DB.pickZone("face") : "戳脸颊会变软的啦…";
         playClipOnce("click_shy", { bubble: msg });
       } else if (zone === "tail") {
-        squashX = 0.88; squashY = 1.16;
+        impulseJelly(-0.13, 0.16, -1.25, 1.45);
         spawnBurst(fxX, fxY, 10, ["#fda4af", "#c4b5fd", "#93c5fd"], "star4");
         const msg = DB ? DB.pickZone("tail") : "呀！尾巴是敏感带，不许偷袭！";
         playClipOnce(Math.random() < 0.55 ? "click_tsundere" : "click_shy", { bubble: msg });
@@ -5785,7 +5906,7 @@
         dur: 340,
         color: s.dotColor,
         onCatch: () => {
-          squashX = 1.12; squashY = 0.89;
+          impulseJelly(0.14, -0.12, 1.1, -1.1);
           tastedSnacks.add(flavor);
           const now = Date.now();
           recentFeedsAt.push(now);
@@ -6140,8 +6261,7 @@
         if (nowPerf - strokeSoundAt >= 165) {
           strokeSoundAt = nowPerf;
           strokeNoteIdx += 1;
-          squashX = 1.045;
-          squashY = 0.962;
+          impulseJelly(0.055, -0.048, 0.48, -0.48);
           const cols = ["#f9a8d4", "#fde68a", "#bae6fd"];
           for (let i = 0; i < 2; i++) {
             particles.push({
@@ -6252,13 +6372,18 @@
     let lastTapAt = 0, lastTapCX = 0, lastTapCY = 0, tapStreak = 0, dblPanelTimer = null;
     let dizzyTriggeredInDrag = false;
 
-    window.__petDragTilt = function (dx) {
+    window.__petDragTilt = function (vx, vy = 0) {
       if (!nativeDragActive) return;
-      targetTilt = Math.max(-16, Math.min(16, (Number(dx) || 0) * 0.95));
-      if (Math.random() < 0.32) {
+      const nvx = Math.max(-24, Math.min(24, Number(vx) || 0));
+      const nvy = Math.max(-24, Math.min(24, Number(vy) || 0));
+      dragFeedVx = dragFeedVx * 0.38 + nvx * 0.62;
+      dragFeedVy = dragFeedVy * 0.38 + nvy * 0.62;
+      dragFeedAt = performance.now();
+      const speed = Math.hypot(nvx, nvy);
+      if (speed > 2.2 && Math.random() < Math.min(0.45, 0.16 + speed * 0.02)) {
         const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
         const H = canvasBox.clientHeight || prefs.sizePx;
-        spawnBurst(W / 2, H * 0.72, 1, ["#e0e7ff", "#bae6fd", "#f5a6d8"], "star4");
+        spawnBurst(W * 0.5 - nvx * 0.5, H * 0.72, 1, ["#e0e7ff", "#bae6fd", "#f5a6d8", "#fde68a"], "star4");
       }
     };
 
@@ -6268,28 +6393,47 @@
       triggerEasterEgg("dizzy");
     };
 
-    window.__petDragEnd = function (releaseVx = 0) {
+    window.__petDragEnd = function (releaseVx = 0, releaseVy = 0) {
       const wasDrag = nativeDragActive || moved || mode === "drag" || pendingTransition?.mode === "drag";
+      const capturedDragFrame = mode === "drag" && activeClip === "drag" ? frameIdx : 0;
       dragging = false;
       moved = false;
       nativeDragActive = false;
+      dragFeedVx = 0;
+      dragFeedVy = 0;
       stageEl.classList.remove("cat-dragging");
       if (!wasDrag) return;
-      const vx = Math.max(-18, Math.min(18, Number(releaseVx) || 0));
+      const vx = Math.max(-22, Math.min(22, Number(releaseVx) || 0));
+      const vy = Math.max(-22, Math.min(22, Number(releaseVy) || 0));
+      const curLift = Math.max(0.50, dragLiftBlend);
+      const dropDur = vy < -2 ? 195 : vy > 4 ? 130 : 162;
+
+      // Switch immediately to rest state WITHOUT frozen prevFrameCanvas snapshot —
+      // drawRest crossfades drag->rest inside drawTransformed so both share the exact live spring physics!
+      cancelPendingTransition();
+      clipXfade.active = false;
+      mode = "rest";
+      activeClip = null;
+      prevClip = null;
+      lastAmbientAt = performance.now();
+
       landAnim = {
         active: true,
         start: performance.now(),
-        dropDur: 165,
-        totalDur: 820,
+        dropDur,
+        totalDur: dropDur + 620,
+        poseDur: dropDur + 70,
         impacted: false,
         vx,
-        startY: -11 * Math.max(0.55, dragLiftBlend),
-        startTilt: tiltDeg || Math.max(-14, Math.min(14, vx * 1.1)),
+        vy,
+        startY: -12 * curLift,
+        startPivotY: pivotNormY,
+        fromFrame: capturedDragFrame,
+        blinkUntil: 0,
       };
       dragLiftBlend = 0;
-      targetTilt = vx * 0.45;
-      squashX = 0.94;
-      squashY = 1.07;
+      // Gentle elastic release elongation before gravity touchdown
+      impulseJelly(-0.05, 0.06, -0.45, 0.55);
       if (!dizzyTriggeredInDrag) {
         showBubble(DB ? DB.pickAction("land") : tt("toast.safeLand"), "", 2200);
       }
@@ -6339,8 +6483,7 @@
       downCX = cx;
       downCY = cy;
       if (!wandMode) {
-        squashX = 1.055;
-        squashY = 0.948;
+        impulseJelly(0.08, -0.075, 0.75, -0.75);
       }
     });
 
@@ -6359,9 +6502,15 @@
       if (dblPanelTimer) { clearTimeout(dblPanelTimer); dblPanelTimer = null; }
       stopStroll(true);
       stageEl.classList.add("cat-dragging");
+      dragFeedVx = 0;
+      dragFeedVy = 0;
+      dragFeedAt = performance.now();
+      // Juicy mochi lift-up stretch when picked up!
+      impulseJelly(-0.10, 0.13, -1.25, 1.65);
+      bodyVy -= 64;
       if (manifest?.clips?.drag) {
         transitionToClip("drag", "drag", {
-          xfadeMs: 90,
+          xfadeMs: 95,
           facingLeft: false,
         });
         showBubble(pickLine("drag"), "", 2200);
@@ -6450,7 +6599,7 @@
       }
 
       if (k.length === 1 && /[a-z0-9]/.test(k)) {
-        typedBuf = (typedBuf + k).slice(-18);
+        typedBuf = (typedBuf + k).slice(-28);
         for (const sp of SPELL_ALIASES) {
           if (/^[a-z0-9]+$/.test(sp.kw) && typedBuf.endsWith(sp.kw)) {
             typedBuf = "";
