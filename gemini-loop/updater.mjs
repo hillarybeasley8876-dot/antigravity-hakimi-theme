@@ -154,7 +154,7 @@ export async function httpDownloadFile(urlStr, destPath, opts = {}) {
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   const res = await requestWithRedirects(urlStr, {
     ...opts,
-    timeoutMs: opts.timeoutMs || 60000,
+    timeoutMs: opts.timeoutMs || 25000,
     validateRedirect: opts.validateRedirect || isAllowedArchiveUrl,
   });
   if ((res.statusCode || 0) < 200 || (res.statusCode || 0) >= 300) {
@@ -162,24 +162,41 @@ export async function httpDownloadFile(urlStr, destPath, opts = {}) {
     throw new Error(`HTTP ${res.statusCode} downloading archive`);
   }
   const totalBytes = Number(res.headers["content-length"] || 0);
-  const maxBytes = Number(opts.maxBytes) || 250 * 1024 * 1024;
+  const maxBytes = Number(opts.maxBytes) || 260 * 1024 * 1024;
+  const stallTimeoutMs = Number(opts.stallTimeoutMs) || 25000;
   const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
   return new Promise((resolve, reject) => {
     let received = 0;
     let lastEmitAt = 0;
+    let lastDataAt = Date.now();
     const out = fs.createWriteStream(destPath);
     let settled = false;
+    let resEnded = false;
+    const stallCheck = setInterval(() => {
+      if (settled) return;
+      if (Date.now() - lastDataAt > stallTimeoutMs) {
+        const err = new Error(`Download stalled for ${Math.round(stallTimeoutMs / 1000)}s (${(received / 1048576).toFixed(1)} MB received)`);
+        try { res.destroy(err); } catch {}
+        fail(err);
+      }
+    }, 3000);
+    const cleanup = () => {
+      clearInterval(stallCheck);
+    };
     const fail = (err) => {
       if (settled) return;
       settled = true;
-      try { out.close(); } catch {}
+      cleanup();
+      try { res.destroy(); } catch {}
+      try { out.destroy(); } catch {}
       try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
       reject(err);
     };
     res.on("data", (chunk) => {
+      lastDataAt = Date.now();
       received += chunk.length;
       if (received > maxBytes) {
-        res.destroy(new Error("Archive exceeds maximum size limit"));
+        fail(new Error("Archive exceeds maximum size limit"));
         return;
       }
       if (onProgress) {
@@ -191,11 +208,31 @@ export async function httpDownloadFile(urlStr, destPath, opts = {}) {
         }
       }
     });
+    res.on("end", () => {
+      resEnded = true;
+    });
+    res.on("aborted", () => {
+      fail(new Error("Download connection aborted mid-stream"));
+    });
+    res.on("close", () => {
+      if (!settled && !resEnded && !res.complete) {
+        fail(new Error("Download stream closed prematurely"));
+      }
+    });
     res.on("error", fail);
     out.on("error", fail);
     out.on("finish", () => {
       if (settled) return;
+      if (totalBytes > 0 && received < totalBytes) {
+        fail(new Error(`Incomplete archive: ${received}/${totalBytes} bytes`));
+        return;
+      }
+      if (received < 1024) {
+        fail(new Error(`Archive too small (${received} bytes)`));
+        return;
+      }
       settled = true;
+      cleanup();
       if (onProgress) onProgress({ received, total: totalBytes || received, pct: 100 });
       resolve({ destPath, bytes: received });
     });
@@ -216,6 +253,7 @@ export async function checkRemoteVersion({
   let remoteVersion = "";
   let zipUrl = defaultZipUrl;
   let releaseZipUrl = "";
+  let codeZipUrl = "";
   let notes = {};
   let updatedAt = "";
 
@@ -229,6 +267,9 @@ export async function checkRemoteVersion({
       }
       if (typeof j.releaseZipUrl === "string" && isAllowedArchiveUrl(j.releaseZipUrl)) {
         releaseZipUrl = j.releaseZipUrl.trim();
+      }
+      if (typeof j.codeZipUrl === "string" && isAllowedArchiveUrl(j.codeZipUrl)) {
+        codeZipUrl = j.codeZipUrl.trim();
       }
       if (j.notes && typeof j.notes === "object") notes = j.notes;
       if (typeof j.updatedAt === "string") updatedAt = j.updatedAt;
@@ -266,6 +307,7 @@ export async function checkRemoteVersion({
     hasUpdate,
     zipUrl,
     releaseZipUrl,
+    codeZipUrl,
     notes,
     updatedAt,
     checkedAt: Date.now(),
@@ -384,6 +426,7 @@ export function copyTreeSafe(srcRoot, destRoot, { preserveCustomWallpaper = fals
 
 export async function applyUpdateFromUrl({
   zipUrl,
+  codeZipUrl = "",
   fallbackZipUrl = "",
   targetRoot,
   preserveCustomWallpaper = false,
@@ -391,10 +434,25 @@ export async function applyUpdateFromUrl({
   onStage,
   userAgent,
 } = {}) {
-  if (!isAllowedArchiveUrl(zipUrl)) {
+  const hasLocalHeavyAssets =
+    Boolean(targetRoot) &&
+    fs.existsSync(path.join(targetRoot, "gemini-loop", "sheets", "manifest.json")) &&
+    fs.existsSync(path.join(targetRoot, "themes", "custom", "bg.jpg"));
+
+  // Build deduplicated ordered candidate list:
+  // If user already has local heavy assets (144MB video+sprites), prefer ~300KB codeZipUrl first for <1s updates!
+  const candidates = [];
+  const pushCandidate = (u) => {
+    if (typeof u === "string" && u.trim() && isAllowedArchiveUrl(u.trim()) && !candidates.includes(u.trim())) {
+      candidates.push(u.trim());
+    }
+  };
+  if (hasLocalHeavyAssets) pushCandidate(codeZipUrl);
+  pushCandidate(zipUrl);
+  pushCandidate(fallbackZipUrl);
+  if (candidates.length === 0) {
     throw new Error(`Blocked untrusted update URL: ${zipUrl}`);
   }
-  const hasFallback = Boolean(fallbackZipUrl && fallbackZipUrl !== zipUrl && isAllowedArchiveUrl(fallbackZipUrl));
   const emit = (patch) => {
     if (typeof onStage === "function") onStage(patch);
   };
@@ -404,21 +462,40 @@ export async function applyUpdateFromUrl({
   const extractDir = path.join(workDir, "extracted");
 
   try {
-    emit({ stage: "downloading", progressPct: 5 });
+    emit({ stage: "downloading", progressPct: 5, downloadedBytes: 0, totalBytes: 0 });
     const dlOpts = {
       userAgent,
+      stallTimeoutMs: 25000,
       onProgress: ({ pct, received, total }) => {
-        const mapped = typeof pct === "number" ? Math.max(5, Math.min(68, Math.round(5 + pct * 0.63))) : 36;
-        emit({ stage: "downloading", progressPct: mapped, downloadedBytes: received, totalBytes: total });
+        // Never freeze at a hardcoded percentage when chunked transfer omits Content-Length!
+        const estPct =
+          typeof pct === "number"
+            ? Math.max(5, Math.min(68, Math.round(5 + pct * 0.63)))
+            : Math.max(6, Math.min(66, Math.round(5 + 61 * (1 - Math.exp(-received / (75 * 1024 * 1024))))));
+        emit({ stage: "downloading", progressPct: estPct, downloadedBytes: received, totalBytes: total });
       },
     };
-    try {
-      await httpDownloadFile(zipUrl, zipPath, dlOpts);
-    } catch (primaryErr) {
-      if (!hasFallback) throw primaryErr;
-      try { if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath); } catch {}
-      emit({ stage: "downloading", progressPct: 6 });
-      await httpDownloadFile(fallbackZipUrl, zipPath, dlOpts);
+
+    let lastDownloadErr = null;
+    let downloadedOk = false;
+    for (let ci = 0; ci < candidates.length && !downloadedOk; ci++) {
+      const url = candidates[ci];
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
+          emit({ stage: "downloading", progressPct: 5, downloadedBytes: 0, totalBytes: 0 });
+          await httpDownloadFile(url, zipPath, dlOpts);
+          downloadedOk = true;
+          break;
+        } catch (err) {
+          lastDownloadErr = err;
+          try { if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath); } catch {}
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 800));
+        }
+      }
+    }
+    if (!downloadedOk) {
+      throw lastDownloadErr || new Error("Update archive download failed");
     }
 
     emit({ stage: "extracting", progressPct: 72 });

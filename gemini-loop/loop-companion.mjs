@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.67";
+const VERSION = "10.68";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -765,9 +765,12 @@ const updateRuntime = {
   remoteVersion: localVersionMeta.version || VERSION,
   zipUrl: localVersionMeta.zipUrl || "",
   releaseZipUrl: localVersionMeta.releaseZipUrl || "",
+  codeZipUrl: localVersionMeta.codeZipUrl || "",
   notes: localVersionMeta.notes || {},
   stage: "idle",
   progressPct: 0,
+  downloadedBytes: 0,
+  totalBytes: 0,
   checkedAt: 0,
   error: "",
   installedVersion: "",
@@ -783,6 +786,8 @@ function publicUpdateStatus() {
     notes: updateRuntime.notes,
     stage: updateRuntime.stage,
     progressPct: updateRuntime.progressPct,
+    downloadedBytes: updateRuntime.downloadedBytes || 0,
+    totalBytes: updateRuntime.totalBytes || 0,
     checkedAt: updateRuntime.checkedAt,
     error: updateRuntime.error,
     installedVersion: updateRuntime.installedVersion,
@@ -812,6 +817,7 @@ async function checkForUpdates({ manual = false } = {}) {
     updateRuntime.hasUpdate = res.hasUpdate;
     updateRuntime.zipUrl = res.zipUrl || updateRuntime.zipUrl;
     updateRuntime.releaseZipUrl = res.releaseZipUrl || "";
+    updateRuntime.codeZipUrl = res.codeZipUrl || "";
     updateRuntime.notes = res.notes && Object.keys(res.notes).length ? res.notes : updateRuntime.notes;
     updateRuntime.checkedAt = res.checkedAt;
     updateRuntime.stage = res.hasUpdate ? "available" : "up_to_date";
@@ -890,6 +896,7 @@ async function applyGitHubUpdate() {
       updateRuntime.remoteVersion = checkRes.remoteVersion;
       updateRuntime.zipUrl = checkRes.zipUrl || updateRuntime.zipUrl;
       updateRuntime.releaseZipUrl = checkRes.releaseZipUrl || "";
+      updateRuntime.codeZipUrl = checkRes.codeZipUrl || "";
       updateRuntime.notes = checkRes.notes || updateRuntime.notes;
       updateRuntime.checkedAt = checkRes.checkedAt;
     }
@@ -911,6 +918,7 @@ async function applyGitHubUpdate() {
     const branchZip = updateRuntime.zipUrl || "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip";
     const targetZip = updateRuntime.releaseZipUrl || branchZip;
     const result = await applyUpdateFromUrl({
+      codeZipUrl: updateRuntime.codeZipUrl || "",
       zipUrl: targetZip,
       fallbackZipUrl: branchZip,
       targetRoot: THEME_ROOT,
