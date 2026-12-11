@@ -1,14 +1,15 @@
 {
-  "version": "10.60",
+  "version": "10.61",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T15:29:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.61/antigravity-hakimi-theme-v10.61.zip",
+  "updatedAt": "2026-12-11T16:56:00+08:00",
   "notes": {
-    "zh-CN": "修复甩手拖动时桌宠位置漂移与多屏拐角误甩出屏幕外的问题：窗口恢复 1:1 零延迟紧跟光标（所有 Q 弹/钟摆/拉伸手感保留在画面弹簧物理内），新增多屏 16px 跨屏防误触保护、收紧安全边距与离屏自动拉回机制，放手改为柔和微滑停稳不再漂走",
-    "zh-TW": "修復甩手拖動時桌寵位置漂移與多屏拐角誤甩出螢幕外的問題：視窗恢復 1:1 零延遲緊跟游標（所有 Q 彈/鐘擺/拉伸手感保留在畫面彈簧物理內），新增多屏 16px 跨屏防誤觸保護、收緊安全邊距與離屏自動拉回機制，放手改為柔和微滑停穩不再漂走",
-    "en": "Fixed pet window drift and accidental off-screen fling on fast drags / multi-monitor corners: restored 1:1 zero-lag cursor lock (keeping all bouncy pendulum & jelly stretch inside canvas spring physics), added 16px cross-monitor guard, tightened safe screen bounds with auto on-screen recovery, and replaced long release coast with a crisp micro-settle",
-    "ja": "素早いドラッグ時の位置ズレ・マルチディスプレイ角での画面外飛び出しを修正：ウィンドウを1:1遅延なし追従へ戻し（もちもち振り子・弾性物理はキャンバス内で維持）、16px跨ぎ誤爆防止・安全マージン・画面内自動復帰を追加",
-    "ko": "빠른 드래그 시 창 밀림 및 멀티 모니터 모서리 화면 이탈 수정: 창은 1:1 즉시 추종으로 복원(말랑한 진자·탄성 물리는 캔버스 내부에서 유지), 16px 모니터 경계 오작동 방지·안전 여백 강화·화면 밖 자동 복귀 추가"
+    "zh-CN": "正式上线 GitHub Releases 分发通道与实时下载计数支持：更新器现优先从 Releases 附件拉取更新包并自动兼容回退 main.zip，旧版本用户可零报错无缝升级",
+    "zh-TW": "正式上線 GitHub Releases 分發通道與即時下載計數支援：更新器現優先從 Releases 附件拉取更新包並自動相容回退 main.zip，舊版本用戶可零報錯無縫升級",
+    "en": "Added official GitHub Releases distribution with live download counting: updater now supports release-assets.githubusercontent.com with automatic fallback to main.zip for seamless backward-compatible upgrades",
+    "ja": "GitHub Releases 配布とダウンロード数カウントに対応：アップデータが release-assets.githubusercontent.com からの取得と main.zip への自動フォールバックをサポート",
+    "ko": "공식 GitHub Releases 배포 및 다운로드 수 집계 지원: 업데이터가 release-assets.githubusercontent.com 다운로드 및 main.zip 자동 폴백을 지원"
   }
 }

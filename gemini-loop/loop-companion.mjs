@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.60";
+const VERSION = "10.61";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -502,6 +502,7 @@ const updateRuntime = {
   currentVersion: VERSION,
   remoteVersion: localVersionMeta.version || VERSION,
   zipUrl: localVersionMeta.zipUrl || "",
+  releaseZipUrl: localVersionMeta.releaseZipUrl || "",
   notes: localVersionMeta.notes || {},
   stage: "idle",
   progressPct: 0,
@@ -548,6 +549,7 @@ async function checkForUpdates({ manual = false } = {}) {
     updateRuntime.remoteVersion = res.remoteVersion;
     updateRuntime.hasUpdate = res.hasUpdate;
     updateRuntime.zipUrl = res.zipUrl || updateRuntime.zipUrl;
+    updateRuntime.releaseZipUrl = res.releaseZipUrl || "";
     updateRuntime.notes = res.notes && Object.keys(res.notes).length ? res.notes : updateRuntime.notes;
     updateRuntime.checkedAt = res.checkedAt;
     updateRuntime.stage = res.hasUpdate ? "available" : "up_to_date";
@@ -625,6 +627,7 @@ async function applyGitHubUpdate() {
       });
       updateRuntime.remoteVersion = checkRes.remoteVersion;
       updateRuntime.zipUrl = checkRes.zipUrl || updateRuntime.zipUrl;
+      updateRuntime.releaseZipUrl = checkRes.releaseZipUrl || "";
       updateRuntime.notes = checkRes.notes || updateRuntime.notes;
       updateRuntime.checkedAt = checkRes.checkedAt;
     }
@@ -643,9 +646,11 @@ async function applyGitHubUpdate() {
         );
       } catch {}
     }
-    const targetZip = updateRuntime.zipUrl || "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip";
+    const branchZip = updateRuntime.zipUrl || "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip";
+    const targetZip = updateRuntime.releaseZipUrl || branchZip;
     const result = await applyUpdateFromUrl({
       zipUrl: targetZip,
+      fallbackZipUrl: branchZip,
       targetRoot: THEME_ROOT,
       preserveCustomWallpaper: Boolean(currentPrefs.customWallpaper),
       versionJsonPath: VERSION_JSON_PATH,

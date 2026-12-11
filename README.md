@@ -1,6 +1,12 @@
 # Antigravity 哈基米主题与桌面宠物（macOS & Windows）
 
-一套面向 **Google Antigravity** 的跨平台视觉主题与互动桌宠套件（零 `npm install` 依赖，支持 **macOS** 与 **Windows 10 / 11**）。
+[![Latest Release](https://img.shields.io/github/v/release/hillarybeasley8876-dot/antigravity-hakimi-theme?color=a6baff&label=Release)](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/latest)
+[![Total Downloads](https://img.shields.io/github/downloads/hillarybeasley8876-dot/antigravity-hakimi-theme/total?color=f5a6d8&label=Downloads)](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases)
+[![GitHub Stars](https://img.shields.io/github/stars/hillarybeasley8876-dot/antigravity-hakimi-theme?color=fde68a&label=Stars)](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/stargazers)
+
+一套面向 **Google Antigravity** 的跨平台视觉主题与互动桌宠套件（零 `npm install` 依赖，支持 **macOS** 与 **Windows 10 / 11**，内置简中 / 繁中 / EN / 日本語 / 한국어 5 语言与一键自动更新）。
+
+> 📦 **直接下载安装包（推荐）**：前往 [**Releases 最新版**](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/latest) 下载 `antigravity-hakimi-theme-v*.zip` 解压即可使用。
 
 ## 核心特性
 - **4K 动态 / 2K 静态壁纸 + 三套磨砂玻璃质感**：支持 **晶曜（Crystal）/ 丝绒（Velvet）/ 极光（Aurora）** 质感切换、四档亮度与模糊调节、光标微光追踪、支持导入本地 MP4/MOV/WEBM/JPG/PNG/WEBP 壁纸。
@@ -9,10 +15,11 @@
   - Web Worker 后台解码 `ImageBitmap` + 双缓冲无损溶解过渡（拖动、切动画零闪烁、零主线程掉帧）+ WebAudio 合成音效。
   - **全桌面自由悬浮 & 2D 四边弹射散步**：默认支持脱离 Antigravity 窗口在全桌面/多显示器自由漂浮（可一键切回随窗口联动），散步支持 X/Y 斜向漫游与屏幕四边弹性反弹。
   - **拍一拍查 Token 套餐剩余额度**：轻点/拍一拍猫猫或点击底部闪电按钮，立即弹出磨砂进度胶囊并自动静默同步 Antigravity 多模型套餐剩余额度/刷新倒计时，也支持自定义 Token API 与手动配额（Key 仅保存在本地 `prefs.json`，绝不上传）。
-  - **51 个星海彩蛋（含 15 位 AI 娘宇宙联动）+ 780+ 条不重复语录**：6 分区触控、头顶顺毛呼噜八音盒、60Hz 原生逗猫星光棒、专注番茄钟、养成衣橱，以及 DeepSeek 大肥鱼、Claude 大小姐、GPT 白龙娘、MiniMax 海螺娘、轮椅文心、智谱 GLM 阔耳狐、千问、Kimi、豆包、混元、Grok、羊驼娘、秘塔等跨界联动剧场。
+  - **二阶弹簧阻尼 Q 弹物理**：1:1 紧跟光标、后颈钟摆晃动与竖向弹性拉伸、双脚踩地无重影 Q 弹落地衔接、多屏防误甩保护。
+  - **59 个星海彩蛋（含 15 位 AI 娘宇宙联动 + 思考强度切换 + 热梗宇宙）+ 912+ 条语录**：6 分区触控、头顶顺毛呼噜八音盒、60Hz 原生逗猫星光棒、专注番茄钟、养成衣橱、IME 安全实时热梗彩蛋（南北绿豆 / 曼波 / MyGO×Mujica / 咒术回战 / Rickroll 实时合成器 / 复仇滚木等），以及 DeepSeek 大肥鱼、Claude 大小姐、GPT 白龙娘、MiniMax 海螺娘、轮椅文心、智谱 GLM 阔耳狐、千问、Kimi、豆包、混元、Grok、羊驼娘、秘塔等跨界联动剧场。
 - **跨平台无缝架构**：
   - **macOS**：原生 `AppKit / WKWebView` 透明悬浮桌宠窗口（125Hz 原生拖拽、60Hz 逗猫追踪与透明点击穿透），并通过 LaunchServices 启动 Antigravity 保障原生麦克风权限完整可用。
-  - **Windows**：零外部依赖原生 `Win32 / Edge WebView2` 透明置顶悬浮窗宿主（[`floating-pet-win.cs`](gemini-loop/floating-pet-win.cs)，首次启动通过系统内置 `.NET Framework csc.exe` 秒级自动编译），完整支持全桌面/多显示器自由悬浮、随 Antigravity 联动切换、120Hz 原生拖拽、2D 四边弹射散步、60Hz 逗猫棒与像素级点击穿透；若系统缺少 WebView2 Runtime 或设置 `PET_HOST_MODE=embedded`，自动降级为内嵌悬浮层。
+  - **Windows**：零外部依赖原生 `Win32 / Edge WebView2` 透明置顶悬浮窗宿主（[`floating-pet-win.cs`](gemini-loop/floating-pet-win.cs)，首次启动通过系统内置 `.NET Framework csc.exe` 秒级自动编译），内置**系统托盘图标**（左键显隐、右键面板/归位/退出）并与侧边栏开关实时双向同步，完整支持全桌面/多显示器自由悬浮、120Hz 原生拖拽、2D 四边弹射散步、60Hz 逗猫棒与像素级点击穿透；若系统缺少 WebView2 Runtime 或设置 `PET_HOST_MODE=embedded`，自动降级为内嵌悬浮层。
   - **Linux**：零依赖内嵌 GPU 合成悬浮层，完整支持拖拽、2D 散步、撞墙/晃晕彩蛋、快捷面板与原生文件选择器。
 
 ## 环境要求

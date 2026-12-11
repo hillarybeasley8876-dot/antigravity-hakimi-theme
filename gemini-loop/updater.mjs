@@ -15,7 +15,7 @@ export const DEFAULT_VERSION_API_URL = `https://api.github.com/repos/${DEFAULT_R
 export const DEFAULT_VERSION_JSON_URL = `https://raw.githubusercontent.com/${DEFAULT_REPO}/${DEFAULT_BRANCH}/gemini-loop/version.json`;
 export const DEFAULT_COMPANION_RAW_URL = `https://raw.githubusercontent.com/${DEFAULT_REPO}/${DEFAULT_BRANCH}/gemini-loop/loop-companion.mjs`;
 
-const ALLOWED_ZIP_HOST_RE = /^(?:github\.com|codeload\.github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com|127\.0\.0\.1|localhost)$/i;
+const ALLOWED_ZIP_HOST_RE = /^(?:github\.com|codeload\.github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|github-releases\.githubusercontent\.com|127\.0\.0\.1|localhost)$/i;
 
 export function compareVersions(a, b) {
   const pa = String(a || "0")
@@ -215,6 +215,7 @@ export async function checkRemoteVersion({
   const sep = (u) => (u.includes("?") ? "&" : "?");
   let remoteVersion = "";
   let zipUrl = defaultZipUrl;
+  let releaseZipUrl = "";
   let notes = {};
   let updatedAt = "";
 
@@ -225,6 +226,9 @@ export async function checkRemoteVersion({
       remoteVersion = j.version.trim().replace(/^[vV]/, "");
       if (typeof j.zipUrl === "string" && isAllowedArchiveUrl(j.zipUrl)) {
         zipUrl = j.zipUrl.trim();
+      }
+      if (typeof j.releaseZipUrl === "string" && isAllowedArchiveUrl(j.releaseZipUrl)) {
+        releaseZipUrl = j.releaseZipUrl.trim();
       }
       if (j.notes && typeof j.notes === "object") notes = j.notes;
       if (typeof j.updatedAt === "string") updatedAt = j.updatedAt;
@@ -261,6 +265,7 @@ export async function checkRemoteVersion({
     remoteVersion,
     hasUpdate,
     zipUrl,
+    releaseZipUrl,
     notes,
     updatedAt,
     checkedAt: Date.now(),
@@ -379,6 +384,7 @@ export function copyTreeSafe(srcRoot, destRoot, { preserveCustomWallpaper = fals
 
 export async function applyUpdateFromUrl({
   zipUrl,
+  fallbackZipUrl = "",
   targetRoot,
   preserveCustomWallpaper = false,
   versionJsonPath,
@@ -388,6 +394,7 @@ export async function applyUpdateFromUrl({
   if (!isAllowedArchiveUrl(zipUrl)) {
     throw new Error(`Blocked untrusted update URL: ${zipUrl}`);
   }
+  const hasFallback = Boolean(fallbackZipUrl && fallbackZipUrl !== zipUrl && isAllowedArchiveUrl(fallbackZipUrl));
   const emit = (patch) => {
     if (typeof onStage === "function") onStage(patch);
   };
@@ -398,13 +405,21 @@ export async function applyUpdateFromUrl({
 
   try {
     emit({ stage: "downloading", progressPct: 5 });
-    await httpDownloadFile(zipUrl, zipPath, {
+    const dlOpts = {
       userAgent,
       onProgress: ({ pct, received, total }) => {
         const mapped = typeof pct === "number" ? Math.max(5, Math.min(68, Math.round(5 + pct * 0.63))) : 36;
         emit({ stage: "downloading", progressPct: mapped, downloadedBytes: received, totalBytes: total });
       },
-    });
+    };
+    try {
+      await httpDownloadFile(zipUrl, zipPath, dlOpts);
+    } catch (primaryErr) {
+      if (!hasFallback) throw primaryErr;
+      try { if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath); } catch {}
+      emit({ stage: "downloading", progressPct: 6 });
+      await httpDownloadFile(fallbackZipUrl, zipPath, dlOpts);
+    }
 
     emit({ stage: "extracting", progressPct: 72 });
     await extractZipArchive(zipPath, extractDir);
