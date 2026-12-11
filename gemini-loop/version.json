@@ -1,15 +1,15 @@
 {
-  "version": "10.62",
+  "version": "10.63",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.62/antigravity-hakimi-theme-v10.62.zip",
-  "updatedAt": "2026-12-11T18:55:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.63/antigravity-hakimi-theme-v10.63.zip",
+  "updatedAt": "2026-12-11T19:48:00+08:00",
   "notes": {
-    "zh-CN": "新增「输入框趴猫与悬停快捷开关」：迷你哈基米探头趴在输入框顶沿，悬停弧形弹出 💎材质 / 💧模糊 / 🌙亮度三枚磨砂小开关，点击小猫秒切换桌宠显隐，打字时同步轻跳互动，并可在设置面板一键开关",
-    "zh-TW": "新增「輸入框趴貓與懸停快捷開關」：迷你哈基米探頭趴在輸入框頂沿，懸停弧形彈出 💎材質 / 💧模糊 / 🌙亮度三枚磨砂小開關，點擊小貓秒切換桌寵顯隱，打字時同步輕跳互動，並可在設定面板一鍵開關",
-    "en": "New Composer Peeking Hakimi & Radial Hover Switches: mini Hakimi perches flush on the input box border, hovering fans out 3 frosted orbs (Material / Blur / Dim), clicking toggles the desktop pet, hops gently when typing, and can be toggled in Setup",
-    "ja": "新機能「入力欄のぞき猫＆ホバースイッチ」：入力欄の上端にミニハキミがちょこんと登場！ホバーで質感/ぼかし/明るさの3つの小スイッチが弧状に展開、クリックでペット表示切替、タイプ連動の軽やかジャンプ付き（設定でON/OFF可能）",
-    "ko": "신규 「입력창 빼꼼 고양이 & 호버 스위치」: 미니 하키미가 입력창 상단에 자리잡고, 호버 시 질감/흐림/밝기 3개의 원형 스위치가 부채꼴로 펼쳐지며 클릭으로 펫 표시 전환 및 타이핑 점프 반응 지원 (설정에서 토글 가능)"
+    "zh-CN": "1) 重构为「单宠一体 · 可趴输入框也可跳出来」：全屏仅保留 1 只哈基米绝不重复，支持桌面自由悬浮与趴在输入框顶沿无缝互切（带实时眨眼、AI 工作同步动画、摸头与 Token 额度气泡、悬停弧形 💎/💧/🌙 开关并自动隐藏侧边栏重复图标；上拖揪出/双击/右键即可跳回桌面）；2) 新增「🐛 反馈 Bug / 上传诊断信息」入口：自动采集脱敏配置与运行错误日志，一键预填 GitHub Issues / 复制诊断包 / 导出 .md，便于回传仓库整理与 Fuse 排查",
+    "zh-TW": "1) 重構為「單寵一體 · 可趴輸入框也可跳出來」：全螢幕僅保留 1 隻哈基米絕不重複，支援桌面自由懸浮與趴在輸入框頂沿無縫互切（帶即時眨眼、AI 工作同步動畫、摸頭與 Token 額度氣泡、懸停弧形 💎/💧/🌙 開關並自動隱藏側邊欄重複圖示；上拖揪出/雙擊/右鍵即可跳回桌面）；2) 新增「🐛 回報 Bug / 上傳診斷資訊」入口：自動採集脫敏設定與運行錯誤日誌，一鍵預填 GitHub Issues / 複製診斷包 / 匯出 .md，便於回傳倉庫整理與 Fuse 排查",
+    "en": "1) Unified Single-Cat Perch & Pop-Out Mode: strictly 1 Hakimi at a time — seamlessly move between floating desktop pet and perched live-animated composer cat (blinking, AI work sync, pat/quota bubble, radial Material/Blur/Dim hover switches while hiding duplicate sidebar icons; drag up, double-click, or right-click to pop back out); 2) New Bug & Diagnostic Reporter in Setup: auto-captures sanitized config & error logs (API keys & usernames redacted) with 1-click GitHub Issues pre-fill, clipboard bundle, and .md export for repo triage & Fuse",
+    "ja": "1) 単体ペット統合「入力欄に乗る ⇄ デスクトップへ飛び出す」モード：重複ゼロで常に1匹！入力欄上でもまばたき・AI作業連動アニメ・残量吹き出し・ホバー小スイッチが使え、上ドラッグ/ダブルクリック/右クリックで飛び出せます；2)「🐛 不具合報告・診断アップロード」機能を追加：匿名化済み設定とエラーログを自動収集し GitHub Issues へワンクリック送信・コピー・.md 出力に対応",
+    "ko": "1) 단일 펫 통합 「입력창 얹기 ⇄ 데스크톱 꺼내기」 모드: 중복 없이 항상 1마리만 유지하며 입력창 위에서도 깜빡임·AI 작업 연동·잔량 말풍선·호버 스위치를 지원(위로 드래그/더블클릭/우클릭으로 즉시 튀어나옴); 2) 「🐛 버그 제보 / 진단 업로드」 추가: 익명화된 설정과 오류 로그를 자동 수집해 GitHub Issues 원클릭 제출·복사·.md 내보내기 지원"
   }
 }

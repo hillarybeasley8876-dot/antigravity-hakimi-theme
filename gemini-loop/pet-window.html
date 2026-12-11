@@ -954,6 +954,9 @@
       <button id="btn-dim" class="gh-btn" type="button" title="切换背景亮度（连点 5 下召唤星夜）">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
+      <button id="btn-perch" class="gh-btn" type="button" title="让哈基米趴到输入框上方（悬停展开快捷开关）">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="8" rx="3"/><path d="M12 3v7"/><path d="M9 7l3 3 3-3"/></svg>
+      </button>
       <button id="btn-dock" class="gh-btn" type="button" title="贴回桌面 / 窗口角落">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
       </button>
@@ -977,7 +980,7 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.62",
+      currentVersion: "10.63",
       remoteVersion: "",
       notes: null,
       stage: "idle",
@@ -998,7 +1001,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.62";
+      const v = u.currentVersion || "10.63";
       const rv = u.remoteVersion || v;
       if (u.installing) {
         if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
@@ -1054,6 +1057,7 @@
       setTitle("btn-feed", "dock.feed");
       setTitle("btn-wand", "dock.wand");
       setTitle("btn-dim", "dock.dim");
+      setTitle("btn-perch", "dock.perch");
       setTitle("btn-dock", "dock.dock");
       setTitle("btn-close", "dock.close");
       if (!relaunchBtn?.disabled) setText("btn-relaunch-txt", "relaunchBtn");
@@ -1656,7 +1660,7 @@
       soundEnabled: true,
       showBubbles: true,
       autoStroll: false,
-      composerPetEnabled: true,
+      petDockMode: "desktop",
       sizePx: 240,
       affinity: 0,
       pats: 0,
@@ -5136,6 +5140,124 @@
       triggerUpdateInstall();
     });
 
+    // --- Automatic Renderer Error Capture -> Companion Ring Buffer ---
+    let lastReportedErrAt = 0;
+    function reportClientError(source, message, stack) {
+      const now = Date.now();
+      if (now - lastReportedErrAt < 600) return;
+      lastReportedErrAt = now;
+      fetch(`${BASE}/api/report-error`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: IS_PANEL_VIEW ? "panel:" + source : "pet:" + source,
+          message: String(message || "Unknown error").slice(0, 320),
+          stack: String(stack || "").slice(0, 600),
+        }),
+      }).catch(() => {});
+    }
+    window.addEventListener("error", (ev) => {
+      reportClientError("error", ev?.message || "Script error", ev?.error?.stack || `${ev?.filename || ""}:${ev?.lineno || 0}`);
+    });
+    window.addEventListener("unhandledrejection", (ev) => {
+      const r = ev?.reason;
+      reportClientError("rejection", r instanceof Error ? r.message : String(r || "Unhandled rejection"), r instanceof Error ? r.stack : "");
+    });
+
+    // --- User Bug & Diagnostic Upload State (GitHub Issues + Clipboard + .md Export) ---
+    let showBugReportDrawer = false;
+    let bugReportDraft = {
+      category: "ui",
+      title: "",
+      description: "",
+      includeConfig: true,
+      includeLogs: true,
+      previewText: "",
+      errorCount: 0,
+      statusMsg: "",
+      statusTone: "",
+      busy: false,
+    };
+
+    function escapeHtmlText(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function refreshBugReportPreview() {
+      try {
+        const r = await fetch(`${BASE}/api/bug-report/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            category: bugReportDraft.category,
+            title: bugReportDraft.title,
+            description: bugReportDraft.description,
+            includeConfig: bugReportDraft.includeConfig,
+            includeLogs: bugReportDraft.includeLogs,
+          }),
+        });
+        const d = await r.json();
+        if (d?.ok) {
+          bugReportDraft.errorCount = Number(d.errorCount || 0);
+          bugReportDraft.previewText = JSON.stringify(d.diagnostic || {}, null, 2);
+          const pre = qpBody.querySelector("#bug-preview-pre");
+          if (pre) pre.textContent = bugReportDraft.previewText;
+          const cnt = qpBody.querySelector("#bug-logs-lbl");
+          if (cnt) cnt.textContent = tt("set.bugIncLogs", { n: bugReportDraft.errorCount });
+        }
+      } catch {}
+    }
+
+    async function submitBugReport(mode) {
+      if (bugReportDraft.busy) return;
+      bugReportDraft.busy = true;
+      bugReportDraft.statusMsg = "";
+      renderQuickPanel();
+      try {
+        const r = await fetch(`${BASE}/api/bug-report/submit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode,
+            category: bugReportDraft.category,
+            title: bugReportDraft.title,
+            description: bugReportDraft.description,
+            includeConfig: bugReportDraft.includeConfig,
+            includeLogs: bugReportDraft.includeLogs,
+          }),
+        });
+        const d = await r.json();
+        if (!d?.ok) throw new Error(d?.error || "HTTP " + r.status);
+        if (mode === "github") {
+          bugReportDraft.statusMsg = tt("set.bugSubmitted");
+          bugReportDraft.statusTone = "ok";
+          showBubble(tt("set.bugSubmitted"), "success", 3600);
+        } else if (mode === "copy") {
+          if (!d.copied && navigator.clipboard?.writeText && d.fullMarkdown) {
+            await navigator.clipboard.writeText(d.fullMarkdown).catch(() => {});
+          }
+          bugReportDraft.statusMsg = tt("set.bugCopied");
+          bugReportDraft.statusTone = "ok";
+          showBubble(tt("set.bugCopied"), "success", 2800);
+        } else if (mode === "export") {
+          const shortPath = String(d.exportedPath || "").replace(/^.*[/\\]/, "");
+          bugReportDraft.statusMsg = tt("set.bugExported", { path: shortPath || d.exportedPath });
+          bugReportDraft.statusTone = "ok";
+          showBubble(bugReportDraft.statusMsg, "success", 3200);
+        }
+      } catch (e) {
+        bugReportDraft.statusMsg = tt("set.bugErr", { err: String(e?.message || e) });
+        bugReportDraft.statusTone = "err";
+      } finally {
+        bugReportDraft.busy = false;
+        renderQuickPanel();
+      }
+    }
+
     function switchHtml(attr, checked) {
       return `<label class="mac-switch"><input type="checkbox" ${attr} ${checked ? "checked" : ""} /><span class="mac-slider"></span></label>`;
     }
@@ -5220,7 +5342,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.62";
+        const curVer = updateState?.currentVersion || "10.63";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5238,8 +5360,8 @@
           </div>
           <div class="qp-strip">
             <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll">${strollActive ? tt("sc.strollStop") : tt("sc.strollStart")}</button>
-            <button class="qp-chip" data-cmd="randomAi">${tt("sc.randomAi")}</button>
-            <button class="qp-chip" data-cmd="entrance">${tt("sc.entrance")}</button>
+            <button class="qp-chip ${prefs.petDockMode === "composer" ? "active" : ""}" data-cmd="perch">${tt("sc.perchComposer")}</button>
+            <button class="qp-chip" data-cmd="bug-open">${tt("sc.bugReport")}</button>
             <button class="qp-chip" data-cmd="reload">${tt("sc.reload")}</button>
           </div>
           <div class="qp-glass-box" style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;">
@@ -5428,7 +5550,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.62"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.63"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
@@ -5436,6 +5558,42 @@
               <button class="qp-chip" data-cmd="check-update" style="flex:1;padding:3px 6px;" ${updBusy ? "disabled" : ""}>${upd.checking ? tt("set.checkingBtn") : (upd.hasUpdate ? tt("set.recheckBtn") : tt("set.checkBtn"))}</button>
               ${(updShowInstall || upd.installing) ? `<button class="qp-chip active" data-cmd="apply-update" style="flex:1;padding:3px 6px;" ${upd.installing ? "disabled" : ""}>${upd.installing ? tt("set.installingBtn") : tt("set.installBtn")}</button>` : ""}
             </div>
+          </div>
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
+              <span style="font-weight:500;">${tt("set.bugTitle")}</span>
+              <button class="qp-chip ${showBugReportDrawer ? "active" : ""}" data-cmd="toggle-bug-drawer" style="padding:2px 8px;font-size:10px;">${showBugReportDrawer ? tt("set.bugCloseBtn") : tt("set.bugOpenBtn")}</button>
+            </div>
+            <div style="font-size:9.8px;color:var(--ink-muted);line-height:1.35;">${tt("set.bugHint")}</div>
+            ${showBugReportDrawer ? `
+              <div style="display:flex;flex-direction:column;gap:5px;padding-top:4px;border-top:1px solid var(--line-soft);">
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                  ${[
+                    ["ui", tt("set.bugCatUi")],
+                    ["pet", tt("set.bugCatPet")],
+                    ["windows", tt("set.bugCatWin")],
+                    ["update", tt("set.bugCatUpdate")],
+                    ["feature", tt("set.bugCatFeat")],
+                  ].map(([cid, clbl]) => `<button class="qp-chip ${bugReportDraft.category === cid ? "active" : ""}" data-bug-cat="${cid}" style="padding:2px 6px;font-size:10px;">${clbl}</button>`).join("")}
+                </div>
+                <input id="bug-title-inp" type="text" placeholder="${escapeHtmlText(tt("set.bugTitlePh"))}" value="${escapeHtmlText(bugReportDraft.title)}" style="padding:5px 7px;border-radius:7px;border:1px solid var(--line-soft);background:rgba(8,10,24,0.58);color:#eef2ff;font-size:10.5px;outline:none;" />
+                <textarea id="bug-desc-inp" rows="2" placeholder="${escapeHtmlText(tt("set.bugDescPh"))}" style="padding:5px 7px;border-radius:7px;border:1px solid var(--line-soft);background:rgba(8,10,24,0.58);color:#eef2ff;font-size:10.5px;outline:none;resize:vertical;font-family:inherit;line-height:1.35;">${escapeHtmlText(bugReportDraft.description)}</textarea>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:#dbe4ff;flex-wrap:wrap;">
+                  <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="bug-inc-cfg" type="checkbox" ${bugReportDraft.includeConfig ? "checked" : ""} /><span>${tt("set.bugIncCfg")}</span></label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="bug-inc-logs" type="checkbox" ${bugReportDraft.includeLogs ? "checked" : ""} /><span id="bug-logs-lbl">${tt("set.bugIncLogs", { n: bugReportDraft.errorCount || 0 })}</span></label>
+                </div>
+                <details style="font-size:9.8px;color:var(--ink-muted);">
+                  <summary style="cursor:pointer;color:#93c5fd;">${tt("set.bugPreview")}</summary>
+                  <pre id="bug-preview-pre" style="margin:4px 0 0;padding:6px;border-radius:6px;background:rgba(6,8,20,0.68);border:1px solid var(--line-soft);color:#cbd5ff;font-size:9.2px;line-height:1.3;max-height:110px;overflow:auto;white-space:pre-wrap;word-break:break-all;">${escapeHtmlText(bugReportDraft.previewText || "Loading…")}</pre>
+                </details>
+                ${bugReportDraft.statusMsg ? `<div style="font-size:10px;color:${bugReportDraft.statusTone === "err" ? "#fda4af" : "#6ee7b7"};line-height:1.35;">${escapeHtmlText(bugReportDraft.statusMsg)}</div>` : ""}
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                  <button class="qp-chip active" id="bug-submit-gh" style="flex:2;padding:4px 7px;" ${bugReportDraft.busy ? "disabled" : ""}>🚀 ${tt("set.bugSubmitGh")}</button>
+                  <button class="qp-chip" id="bug-copy-btn" style="flex:1;padding:4px 6px;" ${bugReportDraft.busy ? "disabled" : ""}>📋 ${tt("set.bugCopyBtn")}</button>
+                  <button class="qp-chip" id="bug-export-btn" style="padding:4px 6px;" ${bugReportDraft.busy ? "disabled" : ""}>💾 ${tt("set.bugExportBtn")}</button>
+                </div>
+              </div>
+            ` : ""}
           </div>
           <div class="qp-glass-box">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
@@ -5492,7 +5650,7 @@
             ? `<div class="qp-row"><span>${tt("set.hostModeLabel")}</span><span style="font-size:10.5px;color:#93c5fd;">${tt("set.hostModeVal")}</span></div>`
             : `<div class="qp-row"><span>${tt("set.freeDesktopLabel")}</span>${switchHtml('data-opt="freeDesktop"', prefs.boundToAgy === false)}</div>`}
           <div class="qp-row"><span>${tt("set.autoStrollLabel")}</span>${switchHtml('data-opt="autoStroll"', Boolean(prefs.autoStroll))}</div>
-          <div class="qp-row"><span>${tt("set.composerPetLabel")}</span>${switchHtml('data-opt="composerPetEnabled"', prefs.composerPetEnabled !== false)}</div>
+          <div class="qp-row"><span>${tt("set.composerPetLabel")}</span>${switchHtml('data-opt="perchComposer"', prefs.petDockMode === "composer")}</div>
           <div class="qp-row"><span>${tt("set.soundLabel")}</span>${switchHtml('data-opt="soundEnabled"', prefs.soundEnabled !== false)}</div>
           <div class="qp-row"><span>${tt("set.bubblesLabel")}</span>${switchHtml('data-opt="showBubbles"', prefs.showBubbles !== false)}</div>
           <div class="qp-row">
@@ -5562,10 +5720,22 @@
             renderQuickPanel();
             return;
           }
+          if (key === "perchComposer") {
+            const nextDock = val ? "composer" : "desktop";
+            prefs.petDockMode = nextDock;
+            if (nextDock === "composer") setPanelOpen(false);
+            fetch(`${BASE}/api/pet-dock`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ dockMode: nextDock }),
+            }).catch(() => {});
+            showBubble(tt(val ? "toast.composerPetOn" : "toast.composerPetOff"), "", 2600);
+            renderQuickPanel();
+            return;
+          }
           savePrefsPatch({ [key]: val });
           if (key === "boundToAgy") { postNative({ type: "setBound", bound: val }); showBubble(DB ? DB.pickAction(val ? "attachAgy" : "detachFree") : tt(val ? "toast.attachAgy" : "toast.detachFree"), "", 2600); }
           else if (key === "autoStroll") showBubble(tt(val ? "toast.strollOn" : "toast.strollOff"), "", 2200);
-          else if (key === "composerPetEnabled") showBubble(tt(val ? "toast.composerPetOn" : "toast.composerPetOff"), "", 2200);
           else if (key === "soundEnabled" && val) playSound("nya");
         });
       });
@@ -5667,12 +5837,54 @@
         });
       }
 
+      const bugTitleInp = qpBody.querySelector("#bug-title-inp");
+      const bugDescInp = qpBody.querySelector("#bug-desc-inp");
+      const bugIncCfg = qpBody.querySelector("#bug-inc-cfg");
+      const bugIncLogs = qpBody.querySelector("#bug-inc-logs");
+      qpBody.querySelectorAll("[data-bug-cat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          bugReportDraft.category = btn.dataset.bugCat || "ui";
+          renderQuickPanel();
+          refreshBugReportPreview();
+        });
+      });
+      if (bugTitleInp) {
+        bugTitleInp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") setPanelOpen(false); });
+        bugTitleInp.addEventListener("input", () => { bugReportDraft.title = bugTitleInp.value; });
+      }
+      if (bugDescInp) {
+        bugDescInp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") setPanelOpen(false); });
+        bugDescInp.addEventListener("input", () => { bugReportDraft.description = bugDescInp.value; });
+      }
+      if (bugIncCfg) {
+        bugIncCfg.addEventListener("change", () => { bugReportDraft.includeConfig = !!bugIncCfg.checked; refreshBugReportPreview(); });
+      }
+      if (bugIncLogs) {
+        bugIncLogs.addEventListener("change", () => { bugReportDraft.includeLogs = !!bugIncLogs.checked; refreshBugReportPreview(); });
+      }
+      qpBody.querySelector("#bug-submit-gh")?.addEventListener("click", () => submitBugReport("github"));
+      qpBody.querySelector("#bug-copy-btn")?.addEventListener("click", () => submitBugReport("copy"));
+      qpBody.querySelector("#bug-export-btn")?.addEventListener("click", () => submitBugReport("export"));
+
       qpBody.querySelectorAll("[data-cmd]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const cmd = btn.dataset.cmd;
           if (cmd === "dim") cycleBrightnessWithFeedback();
           else if (cmd === "check-update") triggerUpdateCheck(true);
           else if (cmd === "apply-update") triggerUpdateInstall();
+          else if (cmd === "toggle-bug-drawer") {
+            showBugReportDrawer = !showBugReportDrawer;
+            bugReportDraft.statusMsg = "";
+            renderQuickPanel();
+            if (showBugReportDrawer) refreshBugReportPreview();
+          }
+          else if (cmd === "bug-open") {
+            activeTab = "settings";
+            showBugReportDrawer = true;
+            bugReportDraft.statusMsg = "";
+            renderQuickPanel();
+            refreshBugReportPreview();
+          }
           else if (cmd === "sync-quota") {
             const origTxt = btn.textContent;
             btn.textContent = "同步中…";
@@ -5717,6 +5929,17 @@
               if (d?.ok) { playSound("palm"); showBubble(tt("toast.pickedWp", { name: d.fileName }), "success", 3200); }
             }).catch(() => {});
           } else if (cmd === "dock") postNative({ type: "dock" });
+          else if (cmd === "perch") {
+            const nextDock = prefs.petDockMode === "composer" ? "desktop" : "composer";
+            prefs.petDockMode = nextDock;
+            setPanelOpen(false);
+            synthPlay("starChime");
+            fetch(`${BASE}/api/pet-dock`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ dockMode: nextDock }),
+            }).catch(() => {});
+          }
           else if (cmd === "pat") sendPetCmd("pat");
           else if (cmd === "feed") sendPetCmd("feed", "token");
           else if (cmd === "wand") {
@@ -6057,16 +6280,20 @@
         es.addEventListener("visibility", (ev) => {
           try {
             const data = JSON.parse(ev.data);
-            if (data.visible) {
+            if (typeof data.dockMode === "string") prefs.petDockMode = data.dockMode;
+            const showFloating = typeof data.floatingVisible === "boolean" ? data.floatingVisible : Boolean(data.visible);
+            if (showFloating) {
               const wasHidden = document.body.classList.contains("orb-mode");
               document.body.classList.remove("orb-mode");
-              postNative({ type: "show", entrance: wasHidden || !hasPlayedStartupEntrance });
+              postNative({ type: "show", entrance: wasHidden || !hasPlayedStartupEntrance || Boolean(data.popOut) });
+              if (data.openPanel) setTimeout(() => setPanelOpen(true), 150);
             } else {
               setPanelOpen(false);
-              const useOrb = Boolean(data.orb || !cdpConnected);
+              const useOrb = !data.visible && Boolean(data.orb || !cdpConnected);
               document.body.classList.toggle("orb-mode", useOrb);
               postNative({ type: "hide", orb: useOrb });
             }
+            if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
           } catch {}
         });
       }
@@ -6653,6 +6880,18 @@
     });
     btnWand.addEventListener("click", (e) => { e.stopPropagation(); toggleWandMode(); });
     document.getElementById("btn-dim").addEventListener("click", (e) => { e.stopPropagation(); cycleBrightnessWithFeedback(); });
+    document.getElementById("btn-perch").addEventListener("click", (e) => {
+      e.stopPropagation();
+      stopStroll();
+      setPanelOpen(false);
+      synthPlay("starChime");
+      prefs.petDockMode = "composer";
+      fetch(`${BASE}/api/pet-dock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dockMode: "composer" }),
+      }).catch(() => {});
+    });
     document.getElementById("btn-dock").addEventListener("click", (e) => { e.stopPropagation(); stopStroll(); postNative({ type: "dock" }); });
     document.getElementById("btn-close").addEventListener("click", (e) => { e.stopPropagation(); setPanelOpen(false); hidePet(); });
     pomoPill.addEventListener("click", (e) => { e.stopPropagation(); startPomodoro(0); });

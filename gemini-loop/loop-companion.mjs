@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.62";
+const VERSION = "10.63";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -359,7 +359,7 @@ function loadPrefs() {
     soundEnabled: true,
     showBubbles: true,
     autoStroll: false,
-    composerPetEnabled: true,
+    petDockMode: "desktop",
     sizePx: 240,
     affinity: 0,
     pats: 0,
@@ -404,7 +404,7 @@ function loadPrefs() {
       if (typeof j?.soundEnabled === "boolean") defaults.soundEnabled = j.soundEnabled;
       if (typeof j?.showBubbles === "boolean") defaults.showBubbles = j.showBubbles;
       if (typeof j?.autoStroll === "boolean") defaults.autoStroll = j.autoStroll;
-      if (typeof j?.composerPetEnabled === "boolean") defaults.composerPetEnabled = j.composerPetEnabled;
+      if (j?.petDockMode === "composer" || j?.petDockMode === "desktop") defaults.petDockMode = j.petDockMode;
       if (typeof j?.language === "string" && I18N.SUPPORTED_LANGS.includes(j.language)) defaults.language = j.language;
       if (typeof j?.customWallpaper === "boolean") defaults.customWallpaper = j.customWallpaper;
       if (Number.isFinite(Number(j?.sizePx))) {
@@ -494,6 +494,260 @@ const seenThinkingEfforts = new Set();
 const sseClients = new Set();
 let activeServer = null;
 const RELAUNCH_SCRIPT_PATH = path.join(BASE_DIR, "relaunch-antigravity-themed.mjs");
+const COMPANION_LOG_PATH = path.join(BASE_DIR, "loop-companion.log");
+
+// --- Privacy-Safe Bug & Diagnostic Reporter (for GitHub Issues & Fuse Triage) ---
+const MAX_RUNTIME_ERRORS = 40;
+const runtimeErrorLog = [];
+
+function sanitizeDiagnosticText(input) {
+  let s = String(input ?? "");
+  if (!s) return "";
+  s = s.replace(/\/Users\/[^/\s"'`<>|]+/g, "/Users/<user>");
+  s = s.replace(/\/home\/[^/\s"'`<>|]+/g, "/home/<user>");
+  s = s.replace(/[A-Za-z]:\\Users\\[^\\\s"'`<>|]+/gi, "C:\\Users\\<user>");
+  s = s.replace(/[A-Za-z]:\/Users\/[^/\s"'`<>|]+/gi, "C:/Users/<user>");
+  s = s.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer <redacted>");
+  s = s.replace(/\b(?:ghp|gho|ghu|ghs|ghr|github_pat|sk|AIza)[A-Za-z0-9_-]{12,}\b/g, "<redacted_token>");
+  s = s.replace(/(api[_-]?key|token|secret|authorization)\s*[:=]\s*["']?[^\s"',&}]+/gi, "$1=<redacted>");
+  s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<redacted_email>");
+  return s;
+}
+
+function recordRuntimeError(source, message, detail = "") {
+  const entry = {
+    ts: new Date().toISOString(),
+    source: String(source || "companion").slice(0, 32),
+    message: sanitizeDiagnosticText(String(message || "Unknown error")).slice(0, 360),
+    detail: sanitizeDiagnosticText(String(detail || "")).slice(0, 600),
+  };
+  const prev = runtimeErrorLog[runtimeErrorLog.length - 1];
+  if (prev && prev.source === entry.source && prev.message === entry.message) {
+    prev.count = (prev.count || 1) + 1;
+    prev.ts = entry.ts;
+    return;
+  }
+  runtimeErrorLog.push(entry);
+  if (runtimeErrorLog.length > MAX_RUNTIME_ERRORS) {
+    runtimeErrorLog.splice(0, runtimeErrorLog.length - MAX_RUNTIME_ERRORS);
+  }
+}
+
+process.on("unhandledRejection", (reason) => {
+  const msg = reason instanceof Error ? reason.message : String(reason);
+  const stack = reason instanceof Error ? String(reason.stack || "") : "";
+  recordRuntimeError("companion:rejection", msg, stack.split("\n").slice(0, 4).join(" | "));
+});
+
+function readSanitizedLogTail(filePath, maxLines = 24) {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const st = fs.statSync(filePath);
+    const readBytes = Math.min(st.size, 32768);
+    if (readBytes <= 0) return [];
+    const fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(readBytes);
+    fs.readSync(fd, buf, 0, readBytes, st.size - readBytes);
+    fs.closeSync(fd);
+    return buf
+      .toString("utf8")
+      .split(/\r?\n/)
+      .filter((l) => l.trim().length > 0)
+      .slice(-maxLines)
+      .map((l) => sanitizeDiagnosticText(l).slice(0, 260));
+  } catch {
+    return [];
+  }
+}
+
+function buildBugDiagnosticBundle(opts = {}) {
+  const includeConfig = opts.includeConfig !== false;
+  const includeLogs = opts.includeLogs !== false;
+  const category = String(opts.category || "ui").slice(0, 24);
+  const userTitle = sanitizeDiagnosticText(String(opts.title || "").trim()).slice(0, 120);
+  const userDesc = sanitizeDiagnosticText(String(opts.description || "").trim()).slice(0, 2000);
+  const repoSlug = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
+  const osTag = IS_MAC ? "macOS" : IS_WIN ? "Windows" : process.platform;
+
+  const diagnostic = {
+    schema: "hakimi-bug-report-v1",
+    generatedAt: new Date().toISOString(),
+    category,
+    theme: {
+      version: VERSION,
+      hostMode: USE_EMBEDDED_PET ? "embedded" : "native",
+      cdpConnected,
+      workState: currentWorkState,
+      sseClients: sseClients.size,
+      updateError: sanitizeDiagnosticText(updateRuntime.error || ""),
+    },
+    system: {
+      platform: process.platform,
+      osTag,
+      release: os.release(),
+      arch: process.arch,
+      node: process.version,
+    },
+  };
+
+  if (includeConfig) {
+    diagnostic.prefs = {
+      language: currentPrefs.language || "zh-CN",
+      bgEnabled: Boolean(currentPrefs.bgEnabled),
+      bgMode: currentPrefs.bgMode,
+      bgDim: currentPrefs.bgDim,
+      bgBlur: currentPrefs.bgBlur,
+      themePreset: currentPrefs.themePreset,
+      textureEnabled: Boolean(currentPrefs.textureEnabled),
+      specularGlow: Boolean(currentPrefs.specularGlow),
+      customWallpaper: Boolean(currentPrefs.customWallpaper),
+      petVisible: Boolean(currentPrefs.petVisible),
+      petDockMode: currentPrefs.petDockMode || "desktop",
+      boundToAgy: Boolean(currentPrefs.boundToAgy),
+      soundEnabled: Boolean(currentPrefs.soundEnabled),
+      showBubbles: Boolean(currentPrefs.showBubbles),
+      autoStroll: Boolean(currentPrefs.autoStroll),
+      sizePx: currentPrefs.sizePx,
+      unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
+      hasCustomQuotaApi: Boolean(currentPrefs.quotaConfig?.apiUrl),
+    };
+  }
+
+  const recentErrors = includeLogs ? runtimeErrorLog.slice(-20) : [];
+  const companionLogTail = includeLogs ? readSanitizedLogTail(COMPANION_LOG_PATH, 24) : [];
+  const petLogTail = includeLogs ? readSanitizedLogTail(PET_LOG_PATH, 24) : [];
+  if (includeLogs) {
+    diagnostic.errorCount = runtimeErrorLog.length;
+    diagnostic.recentErrors = recentErrors;
+  }
+
+  const catLabels = {
+    ui: "UI/显示",
+    pet: "桌宠交互",
+    windows: "Windows",
+    update: "更新/安装",
+    feature: "建议",
+  };
+  const catLabel = catLabels[category] || category;
+  const issueTitle = `[${category === "feature" ? "Feature" : "Bug"}][v${VERSION}][${osTag}][${catLabel}] ${userTitle || "问题反馈与诊断上报"}`;
+
+  const diagJsonPretty = JSON.stringify(diagnostic, null, 2);
+  const fullSections = [
+    `## 问题描述 / Description`,
+    userDesc || "_（请在此补充复现步骤，也可直接粘贴截图）_",
+    "",
+    `## 脱敏环境与配置诊断 / Sanitized Diagnostic (\`hakimi-bug-report-v1\`)`,
+    "```json",
+    diagJsonPretty,
+    "```",
+  ];
+  if (includeLogs && (companionLogTail.length || petLogTail.length)) {
+    fullSections.push(
+      "",
+      "<details>",
+      "<summary>最近运行日志（已自动脱敏） / Recent Sanitized Logs</summary>",
+      "",
+      companionLogTail.length ? "**loop-companion.log**\n```text\n" + companionLogTail.join("\n") + "\n```" : "",
+      petLogTail.length ? "**floating-pet.log**\n```text\n" + petLogTail.join("\n") + "\n```" : "",
+      "</details>"
+    );
+  }
+  const fullMarkdown = fullSections.filter((s) => s !== null && s !== undefined).join("\n");
+
+  const urlDiag = {
+    ...diagnostic,
+    recentErrors: includeLogs ? runtimeErrorLog.slice(-8) : undefined,
+  };
+  let urlBody = [
+    `## 问题描述 / Description`,
+    userDesc || "_（请补充复现步骤，可直接粘贴截图；完整日志也已自动复制到剪贴板，可按需粘贴）_",
+    "",
+    `## 脱敏诊断数据 (\`hakimi-bug-report-v1\`)`,
+    "```json",
+    JSON.stringify(urlDiag, null, 2),
+    "```",
+  ].join("\n");
+  if (includeLogs && companionLogTail.length) {
+    const shortLogs = companionLogTail.slice(-10).join("\n");
+    const candidate = `${urlBody}\n\n<details>\n<summary>Recent Logs (tail)</summary>\n\n\`\`\`text\n${shortLogs}\n\`\`\`\n</details>`;
+    if (encodeURIComponent(candidate).length < 5200) urlBody = candidate;
+  }
+
+  const labels = [category === "feature" ? "enhancement" : "bug", "user-report"];
+  if (IS_WIN) labels.push("windows");
+  else if (IS_MAC) labels.push("macos");
+
+  const repoIssuesUrl = `https://github.com/${repoSlug}/issues`;
+  const issueUrl =
+    `${repoIssuesUrl}/new?labels=${encodeURIComponent(labels.join(","))}` +
+    `&title=${encodeURIComponent(issueTitle)}` +
+    `&body=${encodeURIComponent(urlBody)}`;
+
+  return {
+    diagnostic,
+    issueTitle,
+    fullMarkdown,
+    issueUrl,
+    repoIssuesUrl,
+    errorCount: runtimeErrorLog.length,
+  };
+}
+
+function copyTextToClipboard(text) {
+  return new Promise((resolve) => {
+    try {
+      let proc = null;
+      if (IS_MAC) {
+        proc = spawn("/usr/bin/pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] });
+      } else if (IS_WIN) {
+        proc = spawn(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-Command",
+            "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+          ],
+          { stdio: ["pipe", "ignore", "ignore"], windowsHide: true }
+        );
+      } else {
+        proc = spawn("xclip", ["-selection", "clipboard"], { stdio: ["pipe", "ignore", "ignore"] });
+      }
+      proc.on("error", () => resolve(false));
+      proc.on("close", (code) => resolve(code === 0));
+      proc.stdin.end(String(text || ""), "utf8");
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function openExternalUrl(url) {
+  if (!/^https:\/\/github\.com\//.test(String(url || ""))) return false;
+  try {
+    if (IS_MAC) {
+      spawn("/usr/bin/open", [url], { detached: true, stdio: "ignore" }).unref();
+    } else if (IS_WIN) {
+      spawn("explorer.exe", [url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    } else {
+      spawn("xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function exportDiagnosticToFile(markdown) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const fileName = `hakimi-bug-report-v${VERSION}-${stamp}.md`;
+  const desktopDir = path.join(os.homedir(), "Desktop");
+  const targetDir = fs.existsSync(desktopDir) ? desktopDir : BASE_DIR;
+  const outPath = path.join(targetDir, fileName);
+  fs.writeFileSync(outPath, String(markdown || ""), "utf8");
+  return outPath;
+}
 
 // --- GitHub Release Auto-Checker & Zip Overwrite Updater ---
 const localVersionMeta = readLocalVersionMeta(VERSION_JSON_PATH, VERSION);
@@ -1078,11 +1332,25 @@ function buildQuotaPayload() {
   };
 }
 
+function buildVisibilityPayload(extra = {}) {
+  const vis = Boolean(currentPrefs.petVisible);
+  const dockMode = currentPrefs.petDockMode === "composer" ? "composer" : "desktop";
+  const floatingVisible = vis && (dockMode !== "composer" || !cdpConnected);
+  return {
+    visible: vis,
+    dockMode,
+    floatingVisible,
+    orb: !cdpConnected && !vis,
+    ...extra,
+  };
+}
+
 function setCdpConnected(nextVal) {
   const next = Boolean(nextVal);
   if (next === cdpConnected) return;
   cdpConnected = next;
   broadcastEvent("cdp-status", { connected: cdpConnected });
+  broadcastEvent("visibility", buildVisibilityPayload());
 }
 
 function broadcastEvent(eventName, payload) {
@@ -1556,10 +1824,76 @@ function createHttpServer() {
           return;
         }
         applyGitHubUpdate().catch((err) => {
+          recordRuntimeError("updater:apply", err?.message || String(err));
           console.error("[updater] apply failed:", err?.message || err);
         });
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, started: true, status: publicUpdateStatus() }));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/report-error") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        recordRuntimeError(body?.source || "client", body?.message || "Unknown error", body?.detail || body?.stack || "");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, errorCount: runtimeErrorLog.length }));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/bug-report/preview") {
+      if (req.method === "POST" || req.method === "GET") {
+        const body = req.method === "POST" ? await readJsonBody(req) : {};
+        const bundle = buildBugDiagnosticBundle(body || {});
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, ...bundle }));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/bug-report/submit") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const mode = String(body?.mode || "github");
+        const bundle = buildBugDiagnosticBundle(body || {});
+        const copied = await copyTextToClipboard(bundle.fullMarkdown);
+        let opened = false;
+        let exportedPath = "";
+        if (mode === "github") {
+          opened = openExternalUrl(bundle.issueUrl);
+        } else if (mode === "export") {
+          try {
+            exportedPath = exportDiagnosticToFile(bundle.fullMarkdown);
+          } catch (err) {
+            res.writeHead(500, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: err?.message || "Export failed" }));
+            return;
+          }
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            mode,
+            copied,
+            opened,
+            exportedPath,
+            issueUrl: bundle.issueUrl,
+            fullMarkdown: bundle.fullMarkdown,
+            errorCount: bundle.errorCount,
+          })
+        );
         return;
       }
       res.writeHead(405);
@@ -1596,10 +1930,7 @@ function createHttpServer() {
         Connection: "keep-alive",
       });
       res.write(
-        `event: visibility\ndata: ${JSON.stringify({
-          visible: currentPrefs.petVisible,
-          orb: !cdpConnected && !currentPrefs.petVisible,
-        })}\n\n`
+        `event: visibility\ndata: ${JSON.stringify(buildVisibilityPayload())}\n\n`
       );
       res.write(`event: cdp-status\ndata: ${JSON.stringify({ connected: cdpConnected })}\n\n`);
       res.write(`event: panel-state\ndata: ${JSON.stringify({ open: panelIsOpen })}\n\n`);
@@ -1628,6 +1959,10 @@ function createHttpServer() {
       res.end(
         JSON.stringify({
           visible: currentPrefs.petVisible,
+          dockMode: currentPrefs.petDockMode === "composer" ? "composer" : "desktop",
+          floatingVisible: Boolean(
+            currentPrefs.petVisible && (currentPrefs.petDockMode !== "composer" || !cdpConnected)
+          ),
           bgDim: currentPrefs.bgDim,
           workState: currentWorkState,
           cdpConnected,
@@ -1650,13 +1985,45 @@ function createHttpServer() {
             tick().catch(() => {});
           }
         }
-        broadcastEvent("visibility", {
-          visible: currentPrefs.petVisible,
-          orb: !cdpConnected && !currentPrefs.petVisible,
-        });
+        broadcastEvent("visibility", buildVisibilityPayload());
       }
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ visible: currentPrefs.petVisible }));
+      res.end(JSON.stringify(buildVisibilityPayload()));
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/pet-dock") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const curDock = currentPrefs.petDockMode === "composer" ? "composer" : "desktop";
+        const nextDock =
+          body.dockMode === "composer" || body.dockMode === "desktop"
+            ? body.dockMode
+            : curDock === "composer"
+              ? "desktop"
+              : "composer";
+        const wasComposer = curDock === "composer";
+        currentPrefs.petDockMode = nextDock;
+        currentPrefs.petVisible = true;
+        savePrefs(currentPrefs);
+        if (nextDock === "desktop") {
+          const prevEmb = USE_EMBEDDED_PET;
+          await ensureFloatingPetRunning();
+          if (USE_EMBEDDED_PET !== prevEmb) {
+            tick().catch(() => {});
+          }
+        }
+        broadcastEvent("prefs", publicPrefs(currentPrefs));
+        broadcastEvent(
+          "visibility",
+          buildVisibilityPayload({
+            popOut: wasComposer && nextDock === "desktop",
+            openPanel: Boolean(body.openPanel && nextDock === "desktop"),
+          })
+        );
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, ...buildVisibilityPayload() }));
       return;
     }
 
@@ -1666,14 +2033,11 @@ function createHttpServer() {
         if (typeof body.visible === "boolean") {
           currentPrefs.petVisible = body.visible;
           savePrefs(currentPrefs);
-          broadcastEvent("visibility", {
-            visible: currentPrefs.petVisible,
-            orb: !cdpConnected && !currentPrefs.petVisible,
-          });
+          broadcastEvent("visibility", buildVisibilityPayload());
         }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ visible: currentPrefs.petVisible }));
+      res.end(JSON.stringify(buildVisibilityPayload()));
       return;
     }
 
@@ -1751,9 +2115,16 @@ function createHttpServer() {
         }
         if (typeof body.boundToAgy === "boolean") currentPrefs.boundToAgy = body.boundToAgy;
         if (typeof body.soundEnabled === "boolean") currentPrefs.soundEnabled = body.soundEnabled;
+        let dockChanged = false;
         if (typeof body.showBubbles === "boolean") currentPrefs.showBubbles = body.showBubbles;
         if (typeof body.autoStroll === "boolean") currentPrefs.autoStroll = body.autoStroll;
-        if (typeof body.composerPetEnabled === "boolean") currentPrefs.composerPetEnabled = body.composerPetEnabled;
+        if ((body.petDockMode === "composer" || body.petDockMode === "desktop") && body.petDockMode !== currentPrefs.petDockMode) {
+          currentPrefs.petDockMode = body.petDockMode;
+          dockChanged = true;
+        }
+        if (dockChanged) {
+          broadcastEvent("visibility", buildVisibilityPayload({ popOut: currentPrefs.petDockMode === "desktop" }));
+        }
         if (Number.isFinite(Number(body.sizePx))) {
           currentPrefs.sizePx = Math.max(180, Math.min(340, Math.round(Number(body.sizePx))));
         }
@@ -1762,6 +2133,11 @@ function createHttpServer() {
         }
         if (Number.isFinite(Number(body.pats))) {
           currentPrefs.pats = Math.max(0, Math.round(Number(body.pats)));
+        }
+        if (Number.isFinite(Number(body.patsDelta)) && Number(body.patsDelta) > 0) {
+          const dp = Math.min(10, Math.round(Number(body.patsDelta)));
+          currentPrefs.pats = (currentPrefs.pats || 0) + dp;
+          currentPrefs.affinity = (currentPrefs.affinity || 0) + dp;
         }
         if (Number.isFinite(Number(body.feeds))) {
           currentPrefs.feeds = Math.max(0, Math.round(Number(body.feeds)));
@@ -3000,14 +3376,16 @@ function buildInjectionScript(
   const THEME_STYLE_ID = "gemini-hakimi-theme-style";
   const PEEK_STYLE_ID = "gemini-hakimi-peek-style";
   const COMPOSER_PEEK_ID = "gemini-hakimi-composer-peek";
-  const PEEK_IMG_URL = "http://127.0.0.1:${PORT}/sheets/rest.png";
+  const PEEK_SHEETS_BASE = "http://127.0.0.1:${PORT}/sheets/";
   const PET_HOST_ID = "gemini-hakimi-pet-host";
   const PANEL_HOST_ID = "gemini-hakimi-panel-host";
   const DRAG_SHIELD_ID = "gemini-hakimi-drag-shield";
   const USE_EMBEDDED_PET = ${useEmbeddedPet ? "true" : "false"};
   const INIT_PET_SIZE = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
-  const INIT_PET_VISIBLE = ${currentPrefs.petVisible !== false ? "true" : "false"};
-  let composerPetEnabled = ${currentPrefs.composerPetEnabled !== false ? "true" : "false"};
+  const INIT_PET_VISIBLE = ${currentPrefs.petVisible !== false && currentPrefs.petDockMode !== "composer" ? "true" : "false"};
+  let petDockMode = ${JSON.stringify(currentPrefs.petDockMode === "composer" ? "composer" : "desktop")};
+  let peekWorkState = ${JSON.stringify(currentWorkState || "idle")};
+  let peekQuotaRemain = null;
   const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
   let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
   let sidebarUpdateState = ${JSON.stringify(publicUpdateStatus())};
@@ -3960,14 +4338,14 @@ function buildInjectionScript(
   peekStyle.id = PEEK_STYLE_ID;
   peekStyle.textContent = \`
     @keyframes ghPeekBreathe {
-      0%, 100% { transform: translateX(-50%) translateY(0px); }
-      50% { transform: translateX(-50%) translateY(-1.5px); }
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-1.5px); }
     }
     @keyframes ghPeekHop {
-      0% { transform: translateX(-50%) translateY(0px) scale(1, 1); }
-      38% { transform: translateX(-50%) translateY(-5px) scale(0.96, 1.05); }
-      72% { transform: translateX(-50%) translateY(0.8px) scale(1.03, 0.97); }
-      100% { transform: translateX(-50%) translateY(0px) scale(1, 1); }
+      0% { transform: translateY(0px) scale(1, 1); }
+      38% { transform: translateY(-6px) scale(0.96, 1.06); }
+      72% { transform: translateY(0.8px) scale(1.04, 0.97); }
+      100% { transform: translateY(0px) scale(1, 1); }
     }
     @keyframes ghPeekOrbPulse {
       0% { box-shadow: 0 0 0 0 rgba(186, 212, 255, 0.65), 0 4px 12px rgba(6, 5, 18, 0.56); }
@@ -4036,44 +4414,68 @@ function buildInjectionScript(
       border: none !important;
       background: transparent !important;
       box-shadow: none !important;
-      cursor: pointer !important;
+      cursor: grab !important;
       overflow: visible !important;
-      clip-path: inset(-28px -28px 0px -28px) !important;
+      clip-path: inset(-44px -44px 0px -44px) !important;
       pointer-events: auto !important;
       outline: none !important;
-      transition: opacity 0.2s ease, filter 0.2s ease !important;
+      transition: transform 0.16s ease !important;
     }
-    #gemini-hakimi-composer-peek.gh-peek-pet-off .gh-peek-cat {
-      opacity: 0.56 !important;
-      filter: saturate(0.72) !important;
+    #gemini-hakimi-composer-peek.gh-peek-dragging .gh-peek-cat {
+      cursor: grabbing !important;
+      clip-path: none !important;
+      transition: none !important;
     }
-    #gemini-hakimi-composer-peek.gh-peek-pet-off.gh-peek-open .gh-peek-cat {
-      opacity: 0.92 !important;
-      filter: saturate(1) !important;
-    }
-    #gemini-hakimi-composer-peek .gh-peek-img {
+    #gemini-hakimi-composer-peek .gh-peek-canvas {
       position: absolute !important;
-      left: 50% !important;
-      top: -24px !important;
-      width: 176px !important;
-      height: 117.3px !important;
-      max-width: none !important;
-      max-height: none !important;
-      transform: translateX(-50%) !important;
+      left: -28px !important;
+      bottom: 0 !important;
+      width: 116px !important;
+      height: 72px !important;
       pointer-events: none !important;
       user-select: none !important;
-      -webkit-user-drag: none !important;
       filter: drop-shadow(0 0 4px rgba(154, 198, 255, 0.34)) drop-shadow(0 2px 5px rgba(10, 8, 28, 0.46)) !important;
       animation: ghPeekBreathe 3.8s ease-in-out infinite !important;
-      transition: top 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.22s ease !important;
+      transition: bottom 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.22s ease !important;
     }
-    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-img,
-    #gemini-hakimi-composer-peek:focus-within .gh-peek-img {
-      top: -26px !important;
-      filter: drop-shadow(0 0 6px rgba(176, 212, 255, 0.50)) drop-shadow(0 2px 7px rgba(10, 8, 28, 0.54)) !important;
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-canvas,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-canvas {
+      bottom: 2px !important;
+      filter: drop-shadow(0 0 6px rgba(176, 212, 255, 0.52)) drop-shadow(0 2px 7px rgba(10, 8, 28, 0.54)) !important;
     }
-    #gemini-hakimi-composer-peek.gh-peek-hop .gh-peek-img {
-      animation: ghPeekHop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+    #gemini-hakimi-composer-peek.gh-peek-hop .gh-peek-canvas {
+      animation: ghPeekHop 0.44s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble {
+      position: absolute !important;
+      left: 50% !important;
+      bottom: 62px !important;
+      transform: translateX(-50%) translateY(4px) scale(0.92) !important;
+      max-width: 240px !important;
+      white-space: nowrap !important;
+      padding: 4px 10px !important;
+      border-radius: 999px !important;
+      border: 1px solid rgba(206, 198, 255, 0.34) !important;
+      background: linear-gradient(135deg, rgba(22, 20, 48, 0.90), rgba(38, 24, 64, 0.88)) !important;
+      color: rgba(244, 246, 255, 0.95) !important;
+      font-size: 11px !important;
+      line-height: 1.35 !important;
+      letter-spacing: 0.01em !important;
+      box-shadow: 0 6px 18px rgba(6, 5, 18, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+      backdrop-filter: blur(14px) saturate(155%) !important;
+      -webkit-backdrop-filter: blur(14px) saturate(155%) !important;
+      pointer-events: none !important;
+      opacity: 0 !important;
+      z-index: 8 !important;
+      transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), bottom 0.22s ease !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-bubble,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-bubble {
+      bottom: 92px !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble.gh-bub-show {
+      opacity: 1 !important;
+      transform: translateX(-50%) translateY(0px) scale(1) !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-orb {
       position: absolute !important;
@@ -5173,7 +5575,7 @@ function buildInjectionScript(
 
   const mo = new MutationObserver((mutations) => {
     scheduleBgFraming();
-    if (composerPetEnabled && !document.getElementById(COMPOSER_PEEK_ID)) {
+    if (sidebarVisible && petDockMode === "composer" && !document.getElementById(COMPOSER_PEEK_ID)) {
       if (typeof ensureComposerPeek === "function") ensureComposerPeek();
     }
     for (let i = 0; i < mutations.length; i++) {
@@ -6333,6 +6735,23 @@ function buildInjectionScript(
       knob.style.transform = sidebarVisible ? "translateX(10px)" : "translateX(0px)";
       knob.style.background = sidebarVisible ? "#f6f8ff" : "rgba(220, 228, 255, 0.52)";
     }
+    const perched = sidebarVisible && petDockMode === "composer";
+    // When perched on composer, hide duplicate sidebar mat/blur/dim icons (they live on Hakimi's hover halo!)
+    ["mat", "blur", "dim"].forEach((role) => {
+      const el = row.querySelector('[data-gh-role="' + role + '"]');
+      if (el) el.style.display = perched ? "none" : "flex";
+    });
+    const dockBtn = row.querySelector('[data-gh-role="dock"]');
+    if (dockBtn) {
+      const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
+      dockBtn.innerHTML = perched
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M9 7h8v8"/></svg>'
+        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="8" rx="3"/><path d="M12 3v7"/><path d="M9 7l3 3 3-3"/></svg>';
+      dockBtn.title = perched
+        ? (L.unperchTitle || "让哈基米从输入框跳回桌面")
+        : (L.perchTitle || "让哈基米爬到输入框上趴着");
+      dockBtn.style.color = perched ? "rgba(246, 198, 236, 0.88)" : "rgba(243,244,246,0.52)";
+    }
   }
 
   function ensureSidebarControl() {
@@ -6376,9 +6795,40 @@ function buildInjectionScript(
         .then((d) => {
           if (typeof d?.visible === "boolean") {
             sidebarVisible = d.visible;
+            if (typeof d?.dockMode === "string") petDockMode = d.dockMode;
             renderSidebarState(row);
-            if (typeof renderComposerPeekState === "function") renderComposerPeekState();
+            ensureComposerPeek();
           }
+        })
+        .catch(() => {});
+    });
+
+    const dockBtn = document.createElement("button");
+    dockBtn.type = "button";
+    dockBtn.dataset.ghRole = "dock";
+    dockBtn.style.cssText =
+      "width:24px;height:30px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:6px;border:none;background:transparent;color:rgba(243,244,246,0.52);cursor:pointer;transition:background 0.14s ease,color 0.14s ease;";
+    dockBtn.addEventListener("mouseenter", () => {
+      dockBtn.style.background = "rgba(255, 255, 255, 0.06)";
+      dockBtn.style.color = "#ffffff";
+    });
+    dockBtn.addEventListener("mouseleave", () => {
+      dockBtn.style.background = "transparent";
+      dockBtn.style.color = (sidebarVisible && petDockMode === "composer") ? "rgba(246, 198, 236, 0.88)" : "rgba(243,244,246,0.52)";
+    });
+    dockBtn.addEventListener("click", () => {
+      const nextDock = petDockMode === "composer" ? "desktop" : "composer";
+      fetch("http://127.0.0.1:${PORT}/api/pet-dock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dockMode: nextDock }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (typeof d?.visible === "boolean") sidebarVisible = d.visible;
+          if (typeof d?.dockMode === "string") petDockMode = d.dockMode;
+          renderSidebarState(row);
+          ensureComposerPeek();
         })
         .catch(() => {});
     });
@@ -6474,6 +6924,7 @@ function buildInjectionScript(
     });
 
     row.appendChild(toggleBtn);
+    row.appendChild(dockBtn);
     row.appendChild(matBtn);
     row.appendChild(blurBtn);
     row.appendChild(dimBtn);
@@ -6519,10 +6970,151 @@ function buildInjectionScript(
     }
   }
 
-  // --- Composer Peeking Mini Hakimi + Radial Hover Switch Halo (v10.62) ---
+  // --- Unified Single-Cat Live Animated Composer Perch + Radial Hover Switch Halo (v10.63) ---
   let peekCloseTimer = null;
   let peekHopTimer = null;
+  let peekBubTimer = null;
+  let peekBlinkTimer = null;
+  let peekClipRaf = 0;
   let peekLastHopAt = 0;
+  let peekPatCount = 0;
+  let peekCanvas = null;
+  let peekCtx = null;
+  let peekActiveClip = null;
+  const peekImgCache = new Map();
+
+  function loadPeekAsset(fileName, cb) {
+    const cached = peekImgCache.get(fileName);
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      if (cb) cb(cached);
+      return cached;
+    }
+    if (cached) {
+      if (cb) cached.addEventListener("load", () => cb(cached), { once: true });
+      return cached;
+    }
+    const im = new Image();
+    im.decoding = "async";
+    if (cb) im.addEventListener("load", () => cb(im), { once: true });
+    im.src = PEEK_SHEETS_BASE + fileName;
+    peekImgCache.set(fileName, im);
+    return im;
+  }
+
+  function drawPeekStill(fileName) {
+    if (!peekCtx) return;
+    const im = loadPeekAsset(fileName, (loaded) => {
+      if (!peekActiveClip && peekCtx) {
+        peekCtx.clearRect(0, 0, 116, 72);
+        peekCtx.drawImage(loaded, 123, 8, 474, 295, 0, 0, 116, 72);
+      }
+    });
+    if (im.complete && im.naturalWidth > 0) {
+      peekCtx.clearRect(0, 0, 116, 72);
+      peekCtx.drawImage(im, 123, 8, 474, 295, 0, 0, 116, 72);
+    }
+  }
+
+  function stopPeekClip(restoreRest = true) {
+    if (peekClipRaf) { cancelAnimationFrame(peekClipRaf); peekClipRaf = 0; }
+    peekActiveClip = null;
+    if (restoreRest) drawPeekStill("rest.png");
+  }
+
+  function playPeekClip(clipName, loop = false) {
+    if (!peekCtx || !document.getElementById(COMPOSER_PEEK_ID)) return;
+    const file = clipName + "_0.webp";
+    const startWith = (sheet) => {
+      if (!peekCtx || !document.getElementById(COMPOSER_PEEK_ID)) return;
+      if (peekClipRaf) { cancelAnimationFrame(peekClipRaf); peekClipRaf = 0; }
+      const clip = { name: clipName, sheet, loop, startedAt: performance.now(), lastIdx: -1 };
+      peekActiveClip = clip;
+      const step = (now) => {
+        if (peekActiveClip !== clip || !peekCtx || !document.getElementById(COMPOSER_PEEK_ID)) {
+          peekClipRaf = 0;
+          return;
+        }
+        const elapsed = (now - clip.startedAt) / 1000;
+        const rawIdx = Math.floor(elapsed * 12);
+        if (!clip.loop && rawIdx >= 48) {
+          stopPeekClip(true);
+          return;
+        }
+        const idx = rawIdx % 48;
+        if (idx !== clip.lastIdx) {
+          clip.lastIdx = idx;
+          const col = idx % 8;
+          const row = (idx / 8) | 0;
+          peekCtx.clearRect(0, 0, 116, 72);
+          peekCtx.drawImage(sheet, col * 600 + 103, row * 400 + 7, 395, 246, 0, 0, 116, 72);
+        }
+        peekClipRaf = requestAnimationFrame(step);
+      };
+      peekClipRaf = requestAnimationFrame(step);
+    };
+    const im = loadPeekAsset(file, startWith);
+    if (im.complete && im.naturalWidth > 0) startWith(im);
+  }
+
+  function applyPeekWorkState(state) {
+    peekWorkState = state || "idle";
+    if (!document.getElementById(COMPOSER_PEEK_ID)) return;
+    const map = {
+      think: { clip: "work_think", loop: true },
+      tool: { clip: "work_tool", loop: true },
+      wait: { clip: "work_wait", loop: true },
+      result: { clip: "work_result", loop: true },
+      success: { clip: "work_success", loop: false },
+      error: { clip: "work_error", loop: false },
+    };
+    const cfg = map[peekWorkState];
+    if (cfg) {
+      if (!peekActiveClip || peekActiveClip.name !== cfg.clip) {
+        playPeekClip(cfg.clip, cfg.loop);
+      }
+    } else if (peekActiveClip && peekActiveClip.name.startsWith("work_")) {
+      stopPeekClip(true);
+    }
+  }
+
+  function schedulePeekBlink() {
+    if (peekBlinkTimer) clearTimeout(peekBlinkTimer);
+    peekBlinkTimer = setTimeout(() => {
+      if (!document.getElementById(COMPOSER_PEEK_ID)) return;
+      if (!peekActiveClip && !document.hidden) {
+        drawPeekStill("drowsy.png");
+        setTimeout(() => { if (!peekActiveClip) drawPeekStill("sleep.png"); }, 55);
+        setTimeout(() => { if (!peekActiveClip) drawPeekStill("drowsy.png"); }, 155);
+        setTimeout(() => { if (!peekActiveClip) drawPeekStill("rest.png"); }, 220);
+      }
+      schedulePeekBlink();
+    }, 3200 + Math.floor(Math.random() * 3200));
+  }
+
+  function showPeekBubble(text, ms = 2800) {
+    const wrap = document.getElementById(COMPOSER_PEEK_ID);
+    const bub = wrap ? wrap.querySelector(".gh-peek-bubble") : null;
+    if (!bub || !text) return;
+    bub.textContent = text;
+    bub.classList.add("gh-bub-show");
+    if (peekBubTimer) clearTimeout(peekBubTimer);
+    peekBubTimer = setTimeout(() => {
+      bub.classList.remove("gh-bub-show");
+      peekBubTimer = null;
+    }, ms);
+  }
+
+  function popOutComposerPet(openPanel = false) {
+    petDockMode = "desktop";
+    sidebarVisible = true;
+    cleanupComposerPeek();
+    renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
+    fetch("http://127.0.0.1:${PORT}/api/pet-dock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dockMode: "desktop", openPanel: Boolean(openPanel) }),
+    }).catch(() => {});
+  }
 
   function findActiveComposer() {
     const list = document.querySelectorAll(".surface-composer");
@@ -6535,12 +7127,6 @@ function buildInjectionScript(
     return list[0];
   }
 
-  function renderComposerPeekState() {
-    const wrap = document.getElementById(COMPOSER_PEEK_ID);
-    if (!wrap) return;
-    wrap.classList.toggle("gh-peek-pet-off", !sidebarVisible);
-  }
-
   function applyComposerPeekI18n() {
     const wrap = document.getElementById(COMPOSER_PEEK_ID);
     if (!wrap) return;
@@ -6550,7 +7136,7 @@ function buildInjectionScript(
     const bl = wrap.querySelector('[data-gh-peek-role="blur"]');
     const dm = wrap.querySelector('[data-gh-peek-role="dim"]');
     const up = wrap.querySelector(".gh-peek-upd");
-    if (cat) cat.title = L.peekToggleTitle || L.toggleTitle || "点击显隐哈基米桌宠 · 悬停展开快捷开关";
+    if (cat) cat.title = L.peekToggleTitle || L.toggleTitle || "轻点摸头/看额度 · 悬停展开小开关 · 双击或上拖跳出 · 右键开面板";
     if (mt && L.matTitle) mt.title = L.matTitle;
     if (bl && L.blurTitle) bl.title = L.blurTitle;
     if (dm && L.dimTitle) dm.title = L.dimTitle;
@@ -6567,7 +7153,7 @@ function buildInjectionScript(
   }
 
   function nudgeComposerPeekHop() {
-    if (!composerPetEnabled) return;
+    if (!sidebarVisible || petDockMode !== "composer") return;
     const now = Date.now();
     if (now - peekLastHopAt < 1300) return;
     const wrap = document.getElementById(COMPOSER_PEEK_ID);
@@ -6580,28 +7166,32 @@ function buildInjectionScript(
     peekHopTimer = setTimeout(() => {
       wrap.classList.remove("gh-peek-hop");
       peekHopTimer = null;
-    }, 440);
+    }, 460);
   }
 
   function cleanupComposerPeek() {
     if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
     if (peekHopTimer) { clearTimeout(peekHopTimer); peekHopTimer = null; }
+    if (peekBubTimer) { clearTimeout(peekBubTimer); peekBubTimer = null; }
+    if (peekBlinkTimer) { clearTimeout(peekBlinkTimer); peekBlinkTimer = null; }
+    stopPeekClip(false);
+    peekCanvas = null;
+    peekCtx = null;
     document.getElementById(COMPOSER_PEEK_ID)?.remove();
   }
 
   function ensureComposerPeek() {
     const existing = document.getElementById(COMPOSER_PEEK_ID);
-    if (!composerPetEnabled) {
+    if (!sidebarVisible || petDockMode !== "composer") {
       if (existing) cleanupComposerPeek();
       return;
     }
     const composer = findActiveComposer();
     if (!composer) return;
     if (existing && existing.parentElement === composer) {
-      renderComposerPeekState();
       return;
     }
-    if (existing) existing.remove();
+    if (existing) cleanupComposerPeek();
 
     const wrap = document.createElement("div");
     wrap.id = COMPOSER_PEEK_ID;
@@ -6627,32 +7217,113 @@ function buildInjectionScript(
     const glow = document.createElement("div");
     glow.className = "gh-peek-glow";
 
+    const bubble = document.createElement("div");
+    bubble.className = "gh-peek-bubble";
+
     const catBtn = document.createElement("button");
     catBtn.type = "button";
     catBtn.className = "gh-peek-cat";
     catBtn.setAttribute("aria-label", "Hakimi");
-    const catImg = document.createElement("img");
-    catImg.className = "gh-peek-img";
-    catImg.src = PEEK_IMG_URL;
-    catImg.alt = "";
-    catImg.draggable = false;
-    catBtn.appendChild(catImg);
-    catBtn.addEventListener("mousedown", (e) => e.preventDefault());
+
+    const cvs = document.createElement("canvas");
+    cvs.className = "gh-peek-canvas";
+    cvs.width = 232;
+    cvs.height = 144;
+    const ctx = cvs.getContext("2d", { alpha: true });
+    if (ctx) ctx.setTransform(2, 0, 0, 2, 0, 0);
+    peekCanvas = cvs;
+    peekCtx = ctx;
+    catBtn.appendChild(cvs);
+
+    // Preload blink frames & draw resting frame
+    loadPeekAsset("drowsy.png");
+    loadPeekAsset("sleep.png");
+    drawPeekStill("rest.png");
+    schedulePeekBlink();
+    if (peekWorkState && peekWorkState !== "idle") applyPeekWorkState(peekWorkState);
+
+    // Drag up/out (> 36px) to pop Hakimi back onto desktop; tap to pat + show quota/bubble; dblclick to pop out; right-click for panel
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let isPointerDown = false;
+    let didDragOut = false;
+    let lastClickAt = 0;
+
+    catBtn.addEventListener("mousedown", (e) => {
+      if (e.button === 0) e.preventDefault();
+    });
     catBtn.addEventListener("mouseenter", openHalo);
     catBtn.addEventListener("mouseleave", scheduleCloseHalo);
+    catBtn.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      isPointerDown = true;
+      didDragOut = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      try { catBtn.setPointerCapture(e.pointerId); } catch {}
+    });
+    catBtn.addEventListener("pointermove", (e) => {
+      if (!isPointerDown) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 8) {
+        wrap.classList.add("gh-peek-dragging");
+        catBtn.style.transform = "translate3d(" + Math.round(dx * 0.65) + "px," + Math.round(dy * 0.65) + "px,0) scale(1.06)";
+      }
+      if (dist > 38) {
+        isPointerDown = false;
+        didDragOut = true;
+        wrap.classList.remove("gh-peek-dragging");
+        catBtn.style.transform = "";
+        popOutComposerPet(false);
+      }
+    });
+    const endPointer = () => {
+      if (!isPointerDown) return;
+      isPointerDown = false;
+      wrap.classList.remove("gh-peek-dragging");
+      catBtn.style.transform = "";
+    };
+    catBtn.addEventListener("pointerup", endPointer);
+    catBtn.addEventListener("pointercancel", endPointer);
+
     catBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (didDragOut) { didDragOut = false; return; }
+      const now = Date.now();
+      if (now - lastClickAt < 320) {
+        lastClickAt = 0;
+        popOutComposerPet(false);
+        return;
+      }
+      lastClickAt = now;
       nudgeComposerPeekHop();
-      fetch("http://127.0.0.1:${PORT}/api/pet-toggle", { method: "POST" })
-        .then((r) => r.json())
-        .then((d) => {
-          if (typeof d?.visible === "boolean") {
-            sidebarVisible = d.visible;
-            renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
-            renderComposerPeekState();
-          }
-        })
-        .catch(() => {});
+      const patClips = ["click_happy", "click_shy", "click_wave", "click_tsundere"];
+      playPeekClip(patClips[peekPatCount % patClips.length], false);
+      const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
+      const lines = Array.isArray(L.peekPatLines) && L.peekPatLines.length
+        ? L.peekPatLines
+        : ["呼噜呼噜~ 趴在输入框陪你写代码♥"];
+      let msg = "";
+      if (peekPatCount % 2 === 0 && typeof peekQuotaRemain === "number") {
+        msg = String(L.peekQuotaFmt || "⚡ 套餐剩余 {n}% · 摸头 +1 ♥").replace("{n}", String(peekQuotaRemain));
+      } else {
+        msg = lines[peekPatCount % lines.length];
+      }
+      peekPatCount += 1;
+      showPeekBubble(msg, 2900);
+      fetch("http://127.0.0.1:${PORT}/api/pet-prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patsDelta: 1 }),
+      }).catch(() => {});
+    });
+
+    catBtn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      popOutComposerPet(true);
     });
 
     const pulseOrb = (btn) => {
@@ -6734,12 +7405,12 @@ function buildInjectionScript(
     wrap.appendChild(bridge);
     wrap.appendChild(catBtn);
     wrap.appendChild(glow);
+    wrap.appendChild(bubble);
     wrap.appendChild(matOrb);
     wrap.appendChild(blurOrb);
     wrap.appendChild(dimOrb);
     wrap.appendChild(updDot);
     composer.appendChild(wrap);
-    renderComposerPeekState();
     applyComposerPeekI18n();
   }
 
@@ -6751,11 +7422,22 @@ function buildInjectionScript(
       sidebarEs.addEventListener("visibility", (ev) => {
         try {
           const d = JSON.parse(ev.data);
-          if (typeof d?.visible === "boolean") {
-            sidebarVisible = d.visible;
-            renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
-            renderComposerPeekState();
-          }
+          if (typeof d?.visible === "boolean") sidebarVisible = d.visible;
+          if (typeof d?.dockMode === "string") petDockMode = d.dockMode;
+          renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
+          ensureComposerPeek();
+        } catch {}
+      });
+      sidebarEs.addEventListener("work-state", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          if (typeof d?.state === "string") applyPeekWorkState(d.state);
+        } catch {}
+      });
+      sidebarEs.addEventListener("quota", (ev) => {
+        try {
+          const q = JSON.parse(ev.data);
+          if (typeof q?.remainingPct === "number") peekQuotaRemain = Math.round(q.remainingPct);
         } catch {}
       });
       sidebarEs.addEventListener("prefs", (ev) => {
@@ -6783,10 +7465,12 @@ function buildInjectionScript(
           if (typeof p?.language === "string") {
             sidebarLang = p.language;
             applySidebarI18n(document.getElementById(SIDEBAR_CTRL_ID));
+            renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
             applyComposerPeekI18n();
           }
-          if (typeof p?.composerPetEnabled === "boolean") {
-            composerPetEnabled = p.composerPetEnabled;
+          if (typeof p?.petDockMode === "string") {
+            petDockMode = p.petDockMode;
+            renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
             ensureComposerPeek();
           }
         } catch {}

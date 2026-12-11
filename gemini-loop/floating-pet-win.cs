@@ -645,6 +645,9 @@ namespace HakimiFloatingPetWin
         // Logical & host state (mirrors macOS floating-pet.js)
         private int _savedSizeH = 240;
         private bool _isPetVisible = true;
+        private bool _petEnabledOverall = true;
+        private string _petDockMode = "desktop";
+        private ToolStripMenuItem _trayDockModeItem;
         private bool _boundToAgy = false;
         private bool _isOrbMode = false;
         private bool _isPanelOpen = false;
@@ -810,11 +813,16 @@ namespace HakimiFloatingPetWin
             {
                 if (_trayToggleItem != null)
                 {
-                    _trayToggleItem.Text = _isPetVisible ? "隐藏哈基米桌宠" : "显示哈基米桌宠";
+                    _trayToggleItem.Text = _petEnabledOverall ? "隐藏哈基米桌宠" : "显示哈基米桌宠";
+                }
+                if (_trayDockModeItem != null)
+                {
+                    bool perched = string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
+                    _trayDockModeItem.Text = perched ? "让哈基米跳回桌面悬浮" : "让哈基米趴到输入框";
                 }
                 if (_trayIcon != null)
                 {
-                    _trayIcon.Text = _isPetVisible ? "哈基米桌宠（左键隐藏 / 右键菜单）" : "哈基米桌宠（左键显示 / 右键菜单）";
+                    _trayIcon.Text = _petEnabledOverall ? "哈基米桌宠（左键隐藏 / 右键菜单）" : "哈基米桌宠（左键显示 / 右键菜单）";
                 }
             }
             catch { }
@@ -822,8 +830,11 @@ namespace HakimiFloatingPetWin
 
         private void TogglePetFromTray()
         {
-            bool nextVis = !_isPetVisible;
-            ApplyVisibility(nextVis, false, nextVis);
+            bool nextVis = !_petEnabledOverall;
+            _petEnabledOverall = nextVis;
+            bool perched = string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
+            bool nextFloat = nextVis && !perched;
+            ApplyVisibility(nextFloat, false, nextFloat);
             PostCompanion("/api/pet-toggle", "{\"visible\":" + (nextVis ? "true" : "false") + "}");
             UpdateTrayMenuText();
         }
@@ -834,10 +845,30 @@ namespace HakimiFloatingPetWin
             {
                 var menu = new ContextMenuStrip();
                 _trayToggleItem = new ToolStripMenuItem("隐藏哈基米桌宠", null, delegate { TogglePetFromTray(); });
+                _trayDockModeItem = new ToolStripMenuItem("让哈基米趴到输入框", null, delegate
+                {
+                    bool perched = string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
+                    string nextMode = perched ? "desktop" : "composer";
+                    _petDockMode = nextMode;
+                    _petEnabledOverall = true;
+                    ApplyVisibility(nextMode == "desktop", false, nextMode == "desktop");
+                    PostCompanion("/api/pet-dock", "{\"dockMode\":\"" + nextMode + "\"}");
+                    UpdateTrayMenuText();
+                });
                 var panelItem = new ToolStripMenuItem("打开 / 收起快捷面板", null, delegate
                 {
+                    if (string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _petDockMode = "desktop";
+                        _petEnabledOverall = true;
+                        ApplyVisibility(true, false, false);
+                        PostCompanion("/api/pet-dock", "{\"dockMode\":\"desktop\",\"openPanel\":true}");
+                        UpdateTrayMenuText();
+                        return;
+                    }
                     if (!_isPetVisible)
                     {
+                        _petEnabledOverall = true;
                         ApplyVisibility(true, false, false);
                         PostCompanion("/api/pet-toggle", "{\"visible\":true}");
                     }
@@ -845,15 +876,23 @@ namespace HakimiFloatingPetWin
                 });
                 var dockItem = new ToolStripMenuItem("一键归位停靠", null, delegate
                 {
+                    if (string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _petDockMode = "desktop";
+                        PostCompanion("/api/pet-dock", "{\"dockMode\":\"desktop\"}");
+                    }
                     if (!_isPetVisible)
                     {
+                        _petEnabledOverall = true;
                         ApplyVisibility(true, false, false);
                         PostCompanion("/api/pet-toggle", "{\"visible\":true}");
                     }
                     DockToAntigravity();
+                    UpdateTrayMenuText();
                 });
                 var quitItem = new ToolStripMenuItem("退出哈基米桌宠", null, delegate { ExitThread(); });
                 menu.Items.Add(_trayToggleItem);
+                menu.Items.Add(_trayDockModeItem);
                 menu.Items.Add(panelItem);
                 menu.Items.Add(dockItem);
                 menu.Items.Add(new ToolStripSeparator());
@@ -939,10 +978,16 @@ namespace HakimiFloatingPetWin
                 {
                     _boundToAgy = (bool)v;
                 }
+                if (obj.TryGetValue("petDockMode", out v) && v is string)
+                {
+                    string dm = (string)v;
+                    _petDockMode = string.Equals(dm, "composer", StringComparison.OrdinalIgnoreCase) ? "composer" : "desktop";
+                }
                 if (obj.TryGetValue("petVisible", out v) && v is bool)
                 {
-                    _isPetVisible = (bool)v;
+                    _petEnabledOverall = (bool)v;
                 }
+                _isPetVisible = _petEnabledOverall && !string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
             }
             catch { }
         }
@@ -1917,14 +1962,21 @@ namespace HakimiFloatingPetWin
                 {
                     _boundToAgy = (bool)v;
                 }
+                if (obj.TryGetValue("petDockMode", out v) && v is string)
+                {
+                    string dm = (string)v;
+                    _petDockMode = string.Equals(dm, "composer", StringComparison.OrdinalIgnoreCase) ? "composer" : "desktop";
+                }
                 if (obj.TryGetValue("petVisible", out v) && v is bool)
                 {
-                    bool nextVis = (bool)v;
-                    if (nextVis != _isPetVisible)
-                    {
-                        ApplyVisibility(nextVis, false, nextVis);
-                    }
+                    _petEnabledOverall = (bool)v;
                 }
+                bool nextFloat = _petEnabledOverall && !string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
+                if (nextFloat != _isPetVisible)
+                {
+                    ApplyVisibility(nextFloat, false, nextFloat);
+                }
+                UpdateTrayMenuText();
             }
             catch { }
         }

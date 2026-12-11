@@ -48,7 +48,7 @@ function run() {
   var lastEdgeNotifyAt = 0;
 
   // Hydrate prefs synchronously on Frame 0 so pet opens at exact saved size/binding (zero flash)
-  var initialPrefs = { sizePx: 240, boundToAgy: false, petVisible: true };
+  var initialPrefs = { sizePx: 240, boundToAgy: false, petVisible: true, petDockMode: "desktop" };
   try {
     var prefsPath = $.NSString.stringWithString("~/.agent-theme/gemini-loop/prefs.json").stringByExpandingTildeInPath;
     var rawPrefs = $.NSString.stringWithContentsOfFileEncodingError(
@@ -63,6 +63,7 @@ function run() {
       }
       if (parsed && typeof parsed.boundToAgy === "boolean") initialPrefs.boundToAgy = parsed.boundToAgy;
       if (parsed && typeof parsed.petVisible === "boolean") initialPrefs.petVisible = parsed.petVisible;
+      if (parsed && parsed.petDockMode === "composer") initialPrefs.petDockMode = "composer";
     }
   } catch (e) {}
 
@@ -130,7 +131,7 @@ function run() {
     true
   );
 
-  var isPetVisible = initialPrefs.petVisible;
+  var isPetVisible = initialPrefs.petVisible && initialPrefs.petDockMode !== "composer";
   var boundToAgy = initialPrefs.boundToAgy;
   var isOrbMode = false;
   var isPanelOpen = false;
