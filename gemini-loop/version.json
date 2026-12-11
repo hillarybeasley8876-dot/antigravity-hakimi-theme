@@ -1,16 +1,16 @@
 {
-  "version": "10.68",
+  "version": "10.69",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
-  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.68/antigravity-hakimi-code-v10.68.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.68/antigravity-hakimi-theme-v10.68.zip",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T22:18:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.69/antigravity-hakimi-theme-v10.69.zip",
+  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.69/antigravity-hakimi-code-v10.69.zip",
+  "updatedAt": "2026-12-11T22:25:00+08:00",
   "notes": {
-    "zh-CN": "彻底修复自动更新卡在 36% 的问题并大幅提速：1) 新增 ~300KB 轻量级代码增量包（codeZipUrl），已安装用户一键更新无需重下 144MB 视频/雪碧图，1 秒完成；2) 修复分块流缺失 Content-Length 时硬编码停留在 36% 的缺陷，改为平滑进度与实时 MB 字节显示；3) 新增 25 秒无数据卡死看门狗、断流完整性校验与多源自动重试回退；4) 发布流程改为先上传校验附件再推送 version.json，杜绝 404 竞态",
-    "zh-TW": "徹底修復自動更新卡在 36% 的問題並大幅提速：1) 新增 ~300KB 輕量級程式碼增量包（codeZipUrl），已安裝用戶一鍵更新無需重下 144MB 影片/雪碧圖，1 秒完成；2) 修復分塊流缺少 Content-Length 時硬編碼停留在 36% 的缺陷，改為平滑進度與即時 MB 顯示；3) 新增 25 秒無資料卡死看門狗、斷流完整性校驗與多源自動重試回退",
-    "en": "Fixed auto-update getting stuck at 36% & made upgrades 400x faster: 1) Added ~300KB lightweight code-only update package (codeZipUrl) so existing users upgrade in ~1 second instead of re-downloading 144MB media; 2) Fixed hardcoded 36% progress bug on chunked streams lacking Content-Length and added live MB counter; 3) Added 25s stall watchdog, truncated-stream check, and multi-source retries",
-    "ja": "自動アップデートが 36% で止まる不具合を根本修正＆超高速化：1) 既存ユーザー向けに ~300KB 軽量コード差分パッケージ（codeZipUrl）を導入し1秒で更新完了；2) Content-Length 欠如時に 36% で固定される不具合を解消しリアルタイム MB 表示を追加；3) 25秒停滞ウォッチドッグ・自動リトライを追加",
-    "ko": "자동 업데이트가 36%에서 멈추는 문제 근본 해결 및 초고속화: 1) 기존 사용자용 ~300KB 경량 코드 업데이트 패키지(codeZipUrl) 도입으로 1초 만에 완료; 2) Content-Length 누락 시 36% 고정 버그 수정 및 실시간 MB 표시 추가; 3) 25초 정체 감시 및 자동 재시도 적용"
+    "zh-CN": "全平台自动更新与一键点击重启闭环：整合 900KB 轻量代码包（codeZipUrl）+ GitHub Tree SHA 增量兜底 + 无 Content-Length 平滑进度与 25s 断流看门狗（彻底解决卡 36%）；更新期间保持 Windows 桌宠在线不提前强杀，安装完成后在设置卡片、面板横幅、侧边栏与聊天框提示并支持点击「立即重启生效」（修复 Windows 重启脚本引号转义问题，不关闭 Antigravity）",
+    "zh-TW": "全平台自動更新與一鍵點擊重啟閉環：整合 900KB 輕量程式碼包（codeZipUrl）+ GitHub Tree SHA 增量備援 + 無 Content-Length 平滑進度與 25s 斷流看門狗（徹底解決卡 36%）；更新期間保持 Windows 桌寵在線不提前強關，安裝完成後在設定卡片、面板橫幅、側邊欄與聊天框提示並支援點擊「立即重啟生效」（修復 Windows 重啟腳本引號轉義問題，不關閉 Antigravity）",
+    "en": "Unified auto-updater & click-to-restart flow across macOS/Windows/Linux: combines ~900KB code-only release zip (codeZipUrl), GitHub Tree SHA delta fallback, smooth byte progress & 25s stall/truncation watchdog (eliminating the 36% freeze); keeps Windows desktop pet alive during updates, and presents a post-update 'Restart Now' CTA across Setup, Quick Panel banner, Sidebar & Composer Peek backed by quote-safe Windows EncodedCommand hot-restart without closing Antigravity",
+    "ja": "全プラットフォーム対応の自動更新＆クリック再起動フロー：約900KBの軽量コードZIP（codeZipUrl）＋GitHub Tree SHA差分同期＋25秒ストール監視＆実測MB進捗表示で36%停止を完全解消。更新中もWindowsペットを落とさず、完了後は設定・バナー・サイドバー・入力欄から「今すぐ再起動」をクリックしてAntigravityを閉じずに反映できます",
+    "ko": "전 플랫폼 자동 업데이트 및 클릭 재시작 흐름 완성: ~900KB 경량 코드 ZIP(codeZipUrl) + GitHub Tree SHA 증분 폴백 + 25초 지연 감시/실시간 MB 표시로 36% 멈춤 완전 해결. 업데이트 중에도 Windows 펫을 유지하며, 완료 후 설정 카드·상단 배너·사이드바·입력창에서 [지금 재시작] 클릭 한 번으로 Antigravity를 닫지 않고 즉시 반영합니다"
   }
 }
