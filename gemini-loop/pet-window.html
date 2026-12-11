@@ -977,7 +977,7 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.57",
+      currentVersion: "10.58",
       remoteVersion: "",
       notes: null,
       stage: "idle",
@@ -998,7 +998,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.57";
+      const v = u.currentVersion || "10.58";
       const rv = u.remoteVersion || v;
       if (u.installing) {
         if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
@@ -1206,6 +1206,11 @@
       { id: "http_404", cat: "spell", rarity: "common", title: "404 隐身喵", hint: "输入最经典的网页错误暗号 404 …", desc: "触发半透明像素故障隐身术，忽闪忽现", themeFx: "", bonus: 6, clip: "click_shy", sfx: "glitchZap", fxKind: "glitch404", fxDur: 4600, popup: "404 NOT FOUND", line: "404 Hakimi Not Found… 才怪，其实我正偷偷看你👻" },
       { id: "hello_world", cat: "spell", rarity: "common", title: "创世第一行代码", hint: "输入每位开发者的初心暗号 helloworld …", desc: "金色星光铭刻创世问候与清脆开机和弦", themeFx: "gold", bonus: 6, clip: "click_wave", sfx: "helloChime", fxKind: "sunrise", fxDur: 4800, popup: "Hello, World! ✦", line: "Hello, World! 一切伟大的宇宙都从这一行开始✨" },
       { id: "meow_chorus", cat: "spell", rarity: "common", title: "喵星语大合唱", hint: "对她呼唤一声暗号 meow 或 nyaa …", desc: "三声变调喵音连唱，满屏飘散喵语弹幕", themeFx: "", bonus: 6, clip: "click_happy", sfx: "meowTriple", fxKind: "meow", fxDur: 4400, popup: "喵~ Nya♪ 呜喵♥", line: "喵喵喵♪ 翻译：今天也要和搭档开心写代码~" },
+      { id: "hakimi_mantra", cat: "spell", rarity: "epic", title: "南北绿豆·曼波本家咏唱", hint: "输入 南北绿豆 / 曼波 / 欧马吉利 / 阿西噶 / 叮咚鸡 / 圆头耄耋 …", desc: "东海帝王蜂蜜歌本家空耳、诗歌剧曼波小号与圆头耄耋哈气全员集结", themeFx: "twinstar", bonus: 12, clip: "click_happy", sfx: "hakimiMambo", fxKind: "meow", fxDur: 5600, popup: "🎵 哈基米南北绿豆!", line: "🎵 哈基米南北绿豆~ 阿西噶阿西噶哈呀库那鲁~ 曼波！欧马吉利曼波🎺🐱" },
+      { id: "mygo_gravity", cat: "spell", rarity: "epic", title: "春日影·一辈子的重力乐队", hint: "输入 mygo / 春日影 / 组一辈子 / 客服小祥 / 满脑子只想着自己 / mujica …", desc: "MyGO!!!!! × Ave Mujica 邦邦重力场名台词圣经全开", themeFx: "midnight", bonus: 14, clip: "click_tsundere", sfx: "haruhikageMelody", fxKind: "musicbox", fxDur: 6000, popup: "🎸 为什么要演奏春日影?!", line: "🎸 《春日影》前奏一响——『为什么要演奏春日影？！』你愿意和我写一辈子代码吗😭🌧️" },
+      { id: "jjk_domain", cat: "spell", rarity: "epic", title: "领域展开·会赢的", hint: "输入 咒术回战 / 会赢的 / 领域展开 / 无量空处 / 五条悟 / 宿傩 / 黑闪 …", desc: "无量空处灌晕报错、宿傩世界斩切碎冲突，防 2.5 腰斩护盾焊死", themeFx: "konami", bonus: 14, clip: "work_success", sfx: "overclockSynth", fxKind: "overclock", fxDur: 6000, popup: "🤞 领域展开 · 会赢的!", line: "🤞 『面对十万行祖传代码你会输吗？』——『会赢的（Nah, I'd win）。』🌌⚡" },
+      { id: "rickroll_never", cat: "spell", rarity: "legend", title: "永不放弃·星海诈骗神曲", hint: "输入 never gonna give you up / rickroll / 你被骗了 …", desc: "星光合成器现场演奏传奇 Rickroll 八音旋律与复古聚光灯舞台", themeFx: "konami", bonus: 15, clip: "click_wave", sfx: "rickrollSynth", fxKind: "spotlight", fxDur: 6400, popup: "🕺 RICKROLLED!!", line: "🎤 Never gonna give you up, never gonna let you down~♪ 恭喜被反重力猫猫官方诈骗🕺✨" },
+      { id: "log_meme_storm", cat: "spell", rarity: "rare", title: "复仇滚木·抽象热梗风暴", hint: "输入 棍母 / 滚木 / 说的道理 / 阿米诺斯 / 电棍 / 吉吉国王 …", desc: "两费传奇复仇滚木横扫桌面小 Bug，附带冲刺风火轮电音咏唱", themeFx: "sunset", bonus: 10, clip: "turn", sfx: "wheelchairDrift", fxKind: "wheelchair", fxDur: 5400, popup: "🪵 复仇滚木出击!!", line: "🪵 轰隆隆——两费传奇法术【复仇滚木】横扫桌面，把挡路的小 Bug 全都碾平啦🪵⚡" },
 
       // 3. 物理与道具玩法 (7)
       { id: "dizzy", cat: "play", rarity: "common", title: "反重力陀螺仪", hint: "拎起哈基米在空中快速左右晃动几下…", desc: "猫耳陀螺仪过载，头顶旋转 3D 金星", themeFx: "", bonus: 6, clip: "click_shy", sfx: "dizzyWhirl", fxKind: "dizzy", fxDur: 5400, popup: "💫 陀螺仪过载", line: "哇啊啊——停止旋转！我的猫耳陀螺仪过载了💫" },
@@ -1223,6 +1228,9 @@
       { id: "size_shift", cat: "theme", rarity: "common", title: "大小伸缩魔术", hint: "在「设置」里连续切换体验不同桌宠尺寸…", desc: "发动反重力空间折叠术，随心缩放体型", themeFx: "", bonus: 6, clip: "click_happy", sfx: "starChime", fxKind: "prism", fxDur: 4000, popup: "✨ 空间折叠术", line: "变大变小！反重力空间折叠魔术大成功✨" },
       { id: "orb_rebirth", cat: "theme", rarity: "common", title: "星核归来", hint: "把哈基米隐藏起来，然后再重新召唤回来…", desc: "穿过星门重返桌面，带来久别重逢的拥抱", themeFx: "zerog", bonus: 6, clip: "click_wave", sfx: "zeroGWoosh", fxKind: "zerog", fxDur: 4500, popup: "🌟 星门归来", line: "刚躲进星核里打了个盹，想我了吗？我回来啦🌟" },
       { id: "dock_home", cat: "theme", rarity: "common", title: "精准归巢", hint: "把她拖离角落一段距离后，点击「贴回角落」归位…", desc: "激光星标自动校准坐标，丝滑降落停机坪", themeFx: "", bonus: 6, clip: "work_result", sfx: "radarPing", fxKind: "compass", fxDur: 4200, popup: "🎯 坐标锁定", line: "坐标校准完毕，精准降落专属停机坪🎯" },
+      { id: "effort_flash", cat: "theme", rarity: "rare", title: "直觉闪击·省流猫爪", hint: "将 Antigravity 思考强度切至 Low（或输入暗号 loweffort / 省流思考）", desc: "收起十层深思脑回路开启零延迟肌肉记忆，省下 Token 买小鱼干", themeFx: "zerog", bonus: 8, clip: "click_wave", sfx: "flashZip", fxKind: "radar", fxDur: 4800, popup: "⚡ 极速直觉 ON!", line: "⚡ 思考强度切至【极速轻量 Low】！收起深思脑回路，省下的 Token 刚好拿去买抹茶小鱼干🐟✨" },
+      { id: "effort_overclock", cat: "theme", rarity: "epic", title: "脑力超频·异色全开", hint: "将 Antigravity 思考强度拉高至 High / Extra / Max（或输入暗号 overclock / 脑力超频）", desc: "呆毛天线直立、异色双核超频燃烧，十层嵌套逻辑抽丝剥茧", themeFx: "gold", bonus: 12, clip: "work_think", sfx: "overclockSynth", fxKind: "overclock", fxDur: 5800, popup: "🧠 算力超频 MAX!", line: "🧠 异色双核算力超频点火！呆毛星际雷达功率拉满，再刁钻的硬骨头也帮你一口气啃穿🔥⚡" },
+      { id: "effort_master", cat: "theme", rarity: "epic", title: "算力调律官·收放自如", hint: "在 Antigravity 中切换体验 3 档以上不同的思考强度（Low / Medium / High / Extra / Max）", desc: "快慢随心、深浅自如，把响应速度、推理深度与套餐额度调律至完美平衡", themeFx: "twinstar", bonus: 12, clip: "work_success", sfx: "konamiFanfare", fxKind: "overclock", fxDur: 6000, popup: "🎛️ 算力调律大师!", line: "🎛️ 三档思考强度全制霸！快慢随心、收放自如，你就是最懂算力节奏的星海调律官✨" },
 
       // 5. 时间与星象工具 (5)
       { id: "lucky_jackpot", cat: "cosmos", rarity: "epic", title: "SSR 星辉特签", hint: "抽取「代码星象签」有隐藏概率抽中（5 次必保底！）", desc: "万里挑一的鎏金 SSR 签文，星神全程护佑发版", themeFx: "lucky_jackpot", bonus: 12, clip: "work_success", sfx: "konamiFanfare", fxKind: "constellation", fxDur: 6400, popup: "🌟 SSR 星神眷顾!", line: "【SSR·星神眷顾】今日写下的每一行代码都将成为传世艺术🌟" },
@@ -1284,6 +1292,91 @@
       { kw: "zerog", eggId: "zerog" },
       { kw: "musicbox", eggId: "musicbox" },
       { kw: "midnight", eggId: "midnight" },
+      { kw: "loweffort", eggId: "effort_flash" },
+      { kw: "省流思考", eggId: "effort_flash" },
+      { kw: "极速思考", eggId: "effort_flash" },
+      { kw: "overclock", eggId: "effort_overclock" },
+      { kw: "脑力超频", eggId: "effort_overclock" },
+      { kw: "深度思考", eggId: "effort_overclock" },
+      { kw: "满血思考", eggId: "effort_overclock" },
+      { kw: "思考拉满", eggId: "effort_overclock" },
+      { kw: "思考强度", eggId: "effort_master" },
+      { kw: "算力调律", eggId: "effort_master" },
+      // 哈基米本家 / MyGO×Mujica / 咒术回战 / Rickroll / 滚木抽象圣经暗号
+      { kw: "南北绿豆", eggId: "hakimi_mantra" },
+      { kw: "阿西噶", eggId: "hakimi_mantra" },
+      { kw: "哈呀库", eggId: "hakimi_mantra" },
+      { kw: "扣诺亚路", eggId: "hakimi_mantra" },
+      { kw: "曼波", eggId: "hakimi_mantra" },
+      { kw: "manbo", eggId: "hakimi_mantra" },
+      { kw: "欧马吉利", eggId: "hakimi_mantra" },
+      { kw: "叮咚鸡", eggId: "hakimi_mantra" },
+      { kw: "大狗叫", eggId: "hakimi_mantra" },
+      { kw: "袋鼠摇", eggId: "hakimi_mantra" },
+      { kw: "圆头耄耋", eggId: "hakimi_mantra" },
+      { kw: "耄耋", eggId: "hakimi_mantra" },
+      { kw: "为什么要演奏春日影", eggId: "mygo_gravity" },
+      { kw: "春日影", eggId: "mygo_gravity" },
+      { kw: "haruhikage", eggId: "mygo_gravity" },
+      { kw: "mygo", eggId: "mygo_gravity" },
+      { kw: "组一辈子", eggId: "mygo_gravity" },
+      { kw: "一辈子乐队", eggId: "mygo_gravity" },
+      { kw: "客服小祥", eggId: "mygo_gravity" },
+      { kw: "丰川祥子", eggId: "mygo_gravity" },
+      { kw: "满脑子只想着自己", eggId: "mygo_gravity" },
+      { kw: "满脑子都只想着自己", eggId: "mygo_gravity" },
+      { kw: "我什么都会做的", eggId: "mygo_gravity" },
+      { kw: "真是会虚情假意呢", eggId: "mygo_gravity" },
+      { kw: "虚情假意", eggId: "mygo_gravity" },
+      { kw: "高高在上呢", eggId: "mygo_gravity" },
+      { kw: "长崎爽世", eggId: "mygo_gravity" },
+      { kw: "soyo", eggId: "mygo_gravity" },
+      { kw: "千早爱音", eggId: "mygo_gravity" },
+      { kw: "anon", eggId: "mygo_gravity" },
+      { kw: "高松灯", eggId: "mygo_gravity" },
+      { kw: "要乐奈", eggId: "mygo_gravity" },
+      { kw: "抹茶芭菲", eggId: "mygo_gravity" },
+      { kw: "睦头人", eggId: "mygo_gravity" },
+      { kw: "若叶睦", eggId: "mygo_gravity" },
+      { kw: "小黄瓜", eggId: "mygo_gravity" },
+      { kw: "迷星叫", eggId: "mygo_gravity" },
+      { kw: "诗超绊", eggId: "mygo_gravity" },
+      { kw: "avemujica", eggId: "mygo_gravity" },
+      { kw: "mujica", eggId: "mygo_gravity" },
+      { kw: "颂乐人偶", eggId: "mygo_gravity" },
+      { kw: "咒术回战", eggId: "jjk_domain" },
+      { kw: "jjk", eggId: "jjk_domain" },
+      { kw: "会赢的", eggId: "jjk_domain" },
+      { kw: "会赢吗", eggId: "jjk_domain" },
+      { kw: "nahidwin", eggId: "jjk_domain" },
+      { kw: "领域展开", eggId: "jjk_domain" },
+      { kw: "无量空处", eggId: "jjk_domain" },
+      { kw: "伏魔御厨子", eggId: "jjk_domain" },
+      { kw: "2.5条悟", eggId: "jjk_domain" },
+      { kw: "25条悟", eggId: "jjk_domain" },
+      { kw: "五条悟", eggId: "jjk_domain" },
+      { kw: "两面宿傩", eggId: "jjk_domain" },
+      { kw: "宿傩", eggId: "jjk_domain" },
+      { kw: "凡夫", eggId: "jjk_domain" },
+      { kw: "纯爱战神", eggId: "jjk_domain" },
+      { kw: "乙骨忧太", eggId: "jjk_domain" },
+      { kw: "黑闪", eggId: "jjk_domain" },
+      { kw: "虚式茈", eggId: "jjk_domain" },
+      { kw: "天上天下唯我独尊", eggId: "jjk_domain" },
+      { kw: "nevergonnagiveyouup", eggId: "rickroll_never" },
+      { kw: "nevergonnaletyoudown", eggId: "rickroll_never" },
+      { kw: "rickroll", eggId: "rickroll_never" },
+      { kw: "rickastley", eggId: "rickroll_never" },
+      { kw: "你被骗了", eggId: "rickroll_never" },
+      { kw: "诈骗神曲", eggId: "rickroll_never" },
+      { kw: "棍母", eggId: "log_meme_storm" },
+      { kw: "滚木", eggId: "log_meme_storm" },
+      { kw: "复仇滚木", eggId: "log_meme_storm" },
+      { kw: "说的道理", eggId: "log_meme_storm" },
+      { kw: "阿米诺斯", eggId: "log_meme_storm" },
+      { kw: "吉吉国王", eggId: "log_meme_storm" },
+      { kw: "电棍", eggId: "log_meme_storm" },
+      { kw: "otto", eggId: "log_meme_storm" },
       // AI娘宇宙联动暗号
       { kw: "大ai和小ai", eggId: "ai_girls_party" },
       { kw: "全家福", eggId: "ai_girls_party" },
@@ -1607,6 +1700,7 @@
     const recentFeedsAt = [];
     const seenPresets = new Set();
     const seenSizes = new Set();
+    const seenEfforts = new Set();
     let prevBgBlur = null;
     let fortuneDrawsSession = 0;
     let workSuccessPlays = 0;
@@ -1933,6 +2027,44 @@
           playTone(1318.5, 0.08, 0.38, 0.058, "sine");
         } else if (kind === "alpacaFuzz") {
           [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => playTone(f, i * 0.07, 0.26, 0.042, "triangle"));
+        } else if (kind === "flashZip") {
+          playTone(880, 0, 0.11, 0.052, "sine", 1760);
+          playTone(1318.5, 0.06, 0.16, 0.048, "triangle", 2637.0);
+          playTone(2093.0, 0.12, 0.26, 0.042, "sine");
+        } else if (kind === "overclockSynth") {
+          playTone(293.66, 0, 0.42, 0.042, "triangle", 587.33);
+          [587.33, 783.99, 987.77, 1174.66, 1567.98, 1975.53].forEach((f, i) => {
+            playTone(f, 0.05 + i * 0.055, i === 5 ? 0.52 : 0.24, 0.048, i % 2 === 0 ? "sine" : "triangle");
+          });
+        } else if (kind === "rickrollSynth") {
+          // Authentic "Ne-ver gon-na give you up, ne-ver gon-na let you down" (D5 E5 F5 D5 A5 A5 G5 | D5 E5 F5 D5 G5 G5 F5)
+          [
+            [587.33, 0.00, 0.13], [659.25, 0.13, 0.13], [698.46, 0.26, 0.13], [587.33, 0.39, 0.13],
+            [880.00, 0.53, 0.32], [880.00, 0.87, 0.32], [783.99, 1.21, 0.52],
+            [587.33, 1.80, 0.13], [659.25, 1.93, 0.13], [698.46, 2.06, 0.13], [587.33, 2.19, 0.13],
+            [783.99, 2.33, 0.32], [783.99, 2.67, 0.32], [698.46, 3.01, 0.48],
+          ].forEach(([f, t, d], idx) => {
+            playTone(f, t, d + 0.06, 0.052, idx % 2 === 0 ? "triangle" : "sine");
+            playTone(f * 0.5, t, d, 0.020, "sine");
+          });
+        } else if (kind === "haruhikageMelody") {
+          // Wistful Haruhikage piano-box motif
+          [
+            [659.25, 0.00, 0.28], [739.99, 0.26, 0.28], [830.61, 0.52, 0.42], [987.77, 0.94, 0.44],
+            [880.00, 1.40, 0.34], [830.61, 1.74, 0.34], [739.99, 2.08, 0.36], [659.25, 2.44, 0.65],
+          ].forEach(([f, t, d]) => {
+            playTone(f, t, d, 0.048, "sine");
+            playTone(f * 2, t + 0.01, d * 0.5, 0.014, "triangle");
+          });
+        } else if (kind === "hakimiMambo") {
+          // Bouncy Hachimii / Omatsuri Mambo trumpet chime
+          [
+            [783.99, 0.00, 0.14], [783.99, 0.16, 0.14], [880.00, 0.32, 0.16], [783.99, 0.50, 0.16],
+            [659.25, 0.68, 0.18], [783.99, 0.88, 0.20], [1046.50, 1.12, 0.46],
+          ].forEach(([f, t, d]) => {
+            playTone(f, t, d, 0.052, "triangle");
+            playTone(f * 1.5, t + 0.01, d * 0.6, 0.018, "sine");
+          });
         } else if (kind === "grandSymphony") {
           const seq = [523.25, 659.25, 783.99, 1046.5, 987.77, 1174.66, 1318.5, 1567.98, 1760, 2093];
           seq.forEach((f, i) => {
@@ -2475,6 +2607,35 @@
             fxCtx.fillStyle = col;
             drawFourPointStar(fxCtx, px, py, 6.8 + Math.sin(elapsed * 5 + i) * 1.4, a * 1.8);
           });
+        } else if (k === "overclock") {
+          const cx = W * 0.5, cy = H * 0.36;
+          const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
+          const g = fxCtx.createRadialGradient(cx, cy, 4, cx, cy, H * 0.38);
+          g.addColorStop(0, `rgba(253, 230, 138, ${(0.22 + pulse * 0.14).toFixed(2)})`);
+          g.addColorStop(0.52, "rgba(165, 180, 252, 0.14)");
+          g.addColorStop(1, "rgba(244, 114, 182, 0)");
+          fxCtx.fillStyle = g;
+          fxCtx.fillRect(0, 0, W, H);
+          for (const dir of [-1, 1]) {
+            fxCtx.save();
+            fxCtx.translate(cx, cy);
+            fxCtx.rotate(dir * (0.34 + elapsed * 1.35));
+            fxCtx.strokeStyle = dir > 0 ? "rgba(253, 224, 138, 0.62)" : "rgba(249, 168, 212, 0.58)";
+            fxCtx.lineWidth = 1.25;
+            fxCtx.beginPath();
+            fxCtx.ellipse(0, 0, W * 0.23, H * 0.085, 0, 0, Math.PI * 2);
+            fxCtx.stroke();
+            for (let i = 0; i < 3; i++) {
+              const a = elapsed * 2.8 * dir + (i * Math.PI * 2) / 3;
+              const px = Math.cos(a) * W * 0.23;
+              const py = Math.sin(a) * H * 0.085;
+              fxCtx.shadowColor = dir > 0 ? "#fde68a" : "#f472b6";
+              fxCtx.shadowBlur = 10;
+              fxCtx.fillStyle = dir > 0 ? "#fef08a" : "#fbcfe8";
+              drawFourPointStar(fxCtx, px, py, 5.4, a * 2);
+            }
+            fxCtx.restore();
+          }
         } else if (k === "constellation") {
           const visibleCount = Math.min(CONSTELLATION_PTS.length, Math.floor(elapsed * 5) + 2);
           fxCtx.strokeStyle = "rgba(244, 224, 174, 0.42)";
@@ -3355,8 +3516,11 @@
         return;
       }
       const now = performance.now();
-      if (now - (lastEggTriggeredAt[eggId] || 0) < 1200) return;
+      const dedupKey = kwHint ? `${eggId}:${kwHint}` : eggId;
+      if (now - (lastEggTriggeredAt[eggId] || 0) < 420) return;
+      if (now - (lastEggTriggeredAt[dedupKey] || 0) < 1200) return;
       lastEggTriggeredAt[eggId] = now;
+      lastEggTriggeredAt[dedupKey] = now;
 
       stopStroll(true);
       const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
@@ -3461,17 +3625,64 @@
         spawnBurst(W * 0.30, H * 0.40, 18, ["#38bdf8", "#fde68a", "#c084fc", "#f472b6"], "star4");
         spawnBurst(W * 0.70, H * 0.40, 18, ["#6ee7b7", "#f9a8d4", "#fef08a", "#7dd3fc"], "heart");
         setTimeout(() => spawnBurst(W * 0.50, H * 0.30, 24, ["#fde68a", "#38bdf8", "#f472b6", "#c084fc"], "star4", true), 450);
+      } else if (eggId === "effort_flash") {
+        spawnBurst(W / 2, H * 0.44, 18, ["#67e8f9", "#6ee7b7", "#bae6fd", "#ffffff"], "star4");
+        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.25, "⚡ 零延迟直觉 · Token 省流", "#67e8f9"), 300);
+      } else if (eggId === "effort_overclock" || eggId === "effort_master") {
+        spawnBurst(W / 2, H * 0.36, 22, ["#fde68a", "#f9a8d4", "#93c5fd", "#67e8f9"], "star4", true);
+        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.24, eggId === "effort_master" ? "🎛️ 五档算力收放自如!" : "🧠 呆毛超频 · 深度推演!", "#fde68a"), 300);
+      } else if (eggId === "hakimi_mantra") {
+        ["南北绿豆~", "曼波♪", "阿西噶!"].forEach((txt, idx) => {
+          setTimeout(() => {
+            spawnTextPopup(W * (0.30 + idx * 0.20), H * (0.30 + (idx % 2) * 0.09), txt, ["#fde68a", "#f9a8d4", "#67e8f9"][idx]);
+            spawnBurst(W * (0.30 + idx * 0.20), H * 0.42, 7, ["#fde68a", "#f9a8d4", "#67e8f9"], "note");
+          }, idx * 240);
+        });
+      } else if (eggId === "mygo_gravity") {
+        for (let i = 0; i < 5; i++) {
+          setTimeout(() => spawnBurst(W * (0.36 + (i % 3) * 0.14), H * 0.34, 4, ["#93c5fd", "#c4b5fd", "#fde68a"], "note"), i * 420);
+        }
+      } else if (eggId === "jjk_domain") {
+        spawnBurst(W * 0.34, H * 0.42, 16, ["#c084fc", "#38bdf8", "#ffffff"], "star4", true);
+        spawnBurst(W * 0.66, H * 0.42, 16, ["#f43f5e", "#fde68a", "#a855f7"], "star4", true);
+      } else if (eggId === "rickroll_never") {
+        for (let i = 0; i < 6; i++) {
+          setTimeout(() => spawnBurst(W * (0.28 + (i % 4) * 0.15), H * 0.32, 5, ["#f472b6", "#fde68a", "#67e8f9", "#ffffff"], "note"), i * 480);
+        }
+      } else if (eggId === "log_meme_storm") {
+        spawnBurst(W / 2, H * 0.72, 22, ["#fbbf24", "#d97706", "#fde68a", "#ffffff"], "star4");
       } else if (eggId === "bond_contract") {
         spawnBurst(W / 2, H * 0.44, 20, ["#f9a8d4", "#fde68a", "#fbcfe8"], "heart");
       } else {
         spawnBurst(W / 2, H * 0.46, 16, ["#93c5fd", "#ddd6fe", "#f5a6d8", "#fde68a"], "star4");
       }
 
-      const cameoLine = DB && typeof DB.pickAiCameo === "function" ? DB.pickAiCameo(eggId, kwHint) : "";
+      const effortTierHint = ["low", "medium", "high", "xhigh", "max"].includes(String(kwHint || "").toLowerCase())
+        ? String(kwHint).toLowerCase()
+        : "";
+      if (effortTierHint) seenEfforts.add(effortTierHint);
+      const cameoLine =
+        (eggId === "effort_flash" || eggId === "effort_overclock") && effortTierHint && DB && typeof DB.pickEffortSwitch === "function"
+          ? DB.pickEffortSwitch(effortTierHint)
+          : DB && typeof DB.pickAiCameo === "function"
+            ? DB.pickAiCameo(eggId, kwHint)
+            : "";
       const chosenLine = cameoLine || locEgg.line;
       const customPopup =
         kwHint === "防御龙" ? "🛡️ 防御龙护盾 ON!" :
         (kwHint === "八股鱼" || kwHint === "鱼八股") ? "🐟 八股鱼摸鱼中!" :
+        (kwHint === "曼波" || kwHint === "manbo" || kwHint === "欧马吉利") ? "🎺 欧马吉利曼波!!" :
+        (kwHint === "耄耋" || kwHint === "圆头耄耋") ? "😾 圆头耄耋哈气!!" :
+        kwHint === "叮咚鸡" ? "🐔 叮咚鸡 · 大狗叫!" :
+        (kwHint === "客服小祥" || kwHint === "丰川祥子" || kwHint === "满脑子只想着自己") ? "🎹 客服小祥营业中!" :
+        (kwHint === "组一辈子" || kwHint === "高松灯") ? "🩹 组一辈子乐队!!" :
+        (kwHint === "要乐奈" || kwHint === "抹茶芭菲") ? "🍵 野猫乐奈突入!" :
+        (kwHint === "睦头人" || kwHint === "小黄瓜") ? "🥒 睦头人递小黄瓜!" :
+        (kwHint === "avemujica" || kwHint === "mujica" || kwHint === "颂乐人偶") ? "🎭 Ave Mujica!!" :
+        (kwHint === "宿傩" || kwHint === "两面宿傩" || kwHint === "伏魔御厨子") ? "⚔️ 伏魔御厨子!!" :
+        kwHint === "黑闪" ? "⚡🖤 黑闪 2.5次方!!" :
+        (kwHint === "纯爱战神" || kwHint === "乙骨忧太") ? "💍 这可是纯爱啊!!" :
+        (kwHint === "说的道理" || kwHint === "阿米诺斯" || kwHint === "电棍" || kwHint === "吉吉国王" || kwHint === "otto") ? "🎤 说的道理~ 啊米诺斯!" :
         locEgg.popup;
       if (customPopup && customPopup !== locEgg.popup) {
         spawnTextPopup(W / 2, H * 0.24, customPopup, "#fde68a");
@@ -3490,6 +3701,11 @@
           setTimeout(() => triggerEasterEgg("ai_girls_party"), 4600);
           return;
         }
+      }
+
+      // Auto-trigger Effort Maestro once 3 distinct Thinking Effort tiers have been experienced!
+      if (eggId !== "effort_master" && seenEfforts.size >= 3 && !nextUnlocked.includes("effort_master")) {
+        setTimeout(() => scheduleComboReaction(() => triggerEasterEgg("effort_master")), 4200);
       }
 
       // Auto-trigger Legendary #36 Grand Constellation once 15 distinct eggs are unlocked!
@@ -4485,6 +4701,7 @@
       const H = canvasBox.clientHeight || prefs.sizePx;
       squashX = 1.12; squashY = 0.89;
       if (ms.sfx) synthPlay(ms.sfx);
+      if (ms.wav) playSound(ms.wav);
       spawnShockwave(W / 2, H * 0.48, H * 0.34, "rgba(248, 174, 226, 0.72)");
       spawnBurst(W / 2, H * 0.46, 16, ms.colors || ["#fde68a", "#f9a8d4", "#93c5fd"], "star4");
       if (ms.popup) spawnTextPopup(W / 2, H * 0.28, ms.popup, ms.colors?.[0] || "#fde68a");
@@ -4498,12 +4715,13 @@
     }
 
     function tryCastSpell(rawInput) {
-      const cleaned = String(rawInput || "").trim().toLowerCase().replace(/[\s,!?，。！？_-]+/g, "");
+      const cleaned = String(rawInput || "").trim().toLowerCase().replace(/[\s,!?，。！？'’"_~-]+/g, "");
       if (!cleaned) return false;
 
       const hits = [];
       const seenKeys = new Set();
-      for (const sp of SPELL_ALIASES) {
+      const sortedAliases = [...SPELL_ALIASES].sort((a, b) => b.kw.length - a.kw.length);
+      for (const sp of sortedAliases) {
         const pos = cleaned.indexOf(sp.kw);
         if (pos !== -1 && !seenKeys.has("egg:" + sp.eggId)) {
           seenKeys.add("egg:" + sp.eggId);
@@ -4598,6 +4816,62 @@
           spawnTextPopup(W / 2, H * 0.28, tt("toast.cameoGemini"), "#f9a8d4");
           playClipOnce("click_happy", { bubble: line || "好耶！切回双子星哈基米主场啦🐱⚡", tone: "egg", durationMs: 5600, silentSound: true });
         }
+      }
+      else if (cmd === "effortCameo" && arg) {
+        const tierRaw = typeof arg === "string" ? arg : String(arg?.effort || "");
+        const prevRaw = typeof arg === "object" && arg ? String(arg?.prevEffort || "") : "";
+        const tier = ["low", "medium", "high", "xhigh", "max"].includes(tierRaw) ? tierRaw : "high";
+        if (["low", "medium", "high", "xhigh", "max"].includes(prevRaw)) seenEfforts.add(prevRaw);
+        seenEfforts.add(tier);
+        if (dragging || nativeDragActive || mode === "drag") return;
+        if (Date.now() < napUntil) wakeFromNap(false);
+        stopStroll(true);
+        scheduleComboReaction(() => {
+          if (dragging || nativeDragActive || mode === "drag") return;
+          const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+          const H = canvasBox.clientHeight || prefs.sizePx;
+          squashX = tier === "max" || tier === "xhigh" ? 1.16 : 1.11;
+          squashY = tier === "max" || tier === "xhigh" ? 0.86 : 0.90;
+          const line = DB && typeof DB.pickEffortSwitch === "function" ? DB.pickEffortSwitch(tier) : "";
+          const nowFx = performance.now();
+          if (tier === "low") {
+            synthPlay("flashZip");
+            activeEggFx = { kind: "radar", start: nowFx, until: nowFx + 3800 };
+            spawnBurst(W / 2, H * 0.44, 15, ["#67e8f9", "#6ee7b7", "#bae6fd"], "star4");
+            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortLow"), "#67e8f9");
+            playClipOnce("click_wave", { bubble: line || "⚡ 思考强度切至极速轻量 Low！", tone: "egg", durationMs: 5200, silentSound: true });
+          } else if (tier === "medium") {
+            synthPlay("twinStarChord");
+            activeEggFx = { kind: "zen", start: nowFx, until: nowFx + 4000 };
+            spawnBurst(W / 2, H * 0.44, 15, ["#93c5fd", "#f9a8d4", "#fde68a"], "star4");
+            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortMedium"), "#93c5fd");
+            playClipOnce("click_happy", { bubble: line || "⚖️ 思考强度调回黄金均衡 Medium！", tone: "egg", durationMs: 5200, silentSound: true });
+          } else if (tier === "high") {
+            synthPlay("radarPing");
+            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 4600 };
+            spawnBurst(W / 2, H * 0.38, 18, ["#fde68a", "#93c5fd", "#c4b5fd"], "star4", true);
+            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortHigh"), "#fde68a");
+            playClipOnce("work_think", { bubble: line || "🧠 思考强度拉至深度推演 High！", tone: "egg", durationMs: 5600, silentSound: true });
+          } else if (tier === "xhigh") {
+            synthPlay("overclockSynth");
+            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 5200 };
+            spawnShockwave(W / 2, H * 0.40, H * 0.36, "rgba(253, 224, 138, 0.72)");
+            spawnBurst(W / 2, H * 0.36, 22, ["#fde68a", "#f472b6", "#67e8f9", "#ffffff"], "star4", true);
+            spawnTextPopup(W / 2, H * 0.26, tt("toast.effortXhigh"), "#f9a8d4");
+            playClipOnce("work_think", { bubble: line || "🔥 思考强度飙上超频深思 Extra！", tone: "egg", durationMs: 5800, silentSound: true });
+          } else {
+            synthPlay("konamiFanfare");
+            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 5800 };
+            spawnShockwave(W / 2, H * 0.44, H * 0.44, "rgba(253, 224, 71, 0.84)");
+            spawnBurst(W * 0.34, H * 0.38, 16, ["#fde68a", "#f472b6", "#67e8f9"], "star4", true);
+            spawnBurst(W * 0.66, H * 0.38, 16, ["#fef08a", "#c084fc", "#93c5fd"], "heart", true);
+            spawnTextPopup(W / 2, H * 0.25, tt("toast.effortMax"), "#fef08a");
+            playClipOnce("work_success", { bubble: line || "🌌 思考强度轰至满血超限 Max！！", tone: "egg", durationMs: 6200, silentSound: true });
+          }
+          if (seenEfforts.size >= 3 && !(prefs.unlockedEggs || []).includes("effort_master")) {
+            setTimeout(() => scheduleComboReaction(() => triggerEasterEgg("effort_master")), 2600);
+          }
+        });
       }
       else if (cmd === "randomAi") {
         if (Date.now() < napUntil) wakeFromNap(false);
@@ -4769,7 +5043,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.57";
+        const curVer = updateState?.currentVersion || "10.58";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -4977,7 +5251,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.57"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.58"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
@@ -5290,7 +5564,63 @@
             renderQuickPanel();
           }
           else if (cmd === "toggle-clips") { showClipsDrawer = !showClipsDrawer; renderQuickPanel(); }
-          else if (cmd === "randomAi") { setPanelOpen(false); sendPetCmd("randomAi"); }
+          else if (cmd === "effortCameo" && arg) {
+        const tierRaw = typeof arg === "string" ? arg : String(arg?.effort || "");
+        const prevRaw = typeof arg === "object" && arg ? String(arg?.prevEffort || "") : "";
+        const tier = ["low", "medium", "high", "xhigh", "max"].includes(tierRaw) ? tierRaw : "high";
+        if (["low", "medium", "high", "xhigh", "max"].includes(prevRaw)) seenEfforts.add(prevRaw);
+        seenEfforts.add(tier);
+        if (dragging || nativeDragActive || mode === "drag") return;
+        if (Date.now() < napUntil) wakeFromNap(false);
+        stopStroll(true);
+        scheduleComboReaction(() => {
+          if (dragging || nativeDragActive || mode === "drag") return;
+          const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+          const H = canvasBox.clientHeight || prefs.sizePx;
+          squashX = tier === "max" || tier === "xhigh" ? 1.16 : 1.11;
+          squashY = tier === "max" || tier === "xhigh" ? 0.86 : 0.90;
+          const line = DB && typeof DB.pickEffortSwitch === "function" ? DB.pickEffortSwitch(tier) : "";
+          const nowFx = performance.now();
+          if (tier === "low") {
+            synthPlay("flashZip");
+            activeEggFx = { kind: "radar", start: nowFx, until: nowFx + 3800 };
+            spawnBurst(W / 2, H * 0.44, 15, ["#67e8f9", "#6ee7b7", "#bae6fd"], "star4");
+            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortLow"), "#67e8f9");
+            playClipOnce("click_wave", { bubble: line || "⚡ 思考强度切至极速轻量 Low！", tone: "egg", durationMs: 5200, silentSound: true });
+          } else if (tier === "medium") {
+            synthPlay("twinStarChord");
+            activeEggFx = { kind: "zen", start: nowFx, until: nowFx + 4000 };
+            spawnBurst(W / 2, H * 0.44, 15, ["#93c5fd", "#f9a8d4", "#fde68a"], "star4");
+            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortMedium"), "#93c5fd");
+            playClipOnce("click_happy", { bubble: line || "⚖️ 思考强度调回黄金均衡 Medium！", tone: "egg", durationMs: 5200, silentSound: true });
+          } else if (tier === "high") {
+            synthPlay("radarPing");
+            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 4600 };
+            spawnBurst(W / 2, H * 0.38, 18, ["#fde68a", "#93c5fd", "#c4b5fd"], "star4", true);
+            spawnTextPopup(W / 2, H * 0.27, tt("toast.effortHigh"), "#fde68a");
+            playClipOnce("work_think", { bubble: line || "🧠 思考强度拉至深度推演 High！", tone: "egg", durationMs: 5600, silentSound: true });
+          } else if (tier === "xhigh") {
+            synthPlay("overclockSynth");
+            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 5200 };
+            spawnShockwave(W / 2, H * 0.40, H * 0.36, "rgba(253, 224, 138, 0.72)");
+            spawnBurst(W / 2, H * 0.36, 22, ["#fde68a", "#f472b6", "#67e8f9", "#ffffff"], "star4", true);
+            spawnTextPopup(W / 2, H * 0.26, tt("toast.effortXhigh"), "#f9a8d4");
+            playClipOnce("work_think", { bubble: line || "🔥 思考强度飙上超频深思 Extra！", tone: "egg", durationMs: 5800, silentSound: true });
+          } else {
+            synthPlay("konamiFanfare");
+            activeEggFx = { kind: "overclock", start: nowFx, until: nowFx + 5800 };
+            spawnShockwave(W / 2, H * 0.44, H * 0.44, "rgba(253, 224, 71, 0.84)");
+            spawnBurst(W * 0.34, H * 0.38, 16, ["#fde68a", "#f472b6", "#67e8f9"], "star4", true);
+            spawnBurst(W * 0.66, H * 0.38, 16, ["#fef08a", "#c084fc", "#93c5fd"], "heart", true);
+            spawnTextPopup(W / 2, H * 0.25, tt("toast.effortMax"), "#fef08a");
+            playClipOnce("work_success", { bubble: line || "🌌 思考强度轰至满血超限 Max！！", tone: "egg", durationMs: 6200, silentSound: true });
+          }
+          if (seenEfforts.size >= 3 && !(prefs.unlockedEggs || []).includes("effort_master")) {
+            setTimeout(() => scheduleComboReaction(() => triggerEasterEgg("effort_master")), 2600);
+          }
+        });
+      }
+      else if (cmd === "randomAi") { setPanelOpen(false); sendPetCmd("randomAi"); }
           else if (cmd === "entrance") { setPanelOpen(false); sendPetCmd("entrance"); }
           else if (cmd === "reload") runAgvShortcut("reload_theme", tt("sc.reload"));
           else if (cmd === "relaunch") triggerRelaunch();

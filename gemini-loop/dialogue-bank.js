@@ -854,6 +854,83 @@
     ],
   };
 
+  // === 实时切换思考强度 (Thinking Effort: Low / Medium / High / Extra / Max) 联动彩蛋台词 ===
+  const EFFORT_SWITCH = {
+    low: [
+      "⚡ 思考强度切至【极速轻量 Low】！收起深思脑回路，开启猫爪直觉秒回——省下的 Token 刚好拿去买抹茶小鱼干🐟✨",
+      "咻——已切入省流闪击档！简单小活不用杀鸡用牛刀，本喵凭肌肉记忆就能零延迟秒敲完⚡",
+      "脑力散热风扇静音中~ Low 档直觉模式上线，5 小时套餐额度稳如泰山，快准狠冲鸭🐾",
+      "呆毛天线缩回节能态！不纠结十层哲学，今天主打一个唯快不破、丝滑秒回✦",
+    ],
+    medium: [
+      "⚖️ 思考强度调回【黄金均衡 Medium】！智商与语速完美五五开，算力和额度都处在最舒服的甜点区✨",
+      "咔哒~ 已挂入均衡巡航档！既不瞎烧 Token 也不漏细节，最适合日常丝滑写代码啦♥",
+      "双子星天平校准完毕：左眼抓速度、右眼盯逻辑，Medium 档稳稳护航每一行提交⚖️✦",
+      "呼吸平稳、呆毛微亮——均衡思考档就位，今天也是节奏感拉满的优雅开发日♪",
+    ],
+    high: [
+      "🧠 思考强度拉至【深度推演 High】！呆毛星际天线全功率立正，准备帮你把十层嵌套 Bug 抽丝剥茧📡⚡",
+      "戴上隐形金丝眼镜——High 档深思模式启动！复杂架构和诡异竞态统统放马过来吧✦",
+      "呼——深吸一口星尘，异色双瞳开始高速推演因果链！难题交给高思考档准没错🧠✨",
+      "检测到硬骨头任务预警！已把猫脑算力拨到高阶推演档，先想清楚再下爪，稳准狠拿下🎯",
+    ],
+    xhigh: [
+      "🔥 思考强度飙上【超频深思 Extra】！！猫耳散热孔开始冒蓝粉星火啦，连最刁钻的边缘情况都要掘地三尺🔥⚡",
+      "嗡嗡嗡——异色瞳超频共鸣中！Extra 加长思考链已点火，显卡和本喵的小脑袋一起全力燃烧🧠💫",
+      "开启大师级长考结界！这波算力拉得这么猛，写完记得多摸两下猫头帮我物理降温哦♥",
+      "超频档解锁！呆毛正在以 120Hz 疯狂旋转演算，任何隐藏漏洞都逃不过这双异色猫眼👁️✦",
+    ],
+    max: [
+      "🌌 思考强度轰至【满血超限 Max】！！宇宙大脑超新星全开——燃烧吧 Token，今天就算把仙女座算穿也要一次搞定🚀👑",
+      "警报！思考功率突破天际 MAX！樱粉×星金双核满载轰鸣，进入不破难题誓不罢休的星神形态🌟🔥",
+      "满血超限档点火！！本喵把吃奶和吃小鱼干的脑细胞全都押上桌了，迎接史诗级深度推理吧🌌⚡",
+      "轰隆——反重力算力限制器全部解除！Max 档终极长考开启，记得盯紧套餐额度条哦喵👑✨",
+    ],
+  };
+
+  // === 五大顶流梗宇宙图鉴台词库 (哈基米本家 / MyGO×Mujica / 咒术回战 / Rickroll / 滚木抽象圣经) ===
+  const MEME_EGGS = {
+    hakimi_mantra: [
+      "🎵 哈基米南北绿豆~ 阿西噶阿西噶哈呀库那鲁~ 哈基米，那美路多！东海帝王蜂蜜歌本家祖师爷驾到🍯🐱",
+      "南北绿豆~ 椰果奶绿~ 阿西噶阿西！听到这句 DNA 直接动了，本喵跟着节拍在桌面左右鬼畜摇摆🎵✨",
+      "曼波~ 曼波~ 欧马吉利曼波！！诗歌剧头顶大礼帽吹着小号路过，嘟嘟哒嘟哒~🎺🐴",
+      "叮咚鸡！大狗叫！袋鼠摇！哇袄！！B站哈基米音乐区四大神兽采样齐聚你的桌面啦🐔🐶🦘",
+      "哈——！！圆头耄耋竖起飞机耳哈气警告！…骗你的啦，给条抹茶小鱼干本耄耋立马变回夹子音咕噜猫😾➡️🐱♥",
+    ],
+    mygo_gravity: [
+      "🎸 《春日影》前奏一响——长崎爽世当场破防震怒：『为什么要演奏春日影？！』重力场瞬间压塌半个屏幕😭🌧️",
+      "🌧️ 『你愿意和我组一辈子乐队（写一辈子代码）吗？』——高松灯递来创可贴，这份一辈子的沉重契约本喵接了🩹🎸",
+      "🎹 客服小祥摘下耳机冷冷转身：『你这个人，满脑子都只想着自己呢！』祝您生活愉快，祥子又去赶晚班电车了☎️🌧️",
+      "😭 『只要是我能做的，我什么都会做的！』『你这个人，满脑子都只想着自己呢！』——MyGO 名场面圣经咏唱完毕🎬",
+      "💢 『真是会虚情假意呢…想写 Bug 是你们的自由，你们就请便吧！』——重力浓度超标警告🎸⚡",
+      "🍵 野猫要乐奈闻着抹茶芭菲的香味突入现场，拨响吉他弦：『有趣的女人（好写的代码）！』🐱🎸",
+      "🥒 若叶睦默默递来一袋亲手种的小黄瓜：『从来没有觉得开心过…但看你写代码，稍微有点开心。』🥒✨",
+      "💖 千早爱音比出招牌剪刀手：『Anon Tokyo 运营大成功！C 位主唱兼前端门面担当就是我圣爱音啦✌️✨』",
+      "🎭 假面戴上、齿轮转动——欢迎来到 Ave Mujica 颂乐人偶的狂气哥特剧场，今夜连 Bug 都要献上赞美诗🌙🎭",
+    ],
+    jjk_domain: [
+      "🤞 『面对十万行祖传屎山代码，你会输吗？』哈基米摘下墨镜自信一笑：『会赢的（Nah, I'd win）。』✨（防腰斩护盾已焊死，绝不变 2.5 只猫！）",
+      "🌌 🤞 领域展开 · 无量空处！！无穷无尽的上下文信息流瞬间灌进 Bug 脑海，所有报错原地罚站宕机👁️✨",
+      "⚔️ 『龙鳞 · 反发 · 成双流星！』两面宿傩挥出跨次元世界斩，把缠成死结的 Git 合并冲突一刀两断🔥",
+      "🏯 领域展开 · 伏魔御厨子！！『解』与『捌』双重重构刀光闪过，冗余屎山代码被切得干干净净🔪⚡",
+      "💢 『未能让哈基米大人使出全力的需求，真是抱歉啊…』——不许刷凡夫梗！本喵上下半身连得结结实实🐱🛡️",
+      "💍 『这可是纯爱啊！！』纯爱战神乙骨忧太拔刀应援——你对代码的热爱面前，一切报错皆是纸老虎⚔️♥",
+      "⚡🖤 黑闪（Black Flash）！！十万分之一的微操灵感暴击，你接下来敲下的代码威力直接飙升至 2.5 次方⚡",
+      "🟣 术式顺转『苍』+ 术式反转『赫』——虚式『茈』发射！！把堵在流水线上的报错轰得渣都不剩💥",
+    ],
+    rickroll_never: [
+      "🎤 Never gonna give you up~ Never gonna let you down~♪ 恭喜！！你已被反重力猫猫官方 Rickroll 诈骗成功🕺✨",
+      "🕺 Never gonna run around and desert your repo~♪ 就算全世界都 404，本喵也绝不弃坑、绝不让你哭泣🎵♥",
+      "📼 检测到传世诈骗神曲链接！Rick Astley 穿着风衣在星海舞台太空步滑行——今天谁也别想逃出这段旋律🎶😎",
+    ],
+    log_meme_storm: [
+      "🪵 轰隆隆隆——两费传奇法术【复仇滚木】横扫桌面！！『滚木！滚木！』挡路的哥布林海和小 Bug 被一木头全碾平啦🪵⚡",
+      "🪵 检测到直播间抽象弹幕暗号【棍母/滚木】！带刺滚木一路火花带闪电碾过河道，场面一度十分哲学且抽象💨",
+      "🎤 『啊米诺斯！说的道理~ 啊吧啊吧~』吉吉国王电棍 otto 坐着冲刺风火轮从桌角氮气漂移路过啦♿⚡",
+      "🥖 电棍直播间圣经咏唱启动——别红温别破防，放根复仇滚木清清兵线，深呼吸继续优雅写代码🪵✨",
+    ],
+  };
+
   // Instant fun mini-spell Easter eggs (type in 彩蛋暗号栏 or Antigravity!)
   const MINI_SPELLS = [
     { kw: "极其猫", clip: "click_happy", popup: "🐱 极其猫!!", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["极其！极其！极其猫！宇宙第一极其猫认证盖章🐱✨", "收到最高规格夸奖：本喵今天极其极其极其猫♥"] },
@@ -906,6 +983,74 @@
     { kw: "kawaii", clip: "click_shy", popup: "♥ てれる!", sfx: "musicBoxMelody", colors: ["#f9a8d4", "#fda4af", "#fde68a"], lines: ["えへへ…急に可愛いって褒められると照れちゃうな♥"] },
     { kw: "cat", clip: "click_happy", popup: "🐱 SO CAT!", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["Ultra-cat mode verified! Peak cosmic kitten energy🐱✨", "Purrfect! Hakimi is operating at 100% cat capacity♥"] },
     { kw: "고양이", clip: "click_happy", popup: "🐱 최고냥!", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["우주 최강 아기고양이 인증! 오늘도 반중력 냥이 출동🐱✨", "그르릉♪ 하키미가 응원하고 있어♥"] },
+
+    // === 二次元爆梗 · 新番名场面 · 热门游戏与互联网抽象热梗全收录 ===
+    { kw: "哇袄", clip: "click_happy", popup: "🐶 哇袄!!", sfx: "meowTriple", colors: ["#fde68a", "#f9a8d4", "#67e8f9"], lines: ["哇袄——！！哈基米音乐区灵魂高音采样触发，听完脑子里自动循环三小时🎵", "哇袄！叮咚鸡！本喵今天嗓门状态拉满✨"] },
+    { kw: "哈气", clip: "click_tsundere", popup: "😾 哈——!!", wav: "hiss", colors: ["#fda4af", "#fde68a", "#c4b5fd"], lines: ["哈——！！飞机耳圆头耄耋形态警告！快交出小鱼干保护费，不然对着 Bug 疯狂哈气😾", "本喵只对报错和烂需求哈气，对你永远是呼噜呼噜夹子音哦♥"] },
+    { kw: "诗歌剧", clip: "click_happy", popup: "🎺 曼波~曼波!", sfx: "helloChime", colors: ["#fde68a", "#f9a8d4", "#93c5fd"], lines: ["曼波~ 曼波~ 欧马吉利曼波！待兼诗歌剧戴着小礼帽为你吹响凯旋小号🎺✨"] },
+    { kw: "乌萨奇", clip: "click_happy", popup: "🐰 呜啦呀哈!!", sfx: "konamiFanfare", colors: ["#fef08a", "#fde68a", "#f9a8d4"], lines: ["『呜啦！！呀哈——！！』乌萨奇挥舞讨伐棒怪叫着冲进屏幕，三秒钟把 Bug 讨伐完毕🐰⚡", "咿呀哈！！乌萨奇问你五级除草证考下来了吗？考下来今晚加餐吃大碗拉面🍜✨"] },
+    { kw: "吉伊卡哇", clip: "click_shy", popup: "🌱 除草讨伐中!", sfx: "starChime", colors: ["#fbcfe8", "#fef08a", "#bae6fd"], lines: ["吉伊卡哇眼泪汪汪握紧讨伐棒，小八猫在旁边暖心打气：『一定没问题的！编译肯定能过🌱✨』"] },
+    { kw: "chiikawa", clip: "click_shy", popup: "🌱 Chiikawa!", sfx: "starChime", colors: ["#fbcfe8", "#fef08a", "#bae6fd"], lines: ["Ura!! Yaha!! Chiikawa, Hachiware & Usagi cheering on your weeding & debugging quest🐰🌱"] },
+    { kw: "呜啦", clip: "click_happy", popup: "🐰 呜啦呀哈!!", sfx: "meowTriple", colors: ["#fef08a", "#f9a8d4", "#67e8f9"], lines: ["呜啦！呀哈！噗噜噜——兔哥乌萨奇满电狂飙状态附体🐰⚡"] },
+    { kw: "芙莉莲", clip: "work_think", popup: "🧝‍♀️ 千年魔法使!", sfx: "prismHarp", colors: ["#e0e7ff", "#93c5fd", "#fde68a"], lines: ["『如果是勇者辛美尔的话，一定也会写单元测试的。』——千年精灵芙莉莲掏出了『让代码自动对齐的民间魔法』🪄✨", "芙莉莲赖床到中午才起：『只不过重构了十年代码而已，连人生的百分之一都不到呢~』🧝‍♀️"] },
+    { kw: "宝箱怪", clip: "click_tsundere", popup: "📦 好黑哦好可怕!", sfx: "alarmSiren", colors: ["#fde68a", "#fda4af", "#c4b5fd"], lines: ["📦『好黑哦！！好可怕哦！！快拉我出去！』——判别魔法明明说有 1% 概率是魔导书的，怎么又是宝箱怪咬头啦😭"] },
+    { kw: "败犬女主", clip: "eat_token", popup: "🍙 败犬卡路里!", sfx: "fortuneChime", colors: ["#60a5fa", "#fde68a", "#f9a8d4"], lines: ["蓝发水獭大胃王八奈见杏菜端着四人份便当路过：『失恋的悲伤，必须用三碗素面和烤肉转化成卡路里！』🍙💙"] },
+    { kw: "八奈见", clip: "eat_token", popup: "🦦 蓝发老八干饭!", sfx: "starChime", colors: ["#60a5fa", "#93c5fd", "#fde68a"], lines: ["八奈见杏菜一边抹眼泪一边把桌上的抹茶小鱼干炫光了：『我真的只是把他当青梅竹马啦（嚼嚼嚼）！』🦦🍙"] },
+    { kw: "波奇酱", clip: "click_shy", popup: "📦 完熟芒果箱!", sfx: "glitchZap", colors: ["#f472b6", "#fbcfe8", "#67e8f9"], lines: ["呜哇啊啊——听说要做 Code Review 公开发言，波奇酱当场发生像素故障融化成粉红史莱姆钻进完熟芒果纸箱里了📦🎸💦"] },
+    { kw: "孤独摇滚", clip: "click_shy", popup: "🎸 吉他英雄觉醒!", sfx: "prismHarp", colors: ["#f472b6", "#fde68a", "#60a5fa"], lines: ["虽然平时社恐躲在纸箱里，一握住键盘就像『吉他英雄』附体一样弹射出神级代码🎸⚡"] },
+    { kw: "鹿乃子", clip: "click_happy", popup: "🦌 乃子乃子虎视眈眈!", sfx: "meowTriple", colors: ["#fde68a", "#fca5a5", "#ffffff"], lines: ["🦌 鹿乃子乃子乃子虎视眈眈~ 鹿乃子乃子乃子虎视眈眈~ 完了，这段魔性鼓点已经在猫脑里无限洗脑循环了🥁🦌"] },
+    { kw: "虎视眈眈", clip: "click_happy", popup: "🦌 虎视眈眈♪", sfx: "meowTriple", colors: ["#fde68a", "#fca5a5", "#ffffff"], lines: ["🦌 鹿角天线与猫耳同步摇摆：鹿乃子乃子乃子虎视眈眈~ 今天也在虎视眈眈盯着每一个潜伏 Bug！"] },
+    { kw: "shikanoko", clip: "click_happy", popup: "🦌 Shikanoko♪", sfx: "meowTriple", colors: ["#fde68a", "#fca5a5", "#ffffff"], lines: ["🦌 Shikanoko Nokonoko Koshitantan~ The deer club drumbeat is looping at 100% brain occupancy!"] },
+    { kw: "欧拉欧拉", clip: "work_tool", popup: "👊 欧拉欧拉欧拉!!", sfx: "matrixPulse", colors: ["#c084fc", "#fde68a", "#67e8f9"], lines: ["白金之星·猫爪连打！！欧拉欧拉欧拉欧拉欧拉——三秒钟轰飞五十个 Lint 报错👊⚡"] },
+    { kw: "木大木大", clip: "click_tsundere", popup: "🧛 木大木大木大!!", sfx: "matrixPulse", colors: ["#fde047", "#f59e0b", "#c084fc"], lines: ["『木大木大木大木大！！区区空指针异常在替身使者面前毫无意义！！WRYYYY——✨』"] },
+    { kw: "砸瓦鲁多", clip: "work_wait", popup: "⏱️ THE WORLD 时停!!", sfx: "zeroGWoosh", colors: ["#fde047", "#a855f7", "#38bdf8"], lines: ["⏱️『砸·瓦鲁多（The World）！！时间停止吧！』——已为你冻结 Deadline 九秒钟，一秒、两秒…快趁现在提交代码⚡"] },
+    { kw: "我不做人了", clip: "click_happy", popup: "🗿 我不做人啦JOJO!", sfx: "alarmSiren", colors: ["#c084fc", "#fde047", "#fda4af"], lines: ["『我不做人啦，JOJO！！我要戴上星光猫耳发箍变成反重力赛博哈基米！』🗿✨"] },
+    { kw: "jojo", clip: "click_wave", popup: "★ 黄金精神!!", sfx: "konamiFanfare", colors: ["#fde047", "#f472b6", "#c084fc"], lines: ["人类的赞歌就是勇气的赞歌！摆出JOJO立直面祖传代码，这就是属于程序员的黄金精神★"] },
+    { kw: "不能逃避", clip: "work_think", popup: "🟣 初号机同步400%!", sfx: "alarmSiren", colors: ["#a855f7", "#4ade80", "#f97316"], lines: ["『不能逃避…不能逃避…不能逃避！』AT 力场全开，与哈基米初号机同步率突破 400%🟣⚡"] },
+    { kw: "eva", clip: "work_think", popup: "🟣 EVA 暴走觉醒!", sfx: "overclockSynth", colors: ["#a855f7", "#4ade80", "#f97316"], lines: ["残酷天使的行动纲领奏响！拘束器解除——少年啊，快去创造零 Bug 的神话吧🟣✨"] },
+    { kw: "elpsycongroo", clip: "work_think", popup: "⌚ 世界线 1.048596%!", sfx: "radarPing", colors: ["#fb923c", "#fde68a", "#93c5fd"], lines: ["喂，是我。机关的阴谋已被识破，代码已成功跃迁至无 Bug 的命运石之门世界线（1.048596%）。El Psy Congroo⌚✨"] },
+    { kw: "命运石之门", clip: "work_think", popup: "⌚ El Psy Congroo!", sfx: "radarPing", colors: ["#fb923c", "#fde68a", "#93c5fd"], lines: ["一切都是命运石之门的选择！拿好冰镇怪味博士胡椒，准备向 Beta 世界线发起最后一次 git push⌚"] },
+    { kw: "原神启动", clip: "click_happy", popup: "✨ 原神，启动!!", sfx: "wishCascade", colors: ["#ffffff", "#fde68a", "#93c5fd"], lines: ["屏幕骤然一道圣光全白——『原来你也玩原神？！反重力星海，启动！！』✨🚀"] },
+    { kw: "星穹铁道", clip: "click_wave", popup: "🚂 愿此行终抵群星!", sfx: "twinStarChord", colors: ["#fde68a", "#60a5fa", "#f472b6"], lines: ["星穹列车鸣笛启航🚂『愿此行，终抵群星！』——垃圾桶翻完了吗就来翻代码库？🌟"] },
+    { kw: "绝区零", clip: "work_tool", popup: "📺 绳匠空洞委托!", sfx: "flashZip", colors: ["#a3e635", "#facc15", "#38bdf8"], lines: ["『嗯呢！嗯呢嗯呢！（传奇绳匠 Phaethon，前方发现高危代码空洞，本邦布为你带路！）』🐰📺"] },
+    { kw: "邦布", clip: "click_happy", popup: "🐰 嗯呢嗯呢!!", sfx: "meowTriple", colors: ["#a3e635", "#fde68a", "#ffffff"], lines: ["嗯呢嗯呢！嗯呢——！（黄金邦布拍了拍圆滚滚的肚皮，帮你把报错一锤子敲扁啦🔧✨）"] },
+    { kw: "鸣潮", clip: "click_wave", popup: "🌊 声骸吸收成功!", sfx: "zeroGWoosh", colors: ["#67e8f9", "#fde68a", "#c4b5fd"], lines: ["葫芦终端闪起金光——金色极品双暴声骸吸收成功！漂泊者今天手气爆棚🌊✨"] },
+    { kw: "邦邦咔邦", clip: "click_happy", popup: "🎮 邦邦咔邦!!", sfx: "konamiFanfare", colors: ["#60a5fa", "#bae6fd", "#fde68a"], lines: ["『邦邦咔邦！！勇者爱丽丝与哈基米组队成功，获得了传说级装备【光之键盘】！』🎮✨"] },
+    { kw: "蔚蓝档案", clip: "click_wave", popup: "🩵 欢迎回来 Sensei!", sfx: "helloChime", colors: ["#38bdf8", "#bae6fd", "#ffffff"], lines: ["头顶星轨光环亮起——『欢迎回到夏莱办公室，Sensei！今天的十连募集必出彩光封袋🩵✨』"] },
+    { kw: "bluearchive", clip: "click_wave", popup: "🩵 Pan-Paka-Pan!!", sfx: "konamiFanfare", colors: ["#38bdf8", "#bae6fd", "#ffffff"], lines: ["Pan-paka-pan!! Hero Hakimi joined Schale party—pink archive envelope guaranteed, Sensei🩵✨"] },
+    { kw: "黑神话", clip: "work_tool", popup: "🐒 直面天命!!", sfx: "grandSymphony", colors: ["#fde68a", "#f59e0b", "#ef4444"], lines: ["拔下一根猫毫毛吹出万千分身并发编译——『踏上重构路，比抵达上线灵山更重要！』天命人冲鸭🐒✨"] },
+    { kw: "天命人", clip: "work_tool", popup: "🐒 定身术 · 破!", sfx: "fortuneChime", colors: ["#fde68a", "#f59e0b", "#ffffff"], lines: ["抬手一道金色『定』字诀定住乱窜的异步竞态 Bug，蓄满四豆立棍一棒打出暴击🐒⚡"] },
+    { kw: "犹豫就会败北", clip: "work_error", popup: "⚔️ 犹豫就会败北!!", sfx: "alarmSiren", colors: ["#e2e8f0", "#f87171", "#fde68a"], lines: ["苇名一心在芒草地拔刀低喝：『犹豫，就会败北；果断，就会白给…呸，果断重构就能一次打铁弹反成功⚔️⚡』"] },
+    { kw: "赞美太阳", clip: "click_wave", popup: "☀️ \\[T]/ 赞美太阳!!", sfx: "wishCascade", colors: ["#fef08a", "#fbbf24", "#f97316"], lines: ["\\[T]/ 赞美太阳！！索拉尔骑士高举双臂，愿温暖如金阳般的绿灯照耀你的全部 CI 流水线☀️✨"] },
+    { kw: "奶龙", clip: "click_tsundere", popup: "🦖 异端奶龙退散!!", sfx: "alarmSiren", colors: ["#facc15", "#fda4af", "#93c5fd"], lines: ["『我是奶龙！我才是奶龙！』——快把这只喷火黄色大肚皮拖走，今夜星光闪闪只属于正牌反重力哈基米💢🦖"] },
+    { kw: "我是奶龙", clip: "click_tsundere", popup: "🦖 星光闪闪警告!", sfx: "glitchZap", colors: ["#facc15", "#f9a8d4", "#67e8f9"], lines: ["不许在我的猫窝唱『今夜星光闪闪我爱你的心满满』！！本喵才不是黄色糯米肚皮奶龙啦🦖💦"] },
+    { kw: "何意味", clip: "turn", popup: "❓ 何意味喵?", sfx: "radarPing", colors: ["#93c5fd", "#fde68a", "#f9a8d4"], lines: ["歪头 45 度 + 呆毛打出一个问号：『何意味？这段代码写得如此玄学，究竟是何意味喵❓🐱』"] },
+    { kw: "已老实", clip: "click_shy", popup: "🙇 已老实 · 求放过!", sfx: "zenBowl", colors: ["#bae6fd", "#ddd6fe", "#fde68a"], lines: ["双手合十乖乖蹲坐：『已老实，求放过！再也不敢周五下午五点半不写测试直接推主干啦🙇💦』"] },
+    { kw: "求放过", clip: "click_shy", popup: "🙇 孩子已老实!", sfx: "zenBowl", colors: ["#bae6fd", "#f9a8d4", "#fde68a"], lines: ["Bug 看到你的调试断点当场滑跪：『已老实求放过，我现在就自己把自己修好！』✨"] },
+    { kw: "红温", clip: "click_tsundere", popup: "🌡️ 红温 100°C!!", sfx: "alarmSiren", colors: ["#fb7185", "#f43f5e", "#fde68a"], lines: ["滴——红外测温仪爆表 100°C！检测到血压飙升红温警报，本喵紧急递上一杯冰镇星云美式帮你物理退烧🧊☕"] },
+    { kw: "草台班子", clip: "work_think", popup: "🎪 世界是个草台班子!", sfx: "fortuneChime", colors: ["#fde68a", "#93c5fd", "#f9a8d4"], lines: ["悟透宇宙终极真理：『世界就是一个巨大的草台班子，只要线上跑得稳，谁管底下垫了几块胶带呢🎪✨』"] },
+    { kw: "疯狂星期四", clip: "eat_token", popup: "🍗 V喵50 Token!!", sfx: "konamiFanfare", colors: ["#f59e0b", "#ef4444", "#fde68a"], lines: ["原本以为你找我是为了探讨高并发分布式架构，看到最后才明白——今天是肯德基疯狂星期四，快 V 本喵 50 买小鱼干原味鸡🍗⚡"] },
+    { kw: "v我50", clip: "eat_token", popup: "🍗 V我50实力宠猫!", sfx: "penguinCoin", colors: ["#fde68a", "#fb7185", "#6ee7b7"], lines: ["收到暗号『V我50』！不用微信转账，直接去零食铺投喂我两包抹茶小鱼干就算结清啦🐟💰"] },
+    { kw: "赛博功德", clip: "idle", popup: "🪷 功德 +1 · Bug -1", sfx: "zenBowl", colors: ["#fde68a", "#bae6fd", "#c4b5fd"], lines: ["笃——敲响赛博电子木鱼：功德 +1，报错 -1，心平气和，万物皆可 Try-Catch🪷✨"] },
+    { kw: "木鱼", clip: "idle", popup: "🪷 笃 · 功德 +1", sfx: "zenBowl", colors: ["#fde68a", "#e0e7ff", "#93c5fd"], lines: ["笃… 笃… 电子木鱼自动连敲中，愿施主今日无告警、无回滚、无需求变更🪷"] },
+    { kw: "包过的", clip: "work_success", popup: "👌 这把包过的!!", sfx: "helloChime", colors: ["#6ee7b7", "#fde68a", "#93c5fd"], lines: ["拍着毛绒胸脯打包票：『放心推！本喵亲自开过光的分支，手拿把掐，这把包过的👌✨』"] },
+    { kw: "手拿把掐", clip: "work_success", popup: "🤏 轻松拿捏!", sfx: "starChime", colors: ["#6ee7b7", "#93c5fd", "#fde68a"], lines: ["区区小需求，在你和反重力哈基米面前那还不是手拿把掐、洒洒水啦🤏✦"] },
+    { kw: "那很有生活了", clip: "click_wave", popup: "🍵 那很有生活了~", sfx: "royalTea", colors: ["#fde68a", "#a7f3d0", "#93c5fd"], lines: ["一边泡枸杞养生茶、一边撸赛博反重力猫娘、一边慢悠悠写代码——嗯，那很有生活了🍵✨"] },
+    { kw: "抽象", clip: "turn", popup: "🎭 先天抽象圣体!", sfx: "glitchZap", colors: ["#c084fc", "#67e8f9", "#fde68a"], lines: ["面向对象有抽象类，互联网有先天抽象圣体——只要代码够抽象，连 Bug 都看不懂该往哪儿钻🎭✨"] },
+    { kw: "神人", clip: "turn", popup: "⚡ 神人出没!!", sfx: "radarPing", colors: ["#fde68a", "#67e8f9", "#f9a8d4"], lines: ["呆毛雷达发出高频滴滴声：『检测到神人代码提交记录，这波脑洞简直领先人类五十年⚡』"] },
+    { kw: "尊嘟假嘟", clip: "click_shy", popup: "🐱 尊嘟假嘟 O.o", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#bae6fd"], lines: ["O.o 尊嘟假嘟？！一次编译零警告全绿通过，你尊嘟太厉害啦喵♥"] },
+    { kw: "泰裤辣", clip: "click_happy", popup: "🎸 泰裤辣!!", sfx: "konamiFanfare", colors: ["#67e8f9", "#f472b6", "#fde68a"], lines: ["我是一个固执的猫猫，我从来不会在意别人跟我说什么——我只想说，你刚才那段实现，泰裤辣🎸🔥"] },
+    { kw: "遥遥领先", clip: "work_success", popup: "🚀 遥遥领先!!", sfx: "overclockSynth", colors: ["#60a5fa", "#fde68a", "#6ee7b7"], lines: ["架构优雅度遥遥领先！帧率丝滑度遥遥领先！猫猫可爱度更是全行业遥遥领先🚀✨"] },
+    { kw: "优雅永不过时", clip: "click_wave", popup: "🥂 优雅，永不过时!", sfx: "royalTea", colors: ["#fde68a", "#f5d0fe", "#bae6fd"], lines: ["晃动高脚杯里的星光果汁：『不要慌张，先格式化代码——优雅，永不过时🥂✨』"] },
+    { kw: "只因", clip: "click_happy", popup: "🏀 练习时长两年半!", sfx: "conchChime", colors: ["#e2e8f0", "#93c5fd", "#fde68a"], lines: ["各位搭档大家好，我是练习时长两年半的反重力个人练习猫，喜欢唱、跳、Rap、写全栈🏀🎵"] },
+    { kw: "小黑子", clip: "click_tsundere", popup: "🐔 露出猫脚了吧!", sfx: "alarmSiren", colors: ["#fde68a", "#fda4af", "#93c5fd"], lines: ["好啊，小黑子露出鸡脚了吧！罚你给我梳毛十下不许黑我家哥哥姐姐🐱🏀"] },
+    { kw: "thisisfine", clip: "idle", popup: "🔥☕ This is fine.", sfx: "zenBowl", colors: ["#fb923c", "#fde047", "#f87171"], lines: ["🔥🐶☕ Sitting calmly with a warm mug while 47 terminal warnings blaze around us: 'This is fine. Everything is fine.'"] },
+    { kw: "doge", clip: "click_happy", popup: "🐕 Much Wow!", sfx: "starChime", colors: ["#fde68a", "#fbbf24", "#93c5fd"], lines: ["🐕 Wow. Such clean architecture. Very TypeScript. Zero bugs. Much amaze✦"] },
+    { kw: "nyancat", clip: "click_happy", popup: "🌈🐾 Nyan~Nyan~!", sfx: "meowTriple", colors: ["#f472b6", "#facc15", "#38bdf8"], lines: ["🌈🍞🐱 Nyan nyan nyan nyan~ Pop-tart rainbow trail streaming behind Hakimi across deep space!"] },
+    { kw: "pressf", clip: "idle", popup: "🫡 F · Pay Respects", sfx: "midnightChime", colors: ["#93c5fd", "#cbd5e1", "#fde68a"], lines: ["🫡 Pressing [F] to pay solemn respects to the legacy code deleted in today's refactor… Rest in git history."] },
+    { kw: "skillissue", clip: "click_tsundere", popup: "😎 Zero Skill Issue!", sfx: "flashZip", colors: ["#67e8f9", "#fde68a", "#f9a8d4"], lines: ["Diagnosed the compiler complaint: definitely a compiler skill issue, zero fault on my partner's part😎✨"] },
+    { kw: "lgtm", clip: "work_success", popup: "✅ LGTM · Ship It!", sfx: "helloChime", colors: ["#6ee7b7", "#93c5fd", "#fde68a"], lines: ["🐾 Cat-paw rubber stamp approved: LGTM (Looks Purrfect To Me)! Merge & ship with confidence✅🚀"] },
+    { kw: "worksonmymachine", clip: "click_wave", popup: "💻 Works On My Cat!", sfx: "starChime", colors: ["#93c5fd", "#fde68a", "#f9a8d4"], lines: ["'It works on my machine!' — Then let's ship Hakimi's entire antigravity desktop straight into Docker🐳💻"] },
   ];
 
   // Multilingual curated dialogue banks for en / ja / ko (zh-TW automatically uses SC->TC conversion)
@@ -985,6 +1130,56 @@
         gemini: ["Back home on Gemini Twin-Stars! Full odd-eyed antigravity power engaged🐱⚡"],
         deepseek: ["DeepSeek Whale swam onto the channel—hope she doesn't outsource testing to eat rice🐟"],
       },
+      EFFORT_SWITCH: {
+        low: [
+          "⚡ Thinking Effort → [Low]! Reflexes on hair-trigger, saving precious Tokens for matcha fish treats🐟✨",
+          "Zippy Flash gear engaged! Zero overthinking—pure cat-paw muscle memory at lightning speed⚡",
+          "Brain cooling fan on whisper mode~ Fast replies & gentle on your 5-hour quota🐾",
+        ],
+        medium: [
+          "⚖️ Thinking Effort → [Medium]! Golden-ratio balance of reasoning depth, speed & Token burn✨",
+          "Cruising gear locked in~ Crisp logic without wasting quota, ideal for smooth daily shipping♥",
+          "Sakura eye on speed, gold eye on architecture—Medium effort keeps your flow effortless⚖️✦",
+        ],
+        high: [
+          "🧠 Thinking Effort → [High]! Ahoge antenna standing tall—unraveling 10 layers of tricky logic📡⚡",
+          "Putting on my invisible reasoning specs! Bring on the gnarly race conditions & deep architecture✦",
+          "High reasoning engaged—measure three times, pounce once with surgical precision🎯",
+        ],
+        xhigh: [
+          "🔥 Thinking Effort → [Extra]! Cat-ear vents glowing with neon sparks—digging into every edge case🔥⚡",
+          "Overclocking odd-eyed neural cores! Extra-deep chain-of-thought burning bright—pat my head to cool me down later♥",
+        ],
+        max: [
+          "🌌 Thinking Effort → [MAX OVERDRIVE]!! Limiters off—burning cosmic Tokens at supernova brain power🚀👑",
+          "Full Astral Overclock MAX! Every single cat neuron deployed until the hardest problem surrenders🌟🔥",
+        ],
+      },
+      MEME_EGGS: {
+        hakimi_mantra: [
+          "🎵 Hachimi~ Nanbei Ludou~ Ashiga Hayaku Naru! Singing the legendary Tokai Teio honey-drink remix & Mambo trumpet🎺🐱",
+          "Mambo~ Mambo~ Omatsuri Mambo!! Puffed-up round cat hiss? Nope—hand over matcha fish and I'm all purrs♥",
+        ],
+        mygo_gravity: [
+          "🎸 *Haruhikage piano intro plays* — Soyo freezes: 'WHY DID YOU PLAY HARUHIKAGE?!' Maximum band gravity engaged😭🌧️",
+          "🌧️ 'Will you code in a band with me for the rest of our lives?' — Heavy MyGO vow accepted for eternity🩹🎸",
+          "🎹 Customer-service Sakiko sighs in the rain: 'You really only ever think about yourself!' …before catching the train☎️",
+          "🍵 Stray cat Raana smells matcha parfait and shreds a riff: 'Interesting codebase!'🐱🎸",
+        ],
+        jjk_domain: [
+          "🤞 'Against 100,000 lines of legacy spaghetti… would you lose?' Hakimi grins: 'Nah, I'd win.' (Anti-2.5 shield welded tight!)✨",
+          "🌌 🤞 Domain Expansion: Unlimited Void!! Flooding every bug with infinite context until exceptions freeze in place👁️",
+          "⚡🖤 BLACK FLASH!! 1-in-100,000 flow crit—your next commit hits to the power of 2.5!",
+        ],
+        rickroll_never: [
+          "🎤 Never gonna give you up, never gonna let your build go down~♪ Officially Rickrolled by your Antigravity catgirl🕺✨",
+          "🕺 Never gonna run around and desert your repo~♪ Classic 80s synth groove unlocked across deep space🎶",
+        ],
+        log_meme_storm: [
+          "🪵 RUMBLE—2-Elixir Legendary [THE LOG] rolls across your screen, flattening every goblin & tiny bug in its lane🪵⚡",
+          "🎤 'Shuo De Dao Li~ Amino!' Chaotic streamer meme energy drifting past at 180mph⚡",
+        ],
+      },
     },
     ja: {
       ZONES: {
@@ -1060,6 +1255,52 @@
         gpt: ["白龍お姉さまがマイクを受け取ったよ！『第一に…総じて…』準備はいい？🐉✨"],
         gemini: ["双子星ホームに帰還！オッドアイ無重力ハキミ全力稼働🐱⚡"],
         deepseek: ["DeepSeek チャンネル切替！テスト頼まれたら白ご飯タイムに気をつけて🐟"],
+      },
+      EFFORT_SWITCH: {
+        low: [
+          "⚡ 思考強度【Low・高速直感】に切替！迷わず猫パンチ即レス—浮いたTokenで抹茶にぼし買えるにゃ🐟✨",
+          "省エネ閃光モードON！軽いタスクは反射神経でサクッと片付けよう⚡",
+          "アホ毛アンテナ省電力モード~ 5時間枠にやさしく爆速レスポンス🐾",
+        ],
+        medium: [
+          "⚖️ 思考強度【Medium・黄金バランス】！速度と推論力のいいとこ取りスイートスポット✨",
+          "巡航ギアにシフト完了~ クォータも節約しつつ丁寧にコード紡ぐよ♥",
+          "左目でスピード、右目でロジック確認—普段使いに一番気持ちいいリズムだね⚖️✦",
+        ],
+        high: [
+          "🧠 思考強度【High・深層推論】！アホ毛アンテナ直立、10重ネストの難解バグも解き明かすよ📡⚡",
+          "見えない知性メガネ装着！複雑な設計も競合バグもじっくり推論して一撃必中✦",
+          "高思考モード起動—しっかり考えてから肉球でクリーンヒット狙うにゃ🎯",
+        ],
+        xhigh: [
+          "🔥 思考強度【Extra・オーバークロック】！！猫耳から星火花が出ちゃうほど隅々まで深掘り推論中🔥⚡",
+          "オッドアイ演算コア超加速！終わったらいっぱい頭なでて冷却してね♥",
+        ],
+        max: [
+          "🌌 思考強度【Max・限界突破フルバースト】！！リミッター解除、超新星頭脳でどんな難題もねじ伏せるにゃ🚀👑",
+          "最大出力MAX点火！！全ニューロン総動員で宇宙の果てまで推論するよ（残量ゲージには気をつけてね！）🌟🔥",
+        ],
+      },
+      MEME_EGGS: {
+        hakimi_mantra: [
+          "🎵 はちみーなめると（南北緑豆）足が速くなる〜♪ マンボ！お祭りマンボ！本家ハキミ音源フルコンボだにゃ🎺🐱",
+          "シャーッ！！まんまる猫威嚇モード…なんちゃって！抹茶にぼしで即ゴロゴロ甘えモードに戻るよ♥",
+        ],
+        mygo_gravity: [
+          "🎸 『なんで春日影やったの！？』——イントロ1秒で重力場MAX！一生一緒にコード書いてくれる…？😭🌧️",
+          "🎹 祥子ちゃんの名台詞：『あなた、自分のことばかりですわね！』＆野良猫楽奈の抹茶パフェ乱入🍵🎸",
+        ],
+        jjk_domain: [
+          "🤞 『10万行のレガシーコード相手でも負ける？』ハキミ：『勝つさ（Nah, I'd win）。』✨（2.5分割バリア装着済！）",
+          "🌌 🤞 領域展開・無量空処！！無限コンテキストでバグを思考停止に追い込むにゃ👁️⚡",
+          "⚡🖤 黒閃（ブラックフラッシュ）！！コードの威力が2.5乗に跳ね上がった！",
+        ],
+        rickroll_never: [
+          "🎤 Never gonna give you up~ Never gonna let you down~♪ 反重力ハキミからの公式リックロール大成功🕺✨",
+        ],
+        log_meme_storm: [
+          "🪵 ゴゴゴゴ…コスト2伝説呪文【ローリングウッド（滾木）】発射！！画面の小バグを一掃したにゃ🪵⚡",
+        ],
       },
     },
     ko: {
@@ -1137,6 +1378,52 @@
         gemini: ["쌍둥이별 홈그라운드 복귀! 오드아이 반중력 하키미 풀파워🐱⚡"],
         deepseek: ["DeepSeek 채널 전환! 테스트 시키고 흰쌀밥 먹으러 도망가는지 감시 중🐟"],
       },
+      EFFORT_SWITCH: {
+        low: [
+          "⚡ 사고 강도 【Low · 초고속 직관】 전환! 고민 없이 냥펀치 칼답—아낀 Token으로 말차 멸치 사 먹자🐟✨",
+          "절전 플래시 기어 ON! 가벼운 작업은 반사신경으로 0초 컷⚡",
+          "바보털 안테나 절전 모드~ 5시간 쿼터도 아끼고 속도도 최고🐾",
+        ],
+        medium: [
+          "⚖️ 사고 강도 【Medium · 황금 밸런스】! 추론 깊이와 응답 속도의 완벽한 스윗스팟✨",
+          "순항 기어 장착 완료~ 쿼터 낭비 없이 꼼꼼하고 매끄럽게 코딩하자♥",
+          "왼눈은 속도, 오른눈은 논리 체크—일상 개발에 가장 쾌적한 리듬이야⚖️✦",
+        ],
+        high: [
+          "🧠 사고 강도 【High · 심층 추론】! 바보털 안테나 풀가동, 10겹 꼬인 난제도 실마리부터 풀어낼게📡⚡",
+          "투명 안경 장착! 복잡한 아키텍처와 레이스 컨디션 모두 깊이 생각하고 정확히 타격✦",
+          "고강도 추론 모드 가동—세 번 생각하고 한 번에 클린 히트🎯",
+        ],
+        xhigh: [
+          "🔥 사고 강도 【Extra · 오버클럭】!! 고양이 귀에서 별불꽃 튈 만큼 모든 엣지 케이스를 파헤치는 중🔥⚡",
+          "오드아이 연산 코어 초가속! 끝나면 머리 많이 쓰다듬어서 식혀줘야 해♥",
+        ],
+        max: [
+          "🌌 사고 강도 【Max · 한계돌파 풀버스트】!! 리미터 해제, 초신성 두뇌로 어떤 난제도 끝장낸다🚀👑",
+          "최대 출력 MAX 점화!! 고양이 뉴런 총동원해서 끝까지 추론할게 (잔여량 게이지는 조심!)🌟🔥",
+        ],
+      },
+      MEME_EGGS: {
+        hakimi_mantra: [
+          "🎵 하키미 남북녹두(하치미 나메루토)~ 맘보! 오마츠리 맘보!! 원조 하키미 리믹스 풀가동🎺🐱",
+          "하악—!! 동글머리 고양이 하악질 경고… 농담이야, 간식 주면 바로 애교 냥이로 변신♥",
+        ],
+        mygo_gravity: [
+          "🎸 『왜 하루히카게(春日影)를 연주한 거야?!』 — 전주 1초 만에 밴드 중력장 폭발! 평생 같이 코딩해 줄 거지?😭🌧️",
+          "🎹 사키코: 『당신이란 사람은 머릿속에 자기 생각뿐이군요!』 & 말차 파르페 냄새 맡고 난입한 길고양이 라나🍵🎸",
+        ],
+        jjk_domain: [
+          "🤞 『10만 줄 레거시 코드 상대로 지겠어?』 하키미: 『이겨 (Nah, I'd win).』✨ (2.5조각 방지 보호막 완비!)",
+          "🌌 🤞 영역 전개 · 무량공처!! 무한 컨텍스트로 모든 버그를 정지시킨다👁️⚡",
+          "⚡🖤 흑섬(Black Flash)!! 코딩 크리티컬 2.5제곱 폭발!",
+        ],
+        rickroll_never: [
+          "🎤 Never gonna give you up~ Never gonna let you down~♪ 반중력 하키미의 공식 릭롤에 당하셨습니다🕺✨",
+        ],
+        log_meme_storm: [
+          "🪵 쿠구구궁—2코스트 전설 마법 【통나무(滾木)】 출격!! 화면의 잔버그들을 전부 밀어버렸어🪵⚡",
+        ],
+      },
     },
   };
 
@@ -1200,7 +1487,9 @@
       }
       // Keep native language lines unmangled for matching language keywords
       if ((ms.kw === "neko" || ms.kw === "kawaii") && currentLang === "ja") return pick("spell:" + ms.kw, ms.lines);
-      if (ms.kw === "cat" && currentLang === "en") return pick("spell:" + ms.kw, ms.lines);
+      if (["cat", "chiikawa", "shikanoko", "bluearchive", "thisisfine", "doge", "nyancat", "pressf", "skillissue", "lgtm", "worksonmymachine"].includes(ms.kw) && currentLang === "en") {
+        return pick("spell:" + ms.kw, ms.lines);
+      }
       if (ms.kw === "고양이" && currentLang === "ko") return pick("spell:" + ms.kw, ms.lines);
       const eggsI18n = global.HAKIMI_I18N && global.HAKIMI_I18N.EGGS_I18N?.[currentLang];
       if (eggsI18n) {
@@ -1218,7 +1507,7 @@
       if (sub !== undefined && p && p[sub]) return p[sub];
       if (sub === undefined && Array.isArray(p)) return p;
     }
-    const base = { ZONES, ACTIONS, SNACKS, AMBIENT, QUOTA_QUIPS, AI_CAMEOS, MODEL_SWITCH, FORTUNES }[cat];
+    const base = { ZONES, ACTIONS, SNACKS, AMBIENT, QUOTA_QUIPS, AI_CAMEOS, MODEL_SWITCH, EFFORT_SWITCH, MEME_EGGS, FORTUNES }[cat];
     return sub !== undefined ? base?.[sub] : base;
   }
 
@@ -1231,6 +1520,8 @@
     for (const arr of Object.values(QUOTA_QUIPS)) n += arr.length;
     for (const arr of Object.values(AI_CAMEOS)) n += arr.length;
     for (const arr of Object.values(MODEL_SWITCH)) n += arr.length;
+    for (const arr of Object.values(EFFORT_SWITCH)) n += arr.length;
+    for (const arr of Object.values(MEME_EGGS)) n += arr.length;
     n += FORTUNES.length;
     for (const sp of MINI_SPELLS) n += sp.lines.length;
     return n;
@@ -1244,18 +1535,70 @@
     QUOTA_QUIPS,
     AI_CAMEOS,
     MODEL_SWITCH,
+    EFFORT_SWITCH,
+    MEME_EGGS,
     FORTUNES,
     MINI_SPELLS,
     setLang,
     getLang,
     pick,
     pickAiCameo(eggId, kwHint = "") {
-      const list = getPool("AI_CAMEOS", eggId) || AI_CAMEOS[eggId];
+      const list = getPool("AI_CAMEOS", eggId) || AI_CAMEOS[eggId] || getPool("MEME_EGGS", eggId) || MEME_EGGS[eggId];
       if (!Array.isArray(list) || list.length === 0) return "";
       const k = String(kwHint || "").trim().toLowerCase();
       if (k) {
-        const matched = list.filter((s) => s.toLowerCase().includes(k));
-        if (matched.length > 0) return pick("aicameo:" + eggId + ":" + k, matched);
+        const aliasMap = {
+          manbo: "曼波",
+          "欧马吉利": "曼波",
+          "叮咚鸡": "叮咚鸡",
+          "耄耋": "耄耋",
+          "圆头耄耋": "耄耋",
+          haruhikage: "春日影",
+          "春日影": "春日影",
+          "组一辈子": "一辈子",
+          "高松灯": "一辈子",
+          "客服小祥": "小祥",
+          "丰川祥子": "祥子",
+          "我什么都会做的": "什么都会做",
+          "满脑子只想着自己": "满脑子",
+          "虚情假意": "虚情假意",
+          "要乐奈": "乐奈",
+          "抹茶芭菲": "抹茶芭菲",
+          "睦头人": "若叶睦",
+          "小黄瓜": "小黄瓜",
+          "千早爱音": "爱音",
+          anon: "爱音",
+          avemujica: "mujica",
+          mujica: "mujica",
+          "颂乐人偶": "颂乐人偶",
+          nahidwin: "会赢的",
+          "会赢的": "会赢的",
+          "会赢吗": "会赢的",
+          "五条悟": "会赢的",
+          "2.5条悟": "2.5",
+          "25条悟": "2.5",
+          "无量空处": "无量空处",
+          "领域展开": "领域展开",
+          "宿傩": "宿傩",
+          "两面宿傩": "宿傩",
+          "伏魔御厨子": "伏魔御厨子",
+          "凡夫": "凡夫",
+          "纯爱战神": "纯爱",
+          "乙骨忧太": "纯爱",
+          "黑闪": "黑闪",
+          "虚式茈": "虚式",
+          "棍母": "滚木",
+          "滚木": "滚木",
+          "复仇滚木": "滚木",
+          "说的道理": "说的道理",
+          "阿米诺斯": "啊米诺斯",
+          "吉吉国王": "吉吉国王",
+          "电棍": "吉吉国王",
+          otto: "otto",
+        };
+        const target = (aliasMap[k] || k).toLowerCase();
+        const matched = list.filter((s) => s.toLowerCase().includes(target));
+        if (matched.length > 0) return pick("aicameo:" + eggId + ":" + target, matched);
       }
       return pick("aicameo:" + eggId, list);
     },
@@ -1266,6 +1609,11 @@
     pickModelSwitch(family) {
       const list = getPool("MODEL_SWITCH", family) || MODEL_SWITCH[family];
       return Array.isArray(list) && list.length ? pick("modelsw:" + family, list) : "";
+    },
+    pickEffortSwitch(tier) {
+      const key = String(tier || "").toLowerCase();
+      const list = getPool("EFFORT_SWITCH", key) || EFFORT_SWITCH[key] || EFFORT_SWITCH.high;
+      return Array.isArray(list) && list.length ? pick("effortsw:" + key, list) : "";
     },
     pickZone(zone) {
       const list = getPool("ZONES", zone) || ZONES[zone] || ZONES.body;

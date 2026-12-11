@@ -1,14 +1,14 @@
 {
-  "version": "10.57",
+  "version": "10.58",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T12:00:00+08:00",
+  "updatedAt": "2026-12-11T13:26:00+08:00",
   "notes": {
-    "zh-CN": "全组件无干扰与状态机深度解耦：原生内置浏览器视口（data-browser-hole）像素级镂空透传、CDP 目标探测隔离、消除后台静默点设置与 MutationObserver/IPC 循环抖动、编辑器/终端按键免打扰，并修复拖拽抢占、双击面板与三连击彩蛋冲突、多窗口工作状态聚合及散步/逗猫后工作态恢复",
-    "zh-TW": "全組件無干擾與狀態機深度解耦：原生內建瀏覽器視口（data-browser-hole）像素級鏤空透傳、CDP 目標探測隔離、消除背景靜默點設定與 MutationObserver/IPC 循環抖動、編輯器/終端按鍵免打擾，並修復拖曳搶佔、雙擊面板與三連擊彩蛋衝突、多視窗工作狀態聚合及散步/逗貓後工作態恢復",
-    "en": "Deep harness isolation & state-machine conflict resolution: pixel-exact see-through cutouts for native [data-browser-hole] views, two-stage CDP workbench probing, zero-reflow passive quota scanning, MutationObserver/IPC storm removal, editor/terminal keystroke isolation, and fixes for drag preemption, double-click vs triple-click Easter eggs, multi-window work-state aggregation, and workloop resumption",
-    "ja": "ネイティブ機能との完全分離と内部状態マシンの競合解消：内蔵ブラウザ（data-browser-hole）の透過くり抜き、CDPターゲット検証、バックグラウンドUI操作やObserver/IPCループの排除、エディタ・端末入力の干渉防止、ドラッグ優先制御やダブル/トリプルクリック競合・作業状態復帰を修正",
-    "ko": "네이티브 하네스 간섭 제거 및 내부 상태 머신 충돌 해결: 내장 브라우저(data-browser-hole) 투명 컷아웃, 2단계 CDP 워크벤치 검증, 리플로우 없는 패시브 쿼터 스캔, MutationObserver/IPC 루프 제거, 에디터/터미널 키 입력 격리, 드래그 선점·더블/트리플 클릭 충돌 및 다중 창 작업 상태 복구 수정"
+    "zh-CN": "新增思考强度（Low / Medium / High / Extra / Max）实时切换彩蛋 + 全明星热梗宇宙大更新：收录哈基米本家（南北绿豆/曼波/圆头耄耋）、MyGO×Mujica（春日影/客服小祥/组一辈子）、咒术回战（领域展开/会赢的/宿傩/黑闪）、Never Gonna Give You Up 原曲合成器、复仇滚木（棍母/说的道理）及吉伊卡哇/芙莉莲/波奇/败犬/黑神话/V我50等 8 枚新图鉴与 60+ 实时热梗联动",
+    "zh-TW": "新增思考強度（Low / Medium / High / Extra / Max）即時切換彩蛋 + 全明星熱梗宇宙大更新：收錄哈基米本家（南北綠豆/曼波/圓頭耄耋）、MyGO×Mujica（春日影/客服小祥/組一輩子）、咒術迴戰（領域展開/會贏的/宿儺/黑閃）、Never Gonna Give You Up 原曲合成器、復仇滾木（棍母/說的道理）及吉伊卡哇/芙莉蓮/波奇/敗犬/黑神話/V我50等 8 枚新圖鑑與 60+ 即時熱梗聯動",
+    "en": "Added Thinking Effort (Low / Medium / High / Extra / Max) switch Easter eggs + Mega Meme & ACG Pack: Hakimi Nanbei Ludou/Mambo, BanG Dream! MyGO!!!!! & Ave Mujica (Haruhikage), Jujutsu Kaisen (Domain Expansion / Nah, I'd win), live synth Rickroll (Never Gonna Give You Up), Clash Royale Log / streamer lore, Chiikawa, Frieren, Bocchi, This Is Fine & 60+ live triggers",
+    "ja": "思考強度（Low / Medium / High / Extra / Max）切替イースターエッグ＋大型ミーム＆アニメ連動パック：南北緑豆・お祭りマンボ、MyGO!!!!!×Ave Mujica（春日影）、呪術廻戦（領域展開・勝つさ）、生シンセ演奏リックロール（Never Gonna Give You Up）、ちいかわ・フリーレン・ぼっち等60種以上の連動を追加",
+    "ko": "사고 강도(Low / Medium / High / Extra / Max) 전환 이스터에그 + 대형 밈 & 서브컬처 팩: 하키미 남북녹두·맘보, MyGO!!!!!×Ave Mujica(하루히카게), 주술회전(영역 전개·이겨), 신디사이저 릭롤(Never Gonna Give You Up), 통나무, 치이카와, 프리렌, 봇치 등 60종 이상 실시간 트리거 추가"
   }
 }

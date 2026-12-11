@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.57";
+const VERSION = "10.58";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -146,6 +146,11 @@ const VALID_EGG_IDS = new Set([
   "http_404",
   "hello_world",
   "meow_chorus",
+  "hakimi_mantra",
+  "mygo_gravity",
+  "jjk_domain",
+  "rickroll_never",
+  "log_meme_storm",
   // Play & Physics (7)
   "dizzy",
   "sky_high",
@@ -161,6 +166,9 @@ const VALID_EGG_IDS = new Set([
   "size_shift",
   "orb_rebirth",
   "dock_home",
+  "effort_flash",
+  "effort_overclock",
+  "effort_master",
   // Time & Cosmos (5)
   "lucky_jackpot",
   "pomo_zen",
@@ -192,6 +200,7 @@ const VALID_EGG_IDS = new Set([
 
 let lastDetectedModelFamily = "";
 let lastModelCameoAt = 0;
+let lastEffortCameoAt = 0;
 function classifyModelFamily(modelName) {
   const s = String(modelName || "").toLowerCase();
   if (!s) return "";
@@ -199,6 +208,40 @@ function classifyModelFamily(modelName) {
   if (/\bgpt\b|\bo[134]\b|openai/.test(s)) return "gpt";
   if (/gemini|carbon|neon|hydrogen|oxygen|helium|lithium/.test(s)) return "gemini";
   return "";
+}
+function normalizeEffortTier(raw) {
+  const k = String(raw || "").trim().toLowerCase();
+  if (!k) return "";
+  if (k === "minimal" || k === "none" || k === "off" || k === "low") return "low";
+  if (k === "medium" || k === "standard") return "medium";
+  if (k === "high" || k === "thinking") return "high";
+  if (k === "xhigh" || k === "extra" || k === "extra high") return "xhigh";
+  if (k === "max" || k === "ultra") return "max";
+  return "";
+}
+function classifyThinkingEffort(modelName, explicitHint = "") {
+  const hinted = normalizeEffortTier(explicitHint);
+  if (hinted) return hinted;
+  const cleaned = String(modelName || "").replace(/\s*·\s*[^·]+$/, "").trim();
+  if (!cleaned) return "";
+  const paren = cleaned.match(
+    /\((minimal|low|medium|standard|high|xhigh|extra(?:\s+high)?|max|ultra|thinking)(?:\s+thinking)?\)\s*$/i
+  );
+  if (paren) return normalizeEffortTier(paren[1]);
+  const tail = cleaned.match(/\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\s+High)?|Max)\s*$/i);
+  if (tail) return normalizeEffortTier(tail[1]);
+  return "";
+}
+function stripThinkingEffortBase(modelName) {
+  return String(modelName || "")
+    .replace(/\s*·\s*[^·]+$/, "")
+    .replace(
+      /\s*\((minimal|low|medium|standard|high|xhigh|extra(?:\s+high)?|max|ultra|thinking)(?:\s+thinking)?\)\s*$/i,
+      ""
+    )
+    .replace(/\s+\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\s+High)?|Max)\s*$/i, "")
+    .trim()
+    .toLowerCase();
 }
 const VALID_ACCS = new Set(["none", "halo", "crown", "glasses", "wings", "orbit"]);
 const VALID_WORK_STATES = new Set(["idle", "think", "tool", "wait", "result", "success", "error"]);
@@ -444,6 +487,8 @@ let lastTransientAt = 0;
 let transientResetTimer = null;
 const domWindowStates = new Map();
 const windowModelFamilies = new Map();
+const windowModelStates = new Map();
+const seenThinkingEfforts = new Set();
 const sseClients = new Set();
 let activeServer = null;
 const RELAUNCH_SCRIPT_PATH = path.join(BASE_DIR, "relaunch-antigravity-themed.mjs");
@@ -1810,15 +1855,41 @@ function createHttpServer() {
         if (typeof body?.activeModel === "string" && body.activeModel.trim()) {
           const m = body.activeModel.trim().slice(0, 80);
           const nextFam = classifyModelFamily(m);
+          const rawEffortHint = typeof body?.thinkingEffort === "string" ? body.thinkingEffort.slice(0, 24) : "";
+          const parsedEffort = classifyThinkingEffort(m, rawEffortHint);
+          const nextBase = stripThinkingEffortBase(m);
           const prevWindowFam = windowModelFamilies.get(wid) || "";
+          const prevWinState = windowModelStates.get(wid) || null;
           if (nextFam) windowModelFamilies.set(wid, nextFam);
           if (m !== quotaRuntime.activeModel) {
             quotaRuntime.activeModel = m;
             if (nextFam) lastDetectedModelFamily = nextFam;
             changed = true;
           }
-          if (prevWindowFam && nextFam && prevWindowFam !== nextFam && Date.now() - lastModelCameoAt > 2500) {
-            lastModelCameoAt = Date.now();
+
+          // Detect (Thinking) -> non-thinking base toggle on the exact same model as downshifting to "low"
+          let effectiveNextEffort = parsedEffort;
+          if (
+            prevWinState &&
+            prevWinState.base &&
+            prevWinState.base === nextBase &&
+            prevWinState.effort === "high" &&
+            !parsedEffort
+          ) {
+            effectiveNextEffort = "low";
+          }
+          windowModelStates.set(wid, {
+            family: nextFam || prevWindowFam,
+            effort: effectiveNextEffort,
+            base: nextBase,
+          });
+          if (prevWinState?.effort) seenThinkingEfforts.add(prevWinState.effort);
+          if (effectiveNextEffort) seenThinkingEfforts.add(effectiveNextEffort);
+
+          const nowMs = Date.now();
+          const famSwitched = Boolean(prevWindowFam && nextFam && prevWindowFam !== nextFam);
+          if (famSwitched && nowMs - lastModelCameoAt > 2500) {
+            lastModelCameoAt = nowMs;
             if (nextFam === "claude" && !(currentPrefs.unlockedEggs || []).includes("claude_ojou")) {
               const resEgg = recordEasterEggUnlock("claude_ojou");
               broadcastEvent("prefs", publicPrefs(currentPrefs));
@@ -1844,6 +1915,84 @@ function createHttpServer() {
             } else {
               broadcastEvent("pet-cmd", { cmd: "modelCameo", arg: nextFam, ts: Date.now() });
             }
+          }
+
+          const explicitEffortClick = Boolean(body?.explicitEffortClick);
+          const effortChanged =
+            prevWinState !== null &&
+            Boolean(effectiveNextEffort) &&
+            prevWinState.effort !== effectiveNextEffort &&
+            ((Boolean(prevWinState.effort) && (!famSwitched || explicitEffortClick)) ||
+              (!prevWinState.effort && explicitEffortClick));
+
+          if (effortChanged && nowMs - lastEffortCameoAt > 850) {
+            lastEffortCameoAt = nowMs;
+            const prevEff = prevWinState?.effort || "";
+            const dispatchEffortSwitch = () => {
+              const fxMap = {
+                low: "zerog",
+                medium: "twinstar",
+                high: "gold",
+                xhigh: "ojou",
+                max: "konami",
+              };
+              const fx = fxMap[effectiveNextEffort] || "twinstar";
+              const unlocked = currentPrefs.unlockedEggs || [];
+              if (effectiveNextEffort === "low" && !unlocked.includes("effort_flash")) {
+                const resEgg = recordEasterEggUnlock("effort_flash");
+                broadcastEvent("prefs", publicPrefs(currentPrefs));
+                broadcastEvent("easter-egg", {
+                  eggId: "effort_flash",
+                  themeFx: "zerog",
+                  kw: "low",
+                  source: "agy",
+                  unlockedNow: resEgg.unlockedNow,
+                  unlockedEggs: resEgg.unlockedEggs,
+                  ts: Date.now(),
+                });
+              } else if (
+                (effectiveNextEffort === "high" || effectiveNextEffort === "xhigh" || effectiveNextEffort === "max") &&
+                !unlocked.includes("effort_overclock")
+              ) {
+                const resEgg = recordEasterEggUnlock("effort_overclock");
+                broadcastEvent("prefs", publicPrefs(currentPrefs));
+                broadcastEvent("easter-egg", {
+                  eggId: "effort_overclock",
+                  themeFx: fx,
+                  kw: effectiveNextEffort,
+                  source: "agy",
+                  unlockedNow: resEgg.unlockedNow,
+                  unlockedEggs: resEgg.unlockedEggs,
+                  ts: Date.now(),
+                });
+              } else {
+                broadcastEvent("theme-fx", { themeFx: fx, ts: Date.now() });
+                broadcastEvent("pet-cmd", {
+                  cmd: "effortCameo",
+                  arg: { effort: effectiveNextEffort, prevEffort: prevEff, model: m },
+                  ts: Date.now(),
+                });
+              }
+
+              if (seenThinkingEfforts.size >= 3 && !(currentPrefs.unlockedEggs || []).includes("effort_master")) {
+                setTimeout(() => {
+                  if ((currentPrefs.unlockedEggs || []).includes("effort_master")) return;
+                  const resMaster = recordEasterEggUnlock("effort_master");
+                  broadcastEvent("prefs", publicPrefs(currentPrefs));
+                  broadcastEvent("easter-egg", {
+                    eggId: "effort_master",
+                    themeFx: "twinstar",
+                    source: "agy",
+                    unlockedNow: resMaster.unlockedNow,
+                    unlockedEggs: resMaster.unlockedEggs,
+                    ts: Date.now(),
+                  });
+                }, 3100);
+              }
+            };
+
+            if (famSwitched) setTimeout(dispatchEffortSwitch, 2200);
+            else dispatchEffortSwitch();
           }
         }
         if (typeof body?.planName === "string" && body.planName.trim()) {
@@ -3900,6 +4049,22 @@ function buildInjectionScript(
     { kw: "1111", eggId: "angel_clock", themeFx: "gold" },
     { kw: "makeawish", eggId: "angel_clock", themeFx: "gold" },
     { kw: "constellation", eggId: "grand_constellation", themeFx: "gold" },
+    { kw: "loweffort", eggId: "effort_flash", themeFx: "zerog" },
+    { kw: "overclock", eggId: "effort_overclock", themeFx: "gold" },
+    { kw: "manbo", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "mygo", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "haruhikage", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "avemujica", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "mujica", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "anon", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "soyo", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "nahidwin", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "jjk", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "nevergonnagiveyouup", eggId: "rickroll_never", themeFx: "konami" },
+    { kw: "nevergonnaletyoudown", eggId: "rickroll_never", themeFx: "konami" },
+    { kw: "rickroll", eggId: "rickroll_never", themeFx: "konami" },
+    { kw: "rickastley", eggId: "rickroll_never", themeFx: "konami" },
+    { kw: "otto", eggId: "log_meme_storm", themeFx: "sunset" },
     // AI Mascot Girls English Keywords
     { kw: "deepseek", eggId: "deepseek_fish", themeFx: "deepsea" },
     { kw: "claude", eggId: "claude_ojou", themeFx: "ojou" },
@@ -3978,6 +4143,75 @@ function buildInjectionScript(
     { kw: "羊驼", eggId: "llama_alpaca", themeFx: "matrix" },
     { kw: "秘塔", eggId: "mita_scholar", themeFx: "gold" },
     { kw: "参考文献", eggId: "mita_scholar", themeFx: "gold" },
+    { kw: "省流思考", eggId: "effort_flash", themeFx: "zerog" },
+    { kw: "极速思考", eggId: "effort_flash", themeFx: "zerog" },
+    { kw: "脑力超频", eggId: "effort_overclock", themeFx: "gold" },
+    { kw: "深度思考", eggId: "effort_overclock", themeFx: "gold" },
+    { kw: "满血思考", eggId: "effort_overclock", themeFx: "konami" },
+    { kw: "思考拉满", eggId: "effort_overclock", themeFx: "konami" },
+    { kw: "算力调律", eggId: "effort_master", themeFx: "twinstar" },
+    { kw: "思考强度", eggId: "effort_master", themeFx: "twinstar" },
+    // 哈基米本家鬼畜 / MyGO×Mujica / 咒术回战 / Rickroll / 滚木抽象热梗宇宙
+    { kw: "南北绿豆", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "阿西噶", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "哈呀库", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "扣诺亚路", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "曼波", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "欧马吉利", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "叮咚鸡", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "大狗叫", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "袋鼠摇", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "圆头耄耋", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "耄耋", eggId: "hakimi_mantra", themeFx: "twinstar" },
+    { kw: "为什么要演奏春日影", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "春日影", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "组一辈子", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "一辈子乐队", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "客服小祥", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "丰川祥子", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "满脑子都只想着自己", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "满脑子只想着自己", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "我什么都会做的", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "真是会虚情假意呢", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "虚情假意", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "高高在上呢", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "长崎爽世", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "千早爱音", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "高松灯", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "要乐奈", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "抹茶芭菲", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "睦头人", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "若叶睦", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "小黄瓜", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "迷星叫", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "诗超绊", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "颂乐人偶", eggId: "mygo_gravity", themeFx: "midnight" },
+    { kw: "咒术回战", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "会赢的", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "会赢吗", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "领域展开", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "无量空处", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "伏魔御厨子", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "2.5条悟", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "25条悟", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "五条悟", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "两面宿傩", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "宿傩", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "凡夫", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "纯爱战神", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "乙骨忧太", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "黑闪", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "虚式茈", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "天上天下唯我独尊", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "你被骗了", eggId: "rickroll_never", themeFx: "konami" },
+    { kw: "诈骗神曲", eggId: "rickroll_never", themeFx: "konami" },
+    { kw: "棍母", eggId: "log_meme_storm", themeFx: "sunset" },
+    { kw: "滚木", eggId: "log_meme_storm", themeFx: "sunset" },
+    { kw: "复仇滚木", eggId: "log_meme_storm", themeFx: "sunset" },
+    { kw: "说的道理", eggId: "log_meme_storm", themeFx: "sunset" },
+    { kw: "阿米诺斯", eggId: "log_meme_storm", themeFx: "sunset" },
+    { kw: "吉吉国王", eggId: "log_meme_storm", themeFx: "sunset" },
+    { kw: "电棍", eggId: "log_meme_storm", themeFx: "sunset" },
     { kw: "考据", eggId: "mita_scholar", themeFx: "gold" },
     { kw: "机娘", eggId: "coding_sisters", themeFx: "zerog" },
     { kw: "大ai和小ai", eggId: "ai_girls_party", themeFx: "konami" },
@@ -3989,6 +4223,16 @@ function buildInjectionScript(
   const AGY_CN_MINISPELLS = [
     "极其猫", "胖次狐", "服务器繁忙", "白米饭", "外包", "砍号", "封号",
     "红茶", "鱼c", "双大小姐", "轮椅漂移", "场记板", "总而言之",
+    "哇袄", "哈气", "诗歌剧", "乌萨奇", "吉伊卡哇", "chiikawa", "呜啦",
+    "芙莉莲", "宝箱怪", "败犬女主", "八奈见", "波奇酱", "孤独摇滚",
+    "鹿乃子", "虎视眈眈", "shikanoko", "欧拉欧拉", "木大木大", "砸瓦鲁多", "我不做人了", "jojo",
+    "不能逃避", "elpsycongroo", "命运石之门",
+    "原神启动", "星穹铁道", "绝区零", "邦布", "鸣潮", "邦邦咔邦", "蔚蓝档案", "bluearchive",
+    "黑神话", "天命人", "犹豫就会败北", "赞美太阳",
+    "奶龙", "我是奶龙", "何意味", "已老实", "求放过", "红温", "草台班子",
+    "疯狂星期四", "v我50", "赛博功德", "木鱼", "包过的", "手拿把掐", "那很有生活了",
+    "尊嘟假嘟", "泰裤辣", "遥遥领先", "优雅永不过时", "只因", "小黑子",
+    "thisisfine", "doge", "nyancat", "pressf", "skillissue", "lgtm", "worksonmymachine",
   ];
   let konamiIdx = 0;
   let konamiLastAt = 0;
@@ -4065,9 +4309,10 @@ function buildInjectionScript(
     if (ev.key === "Backspace") {
       agyTypedBuf = agyTypedBuf.slice(0, -1);
     } else if (key.length === 1 && /[a-z0-9]/.test(key) && !ev.metaKey && !ev.ctrlKey) {
-      agyTypedBuf = (agyTypedBuf + key).slice(-18);
+      agyTypedBuf = (agyTypedBuf + key).slice(-28);
       for (const sp of AGY_SPELLS) {
-        if (agyTypedBuf.endsWith(sp.kw) && now - (agySpellCool[sp.eggId] || 0) > 8000) {
+        if (agyTypedBuf.endsWith(sp.kw) && now - (agySpellCool["kw:" + sp.kw] || 0) > 4500) {
+          agySpellCool["kw:" + sp.kw] = now;
           agySpellCool[sp.eggId] = now;
           agyTypedBuf = "";
           if (sp.themeFx) triggerThemeResonance(sp.themeFx);
@@ -4091,10 +4336,12 @@ function buildInjectionScript(
   const readComposerCleanText = () => {
     const ed = getComposerEditorEl();
     const raw = ed ? (typeof ed.value === "string" ? ed.value : ed.textContent || "") : "";
-    return raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s]/g, "").toLowerCase();
+    return raw.replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s,!?，。！？'’"_~-]+/g, "").toLowerCase();
   };
   let lastComposerTextForCameo = readComposerCleanText();
-  const allComposerCameos = [...AGY_CN_CAMEOS, ...AGY_SPELLS.filter((s) => s.kw.length >= 3)];
+  const allComposerCameos = [...AGY_CN_CAMEOS, ...AGY_SPELLS.filter((s) => s.kw.length >= 3)].sort(
+    (a, b) => b.kw.length - a.kw.length
+  );
   const findNewKwPos = (clean, lcp, committed, kw) => {
     const searchFrom = Math.max(0, lcp - kw.length + 1);
     const idx = clean.indexOf(kw, searchFrom);
@@ -4117,17 +4364,24 @@ function buildInjectionScript(
     const hits = [];
     const seenKeys = new Set();
     for (const sp of allComposerCameos) {
-      const seenKey = "egg:" + sp.eggId;
-      if (seenKeys.has(seenKey) || now - (agySpellCool[sp.eggId] || 0) <= 8000) continue;
+      const seenKey = "egg:" + sp.eggId + ":" + sp.kw;
+      if (
+        seenKeys.has("egg:" + sp.eggId) ||
+        now - (agySpellCool["kw:" + sp.kw] || 0) <= 4500 ||
+        now - (agySpellCool[sp.eggId] || 0) <= 1100
+      ) {
+        continue;
+      }
       const pos = findNewKwPos(clean, lcp, committed, sp.kw);
       if (pos >= 0) {
+        seenKeys.add("egg:" + sp.eggId);
         seenKeys.add(seenKey);
         hits.push({ kind: "egg", eggId: sp.eggId, kw: sp.kw, themeFx: sp.themeFx, pos });
       }
     }
     for (const kw of AGY_CN_MINISPELLS) {
       const seenKey = "mini:" + kw;
-      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= 8000) continue;
+      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= 4500) continue;
       const pos = findNewKwPos(clean, lcp, committed, kw);
       if (pos >= 0) {
         seenKeys.add(seenKey);
@@ -4140,6 +4394,7 @@ function buildInjectionScript(
     batch.forEach((item, idx) => {
       if (item.kind === "egg") {
         agySpellCool[item.eggId] = now;
+        agySpellCool["kw:" + item.kw] = now;
         const dispatch = () => {
           if (item.themeFx) triggerThemeResonance(item.themeFx);
           fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
@@ -4195,7 +4450,7 @@ function buildInjectionScript(
     if (ev.type === "compositionend" || ev.type === "input") {
       const committed =
         ev.type === "compositionend" && typeof ev.data === "string"
-          ? ev.data.replace(/[\\s]/g, "").toLowerCase()
+          ? ev.data.replace(/[\\s,!?，。！？'’"_~-]+/g, "").toLowerCase()
           : "";
       scanComposerCameo(committed);
     }
@@ -5988,6 +6243,12 @@ function buildInjectionScript(
           if (d?.themeFx) triggerThemeResonance(d.themeFx);
         } catch {}
       });
+      sidebarEs.addEventListener("theme-fx", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          if (d?.themeFx) triggerThemeResonance(d.themeFx);
+        } catch {}
+      });
       sidebarEs.addEventListener("pet-cmd", (ev) => {
         try {
           const d = JSON.parse(ev.data);
@@ -6053,21 +6314,117 @@ function buildInjectionScript(
     }).catch(() => {});
   }
 
-  // --- Passive Antigravity Active Model & Plan Quota Sync (zero layout reflow; reads open dialog only!) ---
+  // --- Passive Antigravity Active Model, Thinking Effort & Plan Quota Sync (zero layout reflow; instant effort detection!) ---
   let lastQuotaSig = "";
   let lastQuotaScanAt = 0;
+  let lastFastModelKey = "";
+  let pendingClickedEffort = "";
+  let pendingEffortClickUntil = 0;
+  let effortCheckTimer1 = null;
+  let effortCheckTimer2 = null;
+
+  function parseDomEffortToken(raw) {
+    const k = String(raw || "").trim().toLowerCase();
+    if (!k) return "";
+    if (k === "minimal" || k === "none" || k === "off" || k === "low") return "low";
+    if (k === "medium" || k === "standard") return "medium";
+    if (k === "high" || k === "thinking") return "high";
+    if (k === "xhigh" || k === "extra" || k === "extra high") return "xhigh";
+    if (k === "max" || k === "ultra") return "max";
+    return "";
+  }
+
+  function readActiveModelAndEffortDom() {
+    const modelBtn =
+      document.querySelector('[data-testid="model-selector-trigger"]') ||
+      document.querySelector('button[aria-label^="Select model, current:"]');
+    if (!modelBtn) return { activeModel: "", thinkingEffort: "" };
+    let activeModel = (modelBtn.getAttribute("data-model-label") || "").trim();
+    if (!activeModel) {
+      const aria = modelBtn.getAttribute("aria-label") || "";
+      const m = aria.match(/current:\\s*([^.]+)/i);
+      activeModel = (m ? m[1] : modelBtn.textContent || "").trim();
+    }
+    activeModel = activeModel.slice(0, 80);
+
+    let thinkingEffort = "";
+    const subSpans = modelBtn.querySelectorAll("span.opacity-70");
+    for (const sp of subSpans) {
+      const cleanedSpan = (sp.textContent || "").replace(/\\s*·\\s*.*$/, "").trim();
+      const hit = parseDomEffortToken(cleanedSpan);
+      if (hit) {
+        thinkingEffort = hit;
+        break;
+      }
+      const tailHit = cleanedSpan.match(/\\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\\s+High)?|Max)\\s*$/i);
+      if (tailHit) {
+        thinkingEffort = parseDomEffortToken(tailHit[1]);
+        if (thinkingEffort) break;
+      }
+    }
+    if (!thinkingEffort && activeModel) {
+      const baseClean = activeModel.replace(/\\s*·\\s*[^·]+$/, "").trim();
+      const paren = baseClean.match(/\\((minimal|low|medium|standard|high|xhigh|extra(?:\\s+high)?|max|ultra|thinking)(?:\\s+thinking)?\\)\\s*$/i);
+      if (paren) thinkingEffort = parseDomEffortToken(paren[1]);
+      else {
+        const tail = baseClean.match(/\\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\\s+High)?|Max)\\s*$/i);
+        if (tail) thinkingEffort = parseDomEffortToken(tail[1]);
+      }
+    }
+    return { activeModel, thinkingEffort };
+  }
+
+  function checkModelSelectorFast() {
+    const { activeModel, thinkingEffort } = readActiveModelAndEffortDom();
+    const clickHint = Date.now() < pendingEffortClickUntil ? pendingClickedEffort : "";
+    const eff = clickHint || thinkingEffort;
+    const key = activeModel + "|" + eff;
+    if (activeModel && key !== lastFastModelKey) {
+      const hadPrev = Boolean(lastFastModelKey);
+      lastFastModelKey = key;
+      scanVisibleQuotaDom(hadPrev);
+    }
+  }
+
+  const onModelEffortInteract = (ev) => {
+    const t = ev.target && ev.target.closest ? ev.target : null;
+    if (!t) return;
+    if (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ") return;
+    const menuItem = t.closest('[role="menuitem"], [role="menuitemradio"], [data-testid^="model-selector-"]');
+    const opt =
+      t.closest('[data-testid="model-selector-effort-option"]') ||
+      (menuItem && menuItem.querySelector ? menuItem.querySelector('[data-testid="model-selector-effort-option"]') : null);
+    if (!opt && !menuItem && !t.closest('[role="menu"], [role="listbox"]')) return;
+    if (opt) {
+      const parsed = parseDomEffortToken(opt.getAttribute("data-effort") || opt.textContent || "");
+      if (parsed) {
+        pendingClickedEffort = parsed;
+        pendingEffortClickUntil = Date.now() + 1600;
+      }
+    }
+    if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
+    if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
+    effortCheckTimer1 = setTimeout(checkModelSelectorFast, 40);
+    effortCheckTimer2 = setTimeout(checkModelSelectorFast, 160);
+  };
+  document.addEventListener("click", onModelEffortInteract, true);
+  document.addEventListener("keydown", onModelEffortInteract, true);
+
   function scanVisibleQuotaDom(force = false) {
     try {
       const now = Date.now();
       if (!force && now - lastQuotaScanAt < 3500) return Promise.resolve(false);
       lastQuotaScanAt = now;
 
-      let activeModel = "";
-      const modelBtn = document.querySelector('button[aria-label^="Select model, current:"]');
-      if (modelBtn) {
-        const aria = modelBtn.getAttribute("aria-label") || "";
-        const m = aria.match(/current:\\s*([^.]+)/i);
-        activeModel = (m ? m[1] : modelBtn.textContent || "").trim().slice(0, 80);
+      const { activeModel, thinkingEffort: domEffort } = readActiveModelAndEffortDom();
+      const explicitEffortClick = Boolean(now < pendingEffortClickUntil && pendingClickedEffort);
+      const thinkingEffort = explicitEffortClick ? pendingClickedEffort : domEffort;
+      if (explicitEffortClick) {
+        pendingClickedEffort = "";
+        pendingEffortClickUntil = 0;
+      }
+      if (activeModel) {
+        lastFastModelKey = activeModel + "|" + thinkingEffort;
       }
 
       let planName = "";
@@ -6156,6 +6513,7 @@ function buildInjectionScript(
 
       const sigObj = {};
       if (activeModel) sigObj.activeModel = activeModel;
+      if (thinkingEffort) sigObj.thinkingEffort = thinkingEffort;
       if (planName) sigObj.planName = planName;
       if (credits) sigObj.credits = credits;
       if (models.length > 0) sigObj.models = models;
@@ -6165,7 +6523,7 @@ function buildInjectionScript(
       return fetch("http://127.0.0.1:${PORT}/api/quota-snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...sigObj, windowId: WINDOW_ID }),
+        body: JSON.stringify({ ...sigObj, explicitEffortClick, windowId: WINDOW_ID }),
       }).then((r) => r.ok).catch(() => { lastQuotaSig = ""; return false; });
     } catch { return Promise.resolve(false); }
   }
@@ -6174,6 +6532,7 @@ function buildInjectionScript(
   function detectTaskState() {
     ensureSidebarControl();
     ensureSidebarArtMounted();
+    checkModelSelectorFast();
     scanVisibleQuotaDom();
     const cancelBtn =
       document.querySelector('[data-testid="input-cancel-button"]') ||
@@ -6816,6 +7175,10 @@ function buildInjectionScript(
     document.removeEventListener("pointerdown", onAgyPointerDown, true);
     document.removeEventListener("pointerdown", onCancelBtnInteract, true);
     document.removeEventListener("keydown", onCancelKeyInteract, true);
+    document.removeEventListener("click", onModelEffortInteract, true);
+    document.removeEventListener("keydown", onModelEffortInteract, true);
+    if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
+    if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);
     document.removeEventListener("keydown", onKonamiKey, true);
