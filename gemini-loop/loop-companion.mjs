@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.54";
+const VERSION = "10.55";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -1201,72 +1201,49 @@ function serveFileWithRange(req, res, filePath, contentType) {
   fs.createReadStream(filePath).pipe(res);
 }
 
-async function pushBgDimToAntigravity(bgDim) {
+async function evalInAllAppTargets(expression) {
   const ports = await getCandidatePorts();
   for (const port of ports) {
     const targets = await listTargets(port);
-    const main = findMainTarget(targets);
-    if (!main?.webSocketDebuggerUrl) continue;
-    try {
-      await cdpSend(main.webSocketDebuggerUrl, [
-        {
-          method: "Runtime.evaluate",
-          params: {
-            expression: `document.documentElement.style.setProperty("--gh-bg-dim", "${bgDim}"); try { localStorage.setItem("__gh_bg_dim__", "${bgDim}"); } catch {}`,
-            returnByValue: true,
+    const appTargets = findAppTargets(targets);
+    if (appTargets.length === 0) continue;
+    let pushed = 0;
+    for (const target of appTargets) {
+      try {
+        await cdpSend(target.webSocketDebuggerUrl, [
+          {
+            method: "Runtime.evaluate",
+            params: { expression, returnByValue: true },
           },
-        },
-      ]);
-      return;
-    } catch {}
+        ]);
+        pushed++;
+      } catch {}
+    }
+    if (pushed > 0) return;
   }
+}
+
+async function pushBgDimToAntigravity(bgDim) {
+  await evalInAllAppTargets(
+    `document.documentElement.style.setProperty("--gh-bg-dim", "${bgDim}"); try { localStorage.setItem("__gh_bg_dim__", "${bgDim}"); } catch {}`
+  );
 }
 
 async function pushBgBlurToAntigravity(bgBlur) {
   const blurNum = Number(bgBlur) || 0;
   const scale = bgScaleForBlur(blurNum);
-  const ports = await getCandidatePorts();
-  for (const port of ports) {
-    const targets = await listTargets(port);
-    const main = findMainTarget(targets);
-    if (!main?.webSocketDebuggerUrl) continue;
-    try {
-      await cdpSend(main.webSocketDebuggerUrl, [
-        {
-          method: "Runtime.evaluate",
-          params: {
-            expression: `document.documentElement.style.setProperty("--gh-bg-blur", "${blurNum}px"); document.documentElement.style.setProperty("--gh-bg-scale", "${scale}"); try { localStorage.setItem("__gh_bg_blur__", "${blurNum}"); } catch {}`,
-            returnByValue: true,
-          },
-        },
-      ]);
-      return;
-    } catch {}
-  }
+  await evalInAllAppTargets(
+    `document.documentElement.style.setProperty("--gh-bg-blur", "${blurNum}px"); document.documentElement.style.setProperty("--gh-bg-scale", "${scale}"); try { localStorage.setItem("__gh_bg_blur__", "${blurNum}"); } catch {}`
+  );
 }
 
 async function pushThemeMaterialToAntigravity(prefs) {
   const preset = THEME_PRESETS.includes(prefs.themePreset) ? prefs.themePreset : "crystal";
   const tex = prefs.textureEnabled !== false ? "1" : "0";
   const spec = prefs.specularGlow !== false ? "1" : "0";
-  const ports = await getCandidatePorts();
-  for (const port of ports) {
-    const targets = await listTargets(port);
-    const main = findMainTarget(targets);
-    if (!main?.webSocketDebuggerUrl) continue;
-    try {
-      await cdpSend(main.webSocketDebuggerUrl, [
-        {
-          method: "Runtime.evaluate",
-          params: {
-            expression: `document.documentElement.dataset.ghPreset = "${preset}"; document.documentElement.dataset.ghTexture = "${tex}"; document.documentElement.dataset.ghSpecular = "${spec}";`,
-            returnByValue: true,
-          },
-        },
-      ]);
-      return;
-    } catch {}
-  }
+  await evalInAllAppTargets(
+    `document.documentElement.dataset.ghPreset = "${preset}"; document.documentElement.dataset.ghTexture = "${tex}"; document.documentElement.dataset.ghSpecular = "${spec}";`
+  );
 }
 
 function recordEasterEggUnlock(eggId) {
@@ -2043,21 +2020,26 @@ async function runAntigravityShortcut(action) {
   const ports = await getCandidatePorts();
   for (const port of ports) {
     const targets = await listTargets(port);
-    const main = findMainTarget(targets);
+    const appTargets = findAppTargets(targets);
+    const main = appTargets[0] || null;
     if (!main?.webSocketDebuggerUrl) continue;
 
     if (action === "reload_theme") {
       try {
-        await cdpSend(main.webSocketDebuggerUrl, [
-          {
-            method: "Runtime.evaluate",
-            params: {
-              expression: `if (typeof window.__geminiHakimiLoopCleanup === "function") window.__geminiHakimiLoopCleanup(); "cleaned";`,
-              returnByValue: true,
-            },
-          },
-        ]);
-        registeredVersions.delete(main.webSocketDebuggerUrl);
+        for (const target of appTargets) {
+          try {
+            await cdpSend(target.webSocketDebuggerUrl, [
+              {
+                method: "Runtime.evaluate",
+                params: {
+                  expression: `if (typeof window.__geminiHakimiLoopCleanup === "function") window.__geminiHakimiLoopCleanup(); "cleaned";`,
+                  returnByValue: true,
+                },
+              },
+            ]);
+          } catch {}
+          registeredVersions.delete(target.webSocketDebuggerUrl);
+        }
         await tick();
         return { ok: true, cdpConnected: true, action };
       } catch (e) {
@@ -2810,6 +2792,7 @@ function buildInjectionScript(
 
       --background: transparent !important;
       --color-background: transparent !important;
+      --shell: transparent !important;
       --shell-canvas: transparent !important;
       --foreground: #f6f4ff !important;
       --card: rgba(18, 22, 44, 0.46) !important;
@@ -2844,6 +2827,8 @@ function buildInjectionScript(
       --vscode-quickInput-background: rgba(16, 20, 42, 0.82) !important;
       --vscode-titleBar-activeBackground: transparent !important;
       --vscode-titleBar-inactiveBackground: transparent !important;
+      --vscode-titleBar-activeForeground: #eef2ff !important;
+      --vscode-titleBar-inactiveForeground: rgba(226, 232, 255, 0.72) !important;
     }
 
     html {
@@ -3052,14 +3037,28 @@ function buildInjectionScript(
       animation: ghVeilAurora 4.2s ease-in-out forwards;
     }
 
-    /* Keep ALL structural containers transparent even when browser split pane is open */
+    /* Keep ALL structural containers transparent even when browser split pane or Windows light theme is open */
     body, body.theme-dark, body.theme-light,
     #root, #root > div, #root > div > div,
+    html body .agy-shell,
+    html body .agy-inset-shell,
+    html body.dark .agy-shell,
+    html body.dark .agy-inset-shell,
+    html body.theme-dark .agy-shell,
+    html body.theme-dark .agy-inset-shell,
+    html body.theme-light .agy-shell,
+    html body.theme-light .agy-inset-shell,
+    html body[data-agy-theme] .agy-shell,
+    html body[data-agy-theme] .agy-inset-shell,
+    html body [data-main-content-header],
+    html body [data-testid="pane-titlebar-toolbar"],
+    html body [class*="bg-[var(--shell-canvas)]"],
     .agy-inset-shell, .agy-sheet, .bg-background,
     [data-main-content-body], [class*="group/pane"],
     body .browser-hole-opaque,
     body[data-has-browser-hole="true"] .browser-hole-opaque,
     body[data-has-browser-hole="true"] .browser-hole-opaque:not([data-has-browser-hole="true"]) {
+      --shell-canvas: transparent !important;
       background-color: transparent !important;
     }
 
@@ -3126,12 +3125,68 @@ function buildInjectionScript(
     /* Active / selected sidebar items get crisp etched crystal pill depth */
     html [role="navigation"][aria-label="Sidebar"] [aria-current="page"],
     html [role="navigation"][aria-label="Sidebar"] [data-active="true"],
+    html [role="navigation"][aria-label="Sidebar"] .agy-sidebar-row[data-selected="true"],
     html [role="navigation"][aria-label="Sidebar"] .bg-sidebar-accent {
       background-image: linear-gradient(135deg, rgba(132, 176, 255, 0.20) 0%, rgba(190, 158, 255, 0.15) 55%, rgba(246, 162, 218, 0.18) 100%) !important;
       box-shadow:
         inset 2px 0 0 rgba(164, 206, 255, 0.85),
         inset 0 1px 0 rgba(232, 240, 255, 0.18),
         0 4px 14px rgba(6, 8, 26, 0.28) !important;
+    }
+    /* Sidebar Command/Ctrl shortcut hints & hover actions: remove dark smear box and harmonize jewel keycaps */
+    html body :is(.agy-sidebar-row, [data-testid="conversation-row-history"]) .agy-row-shortcut-badge,
+    html body [data-testid="sidebar-row-shortcut-badge"],
+    html body :is(.agy-sidebar-row, [data-testid="conversation-row-history"]) .agy-row-actions {
+      background: transparent !important;
+      background-image: none !important;
+      padding-left: 0.75rem !important;
+    }
+    html body :is(.agy-sidebar-row, [data-testid="conversation-row-history"]) .agy-row-shortcut-badge::before,
+    html body [data-testid="sidebar-row-shortcut-badge"]::before,
+    html body :is(.agy-sidebar-row, [data-testid="conversation-row-history"]) .agy-row-actions::before {
+      display: none !important;
+      content: none !important;
+      background: none !important;
+    }
+    html body [data-sidebar-modifier-held="true"] .agy-sidebar-row:has(.agy-row-shortcut-badge) > div.grow,
+    html body :is(.agy-sidebar-row, [data-testid="conversation-row-history"]):has(.agy-row-actions):is(:hover, :focus-within) > div.grow {
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent calc(100% - 24px));
+      mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent calc(100% - 24px));
+    }
+    html body .agy-shortcut-keycap,
+    html body .agy-row-shortcut-badge .agy-shortcut-keycap,
+    html body .agy-sidebar-shortcut-hint.agy-shortcut-keycap {
+      height: calc(1.22rem * var(--app-font-scale, 1)) !important;
+      padding-inline: 0.44rem !important;
+      margin-inline-end: 0 !important;
+      border-radius: 9999px !important;
+      background-color: transparent !important;
+      background-image: linear-gradient(135deg, rgba(124, 168, 255, 0.24) 0%, rgba(176, 152, 255, 0.20) 54%, rgba(242, 158, 218, 0.22) 100%) !important;
+      border: 1px solid rgba(198, 216, 255, 0.36) !important;
+      color: #f2f4ff !important;
+      text-shadow: 0 1px 2px rgba(8, 12, 34, 0.56) !important;
+      box-shadow:
+        0 2px 8px rgba(4, 8, 28, 0.28),
+        inset 0 1px 0 rgba(238, 244, 255, 0.28) !important;
+      -webkit-backdrop-filter: blur(12px) saturate(160%);
+      backdrop-filter: blur(12px) saturate(160%);
+    }
+    html body [data-selected="true"] .agy-shortcut-keycap,
+    html body .agy-sidebar-row:hover .agy-shortcut-keycap,
+    html body [class*="sidebar-button"]:hover .agy-sidebar-shortcut-hint.agy-shortcut-keycap {
+      background-image: linear-gradient(135deg, rgba(138, 190, 255, 0.36) 0%, rgba(196, 164, 255, 0.30) 52%, rgba(248, 172, 224, 0.34) 100%) !important;
+      border-color: rgba(220, 234, 255, 0.56) !important;
+      color: #ffffff !important;
+      box-shadow:
+        0 2px 10px rgba(8, 12, 36, 0.36),
+        0 0 10px rgba(154, 188, 255, 0.26),
+        inset 0 1px 0 rgba(246, 250, 255, 0.38) !important;
+    }
+    html body .agy-status-overflow {
+      background: linear-gradient(135deg, rgba(124, 168, 255, 0.22), rgba(242, 158, 218, 0.20)) !important;
+      border: 1px solid rgba(198, 216, 255, 0.28) !important;
+      color: rgba(238, 242, 255, 0.88) !important;
+      box-shadow: inset 0 1px 0 rgba(238, 244, 255, 0.18) !important;
     }
 
     /* User Chat Bubbles: Crystal Micro-Grain + Cursor Specular + Jewel Glass + Multi-tier Elevation */
@@ -3336,6 +3391,83 @@ function buildInjectionScript(
       border-bottom: 1px solid rgba(202, 212, 255, 0.16) !important;
       -webkit-backdrop-filter: blur(18px) saturate(150%);
       backdrop-filter: blur(18px) saturate(150%);
+    }
+
+    /* Windows / Linux top-right window controls & header reserve (seamless cosmic header continuation, eliminates #FAFAFA light box) */
+    html body [data-testid="window-controls-reserve"],
+    html body [data-testid="legacy-window-controls-reserve"],
+    html body .shrink-0.flex:has(> [data-testid="legacy-window-controls-reserve"]) > div:first-child,
+    html .monaco-workbench .part.titlebar .window-controls-container {
+      --shell-canvas: transparent !important;
+      background-color: transparent !important;
+      background-image:
+        linear-gradient(90deg, rgba(24, 18, 46, 0.22) 0%, rgba(38, 20, 46, 0.18) 100%) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(232, 240, 255, 0.10),
+        inset 0 -1px 0 rgba(246, 168, 218, 0.10) !important;
+      border-bottom: 1px solid rgba(202, 212, 255, 0.16) !important;
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+      backdrop-filter: blur(18px) saturate(150%);
+    }
+    html body [data-testid="custom-window-controls"],
+    html body [data-window-controls] {
+      background-color: transparent !important;
+      background-image: none !important;
+      color: #eef2ff !important;
+    }
+    html body:not(:has([data-testid="window-controls-reserve"])):not(:has([data-testid="legacy-window-controls-reserve"])) [data-testid="custom-window-controls"],
+    html body:not(:has([data-testid="window-controls-reserve"])):not(:has([data-testid="legacy-window-controls-reserve"])) [data-window-controls] {
+      background-image:
+        linear-gradient(135deg, rgba(16, 22, 52, 0.42) 0%, rgba(36, 20, 52, 0.34) 100%) !important;
+      border-bottom-left-radius: 10px !important;
+      border-left: 1px solid rgba(202, 212, 255, 0.16) !important;
+      border-bottom: 1px solid rgba(202, 212, 255, 0.16) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(232, 240, 255, 0.12),
+        0 4px 16px rgba(6, 8, 26, 0.32) !important;
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+      backdrop-filter: blur(18px) saturate(150%);
+    }
+    html body [data-testid="custom-window-controls"] button,
+    html body [data-window-controls] button,
+    html body [data-testid="window-control-minimize"],
+    html body [data-testid="window-control-maximize"],
+    html body [data-testid="window-control-close"] {
+      color: rgba(238, 242, 255, 0.90) !important;
+      background-color: transparent !important;
+      background-image: none !important;
+      border-radius: 8px !important;
+      transition: background-color 0.14s ease, background-image 0.14s ease, color 0.14s ease, box-shadow 0.14s ease !important;
+    }
+    html body [data-testid="custom-window-controls"] button svg,
+    html body [data-window-controls] button svg {
+      color: currentColor !important;
+      stroke: currentColor !important;
+    }
+    html body [data-testid="custom-window-controls"] button:hover,
+    html body [data-window-controls] button:hover {
+      background-image: linear-gradient(135deg, rgba(132, 174, 255, 0.24), rgba(244, 164, 218, 0.20)) !important;
+      color: #ffffff !important;
+      box-shadow: inset 0 1px 0 rgba(236, 244, 255, 0.22) !important;
+    }
+    html body [data-testid="custom-window-controls"] [data-testid="window-control-close"]:hover,
+    html body [data-window-controls] [data-testid="window-control-close"]:hover,
+    html body [data-testid="window-control-close"]:hover {
+      background-image: linear-gradient(135deg, rgba(225, 29, 72, 0.82), rgba(244, 63, 94, 0.74)) !important;
+      color: #ffffff !important;
+      box-shadow: inset 0 1px 0 rgba(255, 224, 232, 0.34), 0 0 12px rgba(244, 63, 94, 0.30) !important;
+    }
+    html .monaco-workbench .part.titlebar .window-controls-container .window-icon {
+      color: rgba(238, 242, 255, 0.88) !important;
+      background-color: transparent !important;
+    }
+    html .monaco-workbench .part.titlebar .window-controls-container .window-icon:hover {
+      background-color: rgba(164, 184, 255, 0.22) !important;
+      color: #ffffff !important;
+    }
+    html .monaco-workbench .part.titlebar .window-controls-container .window-close:hover {
+      background-color: rgba(232, 17, 35, 0.82) !important;
+      color: #ffffff !important;
     }
 
     /* Recessed Obsidian Glass Code Blocks */
@@ -4091,12 +4223,46 @@ function buildInjectionScript(
     }, 80);
   }
 
-  const mo = new MutationObserver(() => scheduleBgFraming());
+  let titleBarSyncTimer = null;
+  function syncNativeTitleBarOverlay() {
+    try {
+      const en = window.electronNative;
+      if (en && typeof en.setTitleBarOverlay === "function" && en.customWindowControls !== true) {
+        Promise.resolve(
+          en.setTitleBarOverlay({
+            color: "#0c1028",
+            symbolColor: "#eef2ff",
+          })
+        ).catch(() => {});
+      }
+    } catch {}
+  }
+  function scheduleTitleBarSync(delayMs = 30) {
+    if (titleBarSyncTimer) clearTimeout(titleBarSyncTimer);
+    titleBarSyncTimer = setTimeout(() => {
+      titleBarSyncTimer = null;
+      syncNativeTitleBarOverlay();
+    }, delayMs);
+  }
+  syncNativeTitleBarOverlay();
+  const tboTimer1 = setTimeout(syncNativeTitleBarOverlay, 300);
+  const tboTimer2 = setTimeout(syncNativeTitleBarOverlay, 1200);
+
+  const rootThemeObserver = new MutationObserver(() => scheduleTitleBarSync(20));
+  rootThemeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["style", "class"],
+  });
+
+  const mo = new MutationObserver(() => {
+    scheduleBgFraming();
+    scheduleTitleBarSync(20);
+  });
   mo.observe(document.body, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["data-has-browser-hole", "style", "class"],
+    attributeFilter: ["data-has-browser-hole", "data-agy-theme", "style", "class"],
   });
 
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => scheduleBgFraming()) : null;
@@ -6267,6 +6433,10 @@ function buildInjectionScript(
     if (sidebarEs) {
       try { sidebarEs.close(); } catch {}
     }
+    clearTimeout(tboTimer1);
+    clearTimeout(tboTimer2);
+    if (titleBarSyncTimer) clearTimeout(titleBarSyncTimer);
+    rootThemeObserver.disconnect();
     mo.disconnect();
     if (ro) ro.disconnect();
     if (onBgVisibility) document.removeEventListener("visibilitychange", onBgVisibility);
@@ -6415,12 +6585,21 @@ async function listTargets(port) {
   }
 }
 
-function findMainTarget(targets) {
-  if (!Array.isArray(targets)) return null;
-  return (
-    targets.find((t) => t.type === "page" && typeof t.url === "string" && t.url.startsWith("https://127.0.0.1:")) ||
-    targets.find((t) => t.type === "page" && typeof t.title === "string" && t.title.includes("Antigravity"))
+function findAppTargets(targets) {
+  if (!Array.isArray(targets)) return [];
+  const pages = targets.filter((t) => t.type === "page" && t.webSocketDebuggerUrl);
+  const direct = pages.filter((t) => typeof t.url === "string" && t.url.startsWith("https://127.0.0.1:"));
+  const titled = pages.filter(
+    (t) =>
+      typeof t.title === "string" &&
+      t.title.includes("Antigravity") &&
+      !direct.includes(t)
   );
+  return [...direct, ...titled];
+}
+
+function findMainTarget(targets) {
+  return findAppTargets(targets)[0] || null;
 }
 
 function cdpSend(wsUrl, requests) {
@@ -6470,7 +6649,7 @@ async function tick() {
   const ports = await getCandidatePorts();
   const assetVersion = getAssetVersion();
   const hasBgVideo = currentPrefs.bgMode === "video" && fs.existsSync(BG_VIDEO_PATH);
-  const script = buildInjectionScript(
+  const primaryScript = buildInjectionScript(
     assetVersion,
     hasBgVideo,
     currentPrefs.bgDim,
@@ -6481,39 +6660,60 @@ async function tick() {
     currentPrefs.specularGlow,
     USE_EMBEDDED_PET
   );
-  const targetKey = `${VERSION}:${assetVersion}:${USE_EMBEDDED_PET ? "emb" : "nat"}`;
+  const secondaryScript = USE_EMBEDDED_PET
+    ? buildInjectionScript(
+        assetVersion,
+        hasBgVideo,
+        currentPrefs.bgDim,
+        currentPrefs.bgEnabled,
+        currentPrefs.bgBlur,
+        currentPrefs.themePreset,
+        currentPrefs.textureEnabled,
+        currentPrefs.specularGlow,
+        false
+      )
+    : primaryScript;
 
   for (const port of ports) {
     const targets = await listTargets(port);
-    const main = findMainTarget(targets);
-    if (!main?.webSocketDebuggerUrl) continue;
+    const appTargets = findAppTargets(targets);
+    if (appTargets.length === 0) continue;
 
-    const wsUrl = main.webSocketDebuggerUrl;
-    try {
-      const reqs = [];
-      if (registeredVersions.get(wsUrl) !== targetKey) {
-        reqs.push({ method: "Page.enable" });
+    let anySuccess = false;
+    for (let idx = 0; idx < appTargets.length; idx++) {
+      const wsUrl = appTargets[idx].webSocketDebuggerUrl;
+      const allowEmb = USE_EMBEDDED_PET && idx === 0;
+      const targetKey = `${VERSION}:${assetVersion}:${allowEmb ? "emb" : "nat"}`;
+      const script = allowEmb ? primaryScript : secondaryScript;
+      try {
+        const reqs = [];
+        if (registeredVersions.get(wsUrl) !== targetKey) {
+          reqs.push({ method: "Page.enable" });
+          reqs.push({
+            method: "Page.addScriptToEvaluateOnNewDocument",
+            params: { source: script },
+          });
+        }
         reqs.push({
-          method: "Page.addScriptToEvaluateOnNewDocument",
-          params: { source: script },
+          method: "Runtime.evaluate",
+          params: { expression: script, returnByValue: true },
         });
-      }
-      reqs.push({
-        method: "Runtime.evaluate",
-        params: { expression: script, returnByValue: true },
-      });
 
-      const res = await cdpSend(wsUrl, reqs);
-      registeredVersions.set(wsUrl, targetKey);
-      setCdpConnected(true);
-      const evalMsg = res[res.length - 1];
-      const val = evalMsg?.result?.result?.value;
-      if (val && val !== "already-mounted") {
-        console.log(`[loop-companion] Injected into Antigravity CDP (${port}): ${val}`);
+        const res = await cdpSend(wsUrl, reqs);
+        registeredVersions.set(wsUrl, targetKey);
+        anySuccess = true;
+        const evalMsg = res[res.length - 1];
+        const val = evalMsg?.result?.result?.value;
+        if (val && val !== "already-mounted") {
+          console.log(`[loop-companion] Injected into Antigravity CDP (${port}, target #${idx}): ${val}`);
+        }
+      } catch {
+        registeredVersions.delete(wsUrl);
       }
+    }
+    if (anySuccess) {
+      setCdpConnected(true);
       return;
-    } catch {
-      registeredVersions.delete(wsUrl);
     }
   }
   setCdpConnected(false);

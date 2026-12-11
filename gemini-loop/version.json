@@ -1,14 +1,14 @@
 {
-  "version": "10.54",
+  "version": "10.55",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T03:15:00+08:00",
+  "updatedAt": "2026-12-11T10:12:00+08:00",
   "notes": {
-    "zh-CN": "修复 4K 壁纸与 15s 动态循环：补齐双腿对称白色安全裤、调整自然肚脐位置，并升级掌心四角星与双星环旋转/星尘粒子动态",
-    "zh-TW": "修復 4K 桌布與 15s 動態循環：補齊雙腿對稱白色安全褲、調整自然肚臍位置，並升級掌心四角星與雙星環旋轉/星塵粒子動態",
-    "en": "Fixed 4K wallpaper & 15s seamless loop: symmetrical safety shorts on both legs, natural navel placement, plus animated orbital star rings & sparkles",
-    "ja": "4K壁紙＆15秒ループを修正：両脚対称のスパッツ・自然なおへそ位置へ補正し、掌の四芒星＆二重星環・星屑パーティクル演出を強化",
-    "ko": "4K 배경화면 및 15초 루프 수정: 양다리 대칭 속바지·자연스러운 배꼽 위치 보정 및 손 위 사망성·이중 별고리·별빛 입자 애니메이션 강화"
+    "zh-CN": "修复 Windows 右上角窗口按钮白底与按住 Command/Ctrl 侧边栏快捷键黑底遮挡 bug，统一蓝粉星辰晶体键帽配色，兼容浅色模式与多窗口，并同步替换为已确认的 4a6cb562 版 4K 动态壁纸与静态底图",
+    "zh-TW": "修復 Windows 右上角視窗按鈕白底與按住 Command/Ctrl 側邊欄快捷鍵黑底遮擋 bug，統一藍粉星辰晶體鍵帽配色，相容淺色模式與多視窗，並同步替換為已確認的 4a6cb562 版 4K 動態桌布與靜態底圖",
+    "en": "Fixed Windows top-right window controls white box and sidebar Command/Ctrl shortcut dark smear overlay with unified sapphire-sakura crystal keycaps, improved light-mode & multi-window support, and updated to the confirmed 4a6cb562 4K wallpaper loop",
+    "ja": "Windows右上のウィンドウボタン白背景および Command/Ctrl 長押し時のサイドバーショートカット黒帯バグを修正し、青紫桜クリスタル配色のキーキャップへ統一、確認済み 4a6cb562 版4K壁紙・ループ動画へ更新",
+    "ko": "Windows 우측 상단 창 제어 버튼 흰색 박스 및 Command/Ctrl 길게 누를 때 사이드바 단축키 검은 잔상 버그 수정(사파이어·사쿠라 크리스탈 키캡 통일), 라이트 모드·다중 창 지원 및 4a6cb562 4K 배경화면 적용"
   }
 }
