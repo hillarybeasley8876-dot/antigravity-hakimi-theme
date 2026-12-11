@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.66";
+const VERSION = "10.67";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -2267,6 +2267,9 @@ function createHttpServer() {
         }
         if (Number.isFinite(Number(body.sizePx))) {
           currentPrefs.sizePx = Math.max(180, Math.min(340, Math.round(Number(body.sizePx))));
+        }
+        if (Number.isFinite(Number(body.petPerchPct))) {
+          currentPrefs.petPerchPct = Math.max(6, Math.min(94, Math.round(Number(body.petPerchPct))));
         }
         if (Number.isFinite(Number(body.affinity))) {
           currentPrefs.affinity = Math.max(0, Math.round(Number(body.affinity)));
@@ -4613,8 +4616,18 @@ function buildInjectionScript(
     }
     #gemini-hakimi-composer-peek.gh-peek-dragging .gh-peek-cat {
       cursor: grabbing !important;
+      clip-path: inset(-120px -120px 0px -120px) !important;
+      transition: none !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-pulling .gh-peek-cat {
+      cursor: grabbing !important;
       clip-path: none !important;
       transition: none !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-dragging .gh-peek-orb,
+    #gemini-hakimi-composer-peek.gh-peek-pulling .gh-peek-orb {
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-canvas {
       position: absolute !important;
@@ -7419,6 +7432,7 @@ function buildInjectionScript(
   }
 
   let peekDragWinCleanup = null;
+  let peekIsSliding = false;
   let lastComposerRectSig = "";
 
   function reportComposerRect(force = false) {
@@ -7576,12 +7590,99 @@ function buildInjectionScript(
     schedulePeekBlink();
     if (peekWorkState && peekWorkState !== "idle") applyPeekWorkState(peekWorkState);
 
-    // Drag up/out (> 26px) tracked at window level so fast upward drags never lose capture; tap to pat; dblclick to pop out; right-click for panel
+    // Horizontal drag = silky rail-slide along composer top edge; vertical pull-off (>48px up / >58px down) = pop out to desktop; tap = pat; dblclick = pop out; right-click = panel
     let dragStartX = 0;
     let dragStartY = 0;
     let isPointerDown = false;
     let didDragOut = false;
+    let didSlide = false;
+    let suppressClickUntil = 0;
     let lastClickAt = 0;
+    let slideScRect = null;
+    let slideMinC = 60;
+    let slideMaxC = 200;
+    let slideGrabOffX = 0;
+    let slideCurC = 100;
+    let slideTargetC = 100;
+    let slideLiftY = 0;
+    let slideTargetLiftY = 0;
+    let slideTilt = 0;
+    let slideRaf = 0;
+    let slideLastMs = 0;
+    let slideWalkStarted = false;
+
+    const stopSlideLoop = () => {
+      if (slideRaf) { cancelAnimationFrame(slideRaf); slideRaf = 0; }
+      peekIsSliding = false;
+      if (slideWalkStarted) {
+        slideWalkStarted = false;
+        if (peekActiveClip && peekActiveClip.name === "move_step") {
+          if (peekWorkState && peekWorkState !== "idle") applyPeekWorkState(peekWorkState);
+          else stopPeekClip(true);
+        }
+      }
+    };
+
+    const runSlideFrame = (now) => {
+      if (!document.getElementById(COMPOSER_PEEK_ID)) {
+        stopSlideLoop();
+        return;
+      }
+      const dt = slideLastMs > 0 ? Math.min(0.05, Math.max(0.004, (now - slideLastMs) / 1000)) : 0.016;
+      slideLastMs = now;
+      const prevC = slideCurC;
+      const k = 1 - Math.exp(-dt * 28);
+      slideCurC += (slideTargetC - slideCurC) * k;
+      slideLiftY += (slideTargetLiftY - slideLiftY) * (1 - Math.exp(-dt * 24));
+      const vx = (slideCurC - prevC) / Math.max(0.006, dt);
+      const targetTilt = isPointerDown ? Math.max(-9, Math.min(9, vx * 0.014)) : 0;
+      slideTilt += (targetTilt - slideTilt) * (1 - Math.exp(-dt * 18));
+
+      if (slideScRect && slideScRect.width > 80) {
+        const nextPct = Math.max(6, Math.min(94, (slideCurC / slideScRect.width) * 100));
+        petPerchPct = Number(nextPct.toFixed(2));
+        wrap.style.setProperty("--gh-perch-pct", petPerchPct + "%");
+      }
+
+      if (Math.abs(slideTilt) > 0.08 || Math.abs(slideLiftY) > 0.25) {
+        const stretchY = slideLiftY < -6 ? 1 + Math.min(0.09, (-slideLiftY - 6) * 0.0032) : 1;
+        const squashX = slideLiftY < -6 ? 1 - Math.min(0.05, (-slideLiftY - 6) * 0.0018) : 1;
+        catBtn.style.transform =
+          "translate3d(0px," +
+          slideLiftY.toFixed(1) +
+          "px,0) rotate(" +
+          slideTilt.toFixed(2) +
+          "deg) scale(" +
+          squashX.toFixed(3) +
+          "," +
+          stretchY.toFixed(3) +
+          ")";
+      } else {
+        catBtn.style.transform = "";
+      }
+
+      if (isPointerDown && Math.abs(vx) > 90 && !slideWalkStarted && (!peekActiveClip || peekActiveClip.name === "move_step")) {
+        slideWalkStarted = true;
+        playPeekClip("move_step", true);
+      }
+
+      const settled =
+        !isPointerDown &&
+        Math.abs(slideTargetC - slideCurC) < 0.35 &&
+        Math.abs(slideLiftY) < 0.35 &&
+        Math.abs(slideTilt) < 0.12;
+      if (settled) {
+        slideCurC = slideTargetC;
+        if (slideScRect && slideScRect.width > 80) {
+          petPerchPct = Math.max(6, Math.min(94, Math.round((slideCurC / slideScRect.width) * 100)));
+          wrap.style.setProperty("--gh-perch-pct", petPerchPct + "%");
+        }
+        catBtn.style.transform = "";
+        stopSlideLoop();
+        return;
+      }
+      slideRaf = requestAnimationFrame(runSlideFrame);
+    };
 
     const detachWinDrag = () => {
       window.removeEventListener("pointermove", onWinDragMove, true);
@@ -7596,17 +7697,45 @@ function buildInjectionScript(
       const dx = cx - dragStartX;
       const dy = cy - dragStartY;
       const dist = Math.hypot(dx, dy);
-      if (dist > 5) {
-        wrap.classList.add("gh-peek-dragging");
-        catBtn.style.transform = "translate3d(" + Math.round(dx * 0.85) + "px," + Math.round(dy * 0.85) + "px,0) scale(1.08)";
-      }
-      if (dist > 26) {
+      if (dist <= 5) return;
+
+      didSlide = true;
+      peekIsSliding = true;
+      wrap.classList.remove("gh-peek-open");
+      wrap.classList.add("gh-peek-dragging");
+
+      // Vertical pull-off out of the chat box rail -> pop straight out to desktop at cursor!
+      const pullingOff = dy < -48 || dy > 58;
+      if (pullingOff) {
         isPointerDown = false;
         didDragOut = true;
+        suppressClickUntil = Date.now() + 260;
         detachWinDrag();
-        wrap.classList.remove("gh-peek-dragging");
+        stopSlideLoop();
+        wrap.classList.remove("gh-peek-dragging", "gh-peek-pulling");
         catBtn.style.transform = "";
         popOutComposerPet(false, true);
+        return;
+      }
+
+      // Smooth horizontal sliding along the composer top rail
+      if (slideScRect && slideScRect.width > 80) {
+        const rawC = cx - slideScRect.left - slideGrabOffX;
+        slideTargetC = Math.max(slideMinC, Math.min(slideMaxC, rawC));
+      }
+
+      // Subtle vertical magnetic rubber-tug preview when lifting upward before pop-off threshold
+      if (dy < -12) {
+        wrap.classList.add("gh-peek-pulling");
+        slideTargetLiftY = Math.max(-28, (dy + 12) * 0.62);
+      } else {
+        wrap.classList.remove("gh-peek-pulling");
+        slideTargetLiftY = 0;
+      }
+
+      if (!slideRaf) {
+        slideLastMs = performance.now();
+        slideRaf = requestAnimationFrame(runSlideFrame);
       }
     };
     const onWinDragMove = (ev) => handleDragMove(ev.clientX, ev.clientY);
@@ -7615,35 +7744,71 @@ function buildInjectionScript(
       detachWinDrag();
       if (!isPointerDown) return;
       isPointerDown = false;
-      wrap.classList.remove("gh-peek-dragging");
-      catBtn.style.transform = "";
+      wrap.classList.remove("gh-peek-dragging", "gh-peek-pulling");
+      slideTargetLiftY = 0;
+      if (didSlide) {
+        suppressClickUntil = Date.now() + 220;
+        didSlide = false;
+        if (slideScRect && slideScRect.width > 80) {
+          const finalPct = Math.max(6, Math.min(94, Math.round((slideTargetC / slideScRect.width) * 100)));
+          petPerchPct = finalPct;
+          fetch("http://127.0.0.1:${PORT}/api/pet-prefs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ petPerchPct: finalPct }),
+          }).catch(() => {});
+        }
+        if (!slideRaf) {
+          slideLastMs = performance.now();
+          slideRaf = requestAnimationFrame(runSlideFrame);
+        }
+      } else {
+        catBtn.style.transform = "";
+        stopSlideLoop();
+      }
     };
 
     catBtn.addEventListener("dragstart", (e) => e.preventDefault());
     catBtn.addEventListener("mousedown", (e) => {
       if (e.button === 0) e.preventDefault();
     });
-    catBtn.addEventListener("mouseenter", openHalo);
+    catBtn.addEventListener("mouseenter", () => { if (!peekIsSliding) openHalo(); });
     catBtn.addEventListener("mouseleave", scheduleCloseHalo);
     catBtn.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       isPointerDown = true;
       didDragOut = false;
+      didSlide = false;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
+      slideScRect = composer.getBoundingClientRect();
+      const wrapR = wrap.getBoundingClientRect();
+      const m = getPeekMetrics();
+      const padEdge = 32 + m.halfW;
+      slideMinC = Math.min(slideScRect.width * 0.5, padEdge);
+      slideMaxC = Math.max(slideMinC, slideScRect.width - padEdge);
+      slideCurC = (wrapR.left + wrapR.width * 0.5) - slideScRect.left;
+      slideTargetC = slideCurC;
+      slideGrabOffX = e.clientX - (slideScRect.left + slideCurC);
+      slideLiftY = 0;
+      slideTargetLiftY = 0;
+      slideTilt = 0;
       detachWinDrag();
       window.addEventListener("pointermove", onWinDragMove, true);
       window.addEventListener("pointerup", onWinDragEnd, true);
       window.addEventListener("pointercancel", onWinDragEnd, true);
       window.addEventListener("mousemove", onWinMouseMove, true);
       window.addEventListener("mouseup", onWinDragEnd, true);
-      peekDragWinCleanup = detachWinDrag;
+      peekDragWinCleanup = () => {
+        detachWinDrag();
+        stopSlideLoop();
+      };
     });
 
     catBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (didDragOut) { didDragOut = false; return; }
+      if (didDragOut || Date.now() < suppressClickUntil) { didDragOut = false; return; }
       const now = Date.now();
       if (now - lastClickAt < 320) {
         lastClickAt = 0;
@@ -7843,7 +8008,7 @@ function buildInjectionScript(
           }
           if (typeof p?.petDockMode === "string") {
             petDockMode = p.petDockMode;
-            if (Number.isFinite(Number(p?.petPerchPct))) {
+            if (!peekIsSliding && Number.isFinite(Number(p?.petPerchPct))) {
               petPerchPct = Math.max(6, Math.min(94, Math.round(Number(p.petPerchPct))));
             }
             renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));

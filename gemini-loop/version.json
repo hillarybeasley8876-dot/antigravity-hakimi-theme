@@ -1,15 +1,15 @@
 {
-  "version": "10.66",
+  "version": "10.67",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.66/antigravity-hakimi-theme-v10.66.zip",
-  "updatedAt": "2026-12-11T20:30:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.67/antigravity-hakimi-theme-v10.67.zip",
+  "updatedAt": "2026-12-11T22:12:00+08:00",
   "notes": {
-    "zh-CN": "新增全平台零残留一键卸载系统（macOS / Windows / Linux）：内置跨平台 uninstall.mjs、macOS 双击 uninstall-macos.command、Windows 双击 uninstall-windows.bat 与增强版 uninstall-windows-autostart.ps1，并在桌宠「设置」页新增带二次确认的「🗑️ 还原原生 / 卸载主题」入口——自动实时还原运行中 Antigravity 原生界面、清理 LaunchAgents / Windows 快捷方式与 WebView2 缓存，支持保留文件或彻底删除目录",
-    "zh-TW": "新增全平台零殘留一鍵卸載系統（macOS / Windows / Linux）：內建跨平台 uninstall.mjs、macOS 雙擊 uninstall-macos.command、Windows 雙擊 uninstall-windows.bat 與增強版 uninstall-windows-autostart.ps1，並在桌寵「設定」頁新增帶二次確認的「🗑️ 還原原生 / 卸載主題」入口——自動即時還原運行中 Antigravity 原生介面、清理 LaunchAgents / Windows 捷徑與 WebView2 快取，支援保留檔案或徹底刪除目錄",
-    "en": "Added complete zero-residue cross-platform Uninstaller (macOS / Windows / Linux): unified uninstall.mjs, double-clickable uninstall-macos.command & uninstall-windows.bat, upgraded uninstall-windows-autostart.ps1, plus a 2-step 'Restore Native / Uninstall' card in Setup — instantly restores live Antigravity vanilla UI via CDP, cleans macOS LaunchAgents, Windows shortcuts & WebView2 cache, and supports keep-files or full purge",
-    "ja": "全プラットフォーム完全アンインストーラー（macOS / Windows / Linux）を追加：uninstall.mjs・macOS用 uninstall-macos.command・Windows用 uninstall-windows.bat および設定パネル内の2段階「標準外観へ復元 / アンインストール」に対応。実行中の Antigravity を即座に標準外観へ復元し、自動起動・WebView2キャッシュを完全クリーンアップ",
-    "ko": "전 플랫폼 무잔여 원클릭 제거 시스템(macOS / Windows / Linux) 추가: 통합 uninstall.mjs, macOS용 uninstall-macos.command, Windows용 uninstall-windows.bat 및 설정 패널 내 2단계 「기본 UI 복원 / 제거」 메뉴 제공 — 실행 중인 Antigravity를 즉시 기본 UI로 복원하고 자동 실행/WebView2 캐시를 말끔히 정리합니다"
+    "zh-CN": "吸附聊天框模式新增「左右拖动丝滑平移」：按住趴在聊天框上的哈基米左右拖动，会以 60/120fps 阻尼惯性沿聊天框顶沿丝滑滑行（伴随速度侧倾、小碎步动画与边界安全夹紧，松手自动记忆新位置）；向上拉出聊天框（>48px，带轻柔磁吸拉扯阻尼预告）才会跳回全桌面自由活动",
+    "zh-TW": "吸附聊天框模式新增「左右拖曳絲滑平移」：按住趴在聊天框上的哈基米左右拖曳，會以 60/120fps 阻尼慣性沿聊天框頂沿絲滑滑行（伴隨速度側傾、小碎步動畫與邊界安全夾緊，放手自動記憶新位置）；向上拉出聊天框（>48px，帶輕柔磁吸拉扯阻尼預告）才會跳回全桌面自由活動",
+    "en": "Smooth Horizontal Rail-Sliding in Chat-Box Perch Mode: dragging perched Hakimi left or right glides her smoothly along the top rim of the chat box at 60/120fps (with velocity tilt, walking clip, edge-safe clamping, and automatic position saving); pulling upward off the rail (>48px, with gentle rubber-tug preview) pops her back out onto the desktop",
+    "ja": "チャット欄吸着モードに「左右ドラッグで滑らかスライド移動」を追加：入力欄の上に乗ったハキミを左右にドラッグすると、60/120fps の滑らかな慣性・傾き・とことこアニメ付きで上端を移動し位置を自動保存。上へ引き抜く（>48px）とデスクトップへ飛び出します",
+    "ko": "채팅창 흡착 모드에 「좌우 드래그 부드러운 슬라이드 이동」 추가: 채팅창 위에 앉은 하키미를 좌우로 드래그하면 60/120fps 관성 기울기와 걷기 애니메이션으로 상단을 매끄럽게 이동하고 위치를 자동 저장합니다. 위로 끌어당기면(>48px) 데스크톱으로 튀어나옵니다"
   }
 }
