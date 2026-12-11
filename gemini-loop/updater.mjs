@@ -48,7 +48,7 @@ export function isAllowedArchiveUrl(urlStr) {
   try {
     const u = new URL(urlStr);
     if (u.protocol === "https:") {
-      if (u.hostname === "github.com" || u.hostname === "raw.githubusercontent.com") {
+      if (u.hostname === "github.com" || u.hostname === "raw.githubusercontent.com" || u.hostname === "codeload.github.com") {
         return u.pathname.startsWith(`/${DEFAULT_REPO}/`);
       }
       return ALLOWED_ZIP_HOST_RE.test(u.hostname);
@@ -110,6 +110,10 @@ function requestWithRedirects(urlStr, opts = {}, redirectsLeft = 8) {
             return;
           }
           const nextUrl = new URL(res.headers.location, urlStr).toString();
+          if (typeof opts.validateRedirect === "function" && !opts.validateRedirect(nextUrl)) {
+            reject(new Error(`Blocked redirect to untrusted URL: ${nextUrl}`));
+            return;
+          }
           requestWithRedirects(nextUrl, opts, redirectsLeft - 1).then(resolve, reject);
           return;
         }
@@ -148,7 +152,11 @@ export async function httpFetchText(urlStr, opts = {}) {
 
 export async function httpDownloadFile(urlStr, destPath, opts = {}) {
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  const res = await requestWithRedirects(urlStr, { ...opts, timeoutMs: opts.timeoutMs || 60000 });
+  const res = await requestWithRedirects(urlStr, {
+    ...opts,
+    timeoutMs: opts.timeoutMs || 60000,
+    validateRedirect: opts.validateRedirect || isAllowedArchiveUrl,
+  });
   if ((res.statusCode || 0) < 200 || (res.statusCode || 0) >= 300) {
     res.resume();
     throw new Error(`HTTP ${res.statusCode} downloading archive`);

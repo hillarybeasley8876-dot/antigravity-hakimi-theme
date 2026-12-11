@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.56";
+const VERSION = "10.57";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -43,6 +43,8 @@ const require = createRequire(import.meta.url);
 const I18N = require("./i18n.js");
 const PET_LOG_PATH = path.join(BASE_DIR, "floating-pet.log");
 const PREFS_PATH = path.join(BASE_DIR, "prefs.json");
+const PREFS_BAK_PATH = path.join(BASE_DIR, "prefs.json.bak");
+let prefsLoadCorrupt = false;
 const BRAIN_DIR = path.join(os.homedir(), ".gemini", "antigravity", "brain");
 const BG_PATH = path.join(THEME_ROOT, "themes", "custom", "bg.jpg");
 const BG_VIDEO_PATH = path.join(THEME_ROOT, "themes", "custom", "bg.mp4");
@@ -326,8 +328,26 @@ function loadPrefs() {
     quotaConfig: defaultQuotaConfig(),
   };
   try {
-    if (fs.existsSync(PREFS_PATH)) {
-      const j = JSON.parse(fs.readFileSync(PREFS_PATH, "utf8"));
+    let j = null;
+    const candidates = [PREFS_PATH, PREFS_BAK_PATH];
+    let sawNonEmptyFile = false;
+    for (const candidate of candidates) {
+      try {
+        if (!fs.existsSync(candidate)) continue;
+        const raw = fs.readFileSync(candidate, "utf8").trim();
+        if (!raw) continue;
+        sawNonEmptyFile = true;
+        j = JSON.parse(raw);
+        if (j && typeof j === "object") break;
+      } catch {
+        j = null;
+      }
+    }
+    if (!j && sawNonEmptyFile) {
+      prefsLoadCorrupt = true;
+      console.warn("[loop-companion] Warning: prefs.json failed to parse; will preserve corrupt backup before next save.");
+    }
+    if (j && typeof j === "object") {
       if (typeof j?.bgEnabled === "boolean") defaults.bgEnabled = j.bgEnabled;
       if (j?.bgMode === "video" || j?.bgMode === "image") defaults.bgMode = j.bgMode;
       if (DIM_LEVELS.includes(Number(j?.bgDim))) defaults.bgDim = Number(j.bgDim);
@@ -343,7 +363,7 @@ function loadPrefs() {
       if (typeof j?.language === "string" && I18N.SUPPORTED_LANGS.includes(j.language)) defaults.language = j.language;
       if (typeof j?.customWallpaper === "boolean") defaults.customWallpaper = j.customWallpaper;
       if (Number.isFinite(Number(j?.sizePx))) {
-        defaults.sizePx = Math.max(180, Math.min(420, Math.round(Number(j.sizePx))));
+        defaults.sizePx = Math.max(180, Math.min(340, Math.round(Number(j.sizePx))));
       }
       if (Number.isFinite(Number(j?.affinity))) defaults.affinity = Math.max(0, Math.round(Number(j.affinity)));
       if (Number.isFinite(Number(j?.pats))) defaults.pats = Math.max(0, Math.round(Number(j.pats)));
@@ -383,9 +403,28 @@ function loadPrefs() {
 }
 
 function savePrefs(prefs) {
+  const tmpPath = `${PREFS_PATH}.tmp-${process.pid}`;
   try {
-    fs.writeFileSync(PREFS_PATH, JSON.stringify(prefs, null, 2));
-  } catch {}
+    if (prefsLoadCorrupt && fs.existsSync(PREFS_PATH)) {
+      prefsLoadCorrupt = false;
+      try {
+        fs.copyFileSync(PREFS_PATH, `${PREFS_PATH}.corrupt-${Date.now()}`);
+      } catch {}
+    }
+    const serialized = JSON.stringify(prefs, null, 2);
+    fs.writeFileSync(tmpPath, serialized, "utf8");
+    try {
+      fs.copyFileSync(tmpPath, PREFS_BAK_PATH);
+    } catch {}
+    try {
+      fs.renameSync(tmpPath, PREFS_PATH);
+    } catch {
+      fs.copyFileSync(tmpPath, PREFS_PATH);
+      try { fs.unlinkSync(tmpPath); } catch {}
+    }
+  } catch {
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+  }
 }
 
 function publicPrefs(prefs) {
@@ -400,7 +439,11 @@ let currentWorkState = "idle";
 let cdpConnected = false;
 let panelIsOpen = false;
 let lastDomWorkAt = 0;
+let lastTransientState = "";
+let lastTransientAt = 0;
 let transientResetTimer = null;
+const domWindowStates = new Map();
+const windowModelFamilies = new Map();
 const sseClients = new Set();
 let activeServer = null;
 const RELAUNCH_SCRIPT_PATH = path.join(BASE_DIR, "relaunch-antigravity-themed.mjs");
@@ -476,6 +519,10 @@ async function checkForUpdates({ manual = false } = {}) {
 }
 
 function restartCompanionAndPet() {
+  for (const client of sseClients) {
+    try { client.destroy(); } catch {}
+  }
+  sseClients.clear();
   try {
     activeServer?.close?.();
   } catch {}
@@ -484,13 +531,14 @@ function restartCompanionAndPet() {
     const uid = typeof process.getuid === "function" ? process.getuid() : "";
     const loopPlist = "com.era.gemini-hakimi-loop";
     const petPlist = "com.era.gemini-hakimi-pet";
+    const petKill = `/usr/bin/pkill -f "/usr/bin/osascript -l JavaScript ${PET_SCRIPT_PATH}" >/dev/null 2>&1 || true`;
     const cmd =
       uid !== ""
-        ? `sleep 0.4; if launchctl print gui/${uid}/${loopPlist} >/dev/null 2>&1; then launchctl kickstart -k gui/${uid}/${loopPlist}; sleep 0.45; launchctl kickstart -k gui/${uid}/${petPlist} >/dev/null 2>&1 || true; else nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 & fi`
-        : `sleep 0.4; nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 &`;
+        ? `sleep 0.4; if launchctl print gui/${uid}/${loopPlist} >/dev/null 2>&1; then launchctl kickstart -k gui/${uid}/${loopPlist}; sleep 0.45; launchctl kickstart -k gui/${uid}/${petPlist} >/dev/null 2>&1 || (${petKill}); else ${petKill}; nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 & fi`
+        : `sleep 0.4; ${petKill}; nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 &`;
     const child = spawn("/bin/sh", ["-c", cmd], { detached: true, stdio: "ignore" });
     child.unref();
-    setTimeout(() => process.exit(0), 220);
+    setTimeout(() => process.exit(0), 200);
     return;
   }
   if (IS_WIN) {
@@ -504,12 +552,13 @@ function restartCompanionAndPet() {
       windowsHide: true,
     });
     child.unref();
-    setTimeout(() => process.exit(0), 220);
+    setTimeout(() => process.exit(0), 200);
     return;
   }
-  const child = spawn(process.execPath, [loopJs], { detached: true, stdio: "ignore" });
+  const shCmd = `sleep 0.45; nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 &`;
+  const child = spawn("/bin/sh", ["-c", shCmd], { detached: true, stdio: "ignore" });
   child.unref();
-  setTimeout(() => process.exit(0), 220);
+  setTimeout(() => process.exit(0), 200);
 }
 
 async function applyGitHubUpdate() {
@@ -533,6 +582,21 @@ async function applyGitHubUpdate() {
       updateRuntime.zipUrl = checkRes.zipUrl || updateRuntime.zipUrl;
       updateRuntime.notes = checkRes.notes || updateRuntime.notes;
       updateRuntime.checkedAt = checkRes.checkedAt;
+    }
+    if (IS_WIN) {
+      // Unlock floating-pet-win.exe / WebView2Loader.dll before overwriting tree on Windows
+      try {
+        await execFileAsync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-Process -Name 'floating-pet-win' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300",
+          ],
+          { windowsHide: true, timeout: 4000 }
+        );
+      } catch {}
     }
     const targetZip = updateRuntime.zipUrl || "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip";
     const result = await applyUpdateFromUrl({
@@ -714,6 +778,7 @@ function parseGenericQuotaJson(json, fallbackUnit = "tokens") {
   return { remaining, total, used, percent, currency, resetText, planName };
 }
 
+let customQuotaInFlight = null;
 async function refreshCustomQuotaIfNeeded(force = false) {
   const cfg = sanitizeQuotaConfig(currentPrefs.quotaConfig);
   if (!cfg.apiUrl) return null;
@@ -721,34 +786,42 @@ async function refreshCustomQuotaIfNeeded(force = false) {
   if (!force && quotaRuntime.customApi.updatedAt > 0 && now - quotaRuntime.customApi.updatedAt < 15000) {
     return quotaRuntime.customApi;
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  if (customQuotaInFlight) return customQuotaInFlight;
+  customQuotaInFlight = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const headers = { Accept: "application/json" };
+      if (cfg.apiKey) headers.Authorization = cfg.apiKey.startsWith("Bearer ") ? cfg.apiKey : `Bearer ${cfg.apiKey}`;
+      const res = await fetch(cfg.apiUrl, { headers, signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const parsed = parseGenericQuotaJson(data, cfg.unit);
+      if (!parsed) throw new Error("无法识别额度字段");
+      quotaRuntime.customApi = {
+        ok: true,
+        ...parsed,
+        planName: cfg.planName || parsed.planName || "Token 套餐",
+        error: "",
+        updatedAt: Date.now(),
+      };
+    } catch (err) {
+      quotaRuntime.customApi = {
+        ...quotaRuntime.customApi,
+        ok: false,
+        error: String(err?.message || err).slice(0, 80),
+        updatedAt: Date.now(),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+    return quotaRuntime.customApi;
+  })();
   try {
-    const headers = { Accept: "application/json" };
-    if (cfg.apiKey) headers.Authorization = cfg.apiKey.startsWith("Bearer ") ? cfg.apiKey : `Bearer ${cfg.apiKey}`;
-    const res = await fetch(cfg.apiUrl, { headers, signal: controller.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const parsed = parseGenericQuotaJson(data, cfg.unit);
-    if (!parsed) throw new Error("无法识别额度字段");
-    quotaRuntime.customApi = {
-      ok: true,
-      ...parsed,
-      planName: cfg.planName || parsed.planName || "Token 套餐",
-      error: "",
-      updatedAt: Date.now(),
-    };
-  } catch (err) {
-    quotaRuntime.customApi = {
-      ...quotaRuntime.customApi,
-      ok: false,
-      error: String(err?.message || err).slice(0, 80),
-      updatedAt: Date.now(),
-    };
+    return await customQuotaInFlight;
   } finally {
-    clearTimeout(timer);
+    customQuotaInFlight = null;
   }
-  return quotaRuntime.customApi;
 }
 
 function translateQuotaReset(raw, lang) {
@@ -971,27 +1044,69 @@ function broadcastEvent(eventName, payload) {
   }
 }
 
-function setWorkState(nextState, source = "api") {
+const WORK_STATE_PRIORITY = {
+  wait: 5,
+  tool: 4,
+  think: 3,
+  result: 2,
+  idle: 0,
+};
+
+function pruneAndPickDomWorkState(now) {
+  let bestState = "";
+  let bestPrio = 0;
+  for (const [wid, entry] of domWindowStates.entries()) {
+    if (now - entry.updatedAt > 6500) {
+      domWindowStates.delete(wid);
+      continue;
+    }
+    const p = WORK_STATE_PRIORITY[entry.state] || 0;
+    if (p > bestPrio) {
+      bestPrio = p;
+      bestState = entry.state;
+    }
+  }
+  return bestState;
+}
+
+function setWorkState(nextState, source = "api", windowId = "") {
   if (!VALID_WORK_STATES.has(nextState)) return;
   const now = Date.now();
-  if (source === "dom" && nextState !== "idle") {
-    lastDomWorkAt = now;
-  } else if (source === "transcript" && nextState === "idle" && now - lastDomWorkAt < 10000) {
-    return;
-  } else if (source === "transcript" && now - lastDomWorkAt < 4500) {
+  let resolvedState = nextState;
+
+  if (source === "dom") {
+    const wid = typeof windowId === "string" && windowId ? windowId.slice(0, 40) : "default";
+    if (nextState === "idle") {
+      domWindowStates.delete(wid);
+      const otherActive = pruneAndPickDomWorkState(now);
+      if (otherActive) resolvedState = otherActive;
+    } else if (nextState === "success" || nextState === "error") {
+      domWindowStates.delete(wid);
+      lastDomWorkAt = now;
+      const otherActive = pruneAndPickDomWorkState(now);
+      if (otherActive) resolvedState = otherActive;
+    } else {
+      domWindowStates.set(wid, { state: nextState, updatedAt: now });
+      lastDomWorkAt = now;
+      resolvedState = pruneAndPickDomWorkState(now) || nextState;
+    }
+  } else if (source === "transcript") {
+    if (now - lastDomWorkAt < 12000) return;
+    if (pruneAndPickDomWorkState(now)) return;
+  }
+
+  const isTransient = resolvedState === "success" || resolvedState === "error";
+  if (isTransient) {
+    if (resolvedState === lastTransientState && now - lastTransientAt < 2800) {
+      return;
+    }
+    lastTransientState = resolvedState;
+    lastTransientAt = now;
+  } else if (resolvedState === currentWorkState) {
     return;
   }
 
-  const isTransient = nextState === "success" || nextState === "error";
-  const wasWorking = currentWorkState === "think" || currentWorkState === "tool" || currentWorkState === "result";
-  if (nextState === currentWorkState && !isTransient) return;
-
-  currentWorkState = nextState;
-  if (nextState === "success" || (wasWorking && nextState === "idle")) {
-    setTimeout(() => {
-      silentSyncQuotaIfNeeded(false).catch(() => {});
-    }, 1200);
-  }
+  currentWorkState = resolvedState;
   broadcastEvent("work-state", { state: currentWorkState, source, ts: now });
 
   if (transientResetTimer) {
@@ -1002,8 +1117,9 @@ function setWorkState(nextState, source = "api") {
     transientResetTimer = setTimeout(() => {
       transientResetTimer = null;
       if (currentWorkState === "success" || currentWorkState === "error") {
-        currentWorkState = "idle";
-        broadcastEvent("work-state", { state: "idle", source: "auto-reset", ts: Date.now() });
+        const otherActive = pruneAndPickDomWorkState(Date.now());
+        currentWorkState = otherActive || "idle";
+        broadcastEvent("work-state", { state: currentWorkState, source: "auto-reset", ts: Date.now() });
       }
     }, 8500);
   }
@@ -1056,17 +1172,33 @@ async function ensureWindowsPetBinaryBuilt() {
   }
 }
 
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 let winPetLaunchInFlight = null;
+async function stopStrayNativePetForEmbeddedMode() {
+  if (EXPLICIT_PET_MODE !== "embedded") return;
+  if (IS_MAC) {
+    try {
+      await execFileAsync("/usr/bin/pkill", ["-f", `^/usr/bin/osascript -l JavaScript ${escapeRegExp(PET_SCRIPT_PATH)}$`]);
+    } catch {}
+  } else if (IS_WIN) {
+    try {
+      await execFileAsync("taskkill.exe", ["/F", "/IM", "floating-pet-win.exe"], { windowsHide: true, timeout: 3000 });
+    } catch {}
+  }
+}
+
 async function ensureFloatingPetRunning() {
   if (USE_EMBEDDED_PET) {
+    await stopStrayNativePetForEmbeddedMode();
     return true;
   }
   if (IS_MAC) {
+    const pgrepPattern = `^/usr/bin/osascript -l JavaScript ${escapeRegExp(PET_SCRIPT_PATH)}$`;
     try {
-      const { stdout } = await execFileAsync("pgrep", [
-        "-f",
-        `^/usr/bin/osascript -l JavaScript ${PET_SCRIPT_PATH}$`,
-      ]);
+      const { stdout } = await execFileAsync("pgrep", ["-f", pgrepPattern]);
       if (stdout.trim()) return true;
     } catch {}
     try {
@@ -1204,6 +1336,23 @@ function serveFileWithRange(req, res, filePath, contentType) {
 }
 
 async function evalInAllAppTargets(expression) {
+  if (verifiedTargetMap.size > 0) {
+    let pushed = 0;
+    for (const wsUrl of verifiedTargetMap.keys()) {
+      try {
+        await cdpSend(wsUrl, [
+          {
+            method: "Runtime.evaluate",
+            params: { expression, returnByValue: true },
+          },
+        ]);
+        pushed++;
+      } catch {
+        verifiedTargetMap.delete(wsUrl);
+      }
+    }
+    if (pushed > 0) return;
+  }
   const ports = await getCandidatePorts();
   for (const port of ports) {
     const targets = await listTargets(port);
@@ -1211,6 +1360,7 @@ async function evalInAllAppTargets(expression) {
     if (appTargets.length === 0) continue;
     let pushed = 0;
     for (const target of appTargets) {
+      if (!verifiedTargetMap.has(target.webSocketDebuggerUrl)) continue;
       try {
         await cdpSend(target.webSocketDebuggerUrl, [
           {
@@ -1267,12 +1417,34 @@ function recordEasterEggUnlock(eggId) {
   };
 }
 
+function isTrustedLocalOrigin(originHeader) {
+  if (!originHeader) return true;
+  const raw = String(originHeader).trim();
+  if (!raw || raw === "null") return true;
+  if (/^(?:file|vscode-file|app|capacitor):/i.test(raw)) return true;
+  try {
+    const u = new URL(raw);
+    return u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]" || u.hostname === "::1";
+  } catch {
+    return false;
+  }
+}
+
 function createHttpServer() {
   const server = http.createServer(async (req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
+    const reqOrigin = req.headers.origin;
+    const originTrusted = isTrustedLocalOrigin(reqOrigin);
+    res.setHeader("Access-Control-Allow-Origin", originTrusted && reqOrigin ? reqOrigin : `http://127.0.0.1:${PORT}`);
+    res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, HEAD, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     res.setHeader("Cache-Control", "no-cache");
+
+    if (!originTrusted) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "Untrusted origin" }));
+      return;
+    }
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -1378,6 +1550,7 @@ function createHttpServer() {
         })}\n\n`
       );
       res.write(`event: cdp-status\ndata: ${JSON.stringify({ connected: cdpConnected })}\n\n`);
+      res.write(`event: panel-state\ndata: ${JSON.stringify({ open: panelIsOpen })}\n\n`);
       res.write(`event: prefs\ndata: ${JSON.stringify(publicPrefs(currentPrefs))}\n\n`);
       res.write(`event: work-state\ndata: ${JSON.stringify({ state: currentWorkState })}\n\n`);
       res.write(`event: quota\ndata: ${JSON.stringify(buildQuotaPayload())}\n\n`);
@@ -1452,7 +1625,11 @@ function createHttpServer() {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
         if (typeof body.state === "string") {
-          setWorkState(body.state, typeof body.source === "string" ? body.source : "api");
+          setWorkState(
+            body.state,
+            typeof body.source === "string" ? body.source : "api",
+            typeof body.windowId === "string" ? body.windowId : ""
+          );
         }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -1473,8 +1650,9 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/panel-state") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
-        if (typeof body.open === "boolean") {
+        if (typeof body.open === "boolean" && body.open !== panelIsOpen) {
           panelIsOpen = body.open;
+          broadcastEvent("panel-state", { open: panelIsOpen, ts: Date.now() });
         }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -1483,9 +1661,10 @@ function createHttpServer() {
     }
 
     if (reqUrl.pathname === "/api/panel-close") {
-      if (req.method === "POST" && panelIsOpen) {
+      if (req.method === "POST") {
         panelIsOpen = false;
         broadcastEvent("panel-close", { ts: Date.now() });
+        broadcastEvent("panel-state", { open: false, ts: Date.now() });
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true }));
@@ -1519,7 +1698,7 @@ function createHttpServer() {
         if (typeof body.showBubbles === "boolean") currentPrefs.showBubbles = body.showBubbles;
         if (typeof body.autoStroll === "boolean") currentPrefs.autoStroll = body.autoStroll;
         if (Number.isFinite(Number(body.sizePx))) {
-          currentPrefs.sizePx = Math.max(180, Math.min(420, Math.round(Number(body.sizePx))));
+          currentPrefs.sizePx = Math.max(180, Math.min(340, Math.round(Number(body.sizePx))));
         }
         if (Number.isFinite(Number(body.affinity))) {
           currentPrefs.affinity = Math.max(0, Math.round(Number(body.affinity)));
@@ -1617,11 +1796,6 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/quota") {
       const force = reqUrl.searchParams.get("refresh") === "1";
       await refreshCustomQuotaIfNeeded(force);
-      if (force) {
-        await silentSyncQuotaIfNeeded(true);
-      } else if (Date.now() - (quotaRuntime.antigravity.updatedAt || 0) > 15000) {
-        silentSyncQuotaIfNeeded(false).catch(() => {});
-      }
       const payload = buildQuotaPayload();
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(payload));
@@ -1631,42 +1805,44 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/quota-snapshot") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
+        const wid = typeof body?.windowId === "string" && body.windowId ? body.windowId.slice(0, 40) : "default";
         let changed = false;
         if (typeof body?.activeModel === "string" && body.activeModel.trim()) {
           const m = body.activeModel.trim().slice(0, 80);
+          const nextFam = classifyModelFamily(m);
+          const prevWindowFam = windowModelFamilies.get(wid) || "";
+          if (nextFam) windowModelFamilies.set(wid, nextFam);
           if (m !== quotaRuntime.activeModel) {
-            const prevFam = lastDetectedModelFamily || classifyModelFamily(quotaRuntime.activeModel);
-            const nextFam = classifyModelFamily(m);
             quotaRuntime.activeModel = m;
             if (nextFam) lastDetectedModelFamily = nextFam;
             changed = true;
-            if (prevFam && nextFam && prevFam !== nextFam && Date.now() - lastModelCameoAt > 2500) {
-              lastModelCameoAt = Date.now();
-              if (nextFam === "claude" && !(currentPrefs.unlockedEggs || []).includes("claude_ojou")) {
-                const resEgg = recordEasterEggUnlock("claude_ojou");
-                broadcastEvent("prefs", publicPrefs(currentPrefs));
-                broadcastEvent("easter-egg", {
-                  eggId: "claude_ojou",
-                  themeFx: "ojou",
-                  source: "agy",
-                  unlockedNow: resEgg.unlockedNow,
-                  unlockedEggs: resEgg.unlockedEggs,
-                  ts: Date.now(),
-                });
-              } else if (nextFam === "gpt" && !(currentPrefs.unlockedEggs || []).includes("chatgpt_dragon")) {
-                const resEgg = recordEasterEggUnlock("chatgpt_dragon");
-                broadcastEvent("prefs", publicPrefs(currentPrefs));
-                broadcastEvent("easter-egg", {
-                  eggId: "chatgpt_dragon",
-                  themeFx: "matrix",
-                  source: "agy",
-                  unlockedNow: resEgg.unlockedNow,
-                  unlockedEggs: resEgg.unlockedEggs,
-                  ts: Date.now(),
-                });
-              } else {
-                broadcastEvent("pet-cmd", { cmd: "modelCameo", arg: nextFam, ts: Date.now() });
-              }
+          }
+          if (prevWindowFam && nextFam && prevWindowFam !== nextFam && Date.now() - lastModelCameoAt > 2500) {
+            lastModelCameoAt = Date.now();
+            if (nextFam === "claude" && !(currentPrefs.unlockedEggs || []).includes("claude_ojou")) {
+              const resEgg = recordEasterEggUnlock("claude_ojou");
+              broadcastEvent("prefs", publicPrefs(currentPrefs));
+              broadcastEvent("easter-egg", {
+                eggId: "claude_ojou",
+                themeFx: "ojou",
+                source: "agy",
+                unlockedNow: resEgg.unlockedNow,
+                unlockedEggs: resEgg.unlockedEggs,
+                ts: Date.now(),
+              });
+            } else if (nextFam === "gpt" && !(currentPrefs.unlockedEggs || []).includes("chatgpt_dragon")) {
+              const resEgg = recordEasterEggUnlock("chatgpt_dragon");
+              broadcastEvent("prefs", publicPrefs(currentPrefs));
+              broadcastEvent("easter-egg", {
+                eggId: "chatgpt_dragon",
+                themeFx: "matrix",
+                source: "agy",
+                unlockedNow: resEgg.unlockedNow,
+                unlockedEggs: resEgg.unlockedEggs,
+                ts: Date.now(),
+              });
+            } else {
+              broadcastEvent("pet-cmd", { cmd: "modelCameo", arg: nextFam, ts: Date.now() });
             }
           }
         }
@@ -2012,6 +2188,19 @@ function createHttpServer() {
   });
 
   activeServer = server;
+  let bindRetries = 0;
+  server.on("error", (err) => {
+    if (err && err.code === "EADDRINUSE" && bindRetries < 8) {
+      bindRetries += 1;
+      setTimeout(() => {
+        try {
+          server.listen(PORT, "127.0.0.1");
+        } catch {}
+      }, 320);
+      return;
+    }
+    console.error(`[loop-companion] HTTP server error (${err?.code || "ERR"}):`, err?.message || err);
+  });
   server.listen(PORT, "127.0.0.1", () => {
     console.log(`[loop-companion] HTTP asset server v${VERSION} listening on http://127.0.0.1:${PORT}`);
   });
@@ -2022,13 +2211,15 @@ async function runAntigravityShortcut(action) {
   const ports = await getCandidatePorts();
   for (const port of ports) {
     const targets = await listTargets(port);
-    const appTargets = findAppTargets(targets);
-    const main = appTargets[0] || null;
+    const appTargets = findAppTargets(targets).filter((t) => verifiedTargetMap.has(t.webSocketDebuggerUrl));
+    const candidateTargets = appTargets.length > 0 ? appTargets : findAppTargets(targets);
+    const main = candidateTargets[0] || null;
     if (!main?.webSocketDebuggerUrl) continue;
 
     if (action === "reload_theme") {
       try {
-        for (const target of appTargets) {
+        for (const target of candidateTargets) {
+          if (!verifiedTargetMap.has(target.webSocketDebuggerUrl)) continue;
           try {
             await cdpSend(target.webSocketDebuggerUrl, [
               {
@@ -2041,6 +2232,7 @@ async function runAntigravityShortcut(action) {
             ]);
           } catch {}
           registeredVersions.delete(target.webSocketDebuggerUrl);
+          verifiedTargetMap.delete(target.webSocketDebuggerUrl);
         }
         await tick();
         return { ok: true, cdpConnected: true, action };
@@ -2058,13 +2250,27 @@ async function runAntigravityShortcut(action) {
         return "key:new_chat";
       })()`,
       settings: `(() => {
-        const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
+        const sb = document.querySelector('[role="navigation"][aria-label="Sidebar"]') || document;
+        const btn = Array.from(sb.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
         if (btn) { btn.click(); return "clicked:settings"; }
         return "not-found";
       })()`,
       models_settings: `(async () => {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-        const wasOpen = Boolean(document.querySelector("[role=dialog]"));
+        if (
+          document.querySelector('[data-testid="input-cancel-button"], button.agy-stop-button') ||
+          document.querySelector('[role="alertdialog"], [role="menu"], [role="listbox"]')
+        ) {
+          return "busy:harness-active";
+        }
+        const existingDlg = document.querySelector("[role=dialog]");
+        if (existingDlg) {
+          const hasModelsTab = Array.from(existingDlg.querySelectorAll("button, a, [role=tab]")).some((el) =>
+            /^(Models|Model|模型)$/i.test((el.innerText || "").trim())
+          );
+          if (!hasModelsTab) return "busy:other-dialog";
+        }
+        const wasOpen = Boolean(existingDlg);
         const prevFocus = document.activeElement;
         let hideStyle = null;
         if (!wasOpen) {
@@ -2075,13 +2281,15 @@ async function runAntigravityShortcut(action) {
         }
         try {
           const clickModels = () => {
-            const scope = document.querySelector("[role=dialog]") || document;
-            const m = Array.from(scope.querySelectorAll("button, a, [role=tab]")).find((el) => /^(Models|Model|Quota|Usage|Plan|Billing|模型|配额)$/i.test((el.innerText || "").trim()));
+            const dlgScope = document.querySelector("[role=dialog]");
+            if (!dlgScope) return false;
+            const m = Array.from(dlgScope.querySelectorAll("button, a, [role=tab]")).find((el) => /^(Models|Model|Quota|Usage|Plan|Billing|模型|配额)$/i.test((el.innerText || "").trim()));
             if (m) { m.click(); return true; }
             return false;
           };
           if (!wasOpen) {
-            const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
+            const sb = document.querySelector('[role="navigation"][aria-label="Sidebar"]') || document;
+            const btn = Array.from(sb.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Settings");
             if (!btn) return "not-found";
             btn.click();
             for (let i = 0; i < 10; i++) {
@@ -2099,10 +2307,11 @@ async function runAntigravityShortcut(action) {
           if (typeof window.__ghScanQuotaNow === "function") {
             synced = Boolean(await window.__ghScanQuotaNow(true));
           }
-          if (!wasOpen) {
-            const closeBtn = document.querySelector("[role=dialog] button[aria-label*=Close], [role=dialog] button[aria-label*=close]") || Array.from(document.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "Close");
+          if (!wasOpen && document.querySelector("[role=dialog]")) {
+            const closeBtn =
+              document.querySelector("[role=dialog] button[aria-label*=Close], [role=dialog] button[aria-label*=close]") ||
+              Array.from(document.querySelectorAll("[role=dialog] button")).find((b) => b.getAttribute("aria-label") === "Close");
             if (closeBtn) closeBtn.click();
-            else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
             await wait(30);
             if (prevFocus && typeof prevFocus.focus === "function" && prevFocus !== document.body) {
               try { prevFocus.focus({ preventScroll: true }); } catch {}
@@ -2115,12 +2324,14 @@ async function runAntigravityShortcut(action) {
         }
       })()`,
       plugins: `(() => {
-        const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Plugins");
+        const sb = document.querySelector('[role="navigation"][aria-label="Sidebar"]') || document;
+        const btn = Array.from(sb.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Plugins");
         if (btn) { btn.click(); return "clicked:plugins"; }
         return "not-found";
       })()`,
       automations: `(() => {
-        const btn = Array.from(document.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Automations");
+        const sb = document.querySelector('[role="navigation"][aria-label="Sidebar"]') || document;
+        const btn = Array.from(sb.querySelectorAll("button, a")).find((el) => (el.innerText || "").trim() === "Automations");
         if (btn) { btn.click(); return "clicked:automations"; }
         return "not-found";
       })()`,
@@ -2144,31 +2355,29 @@ async function runAntigravityShortcut(action) {
 let silentQuotaSyncInFlight = false;
 let lastSilentQuotaSyncAt = 0;
 async function silentSyncQuotaIfNeeded(force = false) {
+  if (!force) return false;
   if (silentQuotaSyncInFlight) return false;
+  if (currentWorkState !== "idle" && currentWorkState !== "success") return false;
   const now = Date.now();
-  if (!force && now - lastSilentQuotaSyncAt < 15000) return false;
-  if (!force && now - (quotaRuntime.antigravity.updatedAt || 0) < 15000) return false;
+  if (now - lastSilentQuotaSyncAt < 8000) return false;
   silentQuotaSyncInFlight = true;
   lastSilentQuotaSyncAt = now;
   try {
-    if (!force) {
-      // Skip auto-sync if user is actively typing or already has a modal open
-      const ports = await getCandidatePorts();
-      for (const port of ports) {
-        let targets;
-        try { targets = await fetchJson(`http://127.0.0.1:${port}/json`, 800); } catch { continue; }
-        const main = Array.isArray(targets) && targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl && !String(t.title || "").startsWith("DevTools"));
-        if (!main) continue;
-        const chk = await cdpSend(main.webSocketDebuggerUrl, [{
-          method: "Runtime.evaluate",
-          params: {
-            expression: `Boolean(document.querySelector("[role=dialog]") || (window.__ghLastKeyAt && Date.now() - window.__ghLastKeyAt < 3000))`,
-            returnByValue: true,
-          },
-        }]);
-        if (chk?.[0]?.result?.result?.value === true) return false;
-        break;
-      }
+    const ports = await getCandidatePorts();
+    for (const port of ports) {
+      const targets = await listTargets(port);
+      const appTargets = findAppTargets(targets).filter((t) => verifiedTargetMap.has(t.webSocketDebuggerUrl));
+      const main = appTargets[0];
+      if (!main) continue;
+      const chk = await cdpSend(main.webSocketDebuggerUrl, [{
+        method: "Runtime.evaluate",
+        params: {
+          expression: `Boolean(document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]") || (window.__ghLastKeyAt && Date.now() - window.__ghLastKeyAt < 3000))`,
+          returnByValue: true,
+        },
+      }]);
+      if (chk?.[0]?.result?.result?.value === true) return false;
+      break;
     }
     const r = await runAntigravityShortcut("models_settings");
     return Boolean(r?.ok);
@@ -2621,6 +2830,8 @@ function buildInjectionScript(
 
   return `(() => {
   const TARGET_VERSION = "${VERSION}:${assetVersion}:${useEmbeddedPet ? "emb" : "nat"}";
+  const WINDOW_ID =
+    window.__ghWindowId || (window.__ghWindowId = "w_" + Math.random().toString(36).slice(2, 10));
   const BG_LAYER_ID = "gemini-hakimi-bg-layer";
   const BG_VIDEO_ID = "gemini-hakimi-bg-video";
   const SPARKLES_ID = "gemini-hakimi-sparkles-layer";
@@ -2660,6 +2871,8 @@ function buildInjectionScript(
   document.documentElement.style.setProperty("--gh-bg-scale", "${initialScale}");
   document.documentElement.style.setProperty("--gh-bg-w", "100vw");
   document.documentElement.style.setProperty("--gh-bg-pos", "right center");
+  document.documentElement.style.setProperty("--gh-hole-clip", "none");
+  delete document.documentElement.dataset.ghBrowserHole;
   document.documentElement.dataset.ghPreset = "${safePreset}";
   document.documentElement.dataset.ghTexture = "${textureEnabled ? "1" : "0"}";
   document.documentElement.dataset.ghSpecular = "${specularGlow ? "1" : "0"}";
@@ -2837,9 +3050,19 @@ function buildInjectionScript(
       background: #080a18 !important;
       color-scheme: dark !important;
     }
-    /* Restore crisp dark ink on inverted bg-foreground / text-background pills & harmonize composer Send/Stop/Voice buttons */
+    html[data-gh-browser-hole="1"] {
+      background: transparent !important;
+      background-color: transparent !important;
+    }
+    /* Restore crisp dark ink ONLY on active inverted bg-foreground / text-background pills & harmonize composer Send/Stop/Voice buttons */
     html .text-background,
-    html [class*="text-background"] {
+    html [class~="hover:text-background"]:hover,
+    html [class~="focus:text-background"]:focus,
+    html [class~="focus-visible:text-background"]:focus-visible,
+    html [data-state="active"][class~="data-[state=active]:text-background"],
+    html [data-state="checked"][class~="data-[state=checked]:text-background"],
+    html [data-state="on"][class~="data-[state=on]:text-background"],
+    html [aria-selected="true"][class~="aria-selected:text-background"] {
       color: #15132e !important;
     }
     html [data-testid="voice-live-pill"] {
@@ -2907,10 +3130,12 @@ function buildInjectionScript(
       width: var(--gh-bg-w, 100vw);
       z-index: -2;
       pointer-events: none;
+      background-color: #080a18;
       background-image: url('\${BG_URL}');
       background-position: var(--gh-bg-pos, right center);
       background-size: cover;
       background-repeat: no-repeat;
+      clip-path: var(--gh-hole-clip, none);
       filter: brightness(var(--gh-bg-dim, 0.52)) contrast(1.04) saturate(1.02) blur(var(--gh-bg-blur, 0px));
       transition: filter 0.25s ease;
     }
@@ -2923,6 +3148,16 @@ function buildInjectionScript(
       z-index: -1;
       pointer-events: none;
       overflow: hidden;
+      clip-path: var(--gh-hole-clip, none);
+    }
+    /* Clean directional vignette: legible left column, unobstructed 4K artwork on right, clipped cleanly around native browser holes */
+    #\${BG_LAYER_ID}::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background: linear-gradient(96deg, rgba(8, 11, 26, 0.64) 0%, rgba(14, 13, 30, 0.34) 45%, rgba(22, 14, 30, 0.05) 100%);
     }
     /* Optical atmospheric finish & subtle cinema grain over wallpaper only */
     #\${BG_LAYER_ID}::after {
@@ -3055,18 +3290,23 @@ function buildInjectionScript(
     html body [data-main-content-header],
     html body [data-testid="pane-titlebar-toolbar"],
     html body [class*="bg-[var(--shell-canvas)]"],
-    .agy-inset-shell, .agy-sheet, .bg-background,
+    .agy-inset-shell,
+    .agy-sheet:not([role="dialog"]):not([role="alertdialog"]),
+    .bg-background:not([role="dialog"]):not([role="alertdialog"]):not([role="menu"]):not([role="listbox"]),
     [data-main-content-body], [class*="group/pane"],
     body .browser-hole-opaque,
     body[data-has-browser-hole="true"] .browser-hole-opaque,
-    body[data-has-browser-hole="true"] .browser-hole-opaque:not([data-has-browser-hole="true"]) {
+    body[data-has-browser-hole="true"] .browser-hole-opaque:not([data-has-browser-hole="true"]),
+    [data-browser-hole]:not([data-browser-hole="false"]) {
       --shell-canvas: transparent !important;
+      background: transparent !important;
       background-color: transparent !important;
     }
 
-    /* Clean directional vignette: legible left column, unobstructed 4K artwork on right */
+    /* Keep #root strictly transparent so native Electron browserWcv holes ([data-browser-hole]) remain 100% see-through */
     #root {
-      background: linear-gradient(96deg, rgba(8, 11, 26, 0.64) 0%, rgba(14, 13, 30, 0.34) 45%, rgba(22, 14, 30, 0.05) 100%) !important;
+      background: transparent !important;
+      background-color: transparent !important;
     }
 
     /* Sidebar outer chassis: Frosted Crystal Micro-Grain + Live Specular Sheen + Deep Edge Bevel */
@@ -3291,8 +3531,10 @@ function buildInjectionScript(
       backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel));
     }
 
-    /* Modals & Settings Dialog */
-    html .bg-background.rounded-2xl.shadow-2xl {
+    /* Modals, Slide-Over Sheets & Settings Dialog */
+    html .bg-background.rounded-2xl.shadow-2xl,
+    html [role="dialog"]:is(.bg-background, .agy-sheet),
+    html [role="alertdialog"]:is(.bg-background, .agy-sheet) {
       background-color: transparent !important;
       background-image:
         var(--gh-grain-img),
@@ -3754,8 +3996,21 @@ function buildInjectionScript(
   let agySpellCool = {};
   let agyLastTypePulseAt = 0;
   let agvWandActive = false;
+  const isInsideComposer = (target) =>
+    Boolean(target && target.closest && target.closest(".surface-composer"));
+  const isInsidePasswordField = (target) =>
+    Boolean(target && target.closest && target.closest('input[type="password"]'));
+  const isInsideNonComposerEditable = (target) =>
+    !isInsideComposer(target) &&
+    Boolean(
+      target &&
+        target.closest &&
+        target.closest(
+          'input, textarea, select, [contenteditable="true"], [role="textbox"], .monaco-editor, .xterm'
+        )
+    );
   const onKonamiKey = (ev) => {
-    window.__ghLastKeyAt = Date.now();
+    if (isInsidePasswordField(ev.target)) return;
     if (ev.key === "Escape" && agvWandActive) {
       agvWandActive = false;
       fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
@@ -3764,29 +4019,38 @@ function buildInjectionScript(
         body: JSON.stringify({ cmd: "wand", arg: false }),
       }).catch(() => {});
     }
+    if (isInsideNonComposerEditable(ev.target)) {
+      konamiIdx = 0;
+      agyTypedBuf = "";
+      return;
+    }
+    const inComposer = isInsideComposer(ev.target);
     const now = Date.now();
+    window.__ghLastKeyAt = now;
     if (now - konamiLastAt > 2500) konamiIdx = 0;
     const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
-    if (key === KONAMI_SEQ[konamiIdx]) {
-      konamiIdx += 1;
-      konamiLastAt = now;
-      if (konamiIdx === KONAMI_SEQ.length) {
+    if (!inComposer) {
+      if (key === KONAMI_SEQ[konamiIdx]) {
+        konamiIdx += 1;
+        konamiLastAt = now;
+        if (konamiIdx === KONAMI_SEQ.length) {
+          konamiIdx = 0;
+          triggerThemeResonance("konami");
+          fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ eggId: "konami", themeFx: "konami", source: "agy" }),
+          }).catch(() => {});
+        }
+      } else if (key === KONAMI_SEQ[0]) {
+        konamiIdx = 1;
+        konamiLastAt = now;
+      } else {
         konamiIdx = 0;
-        triggerThemeResonance("konami");
-        fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ eggId: "konami", themeFx: "konami", source: "agy" }),
-        }).catch(() => {});
       }
-    } else if (key === KONAMI_SEQ[0]) {
-      konamiIdx = 1;
-      konamiLastAt = now;
-    } else {
-      konamiIdx = 0;
     }
 
-    if (key.length === 1 && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+    if (inComposer && key.length === 1 && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
       if (now - agyLastTypePulseAt > 2400) {
         agyLastTypePulseAt = now;
         fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
@@ -3797,7 +4061,7 @@ function buildInjectionScript(
       }
     }
 
-    if (ev.isComposing || ev.keyCode === 229) return;
+    if (inComposer || ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === "Backspace") {
       agyTypedBuf = agyTypedBuf.slice(0, -1);
     } else if (key.length === 1 && /[a-z0-9]/.test(key) && !ev.metaKey && !ev.ctrlKey) {
@@ -4038,8 +4302,6 @@ function buildInjectionScript(
     "PageUp",
     "PageDown",
   ]);
-  const isInsideComposer = (target) =>
-    Boolean(target && target.closest && target.closest(".surface-composer"));
 
   const onSnowKeyDown = (ev) => {
     if (!isInsideComposer(ev.target)) return;
@@ -4062,14 +4324,20 @@ function buildInjectionScript(
   document.addEventListener("input", onSnowInput, true);
   document.addEventListener("compositionupdate", onSnowInput, true);
 
+  const isHolidaySnowCanvas = (cv) => {
+    if (!cv) return false;
+    if (typeof cv.__ghIsSnow === "boolean") return cv.__ghIsSnow;
+    const p = cv.parentElement;
+    if (!p) return false;
+    cv.__ghIsSnow = p.getAttribute("data-testid") === "holiday-snow-overlay";
+    return cv.__ghIsSnow;
+  };
   if (origCtxFill && typeof Path2D !== "undefined") {
     CanvasRenderingContext2D.prototype.fill = function () {
       if (
+        isHolidaySnowCanvas(this.canvas) &&
         arguments.length > 0 &&
-        arguments[0] instanceof Path2D &&
-        this.canvas &&
-        this.canvas.parentElement &&
-        this.canvas.parentElement.getAttribute("data-testid") === "holiday-snow-overlay"
+        arguments[0] instanceof Path2D
       ) {
         const s = stepSnowRemain();
         if (s >= 0.995) {
@@ -4096,11 +4364,9 @@ function buildInjectionScript(
   if (origCtxStroke && typeof Path2D !== "undefined") {
     CanvasRenderingContext2D.prototype.stroke = function () {
       if (
+        isHolidaySnowCanvas(this.canvas) &&
         arguments.length > 0 &&
-        arguments[0] instanceof Path2D &&
-        this.canvas &&
-        this.canvas.parentElement &&
-        this.canvas.parentElement.getAttribute("data-testid") === "holiday-snow-overlay"
+        arguments[0] instanceof Path2D
       ) {
         const s = snowVisual;
         if (s >= 0.995) {
@@ -4179,40 +4445,105 @@ function buildInjectionScript(
   // Cleanly remove any legacy sparkles layer (wallpaper itself provides natural animation)
   document.getElementById(SPARKLES_ID)?.remove();
 
-  // Dynamic background reframing when a browser split pane is open on the right
-  function findLeafBrowserHole() {
-    const candidates = [...document.querySelectorAll('[data-has-browser-hole="true"]')].filter((el) => {
-      if (el.tagName === "HTML" || el.tagName === "BODY") return false;
-      if (el.querySelector('[data-has-browser-hole="true"]')) return false;
+  // Dynamic background reframing & pixel-exact see-through cutout for native Electron browserWcv holes ([data-browser-hole])
+  function getActiveBrowserHoleRects() {
+    const rects = [];
+    const activeNodes = document.querySelectorAll('[data-browser-hole]:not([data-browser-hole="false"])');
+    for (const el of activeNodes) {
+      if (el.tagName === "HTML" || el.tagName === "BODY") continue;
       const r = el.getBoundingClientRect();
-      return r.width > 50 && r.height > 50;
-    });
-    if (candidates.length > 0) {
-      candidates.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-      return candidates[0];
+      if (r.width > 16 && r.height > 16) rects.push(r);
     }
-    const side = document.querySelector("[data-side-panel-body]");
-    if (side) {
-      const sr = side.getBoundingClientRect();
-      if (sr.width > 420 && sr.left < window.innerWidth - 100) {
-        return side;
+    if (rects.length === 0 && !document.querySelector("[data-browser-hole]")) {
+      const legacy = document.querySelectorAll('[data-has-browser-hole="true"]');
+      for (const el of legacy) {
+        if (el.tagName === "HTML" || el.tagName === "BODY") continue;
+        if (el.querySelector('[data-has-browser-hole="true"]')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 50 && r.height > 50) rects.push(r);
       }
     }
-    return null;
+    return rects;
   }
 
+  let lastFramingBgW = "";
+  let lastFramingBgPos = "";
+  let lastFramingHoleClip = "";
+  let lastFramingHasHole = null;
+
   function updateBgFraming() {
-    const hole = findLeafBrowserHole();
-    if (hole) {
-      const hRect = hole.getBoundingClientRect();
-      if (hRect.left > 300) {
-        document.documentElement.style.setProperty("--gh-bg-w", Math.round(hRect.left) + "px");
-        document.documentElement.style.setProperty("--gh-bg-pos", "74% center");
-        return;
+    const vw = Math.max(1, Math.round(window.innerWidth || 1440));
+    const vh = Math.max(1, Math.round(window.innerHeight || 900));
+    const holeRects = getActiveBrowserHoleRects();
+    const hasHole = holeRects.length > 0;
+
+    let nextHoleClip = "none";
+    if (hasHole) {
+      const pts = [
+        "0px 0px",
+        vw + "px 0px",
+        vw + "px " + vh + "px",
+        "0px " + vh + "px",
+        "0px 0px",
+      ];
+      for (const r of holeRects) {
+        const L = Math.max(0, Math.floor(r.left) - 1);
+        const T = Math.max(0, Math.floor(r.top) - 1);
+        const R = Math.min(vw, Math.ceil(r.right) + 1);
+        const B = Math.min(vh, Math.ceil(r.bottom) + 1);
+        if (R > L && B > T) {
+          pts.push(
+            L + "px " + T + "px",
+            L + "px " + B + "px",
+            R + "px " + B + "px",
+            R + "px " + T + "px",
+            L + "px " + T + "px",
+            "0px 0px"
+          );
+        }
+      }
+      nextHoleClip = "polygon(evenodd, " + pts.join(", ") + ")";
+    }
+
+    let splitLeft = 0;
+    for (const r of holeRects) {
+      if (r.left > 300 && r.width > 320 && r.height > vh * 0.35) {
+        splitLeft = splitLeft > 0 ? Math.min(splitLeft, r.left) : r.left;
       }
     }
-    document.documentElement.style.setProperty("--gh-bg-w", "100vw");
-    document.documentElement.style.setProperty("--gh-bg-pos", "right center");
+    if (!splitLeft) {
+      const side = document.querySelector("[data-side-panel-body]");
+      if (side) {
+        const sr = side.getBoundingClientRect();
+        if (sr.width > 420 && sr.left > 300 && sr.left < vw - 100) {
+          splitLeft = sr.left;
+        }
+      }
+    }
+
+    const nextBgW = splitLeft > 300 ? Math.round(splitLeft) + "px" : "100vw";
+    const nextBgPos = splitLeft > 300 ? "74% center" : "right center";
+
+    if (nextHasHoleChanged(hasHole)) {
+      lastFramingHasHole = hasHole;
+      if (hasHole) document.documentElement.dataset.ghBrowserHole = "1";
+      else delete document.documentElement.dataset.ghBrowserHole;
+    }
+    if (nextHoleClip !== lastFramingHoleClip) {
+      lastFramingHoleClip = nextHoleClip;
+      document.documentElement.style.setProperty("--gh-hole-clip", nextHoleClip);
+    }
+    if (nextBgW !== lastFramingBgW) {
+      lastFramingBgW = nextBgW;
+      document.documentElement.style.setProperty("--gh-bg-w", nextBgW);
+    }
+    if (nextBgPos !== lastFramingBgPos) {
+      lastFramingBgPos = nextBgPos;
+      document.documentElement.style.setProperty("--gh-bg-pos", nextBgPos);
+    }
+  }
+  function nextHasHoleChanged(hasHole) {
+    return lastFramingHasHole !== hasHole;
   }
 
   let frameTimer = null;
@@ -4250,21 +4581,26 @@ function buildInjectionScript(
   const tboTimer1 = setTimeout(syncNativeTitleBarOverlay, 300);
   const tboTimer2 = setTimeout(syncNativeTitleBarOverlay, 1200);
 
-  const rootThemeObserver = new MutationObserver(() => scheduleTitleBarSync(20));
+  const rootThemeObserver = new MutationObserver(() => scheduleTitleBarSync(40));
   rootThemeObserver.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["style", "class"],
+    attributeFilter: ["class", "data-agy-theme"],
   });
 
-  const mo = new MutationObserver(() => {
+  const mo = new MutationObserver((mutations) => {
     scheduleBgFraming();
-    scheduleTitleBarSync(20);
+    for (let i = 0; i < mutations.length; i++) {
+      if (mutations[i].type === "attributes" && mutations[i].attributeName === "data-agy-theme") {
+        scheduleTitleBarSync(40);
+        break;
+      }
+    }
   });
   mo.observe(document.body, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["data-has-browser-hole", "data-agy-theme", "style", "class"],
+    attributeFilter: ["data-browser-hole", "data-has-browser-hole", "data-agy-theme"],
   });
 
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => scheduleBgFraming()) : null;
@@ -5418,8 +5754,9 @@ function buildInjectionScript(
       renderSidebarState(existing);
       return;
     }
-    const candidates = Array.from(document.querySelectorAll("button, a"));
-    const settingsBtn = candidates.find((el) => (el.innerText || "").trim() === "Settings");
+    const sidebarNav = document.querySelector('[role="navigation"][aria-label="Sidebar"]');
+    const candidates = Array.from((sidebarNav || document).querySelectorAll("button, a"));
+    const settingsBtn = candidates.find((el) => (el.textContent || "").trim() === "Settings");
     if (!settingsBtn || !settingsBtn.parentElement) return;
 
     const row = document.createElement("div");
@@ -5595,6 +5932,7 @@ function buildInjectionScript(
   }
 
   let sidebarEs = null;
+  let agvPanelOpen = false;
   function connectSidebarEvents() {
     try {
       sidebarEs = new EventSource("http://127.0.0.1:${PORT}/api/events");
@@ -5660,6 +5998,15 @@ function buildInjectionScript(
           }
         } catch {}
       });
+      sidebarEs.addEventListener("panel-state", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          if (typeof d?.open === "boolean") agvPanelOpen = d.open;
+        } catch {}
+      });
+      sidebarEs.addEventListener("panel-close", () => {
+        agvPanelOpen = false;
+      });
     } catch {}
   }
   connectSidebarEvents();
@@ -5668,29 +6015,59 @@ function buildInjectionScript(
   let wasRunning = false;
   let lastSentState = "";
   let lastSentAt = 0;
+  let lastUserCancelAt = 0;
+
+  const onCancelBtnInteract = (ev) => {
+    const btn =
+      ev.target && ev.target.closest
+        ? ev.target.closest(
+            '[data-testid="input-cancel-button"], button.agy-stop-button, button[aria-label*="Cancel ("]'
+          )
+        : null;
+    if (btn) lastUserCancelAt = Date.now();
+  };
+  const onCancelKeyInteract = (ev) => {
+    if (
+      wasRunning &&
+      ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.altKey &&
+      (ev.key === "c" || ev.key === "C") &&
+      !(window.getSelection && String(window.getSelection()))
+    ) {
+      lastUserCancelAt = Date.now();
+    }
+  };
+  document.addEventListener("pointerdown", onCancelBtnInteract, true);
+  document.addEventListener("keydown", onCancelKeyInteract, true);
 
   function pushDomWorkState(state, force = false) {
     const now = Date.now();
-    if (!force && state === lastSentState && now - lastSentAt < 4000) return;
+    if (!force && state === lastSentState && now - lastSentAt < 2500) return;
     lastSentState = state;
     lastSentAt = now;
     fetch("http://127.0.0.1:${PORT}/api/work-state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state, source: "dom" }),
+      body: JSON.stringify({ state, source: "dom", windowId: WINDOW_ID }),
     }).catch(() => {});
   }
 
-  // --- Passive Antigravity Active Model & Plan Quota Sync (reads only visible rendered DOM!) ---
+  // --- Passive Antigravity Active Model & Plan Quota Sync (zero layout reflow; reads open dialog only!) ---
   let lastQuotaSig = "";
+  let lastQuotaScanAt = 0;
   function scanVisibleQuotaDom(force = false) {
     try {
+      const now = Date.now();
+      if (!force && now - lastQuotaScanAt < 3500) return Promise.resolve(false);
+      lastQuotaScanAt = now;
+
       let activeModel = "";
       const modelBtn = document.querySelector('button[aria-label^="Select model, current:"]');
       if (modelBtn) {
         const aria = modelBtn.getAttribute("aria-label") || "";
         const m = aria.match(/current:\\s*([^.]+)/i);
-        activeModel = (m ? m[1] : modelBtn.innerText || "").trim().slice(0, 80);
+        activeModel = (m ? m[1] : modelBtn.textContent || "").trim().slice(0, 80);
       }
 
       let planName = "";
@@ -5698,10 +6075,17 @@ function buildInjectionScript(
       const models = [];
       const seenModels = new Set();
 
-      // Primary parser: exact Antigravity Settings -> Models layout
-      // ("Gemini Models" / "Claude and GPT models" + "Weekly Limit Remaining" / "Five Hour Limit Remaining" + XX% + refresh text)
-      const fullTxt = document.body ? document.body.innerText || "" : "";
-      if (/Weekly Limit Remaining|Five Hour Limit Remaining|5-Hour Limit Remaining/i.test(fullTxt)) {
+      // Only inspect open [role="dialog"] (Settings -> Models), NEVER document.body.innerText!
+      let fullTxt = "";
+      const dialogs = document.querySelectorAll('[role="dialog"]');
+      for (const dlg of dialogs) {
+        const t = dlg.innerText || "";
+        if (/Weekly Limit Remaining|Five Hour Limit Remaining|5-Hour Limit Remaining/i.test(t)) {
+          fullTxt = t;
+          break;
+        }
+      }
+      if (fullTxt) {
         const pm = fullTxt.match(/\\b(Google AI (?:Ultra|Pro|Plus)|Antigravity (?:Ultra|Pro|Plus)|Enterprise)\\b/i);
         if (pm) planName = pm[1];
         const cm = fullTxt.match(/AI\\s*Credits?\\s*[:：]?\\s*([\\$¥]?\\d[\\d,.]*(?:\\s*\\/\\s*[\\$¥]?\\d[\\d,.]*)?)/i);
@@ -5770,41 +6154,18 @@ function buildInjectionScript(
         flushRow();
       }
 
-      // Fallback parser: progressbar widgets if present
-      if (models.length === 0) {
-        const bars = document.querySelectorAll('[role="progressbar"][aria-valuenow]');
-        for (const bar of bars) {
-          const rect = bar.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          const val = Number(bar.getAttribute("aria-valuenow"));
-          const max = Number(bar.getAttribute("aria-valuemax")) || 100;
-          if (!Number.isFinite(val) || max <= 0) continue;
-          const container = bar.closest("section, article, li, tr, div")?.parentElement || bar.parentElement;
-          const txt = (container?.innerText || "").trim();
-          if (!txt || txt.length > 360) continue;
-          const modelMatch = txt.match(/\\b((?:Gemini|Claude|GPT|O[134]|DeepSeek|Qwen|GLM|MiniMax)[^\\n·•|]{0,30})/i);
-          if (!modelMatch) continue;
-          const mName = modelMatch[1].replace(/\\d+\\s*%/g, "").trim().slice(0, 40);
-          if (!mName || seenModels.has(mName)) continue;
-          seenModels.add(mName);
-          const pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));
-          const resetMatch = txt.match(/((?:Refresh(?:es)?|Reset(?:s)?)\\s+in\\s+[^\\n·•|]{2,24}|(?:\\d+\\s*[h小时]\\s*)?\\d+\\s*[m分]\\s*(?:后)?刷新)/i);
-          models.push({ name: mName, pct, reset: resetMatch ? resetMatch[1].trim() : "" });
-        }
-      }
-
-      const payload = {};
-      if (activeModel) payload.activeModel = activeModel;
-      if (planName) payload.planName = planName;
-      if (credits) payload.credits = credits;
-      if (models.length > 0) payload.models = models;
-      const sig = JSON.stringify(payload);
+      const sigObj = {};
+      if (activeModel) sigObj.activeModel = activeModel;
+      if (planName) sigObj.planName = planName;
+      if (credits) sigObj.credits = credits;
+      if (models.length > 0) sigObj.models = models;
+      const sig = JSON.stringify(sigObj);
       if (sig === "{}" || (!force && sig === lastQuotaSig)) return Promise.resolve(false);
       lastQuotaSig = sig;
       return fetch("http://127.0.0.1:${PORT}/api/quota-snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: sig,
+        body: JSON.stringify({ ...sigObj, windowId: WINDOW_ID }),
       }).then((r) => r.ok).catch(() => { lastQuotaSig = ""; return false; });
     } catch { return Promise.resolve(false); }
   }
@@ -5828,7 +6189,7 @@ function buildInjectionScript(
       if (latestTurn) {
         const btns = Array.from(latestTurn.querySelectorAll("button"));
         const waitingApproval = btns.some((b) => {
-          const t = (b.innerText || "").trim();
+          const t = (b.textContent || "").trim();
           return /^(Proceed|Approve|Allow|Submit|Reject|Confirm|Accept|Allow Once|Always Allow|继续|允许|批准|提交)$/i.test(t);
         });
         if (waitingApproval) {
@@ -5855,10 +6216,10 @@ function buildInjectionScript(
         latestTurn ? latestTurn.querySelectorAll(".animate-shimmer-text") : []
       ).some((el) => {
         if (el.closest('[data-testid="thinking-collapsible-trigger"]')) return false;
-        const txt = (el.innerText || "").trim();
+        const txt = (el.textContent || "").trim();
         return Boolean(txt) && !/^Thinking\\b/i.test(txt);
       });
-      const latestText = latestTurn ? (latestTurn.innerText || "").slice(-600) : "";
+      const latestText = latestTurn ? (latestTurn.textContent || "").slice(-600) : "";
       const textToolHint = /(Running command|Executing|Calling tool|Searching|Reading file|Editing file|Writing file|Browser Step|\\bRan |\\bAnalyzed |\\bEdited |\\bExplored )/i.test(
         latestText
       );
@@ -5880,6 +6241,11 @@ function buildInjectionScript(
 
     if (wasRunning) {
       wasRunning = false;
+      if (Date.now() - lastUserCancelAt < 4500) {
+        lastUserCancelAt = 0;
+        pushDomWorkState("idle", true);
+        return;
+      }
       const hasErr = Boolean(
         latestTurn &&
           latestTurn.querySelector('[data-status="error"], [data-state="error"], [role="alert"].text-destructive')
@@ -6013,6 +6379,7 @@ function buildInjectionScript(
     function setEmbPanel(open) {
       const next = embOrb ? false : Boolean(open);
       embPanelOpen = next;
+      agvPanelOpen = next;
       panelHost.style.display = next ? "block" : "none";
       if (next) positionEmbPanel();
       fetch(PET_ORIGIN + "/api/panel-state", {
@@ -6230,7 +6597,7 @@ function buildInjectionScript(
         setPetInteractive(over);
         if (embWand && !embOrb) {
           const near = wx >= -160 && wx <= w + 160 && wy >= -90 && wy <= h + 90;
-          callPetFrame("__petWandMove", { x: wx, y: wy, inside: over, near });
+          sendToPet("__petWandMove", { x: wx, y: wy, inside: over, near });
         }
         return;
       }
@@ -6304,6 +6671,7 @@ function buildInjectionScript(
       } else if (type === "setWand") {
         embWand = Boolean(msg.active);
         if (embWand) setPetInteractive(true);
+        else if (!embDragging && !embOrb) setPetInteractive(false);
       } else if (type === "strollState") {
         const vx = Number(msg.vx) || 0;
         const vy = Number(msg.vy) || 0;
@@ -6414,8 +6782,9 @@ function buildInjectionScript(
     };
   }
 
-  // Click anywhere inside Antigravity cleanly dismisses the pet quick panel like a native popover
+  // Click anywhere inside Antigravity cleanly dismisses the pet quick panel ONLY when the panel is actually open
   const onAgyPointerDown = (ev) => {
+    if (!agvPanelOpen) return;
     if (
       ev.target &&
       ev.target.closest &&
@@ -6425,6 +6794,7 @@ function buildInjectionScript(
     ) {
       return;
     }
+    agvPanelOpen = false;
     if (typeof embeddedClosePanel === "function") embeddedClosePanel();
     fetch("http://127.0.0.1:${PORT}/api/panel-close", { method: "POST" }).catch(() => {});
   };
@@ -6444,6 +6814,8 @@ function buildInjectionScript(
     clearInterval(frameInterval);
     clearInterval(taskWatchInterval);
     document.removeEventListener("pointerdown", onAgyPointerDown, true);
+    document.removeEventListener("pointerdown", onCancelBtnInteract, true);
+    document.removeEventListener("keydown", onCancelKeyInteract, true);
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);
     document.removeEventListener("keydown", onKonamiKey, true);
@@ -6485,8 +6857,12 @@ function buildInjectionScript(
     document.getElementById(FX_VEIL_ID)?.remove();
     document.getElementById(THEME_STYLE_ID)?.remove();
     document.documentElement.style.removeProperty("--gh-bg-dim");
+    document.documentElement.style.removeProperty("--gh-bg-blur");
+    document.documentElement.style.removeProperty("--gh-bg-scale");
     document.documentElement.style.removeProperty("--gh-bg-w");
     document.documentElement.style.removeProperty("--gh-bg-pos");
+    document.documentElement.style.removeProperty("--gh-hole-clip");
+    delete document.documentElement.dataset.ghBrowserHole;
     delete document.documentElement.dataset.ghPreset;
     delete document.documentElement.dataset.ghTexture;
     delete document.documentElement.dataset.ghSpecular;
@@ -6498,7 +6874,7 @@ function buildInjectionScript(
 })();`;
 }
 
-let lastWinProcScanAt = 0;
+let lastProcScanAt = 0;
 
 async function getCandidatePorts() {
   const ports = new Set();
@@ -6513,39 +6889,39 @@ async function getCandidatePorts() {
     } catch {}
   }
 
-  if (IS_MAC) {
-    const pids = [];
-    try {
-      const { stdout } = await execFileAsync("ps", ["-ax", "-o", "pid=,command="]);
-      for (const line of stdout.split("\n")) {
-        if (!line.includes("/Applications/Antigravity.app/")) continue;
-        const mPid = line.trim().match(/^(\d+)\s+(.*)$/);
-        if (!mPid) continue;
-        const pid = mPid[1];
-        const cmd = mPid[2];
-        const mPort = cmd.match(/--remote-debugging-port=(\d+)/);
-        if (mPort) {
-          const p = Number(mPort[1]);
-          if (p > 0) ports.add(p);
-          pids.push(pid);
-        }
-      }
-    } catch {}
-
-    for (const pid of pids) {
+  // Only spawn ps/lsof/powershell fallback when DevToolsActivePort wasn't found or CDP is currently disconnected
+  const now = Date.now();
+  if ((ports.size === 0 || !cdpConnected) && now - lastProcScanAt > 6000) {
+    lastProcScanAt = now;
+    if (IS_MAC) {
+      const pids = [];
       try {
-        const { stdout } = await execFileAsync("lsof", ["-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN"]);
+        const { stdout } = await execFileAsync("ps", ["-ax", "-o", "pid=,command="]);
         for (const line of stdout.split("\n")) {
-          const m = line.match(/127\.0\.0\.1:(\d+)\s+\(LISTEN\)/);
-          if (m) ports.add(Number(m[1]));
+          if (!line.includes("/Antigravity.app/")) continue;
+          const mPid = line.trim().match(/^(\d+)\s+(.*)$/);
+          if (!mPid) continue;
+          const pid = mPid[1];
+          const cmd = mPid[2];
+          const mPort = cmd.match(/--remote-debugging-port=(\d+)/);
+          if (mPort) {
+            const p = Number(mPort[1]);
+            if (p > 0) ports.add(p);
+            pids.push(pid);
+          }
         }
       } catch {}
-    }
-  } else if (IS_WIN) {
-    // Only fall back to PowerShell + netstat scan if DevToolsActivePort wasn't found or CDP is disconnected
-    const now = Date.now();
-    if ((ports.size === 0 || !cdpConnected) && now - lastWinProcScanAt > 6000) {
-      lastWinProcScanAt = now;
+
+      for (const pid of pids) {
+        try {
+          const { stdout } = await execFileAsync("lsof", ["-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN"]);
+          for (const line of stdout.split("\n")) {
+            const m = line.match(/127\.0\.0\.1:(\d+)\s+\(LISTEN\)/);
+            if (m) ports.add(Number(m[1]));
+          }
+        } catch {}
+      }
+    } else if (IS_WIN) {
       const pids = new Set();
       try {
         const { stdout } = await execFileAsync(
@@ -6589,20 +6965,19 @@ async function getCandidatePorts() {
           }
         } catch {}
       }
-    }
-  } else {
-    // Linux fallback
-    try {
-      const { stdout } = await execFileAsync("ps", ["-ax", "-o", "pid=,args="]);
-      for (const line of stdout.split("\n")) {
-        if (!/antigravity/i.test(line)) continue;
-        const mPort = line.match(/--remote-debugging-port=(\d+)/);
-        if (mPort) {
-          const p = Number(mPort[1]);
-          if (p > 0) ports.add(p);
+    } else {
+      try {
+        const { stdout } = await execFileAsync("ps", ["-ax", "-o", "pid=,args="]);
+        for (const line of stdout.split("\n")) {
+          if (!/antigravity/i.test(line)) continue;
+          const mPort = line.match(/--remote-debugging-port=(\d+)/);
+          if (mPort) {
+            const p = Number(mPort[1]);
+            if (p > 0) ports.add(p);
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
   }
 
   return [...ports];
@@ -6622,9 +6997,29 @@ async function listTargets(port) {
   }
 }
 
+function isCandidateWorkbenchTarget(t) {
+  if (!t || t.type !== "page" || !t.webSocketDebuggerUrl) return false;
+  const title = typeof t.title === "string" ? t.title : "";
+  const urlStr = typeof t.url === "string" ? t.url : "";
+  if (!urlStr) return false;
+  if (title.startsWith("DevTools")) return false;
+  if (/^(?:devtools|chrome-extension|chrome|edge|about|data|blob|view-source):/i.test(urlStr)) return false;
+  if (urlStr.startsWith(`http://127.0.0.1:${PORT}`) || urlStr.startsWith(`http://localhost:${PORT}`)) return false;
+  if (/^(?:vscode-file|file|app):/i.test(urlStr)) return true;
+  try {
+    const u = new URL(urlStr);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    // Never match external websites (e.g. browser subagent visiting GitHub/Google pages titled "Antigravity")
+    if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function findAppTargets(targets) {
   if (!Array.isArray(targets)) return [];
-  const pages = targets.filter((t) => t.type === "page" && t.webSocketDebuggerUrl);
+  const pages = targets.filter(isCandidateWorkbenchTarget);
   const direct = pages.filter((t) => typeof t.url === "string" && t.url.startsWith("https://127.0.0.1:"));
   const titled = pages.filter(
     (t) =>
@@ -6643,28 +7038,41 @@ function cdpSend(wsUrl, requests) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(wsUrl);
     let nextId = 1;
+    let settled = false;
     const pending = new Map();
-    const timer = setTimeout(() => {
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       try { ws.close(); } catch {}
-      reject(new Error("CDP timeout"));
+      reject(err);
+    };
+    const timer = setTimeout(() => {
+      finishReject(new Error("CDP timeout"));
     }, 4000);
 
     ws.addEventListener("open", () => {
-      for (const req of requests) {
-        const id = nextId++;
-        pending.set(id, req.method);
-        ws.send(JSON.stringify({ id, method: req.method, params: req.params || {} }));
+      try {
+        for (const req of requests) {
+          const id = nextId++;
+          pending.set(id, req.method);
+          ws.send(JSON.stringify({ id, method: req.method, params: req.params || {} }));
+        }
+      } catch (err) {
+        finishReject(err);
       }
     });
 
     const results = [];
     ws.addEventListener("message", (ev) => {
+      if (settled) return;
       try {
         const msg = JSON.parse(String(ev.data));
         if (msg.id && pending.has(msg.id)) {
           pending.delete(msg.id);
           results.push(msg);
           if (pending.size === 0) {
+            settled = true;
             clearTimeout(timer);
             try { ws.close(); } catch {}
             resolve(results);
@@ -6674,119 +7082,211 @@ function cdpSend(wsUrl, requests) {
     });
 
     ws.addEventListener("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
+      finishReject(err);
+    });
+
+    ws.addEventListener("close", () => {
+      if (!settled) {
+        finishReject(new Error("CDP socket closed before response"));
+      }
     });
   });
 }
 
 const registeredVersions = new Map();
+const verifiedTargetMap = new Map(); // wsUrl -> { verifiedAt }
+const rejectedTargetMap = new Map(); // wsUrl -> rejectedAt
+let primaryEmbeddedWsUrl = "";
 
+const WORKBENCH_PROBE_EXPR = `(() => ({
+  ver: typeof window.__geminiHakimiLoopVersion === "string" ? window.__geminiHakimiLoopVersion : "",
+  ready: Boolean(document.body && document.head),
+  isAgy: Boolean(
+    window.electronNative ||
+    window.__geminiHakimiLoopVersion ||
+    document.querySelector('.agy-shell, .agy-inset-shell, .monaco-workbench, [data-agy-theme], [role="navigation"][aria-label="Sidebar"], .surface-composer')
+  )
+}))()`;
+
+let tickInFlight = false;
 async function tick() {
-  const ports = await getCandidatePorts();
-  const assetVersion = getAssetVersion();
-  const hasBgVideo = currentPrefs.bgMode === "video" && fs.existsSync(BG_VIDEO_PATH);
-  const primaryScript = buildInjectionScript(
-    assetVersion,
-    hasBgVideo,
-    currentPrefs.bgDim,
-    currentPrefs.bgEnabled,
-    currentPrefs.bgBlur,
-    currentPrefs.themePreset,
-    currentPrefs.textureEnabled,
-    currentPrefs.specularGlow,
-    USE_EMBEDDED_PET
-  );
-  const secondaryScript = USE_EMBEDDED_PET
-    ? buildInjectionScript(
-        assetVersion,
-        hasBgVideo,
-        currentPrefs.bgDim,
-        currentPrefs.bgEnabled,
-        currentPrefs.bgBlur,
-        currentPrefs.themePreset,
-        currentPrefs.textureEnabled,
-        currentPrefs.specularGlow,
-        false
-      )
-    : primaryScript;
-
-  for (const port of ports) {
-    const targets = await listTargets(port);
-    const appTargets = findAppTargets(targets);
-    if (appTargets.length === 0) continue;
-
-    let anySuccess = false;
-    for (let idx = 0; idx < appTargets.length; idx++) {
-      const wsUrl = appTargets[idx].webSocketDebuggerUrl;
-      const allowEmb = USE_EMBEDDED_PET && idx === 0;
-      const targetKey = `${VERSION}:${assetVersion}:${allowEmb ? "emb" : "nat"}`;
-      const script = allowEmb ? primaryScript : secondaryScript;
-      try {
-        const reqs = [];
-        if (registeredVersions.get(wsUrl) !== targetKey) {
-          reqs.push({ method: "Page.enable" });
-          reqs.push({
-            method: "Page.addScriptToEvaluateOnNewDocument",
-            params: { source: script },
-          });
+  if (tickInFlight) return;
+  tickInFlight = true;
+  try {
+    const ports = await getCandidatePorts();
+    const assetVersion = getAssetVersion();
+    const hasBgVideo = currentPrefs.bgMode === "video" && fs.existsSync(BG_VIDEO_PATH);
+    let primaryScriptCache = null;
+    let secondaryScriptCache = null;
+    const getScriptFor = (allowEmb) => {
+      if (allowEmb) {
+        if (!primaryScriptCache) {
+          primaryScriptCache = buildInjectionScript(
+            assetVersion,
+            hasBgVideo,
+            currentPrefs.bgDim,
+            currentPrefs.bgEnabled,
+            currentPrefs.bgBlur,
+            currentPrefs.themePreset,
+            currentPrefs.textureEnabled,
+            currentPrefs.specularGlow,
+            true
+          );
         }
-        reqs.push({
-          method: "Runtime.evaluate",
-          params: { expression: script, returnByValue: true },
-        });
+        return primaryScriptCache;
+      }
+      if (!secondaryScriptCache) {
+        secondaryScriptCache = buildInjectionScript(
+          assetVersion,
+          hasBgVideo,
+          currentPrefs.bgDim,
+          currentPrefs.bgEnabled,
+          currentPrefs.bgBlur,
+          currentPrefs.themePreset,
+          currentPrefs.textureEnabled,
+          currentPrefs.specularGlow,
+          false
+        );
+      }
+      return secondaryScriptCache;
+    };
 
-        const res = await cdpSend(wsUrl, reqs);
-        registeredVersions.set(wsUrl, targetKey);
-        anySuccess = true;
-        const evalMsg = res[res.length - 1];
-        const val = evalMsg?.result?.result?.value;
-        if (val && val !== "already-mounted") {
-          console.log(`[loop-companion] Injected into Antigravity CDP (${port}, target #${idx}): ${val}`);
+    const now = Date.now();
+    for (const port of ports) {
+      const targets = await listTargets(port);
+      const appTargets = findAppTargets(targets);
+      if (appTargets.length === 0) continue;
+
+      const liveWsSet = new Set(appTargets.map((t) => t.webSocketDebuggerUrl));
+      for (const k of registeredVersions.keys()) {
+        if (!liveWsSet.has(k)) registeredVersions.delete(k);
+      }
+      for (const k of verifiedTargetMap.keys()) {
+        if (!liveWsSet.has(k)) verifiedTargetMap.delete(k);
+      }
+      for (const [k, rejAt] of rejectedTargetMap.entries()) {
+        if (!liveWsSet.has(k) || now - rejAt > 15000) rejectedTargetMap.delete(k);
+      }
+
+      if (USE_EMBEDDED_PET && (!primaryEmbeddedWsUrl || !liveWsSet.has(primaryEmbeddedWsUrl) || rejectedTargetMap.has(primaryEmbeddedWsUrl))) {
+        const firstVerified = appTargets.find((t) => verifiedTargetMap.has(t.webSocketDebuggerUrl));
+        primaryEmbeddedWsUrl = (firstVerified || appTargets[0])?.webSocketDebuggerUrl || "";
+      }
+
+      let anySuccess = false;
+      for (let idx = 0; idx < appTargets.length; idx++) {
+        const wsUrl = appTargets[idx].webSocketDebuggerUrl;
+        if (rejectedTargetMap.has(wsUrl)) continue;
+
+        try {
+          // Stage 1: tiny 300-byte read-only probe prevents polluting browser-subagent dev servers & avoids sending 150KB every 3s!
+          const probeRes = await cdpSend(wsUrl, [
+            {
+              method: "Runtime.evaluate",
+              params: { expression: WORKBENCH_PROBE_EXPR, returnByValue: true },
+            },
+          ]);
+          const info = probeRes?.[0]?.result?.result?.value;
+          if (!info || typeof info !== "object") continue;
+          if (!info.isAgy) {
+            if (info.ready) {
+              rejectedTargetMap.set(wsUrl, now);
+              if (wsUrl === primaryEmbeddedWsUrl) primaryEmbeddedWsUrl = "";
+            }
+            continue;
+          }
+
+          verifiedTargetMap.set(wsUrl, { verifiedAt: now });
+          if (USE_EMBEDDED_PET && !primaryEmbeddedWsUrl) {
+            primaryEmbeddedWsUrl = wsUrl;
+          }
+          const allowEmb = USE_EMBEDDED_PET && wsUrl === primaryEmbeddedWsUrl;
+          const targetKey = `${VERSION}:${assetVersion}:${allowEmb ? "emb" : "nat"}`;
+
+          if (info.ver === targetKey) {
+            registeredVersions.set(wsUrl, targetKey);
+            anySuccess = true;
+            continue;
+          }
+
+          // Stage 2: only build & send full theme bundle when unmounted or version/prefs changed
+          const script = getScriptFor(allowEmb);
+          const res = await cdpSend(wsUrl, [
+            {
+              method: "Runtime.evaluate",
+              params: { expression: script, returnByValue: true },
+            },
+          ]);
+          registeredVersions.set(wsUrl, targetKey);
+          anySuccess = true;
+          const val = res?.[0]?.result?.result?.value;
+          if (val && val !== "already-mounted") {
+            console.log(`[loop-companion] Injected into Antigravity CDP (${port}, target #${idx}): ${val}`);
+          }
+        } catch {
+          registeredVersions.delete(wsUrl);
+          verifiedTargetMap.delete(wsUrl);
         }
-      } catch {
-        registeredVersions.delete(wsUrl);
+      }
+      if (anySuccess) {
+        setCdpConnected(true);
+        return;
       }
     }
-    if (anySuccess) {
-      setCdpConnected(true);
-      return;
-    }
+    setCdpConnected(false);
+  } finally {
+    tickInFlight = false;
   }
-  setCdpConnected(false);
 }
 
-// --- Fallback Live Task Watcher via Antigravity transcript.jsonl (works even without CDP) ---
+// --- Fallback Live Task Watcher via Antigravity transcript.jsonl (strictly fallback when CDP is disconnected) ---
 let lastWatchedFile = "";
 let lastWatchedStepKey = "";
 let transcriptWasActive = false;
+let transcriptSeeded = false;
 
 function readLastJsonLine(filePath) {
   try {
     const stat = fs.statSync(filePath);
     const size = stat.size;
     if (size === 0) return { stat, entry: null };
-    const readLen = Math.min(size, 24576);
+    let readLen = Math.min(size, 24576);
     const fd = fs.openSync(filePath, "r");
-    const buf = Buffer.alloc(readLen);
-    fs.readSync(fd, buf, 0, readLen, size - readLen);
-    fs.closeSync(fd);
-    const lines = buf.toString("utf8").split(/\r?\n/);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i].trim();
-      if (!line) continue;
-      try {
-        return { stat, entry: JSON.parse(line) };
-      } catch {}
+    try {
+      while (true) {
+        const buf = Buffer.alloc(readLen);
+        fs.readSync(fd, buf, 0, readLen, size - readLen);
+        const lines = buf.toString("utf8").split(/\r?\n/);
+        let lastNonEmpty = "";
+        for (let i = lines.length - 1; i >= 0; i--) {
+          const line = lines[i].trim();
+          if (line) {
+            lastNonEmpty = line;
+            break;
+          }
+        }
+        if (!lastNonEmpty) return { stat, entry: null };
+        try {
+          return { stat, entry: JSON.parse(lastNonEmpty) };
+        } catch {
+          if (readLen >= size || readLen >= 262144) {
+            return { stat, entry: null };
+          }
+          readLen = Math.min(size, readLen * 2, 262144);
+        }
+      }
+    } finally {
+      try { fs.closeSync(fd); } catch {}
     }
-    return { stat, entry: null };
   } catch {
     return { stat: null, entry: null };
   }
 }
 
 function pollTranscriptTaskState() {
-  if (Date.now() - lastDomWorkAt < 4500) return;
+  // When CDP is connected to verified Antigravity workbench window(s), DOM watcher is authoritative
+  if (cdpConnected && verifiedTargetMap.size > 0) return;
+  if (Date.now() - lastDomWorkAt < 12000) return;
   if (!fs.existsSync(BRAIN_DIR)) return;
 
   let newestFile = "";
@@ -6808,21 +7308,27 @@ function pollTranscriptTaskState() {
   }
 
   if (!newestFile) return;
+  const { entry } = readLastJsonLine(newestFile);
+  const stepKey = entry ? `${newestFile}:${entry.step_index ?? ""}:${entry.status ?? ""}:${entry.type ?? ""}` : "";
+
+  if (!transcriptSeeded) {
+    transcriptSeeded = true;
+    lastWatchedFile = newestFile;
+    lastWatchedStepKey = stepKey;
+    return;
+  }
+
   const ageMs = Date.now() - newestMtime;
-  if (ageMs > 35000) {
+  if (ageMs > 25000) {
     transcriptWasActive = false;
     setWorkState("idle", "transcript");
     return;
   }
-
-  const { entry } = readLastJsonLine(newestFile);
   if (!entry) return;
 
-  const stepKey = `${newestFile}:${entry.step_index ?? ""}:${entry.status ?? ""}:${entry.type ?? ""}`;
   const isNewStep = stepKey !== lastWatchedStepKey;
   if (newestFile !== lastWatchedFile) {
     lastWatchedFile = newestFile;
-    transcriptWasActive = false;
   }
 
   const type = String(entry.type || "");
@@ -6830,37 +7336,40 @@ function pollTranscriptTaskState() {
   const toolCalls = Array.isArray(entry.tool_calls) ? entry.tool_calls : [];
 
   if (type === "USER_INPUT") {
-    transcriptWasActive = true;
-    setWorkState("think", "transcript");
-  } else if (type === "PLANNER_RESPONSE") {
-    const hasAsk = toolCalls.some((t) => String(t?.name || "").includes("ask_question"));
-    if (hasAsk) {
-      transcriptWasActive = true;
-      setWorkState("wait", "transcript");
-    } else if (toolCalls.length > 0) {
-      transcriptWasActive = true;
-      setWorkState("tool", "transcript");
-    } else if (status === "RUNNING") {
+    if (ageMs < 15000) {
       transcriptWasActive = true;
       setWorkState("think", "transcript");
+    }
+  } else if (type === "PLANNER_RESPONSE") {
+    const hasAsk = toolCalls.some((t) => String(t?.name || "").includes("ask_question"));
+    if (status === "RUNNING") {
+      transcriptWasActive = true;
+      setWorkState(hasAsk ? "wait" : toolCalls.length > 0 ? "tool" : "think", "transcript");
+    } else if (hasAsk && transcriptWasActive && ageMs < 25000) {
+      setWorkState("wait", "transcript");
+    } else if (toolCalls.length > 0 && (isNewStep || transcriptWasActive) && ageMs < 8000) {
+      transcriptWasActive = true;
+      setWorkState("tool", "transcript");
     } else if (status === "DONE") {
-      if (isNewStep && transcriptWasActive && ageMs < 15000) {
+      if (isNewStep && transcriptWasActive && ageMs < 12000) {
         transcriptWasActive = false;
         setWorkState("success", "transcript");
-      } else if (ageMs > 9000) {
+      } else if (ageMs > 6000) {
+        transcriptWasActive = false;
         setWorkState("idle", "transcript");
       }
     }
   } else if (type === "GENERIC") {
-    if ((status === "ERROR" || status === "INVALID") && isNewStep && ageMs < 15000) {
+    if ((status === "ERROR" || status === "INVALID") && isNewStep && transcriptWasActive && ageMs < 12000) {
+      transcriptWasActive = false;
       setWorkState("error", "transcript");
     } else if (status === "RUNNING") {
       transcriptWasActive = true;
       setWorkState("tool", "transcript");
-    } else if (status === "DONE" && ageMs < 25000) {
-      transcriptWasActive = true;
+    } else if (status === "DONE" && transcriptWasActive && ageMs < 8000) {
       setWorkState("think", "transcript");
-    } else {
+    } else if (ageMs > 8000) {
+      transcriptWasActive = false;
       setWorkState("idle", "transcript");
     }
   }

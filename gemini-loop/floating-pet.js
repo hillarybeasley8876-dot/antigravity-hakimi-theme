@@ -2,12 +2,42 @@ ObjC.import("Foundation");
 ObjC.import("AppKit");
 ObjC.import("WebKit");
 ObjC.import("CoreGraphics");
+ObjC.import("stdlib");
 
 function run() {
   var app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
 
   var myPid = $.NSProcessInfo.processInfo.processIdentifier;
+  var envDict = $.NSProcessInfo.processInfo.environment;
+  var rawPortObj = envDict ? envDict.objectForKey("HAKIMI_PORT") : null;
+  var companionPort = Number(rawPortObj ? ObjC.unwrap(rawPortObj) : 0) || 19829;
+  var companionOrigin = "http://127.0.0.1:" + companionPort;
+
+  // Single-instance PID lockfile prevents duplicate macOS pet windows & double audio
+  var pidFilePath = $.NSString.stringWithString("~/.agent-theme/gemini-loop/floating-pet.pid").stringByExpandingTildeInPath;
+  try {
+    var existingPidRaw = $.NSString.stringWithContentsOfFileEncodingError(pidFilePath, $.NSUTF8StringEncoding, null);
+    if (existingPidRaw) {
+      var existingPid = parseInt(String(ObjC.unwrap(existingPidRaw)).trim(), 10);
+      if (existingPid > 0 && existingPid !== myPid) {
+        var checkTask = $.NSTask.alloc.init;
+        checkTask.setLaunchPath("/bin/kill");
+        checkTask.setArguments($(["-0", String(existingPid)]));
+        checkTask.launch;
+        checkTask.waitUntilExit;
+        if (checkTask.terminationStatus === 0) {
+          return;
+        }
+      }
+    }
+    $.NSString.stringWithString(String(myPid)).writeToFileAtomicallyEncodingError(
+      pidFilePath,
+      true,
+      $.NSUTF8StringEncoding,
+      null
+    );
+  } catch (e) {}
   var screen = $.NSScreen.mainScreen;
   var vf = screen.visibleFrame;
   var ASPECT = 1.5;
@@ -691,7 +721,7 @@ function run() {
 
   function postCompanion(pathname, payload) {
     try {
-      var url = $.NSURL.URLWithString("http://127.0.0.1:19829" + pathname);
+      var url = $.NSURL.URLWithString(companionOrigin + pathname);
       var req = $.NSMutableURLRequest.requestWithURL(url);
       req.setHTTPMethod("POST");
       req.setValueForHTTPHeaderField("application/json", "Content-Type");
@@ -740,6 +770,10 @@ function run() {
             if (isPanelOpen) panelWin.orderFrontRegardless;
             isShowingOnScreen = true;
           }
+        } else if (isShowingOnScreen) {
+          win.orderOut(null);
+          panelWin.orderOut(null);
+          isShowingOnScreen = false;
         }
         return;
       }
@@ -1043,14 +1077,14 @@ function run() {
   var wv = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, initDims.w, initDims.h), cfgPet);
   wv.setValueForKey(false, "drawsBackground");
   win.setContentView(wv);
-  wv.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString("http://127.0.0.1:19829/pet-window.html")));
+  wv.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString(companionOrigin + "/pet-window.html")));
 
   var cfgPanel = $.WKWebViewConfiguration.alloc.init;
   cfgPanel.userContentController.addScriptMessageHandlerName(handler, "pet");
   var panelWv = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, PANEL_W, PANEL_H), cfgPanel);
   panelWv.setValueForKey(false, "drawsBackground");
   panelWin.setContentView(panelWv);
-  panelWv.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString("http://127.0.0.1:19829/pet-window.html?view=panel")));
+  panelWv.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString(companionOrigin + "/pet-window.html?view=panel")));
 
   ObjC.registerSubclass({
     name: "PetTimerTarget",
@@ -1090,9 +1124,14 @@ function run() {
   mainLoop.addTimerForMode(bindTimer, $.NSRunLoopCommonModes);
   mainLoop.addTimerForMode(fastTimer, $.NSRunLoopCommonModes);
 
-  win.orderFrontRegardless;
+  if (isPetVisible) {
+    win.orderFrontRegardless;
+    isShowingOnScreen = true;
+  } else {
+    win.orderOut(null);
+    isShowingOnScreen = false;
+  }
   panelWin.orderOut(null);
-  isShowingOnScreen = true;
   syncBindingTick();
   app.run;
 }

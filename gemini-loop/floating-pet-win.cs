@@ -742,7 +742,8 @@ namespace HakimiFloatingPetWin
             _bindTimer = new System.Windows.Forms.Timer { Interval = 350 };
             _bindTimer.Tick += delegate { SyncBindingTick(); };
 
-            ShowPetWindowNoActivate();
+            if (_isPetVisible) ShowPetWindowNoActivate();
+            else HidePetWindow();
             HidePanelWindow();
 
             InitWebView2();
@@ -1810,6 +1811,11 @@ namespace HakimiFloatingPetWin
                             // Keep pet topmost above other Windows apps without stealing focus
                             Native.SetWindowPos(_petWin.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
                         }
+                    }
+                    else if (_isShowingOnScreen)
+                    {
+                        HidePetWindow();
+                        HidePanelWindow();
                     }
                     return;
                 }

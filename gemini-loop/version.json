@@ -1,14 +1,14 @@
 {
-  "version": "10.56",
+  "version": "10.57",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T11:20:00+08:00",
+  "updatedAt": "2026-12-11T12:00:00+08:00",
   "notes": {
-    "zh-CN": "修复新版 Antigravity 桌宠工作状态识别：适配 tool-group-elapsed / agent-loading / 思考折叠选择器，区分思考（think）、工具执行（tool）与整理回复（result）动画，并解除空闲标签页与 DOM 心跳对 transcript 状态源的阻塞",
-    "zh-TW": "修復新版 Antigravity 桌寵工作狀態辨識：適配 tool-group-elapsed / agent-loading / 思考折疊選擇器，區分思考（think）、工具執行（tool）與整理回覆（result）動畫，並解除空閒分頁與 DOM 心跳對 transcript 狀態源的阻塞",
-    "en": "Fixed pet working-state detection for Antigravity 2.39: matched tool-group-elapsed / agent-loading / thinking-collapsible DOM selectors to distinguish think, tool-working, and result states, and stopped idle tabs/heartbeats from locking out transcript fallback",
-    "ja": "Antigravity 2.39 のペット作業状態検出を修正：tool-group-elapsed / agent-loading / 思考トグルに対応し、思考（think）・ツール実行（tool）・回答整理（result）アニメを正しく切り替えるよう改善",
-    "ko": "Antigravity 2.39 데스크톱 펫 작업 상태 감지 수정: tool-group-elapsed / agent-loading / 생각 접기 DOM 선택자에 맞춰 생각(think)·도구 실행(tool)·결과 정리(result) 애니메이션 복구"
+    "zh-CN": "全组件无干扰与状态机深度解耦：原生内置浏览器视口（data-browser-hole）像素级镂空透传、CDP 目标探测隔离、消除后台静默点设置与 MutationObserver/IPC 循环抖动、编辑器/终端按键免打扰，并修复拖拽抢占、双击面板与三连击彩蛋冲突、多窗口工作状态聚合及散步/逗猫后工作态恢复",
+    "zh-TW": "全組件無干擾與狀態機深度解耦：原生內建瀏覽器視口（data-browser-hole）像素級鏤空透傳、CDP 目標探測隔離、消除背景靜默點設定與 MutationObserver/IPC 循環抖動、編輯器/終端按鍵免打擾，並修復拖曳搶佔、雙擊面板與三連擊彩蛋衝突、多視窗工作狀態聚合及散步/逗貓後工作態恢復",
+    "en": "Deep harness isolation & state-machine conflict resolution: pixel-exact see-through cutouts for native [data-browser-hole] views, two-stage CDP workbench probing, zero-reflow passive quota scanning, MutationObserver/IPC storm removal, editor/terminal keystroke isolation, and fixes for drag preemption, double-click vs triple-click Easter eggs, multi-window work-state aggregation, and workloop resumption",
+    "ja": "ネイティブ機能との完全分離と内部状態マシンの競合解消：内蔵ブラウザ（data-browser-hole）の透過くり抜き、CDPターゲット検証、バックグラウンドUI操作やObserver/IPCループの排除、エディタ・端末入力の干渉防止、ドラッグ優先制御やダブル/トリプルクリック競合・作業状態復帰を修正",
+    "ko": "네이티브 하네스 간섭 제거 및 내부 상태 머신 충돌 해결: 내장 브라우저(data-browser-hole) 투명 컷아웃, 2단계 CDP 워크벤치 검증, 리플로우 없는 패시브 쿼터 스캔, MutationObserver/IPC 루프 제거, 에디터/터미널 키 입력 격리, 드래그 선점·더블/트리플 클릭 충돌 및 다중 창 작업 상태 복구 수정"
   }
 }
