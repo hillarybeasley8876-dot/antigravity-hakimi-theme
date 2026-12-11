@@ -647,6 +647,7 @@ namespace HakimiFloatingPetWin
         private bool _isPetVisible = true;
         private bool _petEnabledOverall = true;
         private string _petDockMode = "desktop";
+        private long _lastPopOutTs = 0;
         private ToolStripMenuItem _trayDockModeItem;
         private bool _boundToAgy = false;
         private bool _isOrbMode = false;
@@ -1972,6 +1973,42 @@ namespace HakimiFloatingPetWin
                     _petEnabledOverall = (bool)v;
                 }
                 bool nextFloat = _petEnabledOverall && !string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
+                object popObj;
+                if (nextFloat && obj.TryGetValue("popOutAt", out popObj) && popObj is Dictionary<string, object>)
+                {
+                    var pop = (Dictionary<string, object>)popObj;
+                    long popTs = 0;
+                    object tsObj;
+                    if (pop.TryGetValue("ts", out tsObj) && tsObj != null)
+                    {
+                        try { popTs = Convert.ToInt64(tsObj, CultureInfo.InvariantCulture); } catch { }
+                    }
+                    long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    if (popTs > _lastPopOutTs && (nowMs - popTs) < 5000)
+                    {
+                        _lastPopOutTs = popTs;
+                        object atCurObj;
+                        if (pop.TryGetValue("atCursor", out atCurObj) && atCurObj is bool && (bool)atCurObj && _petWin != null)
+                        {
+                            Point ml = Cursor.Position;
+                            int nx = ml.X - _petWin.Width / 2;
+                            int ny = ml.Y - _petWin.Height / 2;
+                            Rectangle wa = Screen.FromPoint(ml).WorkingArea;
+                            nx = Math.Max(wa.Left, Math.Min(wa.Right - _petWin.Width, nx));
+                            ny = Math.Max(wa.Top, Math.Min(wa.Bottom - _petWin.Height, ny));
+                            _petWin.Location = new Point(nx, ny);
+                            _savedFullOrigin = new Point(nx, ny);
+                        }
+                        ApplyVisibility(true, false, true);
+                        object openPanelObj;
+                        if (pop.TryGetValue("openPanel", out openPanelObj) && openPanelObj is bool && (bool)openPanelObj)
+                        {
+                            SetPanelOpenState(true);
+                        }
+                        UpdateTrayMenuText();
+                        return;
+                    }
+                }
                 if (nextFloat != _isPetVisible)
                 {
                     ApplyVisibility(nextFloat, false, nextFloat);

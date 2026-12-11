@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.63";
+const VERSION = "10.64";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -2005,6 +2005,15 @@ function createHttpServer() {
         const wasComposer = curDock === "composer";
         currentPrefs.petDockMode = nextDock;
         currentPrefs.petVisible = true;
+        if (nextDock === "desktop") {
+          currentPrefs.popOutAt = {
+            ts: Date.now(),
+            atCursor: Boolean(body.atCursor),
+            openPanel: Boolean(body.openPanel),
+          };
+        } else {
+          delete currentPrefs.popOutAt;
+        }
         savePrefs(currentPrefs);
         if (nextDock === "desktop") {
           const prevEmb = USE_EMBEDDED_PET;
@@ -7104,7 +7113,7 @@ function buildInjectionScript(
     }, ms);
   }
 
-  function popOutComposerPet(openPanel = false) {
+  function popOutComposerPet(openPanel = false, atCursor = false) {
     petDockMode = "desktop";
     sidebarVisible = true;
     cleanupComposerPeek();
@@ -7112,7 +7121,7 @@ function buildInjectionScript(
     fetch("http://127.0.0.1:${PORT}/api/pet-dock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dockMode: "desktop", openPanel: Boolean(openPanel) }),
+      body: JSON.stringify({ dockMode: "desktop", openPanel: Boolean(openPanel), atCursor: Boolean(atCursor) }),
     }).catch(() => {});
   }
 
@@ -7169,7 +7178,13 @@ function buildInjectionScript(
     }, 460);
   }
 
+  let peekDragWinCleanup = null;
+
   function cleanupComposerPeek() {
+    if (typeof peekDragWinCleanup === "function") {
+      try { peekDragWinCleanup(); } catch {}
+      peekDragWinCleanup = null;
+    }
     if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
     if (peekHopTimer) { clearTimeout(peekHopTimer); peekHopTimer = null; }
     if (peekBubTimer) { clearTimeout(peekBubTimer); peekBubTimer = null; }
@@ -7242,13 +7257,50 @@ function buildInjectionScript(
     schedulePeekBlink();
     if (peekWorkState && peekWorkState !== "idle") applyPeekWorkState(peekWorkState);
 
-    // Drag up/out (> 36px) to pop Hakimi back onto desktop; tap to pat + show quota/bubble; dblclick to pop out; right-click for panel
+    // Drag up/out (> 26px) tracked at window level so fast upward drags never lose capture; tap to pat; dblclick to pop out; right-click for panel
     let dragStartX = 0;
     let dragStartY = 0;
     let isPointerDown = false;
     let didDragOut = false;
     let lastClickAt = 0;
 
+    const detachWinDrag = () => {
+      window.removeEventListener("pointermove", onWinDragMove, true);
+      window.removeEventListener("pointerup", onWinDragEnd, true);
+      window.removeEventListener("pointercancel", onWinDragEnd, true);
+      window.removeEventListener("mousemove", onWinMouseMove, true);
+      window.removeEventListener("mouseup", onWinDragEnd, true);
+      peekDragWinCleanup = null;
+    };
+    const handleDragMove = (cx, cy) => {
+      if (!isPointerDown) return;
+      const dx = cx - dragStartX;
+      const dy = cy - dragStartY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 5) {
+        wrap.classList.add("gh-peek-dragging");
+        catBtn.style.transform = "translate3d(" + Math.round(dx * 0.85) + "px," + Math.round(dy * 0.85) + "px,0) scale(1.08)";
+      }
+      if (dist > 26) {
+        isPointerDown = false;
+        didDragOut = true;
+        detachWinDrag();
+        wrap.classList.remove("gh-peek-dragging");
+        catBtn.style.transform = "";
+        popOutComposerPet(false, true);
+      }
+    };
+    const onWinDragMove = (ev) => handleDragMove(ev.clientX, ev.clientY);
+    const onWinMouseMove = (ev) => handleDragMove(ev.clientX, ev.clientY);
+    const onWinDragEnd = () => {
+      detachWinDrag();
+      if (!isPointerDown) return;
+      isPointerDown = false;
+      wrap.classList.remove("gh-peek-dragging");
+      catBtn.style.transform = "";
+    };
+
+    catBtn.addEventListener("dragstart", (e) => e.preventDefault());
     catBtn.addEventListener("mousedown", (e) => {
       if (e.button === 0) e.preventDefault();
     });
@@ -7256,37 +7308,19 @@ function buildInjectionScript(
     catBtn.addEventListener("mouseleave", scheduleCloseHalo);
     catBtn.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
+      e.preventDefault();
       isPointerDown = true;
       didDragOut = false;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
-      try { catBtn.setPointerCapture(e.pointerId); } catch {}
+      detachWinDrag();
+      window.addEventListener("pointermove", onWinDragMove, true);
+      window.addEventListener("pointerup", onWinDragEnd, true);
+      window.addEventListener("pointercancel", onWinDragEnd, true);
+      window.addEventListener("mousemove", onWinMouseMove, true);
+      window.addEventListener("mouseup", onWinDragEnd, true);
+      peekDragWinCleanup = detachWinDrag;
     });
-    catBtn.addEventListener("pointermove", (e) => {
-      if (!isPointerDown) return;
-      const dx = e.clientX - dragStartX;
-      const dy = e.clientY - dragStartY;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 8) {
-        wrap.classList.add("gh-peek-dragging");
-        catBtn.style.transform = "translate3d(" + Math.round(dx * 0.65) + "px," + Math.round(dy * 0.65) + "px,0) scale(1.06)";
-      }
-      if (dist > 38) {
-        isPointerDown = false;
-        didDragOut = true;
-        wrap.classList.remove("gh-peek-dragging");
-        catBtn.style.transform = "";
-        popOutComposerPet(false);
-      }
-    });
-    const endPointer = () => {
-      if (!isPointerDown) return;
-      isPointerDown = false;
-      wrap.classList.remove("gh-peek-dragging");
-      catBtn.style.transform = "";
-    };
-    catBtn.addEventListener("pointerup", endPointer);
-    catBtn.addEventListener("pointercancel", endPointer);
 
     catBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -7294,7 +7328,7 @@ function buildInjectionScript(
       const now = Date.now();
       if (now - lastClickAt < 320) {
         lastClickAt = 0;
-        popOutComposerPet(false);
+        popOutComposerPet(false, true);
         return;
       }
       lastClickAt = now;
@@ -7323,7 +7357,7 @@ function buildInjectionScript(
     catBtn.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      popOutComposerPet(true);
+      popOutComposerPet(true, true);
     });
 
     const pulseOrb = (btn) => {

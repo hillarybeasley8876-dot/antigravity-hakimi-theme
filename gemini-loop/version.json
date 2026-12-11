@@ -1,15 +1,15 @@
 {
-  "version": "10.63",
+  "version": "10.64",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.63/antigravity-hakimi-theme-v10.63.zip",
-  "updatedAt": "2026-12-11T19:48:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.64/antigravity-hakimi-theme-v10.64.zip",
+  "updatedAt": "2026-12-11T20:05:00+08:00",
   "notes": {
-    "zh-CN": "1) 重构为「单宠一体 · 可趴输入框也可跳出来」：全屏仅保留 1 只哈基米绝不重复，支持桌面自由悬浮与趴在输入框顶沿无缝互切（带实时眨眼、AI 工作同步动画、摸头与 Token 额度气泡、悬停弧形 💎/💧/🌙 开关并自动隐藏侧边栏重复图标；上拖揪出/双击/右键即可跳回桌面）；2) 新增「🐛 反馈 Bug / 上传诊断信息」入口：自动采集脱敏配置与运行错误日志，一键预填 GitHub Issues / 复制诊断包 / 导出 .md，便于回传仓库整理与 Fuse 排查",
-    "zh-TW": "1) 重構為「單寵一體 · 可趴輸入框也可跳出來」：全螢幕僅保留 1 隻哈基米絕不重複，支援桌面自由懸浮與趴在輸入框頂沿無縫互切（帶即時眨眼、AI 工作同步動畫、摸頭與 Token 額度氣泡、懸停弧形 💎/💧/🌙 開關並自動隱藏側邊欄重複圖示；上拖揪出/雙擊/右鍵即可跳回桌面）；2) 新增「🐛 回報 Bug / 上傳診斷資訊」入口：自動採集脫敏設定與運行錯誤日誌，一鍵預填 GitHub Issues / 複製診斷包 / 匯出 .md，便於回傳倉庫整理與 Fuse 排查",
-    "en": "1) Unified Single-Cat Perch & Pop-Out Mode: strictly 1 Hakimi at a time — seamlessly move between floating desktop pet and perched live-animated composer cat (blinking, AI work sync, pat/quota bubble, radial Material/Blur/Dim hover switches while hiding duplicate sidebar icons; drag up, double-click, or right-click to pop back out); 2) New Bug & Diagnostic Reporter in Setup: auto-captures sanitized config & error logs (API keys & usernames redacted) with 1-click GitHub Issues pre-fill, clipboard bundle, and .md export for repo triage & Fuse",
-    "ja": "1) 単体ペット統合「入力欄に乗る ⇄ デスクトップへ飛び出す」モード：重複ゼロで常に1匹！入力欄上でもまばたき・AI作業連動アニメ・残量吹き出し・ホバー小スイッチが使え、上ドラッグ/ダブルクリック/右クリックで飛び出せます；2)「🐛 不具合報告・診断アップロード」機能を追加：匿名化済み設定とエラーログを自動収集し GitHub Issues へワンクリック送信・コピー・.md 出力に対応",
-    "ko": "1) 단일 펫 통합 「입력창 얹기 ⇄ 데스크톱 꺼내기」 모드: 중복 없이 항상 1마리만 유지하며 입력창 위에서도 깜빡임·AI 작업 연동·잔량 말풍선·호버 스위치를 지원(위로 드래그/더블클릭/우클릭으로 즉시 튀어나옴); 2) 「🐛 버그 제보 / 진단 업로드」 추가: 익명화된 설정과 오류 로그를 자동 수집해 GitHub Issues 원클릭 제출·복사·.md 내보내기 지원"
+    "zh-CN": "修复从输入框拖拽哈基米跳回桌面时不弹出的问题：macOS 原生宿主新增 150ms 文件级唤醒同步（彻底绕过隐藏窗口 WKWebView 休眠节流），输入框拖拽升级为全局捕获（>26px 即拉出）并让 macOS/Windows 桌宠直接在鼠标光标位置就地弹出",
+    "zh-TW": "修復從輸入框拖曳哈基米跳回桌面時不彈出的問題：macOS 原生宿主新增 150ms 檔案級喚醒同步（徹底繞過隱藏視窗 WKWebView 休眠節流），輸入框拖曳升級為全域捕獲（>26px 即拉出）並讓 macOS/Windows 桌寵直接在滑鼠游標位置就地彈出",
+    "en": "Fixed dragging Hakimi out of the composer failing to wake the desktop pet: added 150ms native prefs.json wakeup sync in macOS floating-pet.js (bypassing hidden WKWebView throttling), upgraded composer drag-out to window-level tracking (>26px threshold), and spawn the popped-out pet right at the cursor on both macOS & Windows",
+    "ja": "入力欄からハキミをドラッグで取り出せない不具合を修正：macOS ネイティブ側に 150ms の prefs.json 直接監視を追加（非表示 WKWebView の休止を回避）、入力欄ドラッグをグローバル追従（26px超で即時ポップアウト）化し、macOS/Windows 双方でカーソル位置にそのまま飛び出すよう改善",
+    "ko": "입력창에서 하키미를 드래그해 꺼낼 때 데스크톱 펫이 나타나지 않던 문제 수정: macOS 네이티브 호스트에 150ms prefs.json 직접 감시 추가(숨김 WKWebView 절전 우회), 입력창 드래그를 전역 추적으로 업그레이드(>26px 즉시 튀어나옴)하고 macOS/Windows 모두 커서 위치에 바로 나타나도록 개선"
   }
 }

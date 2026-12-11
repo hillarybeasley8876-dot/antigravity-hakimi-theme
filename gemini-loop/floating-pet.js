@@ -49,10 +49,18 @@ function run() {
 
   // Hydrate prefs synchronously on Frame 0 so pet opens at exact saved size/binding (zero flash)
   var initialPrefs = { sizePx: 240, boundToAgy: false, petVisible: true, petDockMode: "desktop" };
+  var prefsPathStr = String(ObjC.unwrap($.NSString.stringWithString("~/.agent-theme/gemini-loop/prefs.json").stringByExpandingTildeInPath));
+  var lastPrefsMtimeSec = 0;
+  var lastPopOutTs = Date.now();
   try {
-    var prefsPath = $.NSString.stringWithString("~/.agent-theme/gemini-loop/prefs.json").stringByExpandingTildeInPath;
+    var fmInit = $.NSFileManager.defaultManager;
+    var attrsInit = fmInit.attributesOfItemAtPathError(prefsPathStr, null);
+    if (attrsInit) {
+      var mdateInit = attrsInit.objectForKey($.NSFileModificationDate);
+      if (mdateInit) lastPrefsMtimeSec = Number(mdateInit.timeIntervalSince1970) || 0;
+    }
     var rawPrefs = $.NSString.stringWithContentsOfFileEncodingError(
-      prefsPath,
+      prefsPathStr,
       $.NSUTF8StringEncoding,
       null
     );
@@ -64,6 +72,9 @@ function run() {
       if (parsed && typeof parsed.boundToAgy === "boolean") initialPrefs.boundToAgy = parsed.boundToAgy;
       if (parsed && typeof parsed.petVisible === "boolean") initialPrefs.petVisible = parsed.petVisible;
       if (parsed && parsed.petDockMode === "composer") initialPrefs.petDockMode = "composer";
+      if (parsed && parsed.popOutAt && typeof parsed.popOutAt.ts === "number") {
+        lastPopOutTs = parsed.popOutAt.ts;
+      }
     }
   } catch (e) {}
 
@@ -865,10 +876,58 @@ function run() {
     }
   }
 
+  function syncPrefsFileState() {
+    try {
+      var fm = $.NSFileManager.defaultManager;
+      var attrs = fm.attributesOfItemAtPathError(prefsPathStr, null);
+      if (!attrs) return;
+      var mdate = attrs.objectForKey($.NSFileModificationDate);
+      var mSec = mdate ? (Number(mdate.timeIntervalSince1970) || 0) : 0;
+      if (mSec <= lastPrefsMtimeSec) return;
+      lastPrefsMtimeSec = mSec;
+      var raw = $.NSString.stringWithContentsOfFileEncodingError(prefsPathStr, $.NSUTF8StringEncoding, null);
+      if (!raw) return;
+      var p = JSON.parse(String(ObjC.unwrap(raw)));
+      if (!p || typeof p !== "object") return;
+      if (typeof p.boundToAgy === "boolean") boundToAgy = p.boundToAgy;
+      var overallVis = typeof p.petVisible === "boolean" ? p.petVisible : true;
+      var dockMode = p.petDockMode === "composer" ? "composer" : "desktop";
+      var shouldFloat = overallVis && dockMode !== "composer";
+      var pop = p.popOutAt && typeof p.popOutAt === "object" ? p.popOutAt : null;
+      var isFreshPop = Boolean(pop && typeof pop.ts === "number" && pop.ts > lastPopOutTs && (Date.now() - pop.ts) < 5000);
+      if (isFreshPop) {
+        lastPopOutTs = pop.ts;
+        if (shouldFloat && pop.atCursor) {
+          var ml = $.NSEvent.mouseLocation;
+          var cf = win.frame;
+          var nx = Math.round(ml.x - cf.size.width * 0.5);
+          var ny = Math.round(ml.y - cf.size.height * 0.46);
+          win.setFrameOrigin($.NSMakePoint(nx, ny));
+          savedFullOrigin = { x: nx, y: ny };
+          strollSubX = nx;
+          strollSubY = ny;
+          ensurePetOnScreen();
+        }
+        if (shouldFloat) {
+          applyVisibility(true, false, true);
+          if (pop.openPanel) {
+            positionPanelNearPet();
+            setPanelOpenState(true);
+          }
+        }
+        return;
+      }
+      if (shouldFloat !== isPetVisible) {
+        applyVisibility(shouldFloat, false, shouldFloat);
+      }
+    } catch (e) {}
+  }
+
   function syncBindingTick() {
     try {
       // Never run CGWindowListCopyWindowInfo / findAntigravityApp mid-drag (prevents 10-60ms native drag hitches!)
       if (nativeDragging) return;
+      syncPrefsFileState();
       if (isShowingOnScreen && !nativeStrolling && !landCoastActive) {
         ensurePetOnScreen();
       }
@@ -1227,7 +1286,7 @@ function run() {
 
   var timerTarget = $.PetTimerTarget.alloc.init;
   var bindTimer = $.NSTimer.timerWithTimeIntervalTargetSelectorUserInfoRepeats(
-    0.35,
+    0.15,
     timerTarget,
     "onTick:",
     null,
