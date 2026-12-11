@@ -1,15 +1,15 @@
 {
-  "version": "10.61",
+  "version": "10.62",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.61/antigravity-hakimi-theme-v10.61.zip",
-  "updatedAt": "2026-12-11T16:56:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.62/antigravity-hakimi-theme-v10.62.zip",
+  "updatedAt": "2026-12-11T18:55:00+08:00",
   "notes": {
-    "zh-CN": "正式上线 GitHub Releases 分发通道与实时下载计数支持：更新器现优先从 Releases 附件拉取更新包并自动兼容回退 main.zip，旧版本用户可零报错无缝升级",
-    "zh-TW": "正式上線 GitHub Releases 分發通道與即時下載計數支援：更新器現優先從 Releases 附件拉取更新包並自動相容回退 main.zip，舊版本用戶可零報錯無縫升級",
-    "en": "Added official GitHub Releases distribution with live download counting: updater now supports release-assets.githubusercontent.com with automatic fallback to main.zip for seamless backward-compatible upgrades",
-    "ja": "GitHub Releases 配布とダウンロード数カウントに対応：アップデータが release-assets.githubusercontent.com からの取得と main.zip への自動フォールバックをサポート",
-    "ko": "공식 GitHub Releases 배포 및 다운로드 수 집계 지원: 업데이터가 release-assets.githubusercontent.com 다운로드 및 main.zip 자동 폴백을 지원"
+    "zh-CN": "新增「输入框趴猫与悬停快捷开关」：迷你哈基米探头趴在输入框顶沿，悬停弧形弹出 💎材质 / 💧模糊 / 🌙亮度三枚磨砂小开关，点击小猫秒切换桌宠显隐，打字时同步轻跳互动，并可在设置面板一键开关",
+    "zh-TW": "新增「輸入框趴貓與懸停快捷開關」：迷你哈基米探頭趴在輸入框頂沿，懸停弧形彈出 💎材質 / 💧模糊 / 🌙亮度三枚磨砂小開關，點擊小貓秒切換桌寵顯隱，打字時同步輕跳互動，並可在設定面板一鍵開關",
+    "en": "New Composer Peeking Hakimi & Radial Hover Switches: mini Hakimi perches flush on the input box border, hovering fans out 3 frosted orbs (Material / Blur / Dim), clicking toggles the desktop pet, hops gently when typing, and can be toggled in Setup",
+    "ja": "新機能「入力欄のぞき猫＆ホバースイッチ」：入力欄の上端にミニハキミがちょこんと登場！ホバーで質感/ぼかし/明るさの3つの小スイッチが弧状に展開、クリックでペット表示切替、タイプ連動の軽やかジャンプ付き（設定でON/OFF可能）",
+    "ko": "신규 「입력창 빼꼼 고양이 & 호버 스위치」: 미니 하키미가 입력창 상단에 자리잡고, 호버 시 질감/흐림/밝기 3개의 원형 스위치가 부채꼴로 펼쳐지며 클릭으로 펫 표시 전환 및 타이핑 점프 반응 지원 (설정에서 토글 가능)"
   }
 }

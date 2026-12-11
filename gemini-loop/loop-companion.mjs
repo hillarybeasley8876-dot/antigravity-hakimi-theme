@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.61";
+const VERSION = "10.62";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -359,6 +359,7 @@ function loadPrefs() {
     soundEnabled: true,
     showBubbles: true,
     autoStroll: false,
+    composerPetEnabled: true,
     sizePx: 240,
     affinity: 0,
     pats: 0,
@@ -403,6 +404,7 @@ function loadPrefs() {
       if (typeof j?.soundEnabled === "boolean") defaults.soundEnabled = j.soundEnabled;
       if (typeof j?.showBubbles === "boolean") defaults.showBubbles = j.showBubbles;
       if (typeof j?.autoStroll === "boolean") defaults.autoStroll = j.autoStroll;
+      if (typeof j?.composerPetEnabled === "boolean") defaults.composerPetEnabled = j.composerPetEnabled;
       if (typeof j?.language === "string" && I18N.SUPPORTED_LANGS.includes(j.language)) defaults.language = j.language;
       if (typeof j?.customWallpaper === "boolean") defaults.customWallpaper = j.customWallpaper;
       if (Number.isFinite(Number(j?.sizePx))) {
@@ -1751,6 +1753,7 @@ function createHttpServer() {
         if (typeof body.soundEnabled === "boolean") currentPrefs.soundEnabled = body.soundEnabled;
         if (typeof body.showBubbles === "boolean") currentPrefs.showBubbles = body.showBubbles;
         if (typeof body.autoStroll === "boolean") currentPrefs.autoStroll = body.autoStroll;
+        if (typeof body.composerPetEnabled === "boolean") currentPrefs.composerPetEnabled = body.composerPetEnabled;
         if (Number.isFinite(Number(body.sizePx))) {
           currentPrefs.sizePx = Math.max(180, Math.min(340, Math.round(Number(body.sizePx))));
         }
@@ -2995,12 +2998,16 @@ function buildInjectionScript(
   const SPARKLES_ID = "gemini-hakimi-sparkles-layer";
   const FX_VEIL_ID = "gemini-hakimi-fx-veil";
   const THEME_STYLE_ID = "gemini-hakimi-theme-style";
+  const PEEK_STYLE_ID = "gemini-hakimi-peek-style";
+  const COMPOSER_PEEK_ID = "gemini-hakimi-composer-peek";
+  const PEEK_IMG_URL = "http://127.0.0.1:${PORT}/sheets/rest.png";
   const PET_HOST_ID = "gemini-hakimi-pet-host";
   const PANEL_HOST_ID = "gemini-hakimi-panel-host";
   const DRAG_SHIELD_ID = "gemini-hakimi-drag-shield";
   const USE_EMBEDDED_PET = ${useEmbeddedPet ? "true" : "false"};
   const INIT_PET_SIZE = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   const INIT_PET_VISIBLE = ${currentPrefs.petVisible !== false ? "true" : "false"};
+  let composerPetEnabled = ${currentPrefs.composerPetEnabled !== false ? "true" : "false"};
   const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
   let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
   let sidebarUpdateState = ${JSON.stringify(publicUpdateStatus())};
@@ -3947,6 +3954,214 @@ function buildInjectionScript(
     document.head.appendChild(themeStyle);
   }
 
+  // Always-mounted Composer Peeking Hakimi + Radial Hover Switch Halo Styles
+  document.getElementById(PEEK_STYLE_ID)?.remove();
+  const peekStyle = document.createElement("style");
+  peekStyle.id = PEEK_STYLE_ID;
+  peekStyle.textContent = \`
+    @keyframes ghPeekBreathe {
+      0%, 100% { transform: translateX(-50%) translateY(0px); }
+      50% { transform: translateX(-50%) translateY(-1.5px); }
+    }
+    @keyframes ghPeekHop {
+      0% { transform: translateX(-50%) translateY(0px) scale(1, 1); }
+      38% { transform: translateX(-50%) translateY(-5px) scale(0.96, 1.05); }
+      72% { transform: translateX(-50%) translateY(0.8px) scale(1.03, 0.97); }
+      100% { transform: translateX(-50%) translateY(0px) scale(1, 1); }
+    }
+    @keyframes ghPeekOrbPulse {
+      0% { box-shadow: 0 0 0 0 rgba(186, 212, 255, 0.65), 0 4px 12px rgba(6, 5, 18, 0.56); }
+      100% { box-shadow: 0 0 0 11px rgba(186, 212, 255, 0), 0 4px 12px rgba(6, 5, 18, 0.56); }
+    }
+    @keyframes ghPeekUpdPulse {
+      0%, 100% { transform: scale(1); opacity: 0.92; }
+      50% { transform: scale(1.22); opacity: 1; }
+    }
+    #gemini-hakimi-composer-peek {
+      position: absolute !important;
+      bottom: calc(100% - 1px) !important;
+      left: clamp(28px, 14%, 116px) !important;
+      width: 60px !important;
+      height: 50px !important;
+      z-index: 32 !important;
+      pointer-events: none !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+      overflow: visible !important;
+      contain: layout style !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bridge {
+      position: absolute !important;
+      left: 50% !important;
+      bottom: -4px !important;
+      width: 132px !important;
+      height: 102px !important;
+      transform: translateX(-50%) !important;
+      border-radius: 999px 999px 0 0 !important;
+      pointer-events: none !important;
+      z-index: 1 !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-bridge,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-bridge {
+      pointer-events: auto !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-glow {
+      position: absolute !important;
+      left: 50% !important;
+      bottom: 0 !important;
+      width: 62px !important;
+      height: 3px !important;
+      transform: translateX(-50%) !important;
+      border-radius: 999px !important;
+      background: linear-gradient(90deg, transparent 0%, rgba(142, 206, 255, 0.72) 28%, rgba(232, 186, 255, 0.78) 54%, rgba(246, 170, 224, 0.66) 76%, transparent 100%) !important;
+      filter: blur(0.8px) !important;
+      pointer-events: none !important;
+      z-index: 4 !important;
+      opacity: 0.84 !important;
+      transition: opacity 0.22s ease, width 0.22s ease !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-glow,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-glow {
+      width: 74px !important;
+      opacity: 1 !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-cat {
+      position: relative !important;
+      z-index: 3 !important;
+      display: block !important;
+      width: 60px !important;
+      height: 50px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      cursor: pointer !important;
+      overflow: visible !important;
+      clip-path: inset(-28px -28px 0px -28px) !important;
+      pointer-events: auto !important;
+      outline: none !important;
+      transition: opacity 0.2s ease, filter 0.2s ease !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-pet-off .gh-peek-cat {
+      opacity: 0.56 !important;
+      filter: saturate(0.72) !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-pet-off.gh-peek-open .gh-peek-cat {
+      opacity: 0.92 !important;
+      filter: saturate(1) !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-img {
+      position: absolute !important;
+      left: 50% !important;
+      top: -24px !important;
+      width: 176px !important;
+      height: 117.3px !important;
+      max-width: none !important;
+      max-height: none !important;
+      transform: translateX(-50%) !important;
+      pointer-events: none !important;
+      user-select: none !important;
+      -webkit-user-drag: none !important;
+      filter: drop-shadow(0 0 4px rgba(154, 198, 255, 0.34)) drop-shadow(0 2px 5px rgba(10, 8, 28, 0.46)) !important;
+      animation: ghPeekBreathe 3.8s ease-in-out infinite !important;
+      transition: top 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.22s ease !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-img,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-img {
+      top: -26px !important;
+      filter: drop-shadow(0 0 6px rgba(176, 212, 255, 0.50)) drop-shadow(0 2px 7px rgba(10, 8, 28, 0.54)) !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-hop .gh-peek-img {
+      animation: ghPeekHop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-orb {
+      position: absolute !important;
+      left: 50% !important;
+      top: 50% !important;
+      width: 26px !important;
+      height: 26px !important;
+      margin: -13px 0 0 -13px !important;
+      padding: 0 !important;
+      border-radius: 50% !important;
+      border: 1px solid rgba(206, 198, 255, 0.34) !important;
+      background: radial-gradient(circle at 32% 28%, rgba(44, 38, 76, 0.90), rgba(16, 14, 34, 0.88)) !important;
+      color: rgba(238, 242, 255, 0.90) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      cursor: pointer !important;
+      z-index: 5 !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+      backdrop-filter: blur(12px) saturate(150%) !important;
+      -webkit-backdrop-filter: blur(12px) saturate(150%) !important;
+      box-shadow: 0 4px 12px rgba(6, 5, 18, 0.56), inset 0 1px 0 rgba(242, 246, 255, 0.22) !important;
+      transform: translate(0px, 8px) scale(0.42) !important;
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.20s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease, background 0.16s ease !important;
+      outline: none !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-orb[data-gh-peek-role="mat"] {
+      --gh-ox: -41px;
+      --gh-oy: -19px;
+      transition-delay: 0ms !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-orb[data-gh-peek-role="blur"] {
+      --gh-ox: 0px;
+      --gh-oy: -44px;
+      transition-delay: 35ms !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-orb[data-gh-peek-role="dim"] {
+      --gh-ox: 41px;
+      --gh-oy: -19px;
+      transition-delay: 70ms !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-orb,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-orb {
+      opacity: 1 !important;
+      pointer-events: auto !important;
+      transform: translate(var(--gh-ox), var(--gh-oy)) scale(1) !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-orb:hover,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-orb:hover {
+      transform: translate(var(--gh-ox), var(--gh-oy)) scale(1.14) !important;
+      border-color: rgba(246, 186, 232, 0.78) !important;
+      color: #ffffff !important;
+      background: radial-gradient(circle at 32% 28%, rgba(68, 56, 114, 0.94), rgba(22, 18, 48, 0.92)) !important;
+      box-shadow: 0 0 12px rgba(168, 198, 255, 0.48), 0 4px 14px rgba(6, 5, 18, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+      transition-delay: 0ms !important;
+    }
+    #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-orb:active,
+    #gemini-hakimi-composer-peek:focus-within .gh-peek-orb:active {
+      transform: translate(var(--gh-ox), var(--gh-oy)) scale(0.95) !important;
+      transition-delay: 0ms !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-orb.gh-orb-pulse {
+      animation: ghPeekOrbPulse 0.42s ease-out !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-upd {
+      position: absolute !important;
+      right: 1px !important;
+      top: 4px !important;
+      width: 9px !important;
+      height: 9px !important;
+      padding: 0 !important;
+      border-radius: 50% !important;
+      border: 1.5px solid rgba(255, 250, 224, 0.92) !important;
+      background: linear-gradient(135deg, #fde68a, #f5a6d8) !important;
+      box-shadow: 0 0 8px rgba(253, 230, 138, 0.85) !important;
+      cursor: pointer !important;
+      z-index: 6 !important;
+      pointer-events: auto !important;
+      display: none !important;
+      animation: ghPeekUpdPulse 2.2s ease-in-out infinite !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-upd.gh-upd-show {
+      display: block !important;
+    }
+  \`;
+  document.head.appendChild(peekStyle);
+
   // Mount Non-blocking Easter Egg Resonance Veil
   document.getElementById(FX_VEIL_ID)?.remove();
   const fxVeil = document.createElement("div");
@@ -4315,6 +4530,7 @@ function buildInjectionScript(
     }
 
     if (inComposer && key.length === 1 && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      if (typeof nudgeComposerPeekHop === "function") nudgeComposerPeekHop();
       if (now - agyLastTypePulseAt > 2400) {
         agyLastTypePulseAt = now;
         fetch("http://127.0.0.1:${PORT}/api/pet-cmd", {
@@ -4524,6 +4740,7 @@ function buildInjectionScript(
     }
     if (ev.type === "compositionend") {
       composerComposing = false;
+      if (typeof nudgeComposerPeekHop === "function") nudgeComposerPeekHop();
       const committed = typeof ev.data === "string" ? normalizeCameoText(ev.data) : "";
       scanComposerCameo(committed);
       scheduleComposerCameoSync(28);
@@ -4956,6 +5173,9 @@ function buildInjectionScript(
 
   const mo = new MutationObserver((mutations) => {
     scheduleBgFraming();
+    if (composerPetEnabled && !document.getElementById(COMPOSER_PEEK_ID)) {
+      if (typeof ensureComposerPeek === "function") ensureComposerPeek();
+    }
     for (let i = 0; i < mutations.length; i++) {
       if (mutations[i].type === "attributes" && mutations[i].attributeName === "data-agy-theme") {
         scheduleTitleBarSync(40);
@@ -6157,6 +6377,7 @@ function buildInjectionScript(
           if (typeof d?.visible === "boolean") {
             sidebarVisible = d.visible;
             renderSidebarState(row);
+            if (typeof renderComposerPeekState === "function") renderComposerPeekState();
           }
         })
         .catch(() => {});
@@ -6298,6 +6519,230 @@ function buildInjectionScript(
     }
   }
 
+  // --- Composer Peeking Mini Hakimi + Radial Hover Switch Halo (v10.62) ---
+  let peekCloseTimer = null;
+  let peekHopTimer = null;
+  let peekLastHopAt = 0;
+
+  function findActiveComposer() {
+    const list = document.querySelectorAll(".surface-composer");
+    if (!list.length) return null;
+    for (let i = 0; i < list.length; i++) {
+      const el = list[i];
+      const r = el.getBoundingClientRect();
+      if (r.width > 120 && r.height > 20) return el;
+    }
+    return list[0];
+  }
+
+  function renderComposerPeekState() {
+    const wrap = document.getElementById(COMPOSER_PEEK_ID);
+    if (!wrap) return;
+    wrap.classList.toggle("gh-peek-pet-off", !sidebarVisible);
+  }
+
+  function applyComposerPeekI18n() {
+    const wrap = document.getElementById(COMPOSER_PEEK_ID);
+    if (!wrap) return;
+    const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
+    const cat = wrap.querySelector(".gh-peek-cat");
+    const mt = wrap.querySelector('[data-gh-peek-role="mat"]');
+    const bl = wrap.querySelector('[data-gh-peek-role="blur"]');
+    const dm = wrap.querySelector('[data-gh-peek-role="dim"]');
+    const up = wrap.querySelector(".gh-peek-upd");
+    if (cat) cat.title = L.peekToggleTitle || L.toggleTitle || "点击显隐哈基米桌宠 · 悬停展开快捷开关";
+    if (mt && L.matTitle) mt.title = L.matTitle;
+    if (bl && L.blurTitle) bl.title = L.blurTitle;
+    if (dm && L.dimTitle) dm.title = L.dimTitle;
+    if (up) {
+      const st = sidebarUpdateState || {};
+      const showUpd = Boolean(st.hasUpdate && !st.installing);
+      up.classList.toggle("gh-upd-show", showUpd);
+      if (showUpd) {
+        const rv = st.remoteVersion || "";
+        const fmt = (tpl, vars) => String(tpl || "").replace(/\\{(\\w+)\\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ""));
+        up.title = L.updateTitle ? fmt(L.updateTitle, { v: rv }) : "v" + rv;
+      }
+    }
+  }
+
+  function nudgeComposerPeekHop() {
+    if (!composerPetEnabled) return;
+    const now = Date.now();
+    if (now - peekLastHopAt < 1300) return;
+    const wrap = document.getElementById(COMPOSER_PEEK_ID);
+    if (!wrap) return;
+    peekLastHopAt = now;
+    wrap.classList.remove("gh-peek-hop");
+    void wrap.offsetWidth;
+    wrap.classList.add("gh-peek-hop");
+    if (peekHopTimer) clearTimeout(peekHopTimer);
+    peekHopTimer = setTimeout(() => {
+      wrap.classList.remove("gh-peek-hop");
+      peekHopTimer = null;
+    }, 440);
+  }
+
+  function cleanupComposerPeek() {
+    if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
+    if (peekHopTimer) { clearTimeout(peekHopTimer); peekHopTimer = null; }
+    document.getElementById(COMPOSER_PEEK_ID)?.remove();
+  }
+
+  function ensureComposerPeek() {
+    const existing = document.getElementById(COMPOSER_PEEK_ID);
+    if (!composerPetEnabled) {
+      if (existing) cleanupComposerPeek();
+      return;
+    }
+    const composer = findActiveComposer();
+    if (!composer) return;
+    if (existing && existing.parentElement === composer) {
+      renderComposerPeekState();
+      return;
+    }
+    if (existing) existing.remove();
+
+    const wrap = document.createElement("div");
+    wrap.id = COMPOSER_PEEK_ID;
+    wrap.setAttribute("data-gh-composer-peek", "1");
+
+    const openHalo = () => {
+      if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
+      wrap.classList.add("gh-peek-open");
+    };
+    const scheduleCloseHalo = () => {
+      if (peekCloseTimer) clearTimeout(peekCloseTimer);
+      peekCloseTimer = setTimeout(() => {
+        wrap.classList.remove("gh-peek-open");
+        peekCloseTimer = null;
+      }, 240);
+    };
+
+    const bridge = document.createElement("div");
+    bridge.className = "gh-peek-bridge";
+    bridge.addEventListener("mouseenter", openHalo);
+    bridge.addEventListener("mouseleave", scheduleCloseHalo);
+
+    const glow = document.createElement("div");
+    glow.className = "gh-peek-glow";
+
+    const catBtn = document.createElement("button");
+    catBtn.type = "button";
+    catBtn.className = "gh-peek-cat";
+    catBtn.setAttribute("aria-label", "Hakimi");
+    const catImg = document.createElement("img");
+    catImg.className = "gh-peek-img";
+    catImg.src = PEEK_IMG_URL;
+    catImg.alt = "";
+    catImg.draggable = false;
+    catBtn.appendChild(catImg);
+    catBtn.addEventListener("mousedown", (e) => e.preventDefault());
+    catBtn.addEventListener("mouseenter", openHalo);
+    catBtn.addEventListener("mouseleave", scheduleCloseHalo);
+    catBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      nudgeComposerPeekHop();
+      fetch("http://127.0.0.1:${PORT}/api/pet-toggle", { method: "POST" })
+        .then((r) => r.json())
+        .then((d) => {
+          if (typeof d?.visible === "boolean") {
+            sidebarVisible = d.visible;
+            renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
+            renderComposerPeekState();
+          }
+        })
+        .catch(() => {});
+    });
+
+    const pulseOrb = (btn) => {
+      btn.classList.remove("gh-orb-pulse");
+      void btn.offsetWidth;
+      btn.classList.add("gh-orb-pulse");
+      setTimeout(() => btn.classList.remove("gh-orb-pulse"), 440);
+    };
+
+    const makeOrb = (role, svgHtml, onClick) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "gh-peek-orb";
+      btn.dataset.ghPeekRole = role;
+      btn.innerHTML = svgHtml;
+      btn.addEventListener("mousedown", (e) => e.preventDefault());
+      btn.addEventListener("mouseenter", openHalo);
+      btn.addEventListener("mouseleave", scheduleCloseHalo);
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        pulseOrb(btn);
+        onClick();
+      });
+      return btn;
+    };
+
+    let peekMatClicks = 0;
+    let peekMatClickAt = 0;
+    const matOrb = makeOrb(
+      "mat",
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 9 12 22 3 9 12 2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>',
+      () => {
+        const now = Date.now();
+        if (now - peekMatClickAt < 1400) peekMatClicks += 1;
+        else peekMatClicks = 1;
+        peekMatClickAt = now;
+        if (peekMatClicks >= 5) {
+          peekMatClicks = 0;
+          triggerThemeResonance("twinstar");
+          fetch("http://127.0.0.1:${PORT}/api/easter-egg", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ eggId: "twinstar", themeFx: "twinstar", source: "agy" }),
+          }).catch(() => {});
+          return;
+        }
+        fetch("http://127.0.0.1:${PORT}/api/theme-preset", { method: "POST" }).catch(() => {});
+      }
+    );
+
+    const blurOrb = makeOrb(
+      "blur",
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>',
+      () => {
+        fetch("http://127.0.0.1:${PORT}/api/bg-blur", { method: "POST" }).catch(() => {});
+      }
+    );
+
+    const dimOrb = makeOrb(
+      "dim",
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+      () => {
+        fetch("http://127.0.0.1:${PORT}/api/bg-dim", { method: "POST" }).catch(() => {});
+      }
+    );
+
+    const updDot = document.createElement("button");
+    updDot.type = "button";
+    updDot.className = "gh-peek-upd";
+    updDot.addEventListener("mousedown", (e) => e.preventDefault());
+    updDot.addEventListener("mouseenter", openHalo);
+    updDot.addEventListener("mouseleave", scheduleCloseHalo);
+    updDot.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (sidebarUpdateState?.installing) return;
+      fetch("http://127.0.0.1:${PORT}/api/update/apply", { method: "POST" }).catch(() => {});
+    });
+
+    wrap.appendChild(bridge);
+    wrap.appendChild(catBtn);
+    wrap.appendChild(glow);
+    wrap.appendChild(matOrb);
+    wrap.appendChild(blurOrb);
+    wrap.appendChild(dimOrb);
+    wrap.appendChild(updDot);
+    composer.appendChild(wrap);
+    renderComposerPeekState();
+    applyComposerPeekI18n();
+  }
+
   let sidebarEs = null;
   let agvPanelOpen = false;
   function connectSidebarEvents() {
@@ -6309,6 +6754,7 @@ function buildInjectionScript(
           if (typeof d?.visible === "boolean") {
             sidebarVisible = d.visible;
             renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
+            renderComposerPeekState();
           }
         } catch {}
       });
@@ -6337,6 +6783,11 @@ function buildInjectionScript(
           if (typeof p?.language === "string") {
             sidebarLang = p.language;
             applySidebarI18n(document.getElementById(SIDEBAR_CTRL_ID));
+            applyComposerPeekI18n();
+          }
+          if (typeof p?.composerPetEnabled === "boolean") {
+            composerPetEnabled = p.composerPetEnabled;
+            ensureComposerPeek();
           }
         } catch {}
       });
@@ -6346,6 +6797,7 @@ function buildInjectionScript(
           if (st && typeof st === "object") {
             sidebarUpdateState = st;
             applySidebarI18n(document.getElementById(SIDEBAR_CTRL_ID));
+            applyComposerPeekI18n();
           }
         } catch {}
       });
@@ -6644,6 +7096,7 @@ function buildInjectionScript(
   function detectTaskState() {
     ensureComposerObserver();
     ensureSidebarControl();
+    ensureComposerPeek();
     ensureSidebarArtMounted();
     checkModelSelectorFast();
     scanVisibleQuotaDom();
@@ -7402,10 +7855,12 @@ function buildInjectionScript(
     window.removeEventListener("resize", scheduleBgFraming);
     document.getElementById(SIDEBAR_ART_ID)?.remove();
     document.getElementById(SIDEBAR_CTRL_ID)?.remove();
+    cleanupComposerPeek();
     document.getElementById(BG_LAYER_ID)?.remove();
     document.getElementById(SPARKLES_ID)?.remove();
     document.getElementById(FX_VEIL_ID)?.remove();
     document.getElementById(THEME_STYLE_ID)?.remove();
+    document.getElementById(PEEK_STYLE_ID)?.remove();
     document.documentElement.style.removeProperty("--gh-bg-dim");
     document.documentElement.style.removeProperty("--gh-bg-blur");
     document.documentElement.style.removeProperty("--gh-bg-scale");
