@@ -883,6 +883,10 @@
     }
     body.orb-mode #pet-stage, body.orb-mode #quick-panel { display: none !important; }
     body.orb-mode #restore-orb { display: flex; }
+    #canvas-box { transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.16s ease; }
+    body.snap-magnet #canvas-box {
+      filter: drop-shadow(0 0 18px rgba(176, 212, 255, 0.90)) drop-shadow(0 0 8px rgba(246, 174, 226, 0.74));
+    }
   </style>
 </head>
 <body>
@@ -980,7 +984,7 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.64",
+      currentVersion: "10.65",
       remoteVersion: "",
       notes: null,
       stage: "idle",
@@ -1001,7 +1005,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.64";
+      const v = u.currentVersion || "10.65";
       const rv = u.remoteVersion || v;
       if (u.installing) {
         if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
@@ -5342,7 +5346,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.64";
+        const curVer = updateState?.currentVersion || "10.65";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5550,7 +5554,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.64"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.65"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
@@ -6277,9 +6281,21 @@
         });
         es.addEventListener("entrance", (ev) => { try { window.__petTriggerEntrance(JSON.parse(ev.data).reason || "launch"); } catch {} });
         es.addEventListener("work-state", (ev) => { try { applyWorkState(JSON.parse(ev.data).state); } catch {} });
+        es.addEventListener("composer-rect", (ev) => {
+          try {
+            const rect = JSON.parse(ev.data);
+            if (rect && typeof rect === "object") {
+              postNative({ type: "composerRect", rect });
+            }
+          } catch {}
+        });
+        window.__petSetSnapPreview = (active) => {
+          document.body.classList.toggle("snap-magnet", Boolean(active));
+        };
         es.addEventListener("visibility", (ev) => {
           try {
             const data = JSON.parse(ev.data);
+            document.body.classList.remove("snap-magnet");
             if (typeof data.dockMode === "string") prefs.petDockMode = data.dockMode;
             const showFloating = typeof data.floatingVisible === "boolean" ? data.floatingVisible : Boolean(data.visible);
             if (showFloating) {

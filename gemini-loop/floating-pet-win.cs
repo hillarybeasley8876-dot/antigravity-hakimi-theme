@@ -648,6 +648,15 @@ namespace HakimiFloatingPetWin
         private bool _petEnabledOverall = true;
         private string _petDockMode = "desktop";
         private long _lastPopOutTs = 0;
+        private long _composerSnapCooldownUntil = 0;
+        private double _compRelLeft = 0, _compRelTop = 0, _compRelRight = 0, _compRelBottom = 0;
+        private bool _compRectValid = false;
+        private bool _hasDragSnapZone = false;
+        private RECT _dragSnapZone;
+        private bool _dragNearComposer = false;
+        private int _dragSnapRelPct = 16;
+        private int _dragSnapLastSentPct = -1;
+        private long _dragSnapLastSentAt = 0;
         private ToolStripMenuItem _trayDockModeItem;
         private bool _boundToAgy = false;
         private bool _isOrbMode = false;
@@ -1423,11 +1432,56 @@ namespace HakimiFloatingPetWin
             else if (trimmed == "0") SetWinIgnoresMouse(true);
         }
 
+        private bool ComputeWindowsComposerSnapZone(out RECT zone)
+        {
+            zone = new RECT();
+            try
+            {
+                if (!_compRectValid || NowMs() < _composerSnapCooldownUntil) return false;
+                IntPtr agyHwnd = FindAntigravityMainWindow();
+                if (agyHwnd == IntPtr.Zero || Native.IsIconic(agyHwnd) || !Native.IsWindowVisible(agyHwnd)) return false;
+                RECT agyR;
+                if (!Native.GetWindowRect(agyHwnd, out agyR) || agyR.Width < 200 || agyR.Height < 200) return false;
+                zone.Left = agyR.Left + (int)Math.Round(agyR.Width * _compRelLeft);
+                zone.Top = agyR.Top + (int)Math.Round(agyR.Height * _compRelTop);
+                zone.Right = agyR.Left + (int)Math.Round(agyR.Width * _compRelRight);
+                zone.Bottom = agyR.Top + (int)Math.Round(agyR.Height * _compRelBottom);
+                return zone.Width >= 80 && zone.Height >= 20;
+            }
+            catch { return false; }
+        }
+
         private void FinishNativeDrag()
         {
             if (!_nativeDragging) return;
             _nativeDragging = false;
             _hasStrollSub = false;
+            bool didSnapComposer = _dragNearComposer && _hasDragSnapZone && !_isOrbMode;
+            int snapPct = _dragSnapRelPct;
+            _hasDragSnapZone = false;
+            _dragNearComposer = false;
+            _dragSnapLastSentPct = -1;
+            if (didSnapComposer)
+            {
+                _dragVelX = 0;
+                _dragVelY = 0;
+                _dragTiltZeroSent = true;
+                _hasDragActiveWa = false;
+                _landCoastActive = false;
+                _landCoastVx = 0;
+                _hasLandCoastWa = false;
+                EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+                EvalPetJs("window.__petDragEnd && window.__petDragEnd(0,0);");
+                PostCompanion("/api/composer-snap-hover", "{\"active\":false}");
+                _petDockMode = "composer";
+                _petEnabledOverall = true;
+                ApplyVisibility(false, false, false);
+                PostCompanion("/api/pet-dock", "{\"dockMode\":\"composer\",\"snapped\":true,\"perchPct\":" + snapPct.ToString(CultureInfo.InvariantCulture) + "}");
+                UpdateTrayMenuText();
+                return;
+            }
+            EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+            PostCompanion("/api/composer-snap-hover", "{\"active\":false}");
             double rvx = Math.Max(-18.0, Math.Min(18.0, _dragVelX));
             double rvy = Math.Max(-18.0, Math.Min(18.0, _dragVelY));
             _dragVelX = 0;
@@ -1552,12 +1606,40 @@ namespace HakimiFloatingPetWin
                     int maxY = curWa.Bottom - f.Height + ScalePx(10, scale);
                     int nx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
                     int ny = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
-                    if (nx != f.Left || ny != f.Top)
+                        if (nx != f.Left || ny != f.Top)
                     {
                         MovePetWindowOrigin(nx, ny);
                         if (!_isOrbMode) { _savedFullX = nx; _savedFullY = ny; }
                         _strollSubX = nx; _strollSubY = ny; _hasStrollSub = true;
                         if (_isPanelOpen) PositionPanelNearPet();
+                    }
+                    if (_hasDragSnapZone && !_isOrbMode)
+                    {
+                        int padH = ScalePx(36, scale);
+                        int padTop = ScalePx(118, scale);
+                        int padBot = ScalePx(36, scale);
+                        int petCx = nx + f.Width / 2;
+                        int petCy = ny + (int)(f.Height * 0.62);
+                        bool curIn = m.X >= _dragSnapZone.Left - padH && m.X <= _dragSnapZone.Right + padH && m.Y >= _dragSnapZone.Top - padTop && m.Y <= _dragSnapZone.Bottom + padBot;
+                        bool petIn = petCx >= _dragSnapZone.Left - padH && petCx <= _dragSnapZone.Right + padH && petCy >= _dragSnapZone.Top - ScalePx(96, scale) && petCy <= _dragSnapZone.Bottom + padBot;
+                        bool inSnap = curIn || petIn;
+                        int nextPct = Math.Max(6, Math.Min(94, (int)Math.Round(((double)(m.X - _dragSnapZone.Left) / Math.Max(80, _dragSnapZone.Width)) * 100.0)));
+                        if (inSnap != _dragNearComposer)
+                        {
+                            _dragNearComposer = inSnap;
+                            _dragSnapRelPct = nextPct;
+                            _dragSnapLastSentPct = nextPct;
+                            _dragSnapLastSentAt = nowMs;
+                            EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(" + (inSnap ? "true" : "false") + ");");
+                            PostCompanion("/api/composer-snap-hover", "{\"active\":" + (inSnap ? "true" : "false") + ",\"relPct\":" + nextPct.ToString(CultureInfo.InvariantCulture) + "}");
+                        }
+                        else if (inSnap && Math.Abs(nextPct - _dragSnapLastSentPct) >= 4 && nowMs - _dragSnapLastSentAt >= 65)
+                        {
+                            _dragSnapRelPct = nextPct;
+                            _dragSnapLastSentPct = nextPct;
+                            _dragSnapLastSentAt = nowMs;
+                            PostCompanion("/api/composer-snap-hover", "{\"active\":true,\"relPct\":" + nextPct.ToString(CultureInfo.InvariantCulture) + "}");
+                        }
                     }
                     bool movingTilt = Math.Abs(_dragVelX) >= 0.14 || Math.Abs(_dragVelY) >= 0.14;
                     if (movingTilt && nowMs - _dragLastTiltSentAt >= 16)
@@ -1987,6 +2069,7 @@ namespace HakimiFloatingPetWin
                     if (popTs > _lastPopOutTs && (nowMs - popTs) < 5000)
                     {
                         _lastPopOutTs = popTs;
+                        _composerSnapCooldownUntil = NowMs() + 1400;
                         object atCurObj;
                         if (pop.TryGetValue("atCursor", out atCurObj) && atCurObj is bool && (bool)atCurObj && _petWin != null)
                         {
@@ -1997,7 +2080,8 @@ namespace HakimiFloatingPetWin
                             nx = Math.Max(wa.Left, Math.Min(wa.Right - _petWin.Width, nx));
                             ny = Math.Max(wa.Top, Math.Min(wa.Bottom - _petWin.Height, ny));
                             _petWin.Location = new Point(nx, ny);
-                            _savedFullOrigin = new Point(nx, ny);
+                            _savedFullX = nx;
+                            _savedFullY = ny;
                         }
                         ApplyVisibility(true, false, true);
                         object openPanelObj;
@@ -2289,6 +2373,9 @@ namespace HakimiFloatingPetWin
                     _dragShakeFlips = 0;
                     _dragShakeAt = _dragLastTickMs;
                     _dragDizzySent = false;
+                    _hasDragSnapZone = ComputeWindowsComposerSnapZone(out _dragSnapZone);
+                    _dragNearComposer = false;
+                    _dragSnapLastSentPct = -1;
                 }
                 else if (type == "dragRelease")
                 {
@@ -2300,9 +2387,40 @@ namespace HakimiFloatingPetWin
                     _dragVelX = 0;
                     _dragVelY = 0;
                     _hasDragActiveWa = false;
+                    _hasDragSnapZone = false;
+                    if (_dragNearComposer)
+                    {
+                        _dragNearComposer = false;
+                        EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+                        PostCompanion("/api/composer-snap-hover", "{\"active\":false}");
+                    }
                     _landCoastActive = false;
                     _landCoastVx = 0;
                     _hasLandCoastWa = false;
+                }
+                else if (type == "composerRect")
+                {
+                    object rObj;
+                    if (body.TryGetValue("rect", out rObj) && rObj is Dictionary<string, object>)
+                    {
+                        var r = (Dictionary<string, object>)rObj;
+                        bool vis = GetBool(r, "visible", true);
+                        double rl, rt, rr, rb;
+                        if (vis && TryGetDouble(r, "relLeft", out rl) && TryGetDouble(r, "relTop", out rt) &&
+                            TryGetDouble(r, "relRight", out rr) && TryGetDouble(r, "relBottom", out rb) &&
+                            rr > rl && rb > rt)
+                        {
+                            _compRelLeft = rl;
+                            _compRelTop = rt;
+                            _compRelRight = rr;
+                            _compRelBottom = rb;
+                            _compRectValid = true;
+                        }
+                        else
+                        {
+                            _compRectValid = false;
+                        }
+                    }
                 }
                 else if (type == "alphaMask")
                 {

@@ -287,6 +287,44 @@ function run() {
   var dragShakeFlips = 0;
   var dragShakeAt = 0;
   var dragDizzySent = false;
+  var composerRectData = null;
+  var dragSnapZone = null;
+  var dragNearComposer = false;
+  var dragSnapRelPct = 16;
+  var dragSnapLastSentPct = -1;
+  var dragSnapLastSentAt = 0;
+  var composerSnapCooldownUntil = 0;
+
+  function computeAppKitComposerSnapZone() {
+    try {
+      if (!composerRectData || composerRectData.visible === false) return null;
+      if (Date.now() < composerSnapCooldownUntil) return null;
+      var agy = findAntigravityApp();
+      if (!agy || Boolean(agy.isHidden)) return null;
+      var agyPid = agy.processIdentifier;
+      var frontApp = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+      var frontPid = frontApp ? frontApp.processIdentifier : -1;
+      if (frontPid !== agyPid && frontPid !== myPid) return null;
+      var agyRect = getAntigravityMainWindowAppKitRect(agyPid);
+      if (agyRect && composerRectData.relRight > composerRectData.relLeft && composerRectData.relBottom > composerRectData.relTop) {
+        var left = agyRect.x + agyRect.w * composerRectData.relLeft;
+        var right = agyRect.x + agyRect.w * composerRectData.relRight;
+        var top = agyRect.y + agyRect.h * (1 - composerRectData.relTop);
+        var bottom = agyRect.y + agyRect.h * (1 - composerRectData.relBottom);
+        return { left: left, right: right, top: top, bottom: bottom, width: Math.max(80, right - left) };
+      }
+      var s0 = $.NSScreen.screens.objectAtIndex(0).frame;
+      var primaryH = s0.size.height;
+      var l2 = Number(composerRectData.left) || 0;
+      var r2 = Number(composerRectData.right) || 0;
+      var t2 = primaryH - (Number(composerRectData.top) || 0);
+      var b2 = primaryH - (Number(composerRectData.bottom) || 0);
+      if (r2 - l2 < 80) return null;
+      return { left: l2, right: r2, top: t2, bottom: b2, width: Math.max(80, r2 - l2) };
+    } catch (e) {
+      return null;
+    }
+  }
   var landCoastActive = false;
   var landCoastVx = 0;
   var landCoastSubX = 0;
@@ -365,6 +403,28 @@ function run() {
     nativeDragging = false;
     strollSubX = null;
     strollSubY = null;
+    var didSnapComposer = Boolean(dragNearComposer && dragSnapZone && !isOrbMode);
+    var snapPct = dragSnapRelPct;
+    dragSnapZone = null;
+    dragNearComposer = false;
+    dragSnapLastSentPct = -1;
+    if (didSnapComposer) {
+      dragVelX = 0;
+      dragVelY = 0;
+      dragTiltZeroSent = true;
+      dragActiveVf = null;
+      landCoastActive = false;
+      landCoastVx = 0;
+      landCoastVf = null;
+      evalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+      evalPetJs("window.__petDragEnd && window.__petDragEnd(0,0);");
+      postCompanion("/api/composer-snap-hover", { active: false });
+      applyVisibility(false, false, false);
+      postCompanion("/api/pet-dock", { dockMode: "composer", snapped: true, perchPct: snapPct });
+      return;
+    }
+    evalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+    postCompanion("/api/composer-snap-hover", { active: false });
     var rvx = Math.max(-18, Math.min(18, dragVelX));
     var rvy = Math.max(-18, Math.min(18, dragVelY));
     dragVelX = 0;
@@ -512,6 +572,35 @@ function run() {
           if (edgeHit) {
             lastEdgeNotifyAt = nowMs;
             evalPetJs("window.__petOnEdge && window.__petOnEdge('" + edgeHit + "');");
+          }
+        }
+        if (dragSnapZone && !isOrbMode) {
+          var petCx = nx + f.size.width * 0.5;
+          var petCy = ny + f.size.height * 0.36;
+          var curIn =
+            m.x >= dragSnapZone.left - 36 &&
+            m.x <= dragSnapZone.right + 36 &&
+            m.y >= dragSnapZone.bottom - 34 &&
+            m.y <= dragSnapZone.top + 118;
+          var petIn =
+            petCx >= dragSnapZone.left - 36 &&
+            petCx <= dragSnapZone.right + 36 &&
+            petCy >= dragSnapZone.bottom - 34 &&
+            petCy <= dragSnapZone.top + 96;
+          var inSnap = curIn || petIn;
+          var nextPct = Math.max(6, Math.min(94, Math.round(((m.x - dragSnapZone.left) / dragSnapZone.width) * 100)));
+          if (inSnap !== dragNearComposer) {
+            dragNearComposer = inSnap;
+            dragSnapRelPct = nextPct;
+            dragSnapLastSentPct = nextPct;
+            dragSnapLastSentAt = nowMs;
+            evalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(" + (inSnap ? "true" : "false") + ");");
+            postCompanion("/api/composer-snap-hover", { active: inSnap, relPct: nextPct });
+          } else if (inSnap && Math.abs(nextPct - dragSnapLastSentPct) >= 4 && nowMs - dragSnapLastSentAt >= 65) {
+            dragSnapRelPct = nextPct;
+            dragSnapLastSentPct = nextPct;
+            dragSnapLastSentAt = nowMs;
+            postCompanion("/api/composer-snap-hover", { active: true, relPct: nextPct });
           }
         }
         return;
@@ -897,6 +986,7 @@ function run() {
       var isFreshPop = Boolean(pop && typeof pop.ts === "number" && pop.ts > lastPopOutTs && (Date.now() - pop.ts) < 5000);
       if (isFreshPop) {
         lastPopOutTs = pop.ts;
+        composerSnapCooldownUntil = Date.now() + 1400;
         if (shouldFloat && pop.atCursor) {
           var ml = $.NSEvent.mouseLocation;
           var cf = win.frame;
@@ -1058,6 +1148,9 @@ function run() {
               dragShakeFlips = 0;
               dragShakeAt = dragLastTickMs;
               dragDizzySent = false;
+              dragSnapZone = computeAppKitComposerSnapZone();
+              dragNearComposer = false;
+              dragSnapLastSentPct = -1;
             } else if (type === "dragRelease") {
               finishNativeDrag();
             } else if (type === "dragCancel") {
@@ -1065,9 +1158,20 @@ function run() {
               dragVelX = 0;
               dragVelY = 0;
               dragActiveVf = null;
+              dragSnapZone = null;
+              if (dragNearComposer) {
+                dragNearComposer = false;
+                evalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+                postCompanion("/api/composer-snap-hover", { active: false });
+              }
               landCoastActive = false;
               landCoastVx = 0;
               landCoastVf = null;
+            } else if (type === "composerRect") {
+              try {
+                var cr = ObjC.deepUnwrap(body.objectForKey("rect"));
+                if (cr && typeof cr === "object") composerRectData = cr;
+              } catch (e) {}
             } else if (type === "alphaMask") {
               var mw = Number(ObjC.unwrap(body.objectForKey("w"))) || 0;
               var mh = Number(ObjC.unwrap(body.objectForKey("h"))) || 0;

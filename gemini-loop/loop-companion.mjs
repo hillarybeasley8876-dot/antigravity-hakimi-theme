@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.64";
+const VERSION = "10.65";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -360,6 +360,7 @@ function loadPrefs() {
     showBubbles: true,
     autoStroll: false,
     petDockMode: "desktop",
+    petPerchPct: 16,
     sizePx: 240,
     affinity: 0,
     pats: 0,
@@ -405,6 +406,9 @@ function loadPrefs() {
       if (typeof j?.showBubbles === "boolean") defaults.showBubbles = j.showBubbles;
       if (typeof j?.autoStroll === "boolean") defaults.autoStroll = j.autoStroll;
       if (j?.petDockMode === "composer" || j?.petDockMode === "desktop") defaults.petDockMode = j.petDockMode;
+      if (Number.isFinite(Number(j?.petPerchPct))) {
+        defaults.petPerchPct = Math.max(6, Math.min(94, Math.round(Number(j.petPerchPct))));
+      }
       if (typeof j?.language === "string" && I18N.SUPPORTED_LANGS.includes(j.language)) defaults.language = j.language;
       if (typeof j?.customWallpaper === "boolean") defaults.customWallpaper = j.customWallpaper;
       if (Number.isFinite(Number(j?.sizePx))) {
@@ -483,6 +487,7 @@ let currentPrefs = loadPrefs();
 let currentWorkState = "idle";
 let cdpConnected = false;
 let panelIsOpen = false;
+let latestComposerRect = null;
 let lastDomWorkAt = 0;
 let lastTransientState = "";
 let lastTransientAt = 0;
@@ -1938,6 +1943,9 @@ function createHttpServer() {
       res.write(`event: work-state\ndata: ${JSON.stringify({ state: currentWorkState })}\n\n`);
       res.write(`event: quota\ndata: ${JSON.stringify(buildQuotaPayload())}\n\n`);
       res.write(`event: update-status\ndata: ${JSON.stringify(publicUpdateStatus())}\n\n`);
+      if (latestComposerRect) {
+        res.write(`event: composer-rect\ndata: ${JSON.stringify(latestComposerRect)}\n\n`);
+      }
       sseClients.add(res);
       const ping = setInterval(() => {
         try {
@@ -2005,6 +2013,9 @@ function createHttpServer() {
         const wasComposer = curDock === "composer";
         currentPrefs.petDockMode = nextDock;
         currentPrefs.petVisible = true;
+        if (Number.isFinite(Number(body.perchPct))) {
+          currentPrefs.petPerchPct = Math.max(6, Math.min(94, Math.round(Number(body.perchPct))));
+        }
         if (nextDock === "desktop") {
           currentPrefs.popOutAt = {
             ts: Date.now(),
@@ -2015,6 +2026,7 @@ function createHttpServer() {
           delete currentPrefs.popOutAt;
         }
         savePrefs(currentPrefs);
+        broadcastEvent("composer-snap-hover", { active: false });
         if (nextDock === "desktop") {
           const prevEmb = USE_EMBEDDED_PET;
           await ensureFloatingPetRunning();
@@ -2028,11 +2040,81 @@ function createHttpServer() {
           buildVisibilityPayload({
             popOut: wasComposer && nextDock === "desktop",
             openPanel: Boolean(body.openPanel && nextDock === "desktop"),
+            snapped: Boolean(body.snapped && nextDock === "composer"),
+            perchPct: currentPrefs.petPerchPct,
           })
         );
       }
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, ...buildVisibilityPayload() }));
+      res.end(JSON.stringify({ ok: true, ...buildVisibilityPayload(), perchPct: currentPrefs.petPerchPct }));
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/composer-rect") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        if (body && typeof body === "object") {
+          const prevSig = latestComposerRect
+            ? [
+                Math.round(latestComposerRect.left || 0),
+                Math.round(latestComposerRect.top || 0),
+                Math.round(latestComposerRect.right || 0),
+                Math.round(latestComposerRect.bottom || 0),
+                Math.round((latestComposerRect.relLeft || 0) * 1000),
+                Math.round((latestComposerRect.relTop || 0) * 1000),
+                latestComposerRect.visible ? 1 : 0,
+              ].join(",")
+            : "";
+          const nextRect = {
+            left: Number(body.left) || 0,
+            top: Number(body.top) || 0,
+            right: Number(body.right) || 0,
+            bottom: Number(body.bottom) || 0,
+            relLeft: Number(body.relLeft) || 0,
+            relTop: Number(body.relTop) || 0,
+            relRight: Number(body.relRight) || 0,
+            relBottom: Number(body.relBottom) || 0,
+            innerW: Number(body.innerW) || 0,
+            innerH: Number(body.innerH) || 0,
+            dpr: Number(body.dpr) || 1,
+            visible: body.visible !== false,
+            updatedAt: Date.now(),
+          };
+          const nextSig = [
+            Math.round(nextRect.left),
+            Math.round(nextRect.top),
+            Math.round(nextRect.right),
+            Math.round(nextRect.bottom),
+            Math.round(nextRect.relLeft * 1000),
+            Math.round(nextRect.relTop * 1000),
+            nextRect.visible ? 1 : 0,
+          ].join(",");
+          latestComposerRect = nextRect;
+          if (nextSig !== prevSig) {
+            broadcastEvent("composer-rect", latestComposerRect);
+          }
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, rect: latestComposerRect }));
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/composer-snap-hover") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        broadcastEvent("composer-snap-hover", {
+          active: Boolean(body?.active),
+          relPct: Number.isFinite(Number(body?.relPct))
+            ? Math.max(6, Math.min(94, Math.round(Number(body.relPct))))
+            : currentPrefs.petPerchPct || 16,
+        });
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
       return;
     }
 
@@ -3385,6 +3467,7 @@ function buildInjectionScript(
   const THEME_STYLE_ID = "gemini-hakimi-theme-style";
   const PEEK_STYLE_ID = "gemini-hakimi-peek-style";
   const COMPOSER_PEEK_ID = "gemini-hakimi-composer-peek";
+  const COMPOSER_SNAP_ID = "gemini-hakimi-snap-zone";
   const PEEK_SHEETS_BASE = "http://127.0.0.1:${PORT}/sheets/";
   const PET_HOST_ID = "gemini-hakimi-pet-host";
   const PANEL_HOST_ID = "gemini-hakimi-panel-host";
@@ -3393,6 +3476,8 @@ function buildInjectionScript(
   const INIT_PET_SIZE = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   const INIT_PET_VISIBLE = ${currentPrefs.petVisible !== false && currentPrefs.petDockMode !== "composer" ? "true" : "false"};
   let petDockMode = ${JSON.stringify(currentPrefs.petDockMode === "composer" ? "composer" : "desktop")};
+  let petPerchPct = ${Math.max(6, Math.min(94, Math.round(Number(currentPrefs.petPerchPct) || 16)))};
+  let peekSizePx = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   let peekWorkState = ${JSON.stringify(currentWorkState || "idle")};
   let peekQuotaRemain = null;
   const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
@@ -4364,12 +4449,59 @@ function buildInjectionScript(
       0%, 100% { transform: scale(1); opacity: 0.92; }
       50% { transform: scale(1.22); opacity: 1; }
     }
+    @keyframes ghSnapPulse {
+      0%, 100% { opacity: 0.78; transform: translateX(-50%) scaleX(0.95); }
+      50% { opacity: 1; transform: translateX(-50%) scaleX(1.06); }
+    }
+    .surface-composer.gh-composer-snap-target {
+      box-shadow: 0 -2px 22px rgba(154, 206, 255, 0.44), 0 0 0 1.5px rgba(246, 178, 228, 0.64) !important;
+    }
+    #gemini-hakimi-snap-zone {
+      position: absolute !important;
+      bottom: calc(100% - 1px) !important;
+      left: clamp(32px, calc(var(--gh-snap-pct, 18%) - var(--gh-peek-half, 60px)), calc(100% - var(--gh-peek-w, 120px) - 32px)) !important;
+      width: var(--gh-peek-w, 120px) !important;
+      height: 48px !important;
+      z-index: 33 !important;
+      pointer-events: none !important;
+      user-select: none !important;
+      overflow: visible !important;
+      transition: left 0.08s ease-out !important;
+    }
+    #gemini-hakimi-snap-zone .gh-snap-arc {
+      position: absolute !important;
+      left: 50% !important;
+      bottom: -1px !important;
+      width: calc(var(--gh-peek-w, 120px) + 24px) !important;
+      height: 5px !important;
+      border-radius: 999px !important;
+      background: linear-gradient(90deg, transparent 0%, rgba(146, 210, 255, 0.94) 26%, rgba(250, 218, 172, 0.92) 50%, rgba(246, 172, 226, 0.94) 74%, transparent 100%) !important;
+      box-shadow: 0 0 14px rgba(176, 214, 255, 0.85) !important;
+      animation: ghSnapPulse 1.05s ease-in-out infinite !important;
+    }
+    #gemini-hakimi-snap-zone .gh-snap-pill {
+      position: absolute !important;
+      left: 50% !important;
+      bottom: 14px !important;
+      transform: translateX(-50%) !important;
+      white-space: nowrap !important;
+      padding: 4px 12px !important;
+      border-radius: 999px !important;
+      border: 1px solid rgba(212, 206, 255, 0.56) !important;
+      background: linear-gradient(135deg, rgba(22, 26, 62, 0.92), rgba(50, 24, 72, 0.90)) !important;
+      color: #f6f8ff !important;
+      font-size: 11.5px !important;
+      line-height: 1.35 !important;
+      box-shadow: 0 6px 18px rgba(8, 8, 26, 0.58), 0 0 12px rgba(164, 202, 255, 0.36) !important;
+      backdrop-filter: blur(12px) saturate(155%) !important;
+      -webkit-backdrop-filter: blur(12px) saturate(155%) !important;
+    }
     #gemini-hakimi-composer-peek {
       position: absolute !important;
       bottom: calc(100% - 1px) !important;
-      left: clamp(28px, 14%, 116px) !important;
-      width: 60px !important;
-      height: 50px !important;
+      left: clamp(32px, calc(var(--gh-perch-pct, 18%) - var(--gh-peek-half, 60px)), calc(100% - var(--gh-peek-w, 120px) - 32px)) !important;
+      width: var(--gh-peek-w, 120px) !important;
+      height: var(--gh-peek-h, 108px) !important;
       z-index: 32 !important;
       pointer-events: none !important;
       user-select: none !important;
@@ -4381,8 +4513,8 @@ function buildInjectionScript(
       position: absolute !important;
       left: 50% !important;
       bottom: -4px !important;
-      width: 132px !important;
-      height: 102px !important;
+      width: var(--gh-bridge-w, 220px) !important;
+      height: var(--gh-bridge-h, 174px) !important;
       transform: translateX(-50%) !important;
       border-radius: 999px 999px 0 0 !important;
       pointer-events: none !important;
@@ -4396,12 +4528,12 @@ function buildInjectionScript(
       position: absolute !important;
       left: 50% !important;
       bottom: 0 !important;
-      width: 62px !important;
-      height: 3px !important;
+      width: calc(var(--gh-peek-w, 120px) + 14px) !important;
+      height: 3.5px !important;
       transform: translateX(-50%) !important;
       border-radius: 999px !important;
       background: linear-gradient(90deg, transparent 0%, rgba(142, 206, 255, 0.72) 28%, rgba(232, 186, 255, 0.78) 54%, rgba(246, 170, 224, 0.66) 76%, transparent 100%) !important;
-      filter: blur(0.8px) !important;
+      filter: blur(0.9px) !important;
       pointer-events: none !important;
       z-index: 4 !important;
       opacity: 0.84 !important;
@@ -4409,15 +4541,15 @@ function buildInjectionScript(
     }
     #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-glow,
     #gemini-hakimi-composer-peek:focus-within .gh-peek-glow {
-      width: 74px !important;
+      width: calc(var(--gh-peek-w, 120px) + 34px) !important;
       opacity: 1 !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-cat {
       position: relative !important;
       z-index: 3 !important;
       display: block !important;
-      width: 60px !important;
-      height: 50px !important;
+      width: var(--gh-peek-w, 120px) !important;
+      height: var(--gh-peek-h, 108px) !important;
       padding: 0 !important;
       margin: 0 !important;
       border: none !important;
@@ -4425,7 +4557,7 @@ function buildInjectionScript(
       box-shadow: none !important;
       cursor: grab !important;
       overflow: visible !important;
-      clip-path: inset(-44px -44px 0px -44px) !important;
+      clip-path: inset(-120px -120px 0px -120px) !important;
       pointer-events: auto !important;
       outline: none !important;
       transition: transform 0.16s ease !important;
@@ -4437,20 +4569,21 @@ function buildInjectionScript(
     }
     #gemini-hakimi-composer-peek .gh-peek-canvas {
       position: absolute !important;
-      left: -28px !important;
+      left: 50% !important;
       bottom: 0 !important;
-      width: 116px !important;
-      height: 72px !important;
+      margin-left: var(--gh-cvs-ml, -132px) !important;
+      width: var(--gh-cvs-w, 264px) !important;
+      height: var(--gh-cvs-h, 156px) !important;
       pointer-events: none !important;
       user-select: none !important;
-      filter: drop-shadow(0 0 4px rgba(154, 198, 255, 0.34)) drop-shadow(0 2px 5px rgba(10, 8, 28, 0.46)) !important;
+      filter: drop-shadow(0 0 5px rgba(154, 198, 255, 0.34)) drop-shadow(0 3px 8px rgba(10, 8, 28, 0.46)) !important;
       animation: ghPeekBreathe 3.8s ease-in-out infinite !important;
       transition: bottom 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.22s ease !important;
     }
     #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-canvas,
     #gemini-hakimi-composer-peek:focus-within .gh-peek-canvas {
-      bottom: 2px !important;
-      filter: drop-shadow(0 0 6px rgba(176, 212, 255, 0.52)) drop-shadow(0 2px 7px rgba(10, 8, 28, 0.54)) !important;
+      bottom: 3px !important;
+      filter: drop-shadow(0 0 8px rgba(176, 212, 255, 0.54)) drop-shadow(0 3px 10px rgba(10, 8, 28, 0.54)) !important;
     }
     #gemini-hakimi-composer-peek.gh-peek-hop .gh-peek-canvas {
       animation: ghPeekHop 0.44s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
@@ -4458,16 +4591,16 @@ function buildInjectionScript(
     #gemini-hakimi-composer-peek .gh-peek-bubble {
       position: absolute !important;
       left: 50% !important;
-      bottom: 62px !important;
+      bottom: var(--gh-bub-y, 122px) !important;
       transform: translateX(-50%) translateY(4px) scale(0.92) !important;
-      max-width: 240px !important;
+      max-width: 260px !important;
       white-space: nowrap !important;
-      padding: 4px 10px !important;
+      padding: 5px 12px !important;
       border-radius: 999px !important;
-      border: 1px solid rgba(206, 198, 255, 0.34) !important;
-      background: linear-gradient(135deg, rgba(22, 20, 48, 0.90), rgba(38, 24, 64, 0.88)) !important;
-      color: rgba(244, 246, 255, 0.95) !important;
-      font-size: 11px !important;
+      border: 1px solid rgba(206, 198, 255, 0.36) !important;
+      background: linear-gradient(135deg, rgba(22, 20, 48, 0.92), rgba(38, 24, 64, 0.90)) !important;
+      color: rgba(244, 246, 255, 0.96) !important;
+      font-size: 11.5px !important;
       line-height: 1.35 !important;
       letter-spacing: 0.01em !important;
       box-shadow: 0 6px 18px rgba(6, 5, 18, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
@@ -4480,7 +4613,7 @@ function buildInjectionScript(
     }
     #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-bubble,
     #gemini-hakimi-composer-peek:focus-within .gh-peek-bubble {
-      bottom: 92px !important;
+      bottom: var(--gh-bub-open-y, 160px) !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-bubble.gh-bub-show {
       opacity: 1 !important;
@@ -4490,14 +4623,14 @@ function buildInjectionScript(
       position: absolute !important;
       left: 50% !important;
       top: 50% !important;
-      width: 26px !important;
-      height: 26px !important;
-      margin: -13px 0 0 -13px !important;
+      width: 30px !important;
+      height: 30px !important;
+      margin: -15px 0 0 -15px !important;
       padding: 0 !important;
       border-radius: 50% !important;
-      border: 1px solid rgba(206, 198, 255, 0.34) !important;
+      border: 1px solid rgba(206, 198, 255, 0.36) !important;
       background: radial-gradient(circle at 32% 28%, rgba(44, 38, 76, 0.90), rgba(16, 14, 34, 0.88)) !important;
-      color: rgba(238, 242, 255, 0.90) !important;
+      color: rgba(238, 242, 255, 0.92) !important;
       display: inline-flex !important;
       align-items: center !important;
       justify-content: center !important;
@@ -4508,23 +4641,23 @@ function buildInjectionScript(
       backdrop-filter: blur(12px) saturate(150%) !important;
       -webkit-backdrop-filter: blur(12px) saturate(150%) !important;
       box-shadow: 0 4px 12px rgba(6, 5, 18, 0.56), inset 0 1px 0 rgba(242, 246, 255, 0.22) !important;
-      transform: translate(0px, 8px) scale(0.42) !important;
+      transform: translate(0px, 12px) scale(0.42) !important;
       transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.20s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease, background 0.16s ease !important;
       outline: none !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-orb[data-gh-peek-role="mat"] {
-      --gh-ox: -41px;
-      --gh-oy: -19px;
+      --gh-ox: var(--gh-orb-lx, -78px);
+      --gh-oy: var(--gh-orb-sy, -26px);
       transition-delay: 0ms !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-orb[data-gh-peek-role="blur"] {
       --gh-ox: 0px;
-      --gh-oy: -44px;
+      --gh-oy: var(--gh-orb-ty, -74px);
       transition-delay: 35ms !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-orb[data-gh-peek-role="dim"] {
-      --gh-ox: 41px;
-      --gh-oy: -19px;
+      --gh-ox: var(--gh-orb-rx, 78px);
+      --gh-oy: var(--gh-orb-sy, -26px);
       transition-delay: 70ms !important;
     }
     #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-orb,
@@ -6989,8 +7122,66 @@ function buildInjectionScript(
   let peekPatCount = 0;
   let peekCanvas = null;
   let peekCtx = null;
+  let peekCvsW = 264;
+  let peekCvsH = 156;
   let peekActiveClip = null;
   const peekImgCache = new Map();
+
+  function getPeekMetrics() {
+    const sz = Math.max(180, Math.min(340, Number(peekSizePx) || 240));
+    const scale = sz / 480;
+    const catW = Math.round(236 * scale);
+    const catH = Math.round(212 * scale);
+    const cvsW = Math.round(528 * scale);
+    const cvsH = Math.round(311 * scale);
+    const halfW = Math.round(catW * 0.5);
+    const halfH = Math.round(catH * 0.5);
+    return {
+      catW,
+      catH,
+      cvsW,
+      cvsH,
+      halfW,
+      orbSideX: halfW + 20,
+      orbSideY: -Math.round(halfH * 0.52),
+      orbTopY: -(halfH + 22),
+      bridgeW: catW + 98,
+      bridgeH: catH + 66,
+      bubY: catH + 14,
+      bubOpenY: catH + 48,
+    };
+  }
+
+  function applyPeekMetricsToEl(el, resizeCanvas = false) {
+    if (!el) return;
+    const m = getPeekMetrics();
+    el.style.setProperty("--gh-peek-w", m.catW + "px");
+    el.style.setProperty("--gh-peek-h", m.catH + "px");
+    el.style.setProperty("--gh-peek-half", m.halfW + "px");
+    el.style.setProperty("--gh-cvs-w", m.cvsW + "px");
+    el.style.setProperty("--gh-cvs-h", m.cvsH + "px");
+    el.style.setProperty("--gh-cvs-ml", -Math.round(m.cvsW * 0.5) + "px");
+    el.style.setProperty("--gh-orb-lx", -m.orbSideX + "px");
+    el.style.setProperty("--gh-orb-rx", m.orbSideX + "px");
+    el.style.setProperty("--gh-orb-sy", m.orbSideY + "px");
+    el.style.setProperty("--gh-orb-ty", m.orbTopY + "px");
+    el.style.setProperty("--gh-bridge-w", m.bridgeW + "px");
+    el.style.setProperty("--gh-bridge-h", m.bridgeH + "px");
+    el.style.setProperty("--gh-bub-y", m.bubY + "px");
+    el.style.setProperty("--gh-bub-open-y", m.bubOpenY + "px");
+    if (resizeCanvas && peekCanvas && peekCtx) {
+      peekCvsW = m.cvsW;
+      peekCvsH = m.cvsH;
+      const bw = m.cvsW * 2;
+      const bh = m.cvsH * 2;
+      if (peekCanvas.width !== bw || peekCanvas.height !== bh) {
+        peekCanvas.width = bw;
+        peekCanvas.height = bh;
+        peekCtx.setTransform(2, 0, 0, 2, 0, 0);
+      }
+      if (!peekActiveClip) drawPeekStill("rest.png");
+    }
+  }
 
   function loadPeekAsset(fileName, cb) {
     const cached = peekImgCache.get(fileName);
@@ -7014,13 +7205,13 @@ function buildInjectionScript(
     if (!peekCtx) return;
     const im = loadPeekAsset(fileName, (loaded) => {
       if (!peekActiveClip && peekCtx) {
-        peekCtx.clearRect(0, 0, 116, 72);
-        peekCtx.drawImage(loaded, 123, 8, 474, 295, 0, 0, 116, 72);
+        peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
+        peekCtx.drawImage(loaded, 96, 4, 528, 311, 0, 0, peekCvsW, peekCvsH);
       }
     });
     if (im.complete && im.naturalWidth > 0) {
-      peekCtx.clearRect(0, 0, 116, 72);
-      peekCtx.drawImage(im, 123, 8, 474, 295, 0, 0, 116, 72);
+      peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
+      peekCtx.drawImage(im, 96, 4, 528, 311, 0, 0, peekCvsW, peekCvsH);
     }
   }
 
@@ -7054,8 +7245,8 @@ function buildInjectionScript(
           clip.lastIdx = idx;
           const col = idx % 8;
           const row = (idx / 8) | 0;
-          peekCtx.clearRect(0, 0, 116, 72);
-          peekCtx.drawImage(sheet, col * 600 + 103, row * 400 + 7, 395, 246, 0, 0, 116, 72);
+          peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
+          peekCtx.drawImage(sheet, col * 600 + 80, row * 400 + 3, 440, 259, 0, 0, peekCvsW, peekCvsH);
         }
         peekClipRaf = requestAnimationFrame(step);
       };
@@ -7179,8 +7370,80 @@ function buildInjectionScript(
   }
 
   let peekDragWinCleanup = null;
+  let lastComposerRectSig = "";
+
+  function reportComposerRect(force = false) {
+    const sc = findActiveComposer();
+    if (!sc || document.hidden) {
+      if (lastComposerRectSig !== "hidden") {
+        lastComposerRectSig = "hidden";
+        fetch("http://127.0.0.1:${PORT}/api/composer-rect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ visible: false }),
+        }).catch(() => {});
+      }
+      return;
+    }
+    const r = sc.getBoundingClientRect();
+    if (r.width < 120 || r.height < 20) return;
+    const iw = Math.max(1, window.innerWidth || 1);
+    const ih = Math.max(1, window.innerHeight || 1);
+    const sx = Number(window.screenX) || 0;
+    const sy = Number(window.screenY) || 0;
+    const payload = {
+      left: Math.round(sx + r.left),
+      top: Math.round(sy + r.top),
+      right: Math.round(sx + r.right),
+      bottom: Math.round(sy + r.bottom),
+      relLeft: Number((r.left / iw).toFixed(4)),
+      relTop: Number((r.top / ih).toFixed(4)),
+      relRight: Number((r.right / iw).toFixed(4)),
+      relBottom: Number((r.bottom / ih).toFixed(4)),
+      innerW: iw,
+      innerH: ih,
+      dpr: Number(window.devicePixelRatio) || 1,
+      visible: true,
+    };
+    const sig = [payload.left, payload.top, payload.right, payload.bottom, payload.relLeft, payload.relTop].join(",");
+    if (!force && sig === lastComposerRectSig) return;
+    lastComposerRectSig = sig;
+    fetch("http://127.0.0.1:${PORT}/api/composer-rect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }
+
+  function renderComposerSnapPreview(active, relPct) {
+    const prevZone = document.getElementById(COMPOSER_SNAP_ID);
+    const sc = findActiveComposer();
+    if (!active || !sc) {
+      if (prevZone) prevZone.remove();
+      document.querySelectorAll(".surface-composer.gh-composer-snap-target").forEach((el) => {
+        el.classList.remove("gh-composer-snap-target");
+      });
+      return;
+    }
+    const pct = Number.isFinite(Number(relPct)) ? Math.max(6, Math.min(94, Math.round(Number(relPct)))) : petPerchPct;
+    sc.classList.add("gh-composer-snap-target");
+    let zone = prevZone;
+    if (!zone || zone.parentElement !== sc) {
+      if (zone) zone.remove();
+      zone = document.createElement("div");
+      zone.id = COMPOSER_SNAP_ID;
+      zone.innerHTML = '<div class="gh-snap-arc"></div><div class="gh-snap-pill"></div>';
+      sc.appendChild(zone);
+    }
+    zone.style.setProperty("--gh-snap-pct", pct + "%");
+    applyPeekMetricsToEl(zone, false);
+    const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
+    const pill = zone.querySelector(".gh-snap-pill");
+    if (pill) pill.textContent = L.snapHint || "✦ 松手吸附聊天框";
+  }
 
   function cleanupComposerPeek() {
+    renderComposerSnapPreview(false);
     if (typeof peekDragWinCleanup === "function") {
       try { peekDragWinCleanup(); } catch {}
       peekDragWinCleanup = null;
@@ -7204,6 +7467,8 @@ function buildInjectionScript(
     const composer = findActiveComposer();
     if (!composer) return;
     if (existing && existing.parentElement === composer) {
+      existing.style.setProperty("--gh-perch-pct", petPerchPct + "%");
+      applyPeekMetricsToEl(existing, true);
       return;
     }
     if (existing) cleanupComposerPeek();
@@ -7211,6 +7476,8 @@ function buildInjectionScript(
     const wrap = document.createElement("div");
     wrap.id = COMPOSER_PEEK_ID;
     wrap.setAttribute("data-gh-composer-peek", "1");
+    wrap.style.setProperty("--gh-perch-pct", petPerchPct + "%");
+    applyPeekMetricsToEl(wrap, false);
 
     const openHalo = () => {
       if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
@@ -7240,10 +7507,13 @@ function buildInjectionScript(
     catBtn.className = "gh-peek-cat";
     catBtn.setAttribute("aria-label", "Hakimi");
 
+    const initM = getPeekMetrics();
+    peekCvsW = initM.cvsW;
+    peekCvsH = initM.cvsH;
     const cvs = document.createElement("canvas");
     cvs.className = "gh-peek-canvas";
-    cvs.width = 232;
-    cvs.height = 144;
+    cvs.width = initM.cvsW * 2;
+    cvs.height = initM.cvsH * 2;
     const ctx = cvs.getContext("2d", { alpha: true });
     if (ctx) ctx.setTransform(2, 0, 0, 2, 0, 0);
     peekCanvas = cvs;
@@ -7458,8 +7728,24 @@ function buildInjectionScript(
           const d = JSON.parse(ev.data);
           if (typeof d?.visible === "boolean") sidebarVisible = d.visible;
           if (typeof d?.dockMode === "string") petDockMode = d.dockMode;
+          if (Number.isFinite(Number(d?.perchPct))) {
+            petPerchPct = Math.max(6, Math.min(94, Math.round(Number(d.perchPct))));
+          }
+          renderComposerSnapPreview(false);
           renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
           ensureComposerPeek();
+          if (d?.snapped && petDockMode === "composer") {
+            nudgeComposerPeekHop();
+            playPeekClip("click_happy", false);
+            const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
+            showPeekBubble(L.snapLanded || "哒！稳稳吸上聊天框啦~ 悬停展开小开关✦", 2800);
+          }
+        } catch {}
+      });
+      sidebarEs.addEventListener("composer-snap-hover", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          renderComposerSnapPreview(Boolean(d?.active), d?.relPct);
         } catch {}
       });
       sidebarEs.addEventListener("work-state", (ev) => {
@@ -7502,8 +7788,15 @@ function buildInjectionScript(
             renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
             applyComposerPeekI18n();
           }
+          if (Number.isFinite(Number(p?.sizePx))) {
+            peekSizePx = Math.max(180, Math.min(340, Math.round(Number(p.sizePx))));
+            applyPeekMetricsToEl(document.getElementById(COMPOSER_PEEK_ID), true);
+          }
           if (typeof p?.petDockMode === "string") {
             petDockMode = p.petDockMode;
+            if (Number.isFinite(Number(p?.petPerchPct))) {
+              petPerchPct = Math.max(6, Math.min(94, Math.round(Number(p.petPerchPct))));
+            }
             renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
             ensureComposerPeek();
           }
@@ -7815,6 +8108,7 @@ function buildInjectionScript(
     ensureComposerObserver();
     ensureSidebarControl();
     ensureComposerPeek();
+    reportComposerRect();
     ensureSidebarArtMounted();
     checkModelSelectorFast();
     scanVisibleQuotaDom();
@@ -8172,6 +8466,9 @@ function buildInjectionScript(
       embDragRaf = requestAnimationFrame(stepEmbDragFollow);
     }
 
+    let embDragNearComposer = false;
+    let embDragSnapPct = 16;
+
     function endEmbDrag(notifyPet = true) {
       if (!embDragging) return;
       embDragging = false;
@@ -8183,6 +8480,22 @@ function buildInjectionScript(
       embDragVelY = 0;
       dragTiltZeroSent = true;
       if (embCoastRaf) { cancelAnimationFrame(embCoastRaf); embCoastRaf = 0; }
+      if (embDragNearComposer) {
+        const snapPct = embDragSnapPct;
+        embDragNearComposer = false;
+        renderComposerSnapPreview(false);
+        sendToPet("__petSetSnapPreview", false);
+        embVisible = false;
+        applyPetBox();
+        fetch(PET_ORIGIN + "/api/pet-dock", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dockMode: "composer", snapped: true, perchPct: snapPct }),
+        }).catch(() => {});
+        return;
+      }
+      renderComposerSnapPreview(false);
+      sendToPet("__petSetSnapPreview", false);
       if (notifyPet) {
         sendToPet("__petDragEnd", { vx: Number(rvx.toFixed(1)), vy: Number(rvy.toFixed(1)) });
         if (Math.abs(rvx) >= 1.6 && !embOrb) {
@@ -8277,6 +8590,27 @@ function buildInjectionScript(
         if (edgeHit) {
           lastEdgeAt = nowMs;
           sendToPet("__petOnEdge", edgeHit);
+        }
+      }
+      const scEl = findActiveComposer();
+      if (scEl && !embOrb) {
+        const sr = scEl.getBoundingClientRect();
+        const pcx = nx + petW * 0.5;
+        const pcy = ny + petH * 0.62;
+        const inZone =
+          ((ev.clientX >= sr.left - 36 && ev.clientX <= sr.right + 36 && ev.clientY >= sr.top - 115 && ev.clientY <= sr.bottom + 36) ||
+            (pcx >= sr.left - 36 && pcx <= sr.right + 36 && pcy >= sr.top - 95 && pcy <= sr.bottom + 36));
+        if (inZone) {
+          embDragSnapPct = Math.max(6, Math.min(94, Math.round(((ev.clientX - sr.left) / Math.max(80, sr.width)) * 100)));
+          if (!embDragNearComposer) {
+            embDragNearComposer = true;
+            sendToPet("__petSetSnapPreview", true);
+          }
+          renderComposerSnapPreview(true, embDragSnapPct);
+        } else if (embDragNearComposer) {
+          embDragNearComposer = false;
+          renderComposerSnapPreview(false);
+          sendToPet("__petSetSnapPreview", false);
         }
       }
     };

@@ -1,15 +1,15 @@
 {
-  "version": "10.64",
+  "version": "10.65",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.64/antigravity-hakimi-theme-v10.64.zip",
-  "updatedAt": "2026-12-11T20:05:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.65/antigravity-hakimi-theme-v10.65.zip",
+  "updatedAt": "2026-12-11T20:20:00+08:00",
   "notes": {
-    "zh-CN": "修复从输入框拖拽哈基米跳回桌面时不弹出的问题：macOS 原生宿主新增 150ms 文件级唤醒同步（彻底绕过隐藏窗口 WKWebView 休眠节流），输入框拖拽升级为全局捕获（>26px 即拉出）并让 macOS/Windows 桌宠直接在鼠标光标位置就地弹出",
-    "zh-TW": "修復從輸入框拖曳哈基米跳回桌面時不彈出的問題：macOS 原生宿主新增 150ms 檔案級喚醒同步（徹底繞過隱藏視窗 WKWebView 休眠節流），輸入框拖曳升級為全域捕獲（>26px 即拉出）並讓 macOS/Windows 桌寵直接在滑鼠游標位置就地彈出",
-    "en": "Fixed dragging Hakimi out of the composer failing to wake the desktop pet: added 150ms native prefs.json wakeup sync in macOS floating-pet.js (bypassing hidden WKWebView throttling), upgraded composer drag-out to window-level tracking (>26px threshold), and spawn the popped-out pet right at the cursor on both macOS & Windows",
-    "ja": "入力欄からハキミをドラッグで取り出せない不具合を修正：macOS ネイティブ側に 150ms の prefs.json 直接監視を追加（非表示 WKWebView の休止を回避）、入力欄ドラッグをグローバル追従（26px超で即時ポップアウト）化し、macOS/Windows 双方でカーソル位置にそのまま飛び出すよう改善",
-    "ko": "입력창에서 하키미를 드래그해 꺼낼 때 데스크톱 펫이 나타나지 않던 문제 수정: macOS 네이티브 호스트에 150ms prefs.json 직접 감시 추가(숨김 WKWebView 절전 우회), 입력창 드래그를 전역 추적으로 업그레이드(>26px 즉시 튀어나옴)하고 macOS/Windows 모두 커서 위치에 바로 나타나도록 개선"
+    "zh-CN": "1) 新增「拖拽靠近聊天框自动磁吸」：拖着桌面哈基米靠近 Antigravity 聊天框时，顶沿自动亮起星光磁吸光带与「松手吸附聊天框」浮标，松手即精准吸附在对应水平位置趴好并弹跳致意（支持 macOS / Windows DPI 自适应 / Linux 全平台）；2) 趴在聊天框时严格保持与桌面桌宠 1:1 等比真实体积（实时随「小/中/大」尺寸设置联动，悬停三枚快捷开关同步按比例自适应环绕头顶，彻底告别缩水变小）",
+    "zh-TW": "1) 新增「拖曳靠近聊天框自動磁吸」：拖著桌面哈基米靠近 Antigravity 聊天框時，頂沿自動亮起星光磁吸光帶與「放手吸附聊天框」浮標，放手即精準吸附在對應水平位置趴好並彈跳致意（支援 macOS / Windows DPI 自適應 / Linux 全平台）；2) 趴在聊天框時嚴格保持與桌面桌寵 1:1 等比真實體積（即時隨「小/中/大」尺寸設定連動，懸停三枚快捷開關同步按比例自適應環繞頭頂）",
+    "en": "1) Magnetic Drag-to-Chat-Box Auto-Snap: dragging desktop Hakimi near Antigravity's chat composer illuminates a glowing starlight cradle with a drop hint, and releasing snaps her right onto that horizontal spot with a happy hop (macOS, Windows DPI-safe & Linux); 2) Full 1:1 Desktop Volume Preservation when perched on the chat box — dynamically matches your S/M/L pet size setting with proportionally scaled radial hover orbs",
+    "ja": "1)「チャット欄へ近づけると自動吸着」を追加：デスクトップのハキミを入力欄付近へドラッグすると星光の吸着ガイドが点灯し、離すとそのまま対応位置へピタッと着地＆ジャンプ；2) 入力欄に乗せた時もデスクトップ時と同じ 1:1 の等倍ボリュームを維持（S/M/Lサイズ設定とリアルタイム連動し、ホバースイッチも等比で頭上に展開）",
+    "ko": "1) 「채팅창 근처 드래그 시 자동 자석 흡착」 추가: 데스크톱 하키미를 채팅창 근처로 드래그하면 별빛 흡착 가이드가 켜지고, 놓으면 해당 위치에 착지하며 통통 튀어 인사합니다; 2) 채팅창 위에 올라가도 데스크톱 펫과 1:1 동일한 원래 크기를 유지(S/M/L 크기 설정과 실시간 연동)"
   }
 }
