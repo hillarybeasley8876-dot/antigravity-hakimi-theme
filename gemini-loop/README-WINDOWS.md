@@ -31,9 +31,12 @@ powershell -ExecutionPolicy Bypass -File .\install-windows-autostart.ps1
 1. 注册开机静默后台启动（通过 `wscript.exe` 无黑框弹出）
 2. 在桌面生成 **`Antigravity (哈基米主题)`** 快捷方式，以后直接双击它打开即可
 
-如需停止或卸载自启：
-- 停止后台服务：双击 `stop-windows.bat`
-- 卸载自启与快捷方式：运行 `uninstall-windows-autostart.ps1`
+如需停止、还原原生或彻底卸载：
+- 仅停止后台服务：双击 `stop-windows.bat`
+- **一键卸载（推荐）**：直接双击 **`uninstall-windows.bat`**（或在桌宠面板「设置 → 🗑️ 还原原生 / 卸载主题」操作）：
+  - 自动实时还原正在运行的 Antigravity 原生外观（无需修改程序本体）；
+  - 自动删除开机自启快捷方式、桌面快捷方式、`floating-pet-win.exe` 与 `%LOCALAPPDATA%\AntigravityHakimiPet` WebView2 缓存；
+  - 可交互选择保留主题目录或彻底删除整个 `.agent-theme` 目录（也可命令行执行 `uninstall-windows-autostart.ps1 -Purge`）。
 
 ## 5. Windows 原生全桌面悬浮与说明
 - **桌宠宿主（默认原生全桌面悬浮）**：Windows 10/11 现已自动使用 **`floating-pet-win.cs`**（首次运行由系统内置 `.NET Framework csc.exe` 自动编译为 `floating-pet-win.exe`，复用系统预装的 Edge WebView2 Runtime，零额外安装依赖），创建独立无边框每像素透明置顶悬浮窗，完整支持 **全桌面/多显示器自由悬浮**、一键切换“跟随 Antigravity 联动”、120Hz 顺滑拖拽、2D 四边弹射散步、像素级点击穿透、60Hz 星光逗猫棒、独立快捷面板及全部 51 个彩蛋（含 15 位 AI 娘联动）。

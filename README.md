@@ -53,6 +53,15 @@
    ~/.agent-theme/gemini-loop/relaunch-antigravity-themed.sh
    ```
 
+## 一键还原原生与卸载（macOS & Windows & Linux）
+> 本主题仅通过运行时 CDP 注入，**从不修改 Antigravity 应用本体文件**，可随时零残留一键还原。
+
+- **面板内一键卸载（推荐）**：打开桌宠快捷面板 → **「设置」** 底部 → **「🗑️ 还原原生 / 卸载主题」**，可选：
+  - **还原原生并停止服务（保留文件）**：立即移除运行中 Antigravity 的主题样式与趴猫、移除开机自启与桌面快捷方式、停止后台进程；
+  - **彻底卸载并删除本地主题目录**（二次确认）：额外清理 Windows WebView2 缓存及整个 `.agent-theme` 目录。
+- **Windows 独立卸载脚本**：直接双击 `gemini-loop/uninstall-windows.bat`（支持交互选择保留文件或彻底删除；也可运行 `powershell -ExecutionPolicy Bypass -File .\uninstall-windows-autostart.ps1 [-Purge]`）。
+- **macOS 独立卸载脚本**：在访达双击 `gemini-loop/uninstall-macos.command`，或在终端执行 `node ~/.agent-theme/gemini-loop/uninstall.mjs`（支持 `--keep-files`、`--purge`、`--dry-run`）。
+
 ## 目录结构
 ```text
 .agent-theme/
@@ -64,6 +73,9 @@
 │   ├── floating-pet-win.cs             # Windows 原生 Win32/WebView2 透明全桌面悬浮窗宿主（零依赖自动编译）
 │   ├── relaunch-antigravity-themed.mjs # 跨平台 Antigravity CDP 主题模式启动器
 │   ├── start-windows.bat / .ps1 / .vbs # Windows 一键启动与无黑框自启脚本
+│   ├── uninstall.mjs                   # 跨平台一键卸载器（即时还原原生 UI / 清除自启与缓存 / 可选彻底删除）
+│   ├── uninstall-macos.command         # macOS 双击交互式卸载脚本
+│   ├── uninstall-windows.bat / .ps1    # Windows 双击交互式卸载脚本（清理快捷方式与 WebView2 缓存）
 │   ├── sheets/                         # 16 组 WebP 动画雪碧图、闭眼/眨眼静帧与 manifest.json
 │   ├── sounds/                         # 7 个互动音效 WAV
 │   └── plates/                         # 磨砂玻璃纹理与材质贴图

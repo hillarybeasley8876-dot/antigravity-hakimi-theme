@@ -984,7 +984,7 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.65",
+      currentVersion: "10.66",
       remoteVersion: "",
       notes: null,
       stage: "idle",
@@ -1005,7 +1005,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.65";
+      const v = u.currentVersion || "10.66";
       const rv = u.remoteVersion || v;
       if (u.installing) {
         if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
@@ -5169,6 +5169,9 @@
     });
 
     // --- User Bug & Diagnostic Upload State (GitHub Issues + Clipboard + .md Export) ---
+    let showUninstallDrawer = false;
+    let uninstallPurgeArmed = false;
+    let uninstallRunning = false;
     let showBugReportDrawer = false;
     let bugReportDraft = {
       category: "ui",
@@ -5346,7 +5349,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.65";
+        const curVer = updateState?.currentVersion || "10.66";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5554,7 +5557,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.65"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.66"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
@@ -5662,6 +5665,19 @@
             <div class="qp-seg">
               ${[200, 240, 280].map((sz) => `<button class="qp-chip ${prefs.sizePx === sz ? "active" : ""}" data-size="${sz}">${sz === 200 ? tt("set.sizeS") : sz === 240 ? tt("set.sizeM") : tt("set.sizeL")}</button>`).join("")}
             </div>
+          </div>
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;border-color:rgba(251,113,133,0.22);">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
+              <span style="font-weight:500;">${tt("set.uninstTitle")}</span>
+              <button class="qp-chip ${showUninstallDrawer ? "active" : ""}" data-cmd="toggle-uninst-drawer" style="padding:2px 8px;font-size:10px;" ${uninstallRunning ? "disabled" : ""}>${showUninstallDrawer ? tt("set.uninstClose") : tt("set.uninstOpen")}</button>
+            </div>
+            ${showUninstallDrawer ? `
+              <div style="font-size:9.8px;color:var(--ink-muted);line-height:1.35;">${uninstallRunning ? tt("set.uninstRunning") : tt("set.uninstHint")}</div>
+              <div style="display:flex;flex-direction:column;gap:5px;padding-top:2px;">
+                <button class="qp-chip" data-cmd="uninstall-keep" style="padding:4px 8px;text-align:center;" ${uninstallRunning ? "disabled" : ""}>${tt("set.uninstKeepBtn")}</button>
+                <button class="qp-chip" data-cmd="uninstall-purge" style="padding:4px 8px;text-align:center;border-color:rgba(251,113,133,${uninstallPurgeArmed ? "0.75" : "0.35"});color:${uninstallPurgeArmed ? "#fecdd3" : "#fda4af"};background:${uninstallPurgeArmed ? "rgba(225,29,72,0.28)" : "rgba(225,29,72,0.10)"};" ${uninstallRunning ? "disabled" : ""}>${uninstallPurgeArmed ? tt("set.uninstPurgeConfirm") : tt("set.uninstPurgeAsk")}</button>
+              </div>
+            ` : ""}
           </div>
           <div class="qp-status">
             <span>${tt("set.footerStats", { pats: prefs.pats || 0, feeds: prefs.feeds || 0 })}</span>
@@ -5881,6 +5897,34 @@
             bugReportDraft.statusMsg = "";
             renderQuickPanel();
             if (showBugReportDrawer) refreshBugReportPreview();
+          }
+          else if (cmd === "toggle-uninst-drawer") {
+            showUninstallDrawer = !showUninstallDrawer;
+            uninstallPurgeArmed = false;
+            renderQuickPanel();
+          }
+          else if (cmd === "uninstall-keep") {
+            uninstallRunning = true;
+            renderQuickPanel();
+            fetch(`${BASE}/api/uninstall`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ purge: false }),
+            }).catch(() => {});
+          }
+          else if (cmd === "uninstall-purge") {
+            if (!uninstallPurgeArmed) {
+              uninstallPurgeArmed = true;
+              renderQuickPanel();
+              return;
+            }
+            uninstallRunning = true;
+            renderQuickPanel();
+            fetch(`${BASE}/api/uninstall`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ purge: true }),
+            }).catch(() => {});
           }
           else if (cmd === "bug-open") {
             activeTab = "settings";

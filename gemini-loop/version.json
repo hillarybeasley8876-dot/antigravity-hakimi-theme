@@ -1,15 +1,15 @@
 {
-  "version": "10.65",
+  "version": "10.66",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.65/antigravity-hakimi-theme-v10.65.zip",
-  "updatedAt": "2026-12-11T20:20:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.66/antigravity-hakimi-theme-v10.66.zip",
+  "updatedAt": "2026-12-11T20:30:00+08:00",
   "notes": {
-    "zh-CN": "1) 新增「拖拽靠近聊天框自动磁吸」：拖着桌面哈基米靠近 Antigravity 聊天框时，顶沿自动亮起星光磁吸光带与「松手吸附聊天框」浮标，松手即精准吸附在对应水平位置趴好并弹跳致意（支持 macOS / Windows DPI 自适应 / Linux 全平台）；2) 趴在聊天框时严格保持与桌面桌宠 1:1 等比真实体积（实时随「小/中/大」尺寸设置联动，悬停三枚快捷开关同步按比例自适应环绕头顶，彻底告别缩水变小）",
-    "zh-TW": "1) 新增「拖曳靠近聊天框自動磁吸」：拖著桌面哈基米靠近 Antigravity 聊天框時，頂沿自動亮起星光磁吸光帶與「放手吸附聊天框」浮標，放手即精準吸附在對應水平位置趴好並彈跳致意（支援 macOS / Windows DPI 自適應 / Linux 全平台）；2) 趴在聊天框時嚴格保持與桌面桌寵 1:1 等比真實體積（即時隨「小/中/大」尺寸設定連動，懸停三枚快捷開關同步按比例自適應環繞頭頂）",
-    "en": "1) Magnetic Drag-to-Chat-Box Auto-Snap: dragging desktop Hakimi near Antigravity's chat composer illuminates a glowing starlight cradle with a drop hint, and releasing snaps her right onto that horizontal spot with a happy hop (macOS, Windows DPI-safe & Linux); 2) Full 1:1 Desktop Volume Preservation when perched on the chat box — dynamically matches your S/M/L pet size setting with proportionally scaled radial hover orbs",
-    "ja": "1)「チャット欄へ近づけると自動吸着」を追加：デスクトップのハキミを入力欄付近へドラッグすると星光の吸着ガイドが点灯し、離すとそのまま対応位置へピタッと着地＆ジャンプ；2) 入力欄に乗せた時もデスクトップ時と同じ 1:1 の等倍ボリュームを維持（S/M/Lサイズ設定とリアルタイム連動し、ホバースイッチも等比で頭上に展開）",
-    "ko": "1) 「채팅창 근처 드래그 시 자동 자석 흡착」 추가: 데스크톱 하키미를 채팅창 근처로 드래그하면 별빛 흡착 가이드가 켜지고, 놓으면 해당 위치에 착지하며 통통 튀어 인사합니다; 2) 채팅창 위에 올라가도 데스크톱 펫과 1:1 동일한 원래 크기를 유지(S/M/L 크기 설정과 실시간 연동)"
+    "zh-CN": "新增全平台零残留一键卸载系统（macOS / Windows / Linux）：内置跨平台 uninstall.mjs、macOS 双击 uninstall-macos.command、Windows 双击 uninstall-windows.bat 与增强版 uninstall-windows-autostart.ps1，并在桌宠「设置」页新增带二次确认的「🗑️ 还原原生 / 卸载主题」入口——自动实时还原运行中 Antigravity 原生界面、清理 LaunchAgents / Windows 快捷方式与 WebView2 缓存，支持保留文件或彻底删除目录",
+    "zh-TW": "新增全平台零殘留一鍵卸載系統（macOS / Windows / Linux）：內建跨平台 uninstall.mjs、macOS 雙擊 uninstall-macos.command、Windows 雙擊 uninstall-windows.bat 與增強版 uninstall-windows-autostart.ps1，並在桌寵「設定」頁新增帶二次確認的「🗑️ 還原原生 / 卸載主題」入口——自動即時還原運行中 Antigravity 原生介面、清理 LaunchAgents / Windows 捷徑與 WebView2 快取，支援保留檔案或徹底刪除目錄",
+    "en": "Added complete zero-residue cross-platform Uninstaller (macOS / Windows / Linux): unified uninstall.mjs, double-clickable uninstall-macos.command & uninstall-windows.bat, upgraded uninstall-windows-autostart.ps1, plus a 2-step 'Restore Native / Uninstall' card in Setup — instantly restores live Antigravity vanilla UI via CDP, cleans macOS LaunchAgents, Windows shortcuts & WebView2 cache, and supports keep-files or full purge",
+    "ja": "全プラットフォーム完全アンインストーラー（macOS / Windows / Linux）を追加：uninstall.mjs・macOS用 uninstall-macos.command・Windows用 uninstall-windows.bat および設定パネル内の2段階「標準外観へ復元 / アンインストール」に対応。実行中の Antigravity を即座に標準外観へ復元し、自動起動・WebView2キャッシュを完全クリーンアップ",
+    "ko": "전 플랫폼 무잔여 원클릭 제거 시스템(macOS / Windows / Linux) 추가: 통합 uninstall.mjs, macOS용 uninstall-macos.command, Windows용 uninstall-windows.bat 및 설정 패널 내 2단계 「기본 UI 복원 / 제거」 메뉴 제공 — 실행 중인 Antigravity를 즉시 기본 UI로 복원하고 자동 실행/WebView2 캐시를 말끔히 정리합니다"
   }
 }

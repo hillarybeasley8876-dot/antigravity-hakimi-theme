@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.65";
+const VERSION = "10.66";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -488,6 +488,7 @@ let currentWorkState = "idle";
 let cdpConnected = false;
 let panelIsOpen = false;
 let latestComposerRect = null;
+let uninstallingPauseTick = false;
 let lastDomWorkAt = 0;
 let lastTransientState = "";
 let lastTransientAt = 0;
@@ -1899,6 +1900,54 @@ function createHttpServer() {
             errorCount: bundle.errorCount,
           })
         );
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/cleanup-dom") {
+      if (req.method === "POST") {
+        uninstallingPauseTick = true;
+        try {
+          await evalInAllAppTargets(
+            `if (typeof window.__geminiHakimiLoopCleanup === "function") { window.__geminiHakimiLoopCleanup(); "cleaned"; } else { "none"; }`
+          );
+        } catch {}
+        broadcastEvent("visibility", { visible: false, dockMode: "desktop", floatingVisible: false, orb: false });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/uninstall") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const purge = Boolean(body?.purge);
+        uninstallingPauseTick = true;
+        try {
+          await evalInAllAppTargets(
+            `if (typeof window.__geminiHakimiLoopCleanup === "function") { window.__geminiHakimiLoopCleanup(); "cleaned"; } else { "none"; }`
+          );
+        } catch {}
+        broadcastEvent("visibility", { visible: false, dockMode: "desktop", floatingVisible: false, orb: false });
+        const scriptPath = path.join(BASE_DIR, "uninstall.mjs");
+        if (fs.existsSync(scriptPath)) {
+          const cliArgs = [scriptPath, "--yes", purge ? "--purge" : "--keep-files"];
+          const child = spawn(process.execPath, cliArgs, {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          });
+          child.unref();
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, purge }));
         return;
       }
       res.writeHead(405);
@@ -9167,7 +9216,7 @@ const WORKBENCH_PROBE_EXPR = `(() => ({
 
 let tickInFlight = false;
 async function tick() {
-  if (tickInFlight) return;
+  if (tickInFlight || uninstallingPauseTick) return;
   tickInFlight = true;
   try {
     const ports = await getCandidatePorts();
