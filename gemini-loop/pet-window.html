@@ -85,7 +85,7 @@
       height: var(--pet-h);
       pointer-events: none;
     }
-    #pet-canvas, #fx-canvas {
+    #bg-fx-canvas, #pet-canvas, #fx-canvas {
       position: absolute;
       inset: 0;
       width: 100%;
@@ -93,6 +93,7 @@
       display: block;
       pointer-events: none;
     }
+    #bg-fx-canvas { z-index: 1; }
     #fx-canvas { z-index: 4; }
     #pet-canvas {
       z-index: 2;
@@ -103,7 +104,7 @@
 
     #pomo-pill {
       position: absolute;
-      bottom: 46px;
+      bottom: 20px;
       left: 50%;
       transform: translateX(-50%);
       padding: 2px 10px;
@@ -123,10 +124,20 @@
       z-index: 15;
       pointer-events: auto;
       cursor: pointer;
+      transition: bottom 0.16s ease;
       -webkit-backdrop-filter: blur(20px) saturate(170%);
       backdrop-filter: blur(20px) saturate(170%);
     }
     #pomo-pill.show { display: inline-flex; }
+    #pet-stage.cat-hovered #pomo-pill,
+    #pet-stage.controls-hovered #pomo-pill,
+    body.panel-open #pomo-pill,
+    #pet-stage.wand-active #pomo-pill { bottom: 45px; }
+    body.need-relaunch #pomo-pill { bottom: 42px; }
+    body.need-relaunch #pet-stage.cat-hovered #pomo-pill,
+    body.need-relaunch #pet-stage.controls-hovered #pomo-pill,
+    body.need-relaunch.panel-open #pomo-pill,
+    body.need-relaunch #pet-stage.wand-active #pomo-pill { bottom: 77px; }
     #pomo-pill .p-dot {
       width: 5px;
       height: 5px;
@@ -176,8 +187,17 @@
       pointer-events: auto;
       transform: translateX(-50%) translateY(0);
     }
-    #pomo-pill.show ~ #quota-pill { bottom: 74px; }
-    body.need-relaunch #quota-pill { bottom: 78px; }
+    #pomo-pill.show ~ #quota-pill { bottom: 46px; }
+    #pet-stage.cat-hovered #pomo-pill.show ~ #quota-pill,
+    #pet-stage.controls-hovered #pomo-pill.show ~ #quota-pill,
+    body.panel-open #pomo-pill.show ~ #quota-pill,
+    #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 72px; }
+    body.need-relaunch #quota-pill { bottom: 76px; }
+    body.need-relaunch #pomo-pill.show ~ #quota-pill { bottom: 70px; }
+    body.need-relaunch #pet-stage.cat-hovered #pomo-pill.show ~ #quota-pill,
+    body.need-relaunch #pet-stage.controls-hovered #pomo-pill.show ~ #quota-pill,
+    body.need-relaunch.panel-open #pomo-pill.show ~ #quota-pill,
+    body.need-relaunch #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 104px; }
     #quota-pill .q-row {
       display: inline-flex;
       align-items: center;
@@ -240,7 +260,7 @@
 
     #pet-controls {
       position: absolute;
-      bottom: 14px;
+      bottom: 10px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
@@ -264,7 +284,7 @@
       -webkit-backdrop-filter: blur(26px) saturate(185%);
       backdrop-filter: blur(26px) saturate(185%);
     }
-    body.need-relaunch #pet-controls { bottom: 44px; }
+    body.need-relaunch #pet-controls { bottom: 42px; }
     #pet-stage.cat-hovered #pet-controls,
     #pet-controls:hover,
     body.panel-open #pet-controls,
@@ -946,6 +966,7 @@
   <div id="pet-stage" title="分部位点击互动 · 头顶顺毛撸猫 · 右键/双击打开面板 · 拖拽探索屏幕边缘">
     <div id="pet-bubble" aria-live="polite"><span class="b-dot"></span><span id="bubble-text"></span></div>
     <div id="canvas-box">
+      <canvas id="bg-fx-canvas"></canvas>
       <canvas id="pet-canvas"></canvas>
       <canvas id="fx-canvas"></canvas>
     </div>
@@ -1003,7 +1024,7 @@
       hasUpdate: false,
       pendingRestart: false,
       restarting: false,
-      currentVersion: "10.69",
+      currentVersion: "10.70",
       remoteVersion: "",
       installedVersion: "",
       notes: null,
@@ -1037,7 +1058,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.69";
+      const v = u.currentVersion || "10.70";
       const rv = u.installedVersion || u.remoteVersion || v;
       if (isUpdateRestarting(u)) return tt("set.restarting");
       if (isUpdateReadyToRestart(u)) return tt("set.readyRestart", { rv });
@@ -1085,7 +1106,7 @@
       ban.classList.toggle("show", show);
       ban.classList.toggle("ready-restart", readyRestart || restarting);
       if (!show) return;
-      const rv = updateState.installedVersion || updateState.remoteVersion || updateState.currentVersion || "10.69";
+      const rv = updateState.installedVersion || updateState.remoteVersion || updateState.currentVersion || "10.70";
       if (restarting) {
         txt.textContent = tt("set.restarting");
         btn.disabled = true;
@@ -1143,6 +1164,8 @@
     }
     const stageEl = document.getElementById("pet-stage");
     const canvasBox = document.getElementById("canvas-box");
+    const bgFxCanvas = document.getElementById("bg-fx-canvas");
+    const bgFxCtx = bgFxCanvas.getContext("2d", { alpha: true });
     const canvas = document.getElementById("pet-canvas");
     const ctx = canvas.getContext("2d", { alpha: true });
     const fxCanvas = document.getElementById("fx-canvas");
@@ -2255,8 +2278,8 @@
       floatingTexts.push({ x, y, vy: -0.78, text, color, alpha: 1.0, decay: 0.014 });
     }
 
-    function spawnShockwave(cx, cy, maxR = 96, color = "rgba(196, 218, 255, 0.58)") {
-      shockwaves.push({ x: cx, y: cy, r: 12, maxR, alpha: 0.78, color });
+    function spawnShockwave(cx, cy, maxR = 96, color = "rgba(196, 218, 255, 0.58)", ground = false) {
+      shockwaves.push({ x: cx, y: cy, r: 12, maxR, alpha: 0.78, color, ground });
     }
 
     function drawFourPointStar(c, x, y, r, rot) {
@@ -2301,6 +2324,19 @@
       [0.74, 0.56], [0.66, 0.76], [0.50, 0.84], [0.34, 0.76], [0.26, 0.56], [0.50, 0.30],
     ];
 
+    function forEachDepthEllipseSubArc(a0, a1, cb) {
+      if (a1 <= a0 + 1e-6) return;
+      let cur = a0;
+      for (let guard = 0; guard < 8 && cur < a1 - 1e-6; guard++) {
+        const k = Math.floor((cur + 1e-9) / Math.PI);
+        const segEnd = Math.min(a1, (k + 1) * Math.PI);
+        if (segEnd <= cur + 1e-9) break;
+        const isFront = ((k % 2) + 2) % 2 === 0;
+        cb(isFront ? fxCtx : bgFxCtx, cur, segEnd, isFront);
+        cur = segEnd;
+      }
+    }
+
     let fxDirty = false;
     function renderFx(now) {
       const hasPomo = pomoEndAt > Date.now() && pomoTotalMs > 0;
@@ -2320,37 +2356,91 @@
       const H = viewH || prefs.sizePx;
       if (!anyFx) {
         if (fxDirty) {
+          bgFxCtx.clearRect(0, 0, W, H);
           fxCtx.clearRect(0, 0, W, H);
           fxDirty = false;
         }
         return;
       }
       fxDirty = true;
+      bgFxCtx.clearRect(0, 0, W, H);
       fxCtx.clearRect(0, 0, W, H);
 
-      // 1. Focus Pomodoro luminous arc
+      // 1. Focus Pomodoro 3D depth-split luminous floor ring (back half behind legs/boots, front half in front of soles)
       if (pomoEndAt > Date.now() && pomoTotalMs > 0) {
         const remain = Math.max(0, pomoEndAt - Date.now());
         const frac = Math.max(0, Math.min(1, remain / pomoTotalMs));
-        const cx = W / 2, cy = H * 0.90, rx = W * 0.21, ry = H * 0.055;
+        const cx = W / 2, cy = H * 0.926, rx = W * 0.215, ry = H * 0.044;
+
+        // Soft starlight floor sanctuary aura strictly behind Hakimi
+        bgFxCtx.save();
+        bgFxCtx.translate(cx, cy);
+        bgFxCtx.scale(1, ry / rx);
+        const floorGlow = bgFxCtx.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx * 1.16);
+        floorGlow.addColorStop(0, "rgba(154, 198, 255, 0.14)");
+        floorGlow.addColorStop(0.58, "rgba(245, 166, 216, 0.07)");
+        floorGlow.addColorStop(1, "rgba(148, 198, 255, 0)");
+        bgFxCtx.fillStyle = floorGlow;
+        bgFxCtx.beginPath();
+        bgFxCtx.arc(0, 0, rx * 1.16, 0, Math.PI * 2);
+        bgFxCtx.fill();
+        bgFxCtx.restore();
+
+        // Back half of base track (behind boots/ankles)
+        bgFxCtx.save();
+        bgFxCtx.strokeStyle = "rgba(210, 224, 255, 0.15)";
+        bgFxCtx.lineWidth = 2.0;
+        bgFxCtx.beginPath();
+        bgFxCtx.ellipse(cx, cy, rx, ry, 0, Math.PI - 0.015, Math.PI * 2 + 0.015);
+        bgFxCtx.stroke();
+        bgFxCtx.restore();
+
+        // Front half of base track (in front of boot soles)
         fxCtx.save();
-        fxCtx.strokeStyle = "rgba(210, 224, 255, 0.16)";
+        fxCtx.strokeStyle = "rgba(210, 224, 255, 0.20)";
         fxCtx.lineWidth = 2.2;
         fxCtx.beginPath();
-        fxCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-        fxCtx.stroke();
-        const grad = fxCtx.createLinearGradient(cx - rx, cy, cx + rx, cy);
-        grad.addColorStop(0, "#8ab8ff");
-        grad.addColorStop(0.5, "#f4d898");
-        grad.addColorStop(1, "#f5a6d8");
-        fxCtx.strokeStyle = grad;
-        fxCtx.lineWidth = 2.6;
-        fxCtx.shadowColor = "rgba(164, 202, 255, 0.65)";
-        fxCtx.shadowBlur = 8;
-        fxCtx.beginPath();
-        fxCtx.ellipse(cx, cy, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        fxCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
         fxCtx.stroke();
         fxCtx.restore();
+
+        // Depth-split luminous progress arc
+        const startAng = -Math.PI / 2;
+        const endAng = startAng + Math.PI * 2 * frac;
+        forEachDepthEllipseSubArc(startAng, endAng, (c, segStart, segEnd, isFront) => {
+          c.save();
+          const grad = c.createLinearGradient(cx - rx, cy, cx + rx, cy);
+          grad.addColorStop(0, "#8ab8ff");
+          grad.addColorStop(0.5, "#f4d898");
+          grad.addColorStop(1, "#f5a6d8");
+          c.strokeStyle = grad;
+          c.globalAlpha = isFront ? 1.0 : 0.84;
+          c.lineWidth = isFront ? 2.7 : 2.2;
+          c.lineCap = "butt";
+          c.shadowColor = isFront ? "rgba(164, 202, 255, 0.72)" : "rgba(164, 202, 255, 0.45)";
+          c.shadowBlur = isFront ? 7 : 5;
+          const padStart = !isFront && segStart > startAng + 1e-4 ? segStart - 0.015 : segStart;
+          const padEnd = !isFront && segEnd < endAng - 1e-4 ? segEnd + 0.015 : segEnd;
+          c.beginPath();
+          c.ellipse(cx, cy, rx, ry, 0, padStart, padEnd);
+          c.stroke();
+          c.restore();
+        });
+
+        // Depth-sorted leading starlight spark at the progress tip
+        if (frac > 0.005) {
+          const tipFront = Math.sin(endAng) >= 0;
+          const tipCtx = tipFront ? fxCtx : bgFxCtx;
+          const tipX = cx + Math.cos(endAng) * rx;
+          const tipY = cy + Math.sin(endAng) * ry;
+          tipCtx.save();
+          tipCtx.globalAlpha = tipFront ? 0.96 : 0.78;
+          tipCtx.shadowColor = "#fde68a";
+          tipCtx.shadowBlur = tipFront ? 9 : 6;
+          tipCtx.fillStyle = "#fff8dc";
+          drawFourPointStar(tipCtx, tipX, tipY, tipFront ? 4.6 : 3.8, now * 0.003);
+          tipCtx.restore();
+        }
       }
 
       // 2. Active Easter Egg Special Overlays (all bespoke Canvas 2D shaders!)
@@ -2359,26 +2449,38 @@
         const durSec = Math.max(0.5, (activeEggFx.until - activeEggFx.start) / 1000);
         const fade = Math.min(1, (activeEggFx.until - now) / 650, elapsed * 3.0);
         const k = activeEggFx.kind;
+        bgFxCtx.save();
+        bgFxCtx.globalAlpha = Math.max(0, fade);
         fxCtx.save();
         fxCtx.globalAlpha = Math.max(0, fade);
 
         if (k === "zerog" || k === "antigravity") {
           const cx = W / 2, cy = H * 0.54;
           for (let rIdx = 0; rIdx < 2; rIdx++) {
-            fxCtx.save();
-            fxCtx.translate(cx, cy);
-            fxCtx.rotate((rIdx === 0 ? 1 : -1) * elapsed * 0.75 + rIdx * 0.8);
-            fxCtx.strokeStyle = rIdx === 0 ? "rgba(148, 198, 255, 0.56)" : "rgba(246, 174, 224, 0.50)";
-            fxCtx.lineWidth = 1.25;
-            fxCtx.setLineDash([4, 5]);
-            fxCtx.beginPath();
-            fxCtx.ellipse(0, 0, W * (0.23 + rIdx * 0.045), H * (0.12 + rIdx * 0.03), 0, 0, Math.PI * 2);
-            fxCtx.stroke();
-            fxCtx.setLineDash([]);
+            const rot = (rIdx === 0 ? 1 : -1) * elapsed * 0.75 + rIdx * 0.8;
+            const erx = W * (0.23 + rIdx * 0.045), ery = H * (0.12 + rIdx * 0.03);
+            const col = rIdx === 0 ? "rgba(148, 198, 255, 0.56)" : "rgba(246, 174, 224, 0.50)";
+            for (const [c, aS, aE] of [[bgFxCtx, Math.PI, Math.PI * 2], [fxCtx, 0, Math.PI]]) {
+              c.save();
+              c.translate(cx, cy);
+              c.rotate(rot);
+              c.strokeStyle = col;
+              c.lineWidth = 1.25;
+              c.setLineDash([4, 5]);
+              c.beginPath();
+              c.ellipse(0, 0, erx, ery, 0, aS, aE);
+              c.stroke();
+              c.setLineDash([]);
+              c.restore();
+            }
             const ang = elapsed * (rIdx === 0 ? 2.4 : -2.1);
-            fxCtx.fillStyle = rIdx === 0 ? "#fde68a" : "#bae6fd";
-            drawFourPointStar(fxCtx, Math.cos(ang) * W * (0.23 + rIdx * 0.045), Math.sin(ang) * H * (0.12 + rIdx * 0.03), 6, elapsed * 3);
-            fxCtx.restore();
+            const sCtx = Math.sin(ang) >= 0 ? fxCtx : bgFxCtx;
+            sCtx.save();
+            sCtx.translate(cx, cy);
+            sCtx.rotate(rot);
+            sCtx.fillStyle = rIdx === 0 ? "#fde68a" : "#bae6fd";
+            drawFourPointStar(sCtx, Math.cos(ang) * erx, Math.sin(ang) * ery, 6, elapsed * 3);
+            sCtx.restore();
           }
         } else if (k === "dizzy") {
           const cx = W * 0.5, cy = H * 0.24;
@@ -2406,18 +2508,27 @@
           const cx = W / 2, cy = H * 0.52;
           const a1 = elapsed * 2.6, a2 = a1 + Math.PI;
           const rx = W * 0.22, ry = H * 0.15;
-          fxCtx.strokeStyle = "rgba(212, 224, 255, 0.34)";
-          fxCtx.lineWidth = 1.1;
-          fxCtx.beginPath();
-          fxCtx.ellipse(cx, cy, rx, ry, -0.22, 0, Math.PI * 2);
-          fxCtx.stroke();
-          fxCtx.shadowBlur = 14;
-          fxCtx.shadowColor = "#f472b6";
-          fxCtx.fillStyle = "#f9a8d4";
-          drawFourPointStar(fxCtx, cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry, 8.5, elapsed * 2);
-          fxCtx.shadowColor = "#fbbf24";
-          fxCtx.fillStyle = "#fde68a";
-          drawFourPointStar(fxCtx, cx + Math.cos(a2) * rx, cy + Math.sin(a2) * ry, 8.5, -elapsed * 2);
+          const tilt = -0.22;
+          for (const [c, aS, aE] of [[bgFxCtx, Math.PI, Math.PI * 2], [fxCtx, 0, Math.PI]]) {
+            c.strokeStyle = "rgba(212, 224, 255, 0.34)";
+            c.lineWidth = 1.1;
+            c.beginPath();
+            c.ellipse(cx, cy, rx, ry, tilt, aS, aE);
+            c.stroke();
+          }
+          const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+          for (const [ang, sCol, fCol, rotMul] of [[a1, "#f472b6", "#f9a8d4", 2], [a2, "#fbbf24", "#fde68a", -2]]) {
+            const lx = Math.cos(ang) * rx, ly = Math.sin(ang) * ry;
+            const px = cx + lx * cosT - ly * sinT;
+            const py = cy + lx * sinT + ly * cosT;
+            const c = Math.sin(ang) >= 0 ? fxCtx : bgFxCtx;
+            c.save();
+            c.shadowBlur = 14;
+            c.shadowColor = sCol;
+            c.fillStyle = fCol;
+            drawFourPointStar(c, px, py, 8.5, elapsed * rotMul);
+            c.restore();
+          }
         } else if (k === "radar") {
           const cx = W * 0.5, cy = H * 0.22;
           for (let i = 0; i < 3; i++) {
@@ -2491,21 +2602,21 @@
           const cols = ["rgba(147,197,253,0.32)", "rgba(253,230,138,0.32)", "rgba(249,168,212,0.32)"];
           for (let i = 0; i < 3; i++) {
             const a = -0.6 + i * 0.6 + Math.sin(elapsed * 1.8) * 0.12;
-            fxCtx.save();
-            fxCtx.translate(cx, cy);
-            fxCtx.rotate(a);
-            const g = fxCtx.createLinearGradient(0, 0, W * 0.42, 0);
+            bgFxCtx.save();
+            bgFxCtx.translate(cx, cy);
+            bgFxCtx.rotate(a);
+            const g = bgFxCtx.createLinearGradient(0, 0, W * 0.42, 0);
             g.addColorStop(0, cols[i]);
             g.addColorStop(1, "rgba(255,255,255,0)");
-            fxCtx.fillStyle = g;
-            fxCtx.beginPath();
-            fxCtx.moveTo(0, -4);
-            fxCtx.lineTo(W * 0.42, -26);
-            fxCtx.lineTo(W * 0.42, 26);
-            fxCtx.lineTo(0, 4);
-            fxCtx.closePath();
-            fxCtx.fill();
-            fxCtx.restore();
+            bgFxCtx.fillStyle = g;
+            bgFxCtx.beginPath();
+            bgFxCtx.moveTo(0, -4);
+            bgFxCtx.lineTo(W * 0.42, -26);
+            bgFxCtx.lineTo(W * 0.42, 26);
+            bgFxCtx.lineTo(0, 4);
+            bgFxCtx.closePath();
+            bgFxCtx.fill();
+            bgFxCtx.restore();
           }
         } else if (k === "fog" || k === "skyhigh") {
           for (let i = 0; i < 7; i++) {
@@ -2561,28 +2672,34 @@
         } else if (k === "zen") {
           const cx = W * 0.5, cy = H * 0.56;
           const breathe = 0.5 + 0.5 * Math.sin(elapsed * 2.2);
-          fxCtx.strokeStyle = `rgba(244, 216, 152, ${(0.35 + breathe * 0.35).toFixed(2)})`;
-          fxCtx.lineWidth = 1.5;
-          fxCtx.beginPath();
-          fxCtx.arc(cx, cy, H * (0.28 + breathe * 0.08), 0, Math.PI * 2);
-          fxCtx.stroke();
-          fxCtx.strokeStyle = "rgba(147, 197, 253, 0.32)";
-          fxCtx.beginPath();
-          fxCtx.arc(cx, cy, H * (0.35 - breathe * 0.04), 0, Math.PI * 2);
-          fxCtx.stroke();
+          bgFxCtx.save();
+          bgFxCtx.shadowColor = "rgba(244, 216, 152, 0.42)";
+          bgFxCtx.shadowBlur = 8;
+          bgFxCtx.strokeStyle = `rgba(244, 216, 152, ${(0.38 + breathe * 0.34).toFixed(2)})`;
+          bgFxCtx.lineWidth = 1.6;
+          bgFxCtx.beginPath();
+          bgFxCtx.arc(cx, cy, H * (0.28 + breathe * 0.08), 0, Math.PI * 2);
+          bgFxCtx.stroke();
+          bgFxCtx.shadowColor = "rgba(147, 197, 253, 0.38)";
+          bgFxCtx.strokeStyle = "rgba(147, 197, 253, 0.36)";
+          bgFxCtx.beginPath();
+          bgFxCtx.arc(cx, cy, H * (0.35 - breathe * 0.04), 0, Math.PI * 2);
+          bgFxCtx.stroke();
+          bgFxCtx.restore();
         } else if (k === "compass") {
-          const cx = W * 0.5, cy = H * 0.88;
-          fxCtx.save();
-          fxCtx.translate(cx, cy);
-          fxCtx.rotate(elapsed * 1.4);
-          fxCtx.strokeStyle = "rgba(147, 197, 253, 0.54)";
-          fxCtx.lineWidth = 1.1;
-          fxCtx.beginPath();
-          fxCtx.arc(0, 0, 26, 0, Math.PI * 2);
-          fxCtx.stroke();
-          fxCtx.fillStyle = "#fde68a";
-          drawFourPointStar(fxCtx, 0, 0, 14, 0);
-          fxCtx.restore();
+          const cx = W * 0.5, cy = H * 0.92;
+          bgFxCtx.save();
+          bgFxCtx.translate(cx, cy);
+          bgFxCtx.scale(1, 0.34);
+          bgFxCtx.rotate(elapsed * 1.4);
+          bgFxCtx.strokeStyle = "rgba(147, 197, 253, 0.58)";
+          bgFxCtx.lineWidth = 1.5;
+          bgFxCtx.beginPath();
+          bgFxCtx.arc(0, 0, 34, 0, Math.PI * 2);
+          bgFxCtx.stroke();
+          bgFxCtx.fillStyle = "#fde68a";
+          drawFourPointStar(bgFxCtx, 0, 0, 18, 0);
+          bgFxCtx.restore();
         } else if (k === "gourmet") {
           const cx = W * 0.5, cy = H * 0.52;
           const cols = ["#fde68a", "#6ee7b7", "#67e8f9", "#f9a8d4"];
@@ -2595,7 +2712,7 @@
           });
         } else if (k === "sunrise" || k === "sunset") {
           const cx = W * 0.5, cy = H * 0.86;
-          const g = fxCtx.createRadialGradient(cx, cy, 8, cx, cy, H * 0.55);
+          const g = bgFxCtx.createRadialGradient(cx, cy, 8, cx, cy, H * 0.55);
           if (k === "sunrise") {
             g.addColorStop(0, "rgba(254, 240, 138, 0.36)");
             g.addColorStop(0.5, "rgba(253, 186, 116, 0.16)");
@@ -2604,8 +2721,8 @@
             g.addColorStop(0.5, "rgba(251, 146, 60, 0.16)");
           }
           g.addColorStop(1, "rgba(255,255,255,0)");
-          fxCtx.fillStyle = g;
-          fxCtx.fillRect(0, 0, W, H);
+          bgFxCtx.fillStyle = g;
+          bgFxCtx.fillRect(0, 0, W, H);
         } else if (k === "contract") {
           const cx = W * 0.5, cy = H * 0.45;
           for (let i = 0; i < 6; i++) {
@@ -2636,22 +2753,22 @@
           }
         } else if (k === "ojou") {
           const cx = W * 0.5, cy = H * 0.48;
-          fxCtx.save();
-          fxCtx.translate(cx, cy);
-          fxCtx.rotate(elapsed * 0.6);
-          fxCtx.strokeStyle = "rgba(244, 212, 138, 0.52)";
-          fxCtx.lineWidth = 1.1;
-          fxCtx.beginPath();
-          fxCtx.arc(0, 0, H * 0.34, 0, Math.PI * 2);
-          fxCtx.stroke();
+          bgFxCtx.save();
+          bgFxCtx.translate(cx, cy);
+          bgFxCtx.rotate(elapsed * 0.6);
+          bgFxCtx.strokeStyle = "rgba(244, 212, 138, 0.52)";
+          bgFxCtx.lineWidth = 1.1;
+          bgFxCtx.beginPath();
+          bgFxCtx.arc(0, 0, H * 0.34, 0, Math.PI * 2);
+          bgFxCtx.stroke();
           for (let i = 0; i < 8; i++) {
             const a = (i * Math.PI) / 4;
             const px = Math.cos(a) * H * 0.34;
             const py = Math.sin(a) * H * 0.34;
-            fxCtx.fillStyle = i % 2 === 0 ? "#fde68a" : "#d8b4fe";
-            drawFourPointStar(fxCtx, px, py, 5.2, a + elapsed);
+            bgFxCtx.fillStyle = i % 2 === 0 ? "#fde68a" : "#d8b4fe";
+            drawFourPointStar(bgFxCtx, px, py, 5.2, a + elapsed);
           }
-          fxCtx.restore();
+          bgFxCtx.restore();
         } else if (k === "conch") {
           const cx = W * 0.5, cy = H * 0.48;
           fxCtx.save();
@@ -2666,18 +2783,18 @@
           }
           fxCtx.restore();
         } else if (k === "wheelchair") {
-          const cx = W * 0.5, cy = H * 0.84;
-          fxCtx.save();
+          const cx = W * 0.5, cy = H * 0.88;
+          bgFxCtx.save();
           for (let i = 0; i < 5; i++) {
             const p = (elapsed * 1.4 + i * 0.18) % 1;
-            fxCtx.strokeStyle = `rgba(96, 165, 250, ${(1 - p) * 0.72})`;
-            fxCtx.lineWidth = 1.6;
-            fxCtx.beginPath();
-            fxCtx.moveTo(cx - W * 0.28 + p * W * 0.38, cy - i * 4);
-            fxCtx.lineTo(cx - W * 0.10 + p * W * 0.38, cy - i * 4);
-            fxCtx.stroke();
+            bgFxCtx.strokeStyle = `rgba(96, 165, 250, ${(1 - p) * 0.72})`;
+            bgFxCtx.lineWidth = 1.6;
+            bgFxCtx.beginPath();
+            bgFxCtx.moveTo(cx - W * 0.28 + p * W * 0.38, cy - i * 4);
+            bgFxCtx.lineTo(cx - W * 0.10 + p * W * 0.38, cy - i * 4);
+            bgFxCtx.stroke();
           }
-          fxCtx.restore();
+          bgFxCtx.restore();
         } else if (k === "fennec") {
           const cx = W * 0.5, cy = H * 0.34;
           fxCtx.save();
@@ -2769,6 +2886,7 @@
             drawFourPointStar(fxCtx, W * px, H * py, 5.5 + Math.sin(elapsed * 4 + i) * 1.5, elapsed);
           }
         }
+        bgFxCtx.restore();
         fxCtx.restore();
       } else if (activeEggFx.kind && now >= activeEggFx.until) {
         activeEggFx.kind = "";
@@ -2889,20 +3007,38 @@
         fxCtx.restore();
       }
 
-      // 5. Shockwaves
+      // 5. Shockwaves (ground shockwaves split across back/front 3D depth around boots!)
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const sw = shockwaves[i];
         sw.r += (sw.maxR - sw.r) * 0.14 + 1.8;
         sw.alpha -= 0.030;
         if (sw.alpha <= 0 || sw.r >= sw.maxR) { shockwaves.splice(i, 1); continue; }
-        fxCtx.save();
-        fxCtx.globalAlpha = Math.max(0, sw.alpha);
-        fxCtx.strokeStyle = sw.color;
-        fxCtx.lineWidth = 1.25;
-        fxCtx.beginPath();
-        fxCtx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-        fxCtx.stroke();
-        fxCtx.restore();
+        if (sw.ground) {
+          const rx = sw.r * 1.25;
+          const ry = sw.r * 0.26;
+          for (const [c, aS, aE, aMul] of [
+            [bgFxCtx, Math.PI - 0.015, Math.PI * 2 + 0.015, 0.82],
+            [fxCtx, 0, Math.PI, 1.0],
+          ]) {
+            c.save();
+            c.globalAlpha = Math.max(0, sw.alpha * aMul);
+            c.strokeStyle = sw.color;
+            c.lineWidth = 1.35;
+            c.beginPath();
+            c.ellipse(sw.x, sw.y, rx, ry, 0, aS, aE);
+            c.stroke();
+            c.restore();
+          }
+        } else {
+          fxCtx.save();
+          fxCtx.globalAlpha = Math.max(0, sw.alpha);
+          fxCtx.strokeStyle = sw.color;
+          fxCtx.lineWidth = 1.25;
+          fxCtx.beginPath();
+          fxCtx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+          fxCtx.stroke();
+          fxCtx.restore();
+        }
       }
 
       // 6. Particles
@@ -2973,6 +3109,7 @@
       const targetH = Math.round(h * dpr);
       let mainResized = false;
       for (const [c, context] of [
+        [bgFxCanvas, bgFxCtx],
         [canvas, ctx],
         [fxCanvas, fxCtx],
         [prevFrameCanvas, prevFrameCtx],
@@ -4085,7 +4222,7 @@
             nextBlinkAt = now + 2400 + Math.random() * 2000;
             blinkDouble = false;
             playSound("land");
-            spawnShockwave(W / 2, H * 0.90, H * (0.24 + 0.05 * imp), "rgba(196, 218, 255, 0.68)");
+            spawnShockwave(W / 2, H * 0.928, H * (0.24 + 0.05 * imp), "rgba(196, 218, 255, 0.68)", true);
             const landCols = ["#e0e7ff", "#bae6fd", "#f5a6d8", "#fde68a"];
             for (let side = -1; side <= 1; side += 2) {
               for (let i = 0; i < 4; i++) {
@@ -5460,7 +5597,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.69";
+        const curVer = updateState?.currentVersion || "10.70";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5671,7 +5808,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;${updReadyRestart ? "border-color:rgba(110,231,183,0.52);background:linear-gradient(135deg,rgba(16,185,129,0.12),rgba(59,130,246,0.08));" : ""}">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : updReadyRestart ? "#6ee7b7" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.69"}${(upd.hasUpdate || updReadyRestart || updRestarting) && updTargetVer ? ` → v${updTargetVer}${updReadyRestart ? " ✓" : ""}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : updReadyRestart ? "#6ee7b7" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.70"}${(upd.hasUpdate || updReadyRestart || updRestarting) && updTargetVer ? ` → v${updTargetVer}${updReadyRestart ? " ✓" : ""}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing || updReadyRestart) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${(upd.installing || updReadyRestart || updRestarting) ? `<div class="bond-bar" style="height:4px;"><span style="width:${(updReadyRestart || updRestarting) ? 100 : Math.max(8, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 86 : 15))}%;background:${(updReadyRestart || updRestarting) ? "linear-gradient(90deg,#34d399,#60a5fa,#fde68a)" : "linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a)"};"></span></div>` : ""}
@@ -6575,6 +6712,10 @@
 
     // --- Pixel-Exact Zero-Conflict Native/Embedded Probe + Smooth Hair-Stroking ---
     const controlsEl = document.getElementById("pet-controls");
+    if (controlsEl) {
+      controlsEl.addEventListener("mouseenter", () => stageEl?.classList.add("controls-hovered"));
+      controlsEl.addEventListener("mouseleave", () => stageEl?.classList.remove("controls-hovered"));
+    }
     let hoverBridgeGraceUntil = 0;
     let strokeLastX = null;
     let strokeLastY = null;
