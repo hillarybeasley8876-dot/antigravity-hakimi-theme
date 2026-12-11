@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.68";
+const VERSION = "10.69";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -761,6 +761,8 @@ const updateRuntime = {
   checking: false,
   installing: false,
   hasUpdate: false,
+  pendingRestart: false,
+  restarting: false,
   currentVersion: VERSION,
   remoteVersion: localVersionMeta.version || VERSION,
   zipUrl: localVersionMeta.zipUrl || "",
@@ -771,6 +773,8 @@ const updateRuntime = {
   progressPct: 0,
   downloadedBytes: 0,
   totalBytes: 0,
+  changedFiles: 0,
+  updateMethod: "",
   checkedAt: 0,
   error: "",
   installedVersion: "",
@@ -781,13 +785,17 @@ function publicUpdateStatus() {
     checking: updateRuntime.checking,
     installing: updateRuntime.installing,
     hasUpdate: updateRuntime.hasUpdate,
+    pendingRestart: updateRuntime.pendingRestart,
+    restarting: updateRuntime.restarting,
     currentVersion: updateRuntime.currentVersion,
     remoteVersion: updateRuntime.remoteVersion,
     notes: updateRuntime.notes,
     stage: updateRuntime.stage,
     progressPct: updateRuntime.progressPct,
-    downloadedBytes: updateRuntime.downloadedBytes || 0,
-    totalBytes: updateRuntime.totalBytes || 0,
+    downloadedBytes: updateRuntime.downloadedBytes,
+    totalBytes: updateRuntime.totalBytes,
+    changedFiles: updateRuntime.changedFiles,
+    updateMethod: updateRuntime.updateMethod,
     checkedAt: updateRuntime.checkedAt,
     error: updateRuntime.error,
     installedVersion: updateRuntime.installedVersion,
@@ -799,32 +807,39 @@ function emitUpdateStatus() {
 }
 
 async function checkForUpdates({ manual = false } = {}) {
-  if (updateRuntime.installing) return publicUpdateStatus();
+  if (updateRuntime.installing || updateRuntime.restarting) return publicUpdateStatus();
+  if (updateRuntime.pendingRestart && !manual) return publicUpdateStatus();
   if (updateRuntime.checking) return publicUpdateStatus();
   updateRuntime.checking = true;
   updateRuntime.error = "";
-  if (manual) {
+  if (manual && !updateRuntime.pendingRestart) {
     updateRuntime.stage = "checking";
     emitUpdateStatus();
   }
   try {
     const res = await checkRemoteVersion({
-      currentVersion: VERSION,
+      currentVersion: updateRuntime.pendingRestart ? (updateRuntime.installedVersion || VERSION) : VERSION,
       defaultZipUrl: localVersionMeta.zipUrl || undefined,
       userAgent: `antigravity-hakimi-theme/${VERSION}`,
     });
     updateRuntime.remoteVersion = res.remoteVersion;
-    updateRuntime.hasUpdate = res.hasUpdate;
     updateRuntime.zipUrl = res.zipUrl || updateRuntime.zipUrl;
     updateRuntime.releaseZipUrl = res.releaseZipUrl || "";
     updateRuntime.codeZipUrl = res.codeZipUrl || "";
     updateRuntime.notes = res.notes && Object.keys(res.notes).length ? res.notes : updateRuntime.notes;
     updateRuntime.checkedAt = res.checkedAt;
-    updateRuntime.stage = res.hasUpdate ? "available" : "up_to_date";
+    if (updateRuntime.pendingRestart && !res.hasUpdate) {
+      updateRuntime.hasUpdate = false;
+      updateRuntime.stage = "ready_to_restart";
+    } else {
+      updateRuntime.hasUpdate = res.hasUpdate;
+      if (res.hasUpdate) updateRuntime.pendingRestart = false;
+      updateRuntime.stage = res.hasUpdate ? "available" : "up_to_date";
+    }
     updateRuntime.error = "";
   } catch (err) {
     updateRuntime.error = String(err?.message || err);
-    updateRuntime.stage = "error";
+    if (!updateRuntime.pendingRestart) updateRuntime.stage = "error";
     updateRuntime.checkedAt = Date.now();
   } finally {
     updateRuntime.checking = false;
@@ -857,17 +872,54 @@ function restartCompanionAndPet() {
     return;
   }
   if (IS_WIN) {
-    const nodeEsc = process.execPath.replace(/'/g, "''");
-    const loopEsc = loopJs.replace(/'/g, "''");
-    const baseEsc = BASE_DIR.replace(/'/g, "''");
-    const psScript = `Start-Sleep -Milliseconds 650; Get-Process -Name 'floating-pet-win' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 250; Start-Process -FilePath '${nodeEsc}' -ArgumentList '"${loopEsc}"' -WorkingDirectory '${baseEsc}' -WindowStyle Hidden`;
-    const child = spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", psScript], {
+    const outLog = path.join(BASE_DIR, "companion.log");
+    const errLog = path.join(BASE_DIR, "companion.err.log");
+    const helperCode = `
+const fs = require("node:fs");
+const { spawn, execFileSync } = require("node:child_process");
+const oldPid = ${process.pid};
+const nodeBin = ${JSON.stringify(process.execPath)};
+const loopJs = ${JSON.stringify(loopJs)};
+const baseDir = ${JSON.stringify(BASE_DIR)};
+const outLog = ${JSON.stringify(outLog)};
+const errLog = ${JSON.stringify(errLog)};
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+const deadline = Date.now() + 5000;
+function launchNext() {
+  if (isAlive(oldPid) && Date.now() < deadline) {
+    setTimeout(launchNext, 120);
+    return;
+  }
+  try { execFileSync("taskkill.exe", ["/F", "/IM", "floating-pet-win.exe"], { windowsHide: true, stdio: "ignore", timeout: 3000 }); } catch {}
+  setTimeout(() => {
+    let outFd = "ignore";
+    let errFd = "ignore";
+    try { outFd = fs.openSync(outLog, "w"); } catch {}
+    try { errFd = fs.openSync(errLog, "w"); } catch {}
+    const next = spawn(nodeBin, [loopJs], {
+      cwd: baseDir,
+      detached: true,
+      stdio: ["ignore", outFd, errFd],
+      windowsHide: true,
+    });
+    next.unref();
+    if (typeof outFd === "number") { try { fs.closeSync(outFd); } catch {} }
+    if (typeof errFd === "number") { try { fs.closeSync(errFd); } catch {} }
+    process.exit(0);
+  }, 220);
+}
+setTimeout(launchNext, 260);
+`;
+    const child = spawn(process.execPath, ["-e", helperCode], {
+      cwd: BASE_DIR,
       detached: true,
       stdio: "ignore",
       windowsHide: true,
     });
     child.unref();
-    setTimeout(() => process.exit(0), 200);
+    setTimeout(() => process.exit(0), 180);
     return;
   }
   const shCmd = `sleep 0.45; nohup "${process.execPath}" "${loopJs}" >/dev/null 2>&1 &`;
@@ -877,12 +929,18 @@ function restartCompanionAndPet() {
 }
 
 async function applyGitHubUpdate() {
-  if (updateRuntime.installing) {
+  if (updateRuntime.installing || updateRuntime.restarting) {
     return { ok: true, alreadyInstalling: true, status: publicUpdateStatus() };
   }
   updateRuntime.installing = true;
+  updateRuntime.pendingRestart = false;
+  updateRuntime.restarting = false;
   updateRuntime.error = "";
   updateRuntime.progressPct = 2;
+  updateRuntime.downloadedBytes = 0;
+  updateRuntime.totalBytes = 0;
+  updateRuntime.changedFiles = 0;
+  updateRuntime.updateMethod = "";
   updateRuntime.stage = "checking";
   emitUpdateStatus();
 
@@ -900,27 +958,14 @@ async function applyGitHubUpdate() {
       updateRuntime.notes = checkRes.notes || updateRuntime.notes;
       updateRuntime.checkedAt = checkRes.checkedAt;
     }
-    if (IS_WIN) {
-      // Unlock floating-pet-win.exe / WebView2Loader.dll before overwriting tree on Windows
-      try {
-        await execFileAsync(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-Process -Name 'floating-pet-win' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300",
-          ],
-          { windowsHide: true, timeout: 4000 }
-        );
-      } catch {}
-    }
     const branchZip = updateRuntime.zipUrl || "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip";
     const targetZip = updateRuntime.releaseZipUrl || branchZip;
     const result = await applyUpdateFromUrl({
       codeZipUrl: updateRuntime.codeZipUrl || "",
       zipUrl: targetZip,
       fallbackZipUrl: branchZip,
+      repo: localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme",
+      branch: localVersionMeta.branch || "main",
       targetRoot: THEME_ROOT,
       preserveCustomWallpaper: Boolean(currentPrefs.customWallpaper),
       versionJsonPath: VERSION_JSON_PATH,
@@ -930,17 +975,20 @@ async function applyGitHubUpdate() {
         emitUpdateStatus();
       },
     });
+    updateRuntime.installing = false;
     updateRuntime.installedVersion = result.installedVersion || updateRuntime.remoteVersion || VERSION;
     updateRuntime.hasUpdate = false;
-    updateRuntime.stage = "restarting";
+    updateRuntime.pendingRestart = true;
+    updateRuntime.restarting = false;
+    updateRuntime.stage = "ready_to_restart";
     updateRuntime.progressPct = 100;
+    updateRuntime.error = "";
     emitUpdateStatus();
-    setTimeout(() => {
-      restartCompanionAndPet();
-    }, 360);
-    return { ok: true, installedVersion: updateRuntime.installedVersion, status: publicUpdateStatus() };
+    console.log(`[updater] Installed v${updateRuntime.installedVersion} via ${result.method || "zip"} (${result.changedCount || 0} files); awaiting user restart click.`);
+    return { ok: true, pendingRestart: true, installedVersion: updateRuntime.installedVersion, status: publicUpdateStatus() };
   } catch (err) {
     updateRuntime.installing = false;
+    updateRuntime.pendingRestart = false;
     updateRuntime.stage = "error";
     updateRuntime.error = String(err?.message || err);
     emitUpdateStatus();
@@ -1832,7 +1880,7 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/api/update/apply") {
       if (req.method === "POST") {
-        if (updateRuntime.installing) {
+        if (updateRuntime.installing || updateRuntime.restarting) {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: true, alreadyInstalling: true, status: publicUpdateStatus() }));
           return;
@@ -1843,6 +1891,30 @@ function createHttpServer() {
         });
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, started: true, status: publicUpdateStatus() }));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/update/restart") {
+      if (req.method === "POST") {
+        if (updateRuntime.restarting) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, alreadyRestarting: true, status: publicUpdateStatus() }));
+          return;
+        }
+        updateRuntime.restarting = true;
+        updateRuntime.installing = false;
+        updateRuntime.stage = "restarting";
+        updateRuntime.progressPct = 100;
+        emitUpdateStatus();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, restarting: true, installedVersion: updateRuntime.installedVersion || VERSION, status: publicUpdateStatus() }));
+        setTimeout(() => {
+          restartCompanionAndPet();
+        }, 280);
         return;
       }
       res.writeHead(405);
@@ -7131,7 +7203,12 @@ function buildInjectionScript(
     updBtn.style.cssText =
       "display:none;align-items:center;gap:3px;border:1px solid rgba(253,230,138,0.48);background:linear-gradient(135deg,rgba(96,165,250,0.22),rgba(245,166,216,0.24));color:#fde68a;cursor:pointer;padding:1.5px 6px;border-radius:999px;font-size:10px;line-height:1.25;white-space:nowrap;flex-shrink:0;transition:all 0.15s ease;";
     updBtn.addEventListener("click", () => {
-      if (sidebarUpdateState?.installing) return;
+      const st = sidebarUpdateState || {};
+      if (st.installing || st.restarting) return;
+      if (st.pendingRestart || st.stage === "ready_to_restart") {
+        fetch("http://127.0.0.1:${PORT}/api/update/restart", { method: "POST" }).catch(() => {});
+        return;
+      }
       fetch("http://127.0.0.1:${PORT}/api/update/apply", { method: "POST" }).catch(() => {});
     });
 
@@ -7170,14 +7247,35 @@ function buildInjectionScript(
     if (dm && L.dimTitle) dm.title = L.dimTitle;
     if (up) {
       const st = sidebarUpdateState || {};
-      const showUpd = Boolean(st.hasUpdate || st.installing);
+      const isReadyRestart = Boolean(st.pendingRestart || st.stage === "ready_to_restart");
+      const isRestarting = Boolean(st.restarting || st.stage === "restarting");
+      const showUpd = Boolean(st.hasUpdate || st.installing || isReadyRestart || isRestarting);
       up.style.display = showUpd ? "inline-flex" : "none";
       if (showUpd) {
-        const rv = st.remoteVersion || "";
+        const rv = st.installedVersion || st.remoteVersion || "";
         const fmt = (tpl, vars) => String(tpl || "").replace(/\\{(\\w+)\\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ""));
-        up.textContent = (L.updateShort ? fmt(L.updateShort, { v: rv }) : "v" + rv) + (st.installing && typeof st.progressPct === "number" ? " " + st.progressPct + "%" : "");
-        up.title = L.updateTitle ? fmt(L.updateTitle, { v: rv }) : "v" + rv;
-        up.disabled = Boolean(st.installing);
+        if (isRestarting) {
+          up.textContent = "↻ …";
+          up.title = L.restartTitle ? fmt(L.restartTitle, { v: rv }) : "Restarting…";
+          up.style.borderColor = "rgba(110,231,183,0.62)";
+          up.style.background = "linear-gradient(135deg,rgba(16,185,129,0.28),rgba(96,165,250,0.26))";
+          up.style.color = "#a7f3d0";
+          up.disabled = true;
+        } else if (isReadyRestart) {
+          up.textContent = "↻ " + (L.restartShort ? fmt(L.restartShort, { v: rv }) : "重启 v" + rv);
+          up.title = L.restartTitle ? fmt(L.restartTitle, { v: rv }) : "v" + rv;
+          up.style.borderColor = "rgba(110,231,183,0.72)";
+          up.style.background = "linear-gradient(135deg,rgba(16,185,129,0.30),rgba(96,165,250,0.26))";
+          up.style.color = "#d1fae5";
+          up.disabled = false;
+        } else {
+          up.textContent = (L.updateShort ? fmt(L.updateShort, { v: rv }) : "v" + rv) + (st.installing && typeof st.progressPct === "number" ? " " + st.progressPct + "%" : "");
+          up.title = L.updateTitle ? fmt(L.updateTitle, { v: rv }) : "v" + rv;
+          up.style.borderColor = "rgba(253,230,138,0.48)";
+          up.style.background = "linear-gradient(135deg,rgba(96,165,250,0.22),rgba(245,166,216,0.24))";
+          up.style.color = "#fde68a";
+          up.disabled = Boolean(st.installing);
+        }
       }
     }
   }
@@ -7412,12 +7510,18 @@ function buildInjectionScript(
     if (dm && L.dimTitle) dm.title = L.dimTitle;
     if (up) {
       const st = sidebarUpdateState || {};
-      const showUpd = Boolean(st.hasUpdate && !st.installing);
+      const isReadyRestart = Boolean(st.pendingRestart || st.stage === "ready_to_restart");
+      const showUpd = Boolean((st.hasUpdate && !st.installing) || (isReadyRestart && !st.restarting));
       up.classList.toggle("gh-upd-show", showUpd);
       if (showUpd) {
-        const rv = st.remoteVersion || "";
+        const rv = st.installedVersion || st.remoteVersion || "";
         const fmt = (tpl, vars) => String(tpl || "").replace(/\\{(\\w+)\\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ""));
-        up.title = L.updateTitle ? fmt(L.updateTitle, { v: rv }) : "v" + rv;
+        up.title = isReadyRestart
+          ? (L.restartTitle ? fmt(L.restartTitle, { v: rv }) : "Restart v" + rv)
+          : (L.updateTitle ? fmt(L.updateTitle, { v: rv }) : "v" + rv);
+        up.style.background = isReadyRestart
+          ? "linear-gradient(135deg,#34d399,#60a5fa)"
+          : "";
       }
     }
   }
@@ -7924,7 +8028,12 @@ function buildInjectionScript(
     updDot.addEventListener("mouseleave", scheduleCloseHalo);
     updDot.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (sidebarUpdateState?.installing) return;
+      const st = sidebarUpdateState || {};
+      if (st.installing || st.restarting) return;
+      if (st.pendingRestart || st.stage === "ready_to_restart") {
+        fetch("http://127.0.0.1:${PORT}/api/update/restart", { method: "POST" }).catch(() => {});
+        return;
+      }
       fetch("http://127.0.0.1:${PORT}/api/update/apply", { method: "POST" }).catch(() => {});
     });
 

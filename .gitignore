@@ -6,6 +6,7 @@ desktop.ini
 # Runtime logs, auto-compiled Windows pet host binary & personal local state (affinity, API keys, eggs)
 *.log
 gemini-loop/prefs.json
+gemini-loop/prefs.json.bak
 gemini-loop/floating-pet-win.exe
 
 # Legacy / backup large media not needed at runtime

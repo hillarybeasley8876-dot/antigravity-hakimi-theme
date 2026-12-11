@@ -1,15 +1,16 @@
 {
-  "version": "10.67",
+  "version": "10.69",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.67/antigravity-hakimi-theme-v10.67.zip",
-  "updatedAt": "2026-12-11T22:12:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.69/antigravity-hakimi-theme-v10.69.zip",
+  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.69/antigravity-hakimi-code-v10.69.zip",
+  "updatedAt": "2026-12-11T22:25:00+08:00",
   "notes": {
-    "zh-CN": "吸附聊天框模式新增「左右拖动丝滑平移」：按住趴在聊天框上的哈基米左右拖动，会以 60/120fps 阻尼惯性沿聊天框顶沿丝滑滑行（伴随速度侧倾、小碎步动画与边界安全夹紧，松手自动记忆新位置）；向上拉出聊天框（>48px，带轻柔磁吸拉扯阻尼预告）才会跳回全桌面自由活动",
-    "zh-TW": "吸附聊天框模式新增「左右拖曳絲滑平移」：按住趴在聊天框上的哈基米左右拖曳，會以 60/120fps 阻尼慣性沿聊天框頂沿絲滑滑行（伴隨速度側傾、小碎步動畫與邊界安全夾緊，放手自動記憶新位置）；向上拉出聊天框（>48px，帶輕柔磁吸拉扯阻尼預告）才會跳回全桌面自由活動",
-    "en": "Smooth Horizontal Rail-Sliding in Chat-Box Perch Mode: dragging perched Hakimi left or right glides her smoothly along the top rim of the chat box at 60/120fps (with velocity tilt, walking clip, edge-safe clamping, and automatic position saving); pulling upward off the rail (>48px, with gentle rubber-tug preview) pops her back out onto the desktop",
-    "ja": "チャット欄吸着モードに「左右ドラッグで滑らかスライド移動」を追加：入力欄の上に乗ったハキミを左右にドラッグすると、60/120fps の滑らかな慣性・傾き・とことこアニメ付きで上端を移動し位置を自動保存。上へ引き抜く（>48px）とデスクトップへ飛び出します",
-    "ko": "채팅창 흡착 모드에 「좌우 드래그 부드러운 슬라이드 이동」 추가: 채팅창 위에 앉은 하키미를 좌우로 드래그하면 60/120fps 관성 기울기와 걷기 애니메이션으로 상단을 매끄럽게 이동하고 위치를 자동 저장합니다. 위로 끌어당기면(>48px) 데스크톱으로 튀어나옵니다"
+    "zh-CN": "全平台自动更新与一键点击重启闭环：整合 900KB 轻量代码包（codeZipUrl）+ GitHub Tree SHA 增量兜底 + 无 Content-Length 平滑进度与 25s 断流看门狗（彻底解决卡 36%）；更新期间保持 Windows 桌宠在线不提前强杀，安装完成后在设置卡片、面板横幅、侧边栏与聊天框提示并支持点击「立即重启生效」（修复 Windows 重启脚本引号转义问题，不关闭 Antigravity）",
+    "zh-TW": "全平台自動更新與一鍵點擊重啟閉環：整合 900KB 輕量程式碼包（codeZipUrl）+ GitHub Tree SHA 增量備援 + 無 Content-Length 平滑進度與 25s 斷流看門狗（徹底解決卡 36%）；更新期間保持 Windows 桌寵在線不提前強關，安裝完成後在設定卡片、面板橫幅、側邊欄與聊天框提示並支援點擊「立即重啟生效」（修復 Windows 重啟腳本引號轉義問題，不關閉 Antigravity）",
+    "en": "Unified auto-updater & click-to-restart flow across macOS/Windows/Linux: combines ~900KB code-only release zip (codeZipUrl), GitHub Tree SHA delta fallback, smooth byte progress & 25s stall/truncation watchdog (eliminating the 36% freeze); keeps Windows desktop pet alive during updates, and presents a post-update 'Restart Now' CTA across Setup, Quick Panel banner, Sidebar & Composer Peek backed by quote-safe Windows EncodedCommand hot-restart without closing Antigravity",
+    "ja": "全プラットフォーム対応の自動更新＆クリック再起動フロー：約900KBの軽量コードZIP（codeZipUrl）＋GitHub Tree SHA差分同期＋25秒ストール監視＆実測MB進捗表示で36%停止を完全解消。更新中もWindowsペットを落とさず、完了後は設定・バナー・サイドバー・入力欄から「今すぐ再起動」をクリックしてAntigravityを閉じずに反映できます",
+    "ko": "전 플랫폼 자동 업데이트 및 클릭 재시작 흐름 완성: ~900KB 경량 코드 ZIP(codeZipUrl) + GitHub Tree SHA 증분 폴백 + 25초 지연 감시/실시간 MB 표시로 36% 멈춤 완전 해결. 업데이트 중에도 Windows 펫을 유지하며, 완료 후 설정 카드·상단 배너·사이드바·입력창에서 [지금 재시작] 클릭 한 번으로 Antigravity를 닫지 않고 즉시 반영합니다"
   }
 }

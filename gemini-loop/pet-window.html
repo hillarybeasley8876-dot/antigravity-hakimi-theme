@@ -602,6 +602,23 @@
       box-shadow: 0 3px 10px rgba(6, 10, 30, 0.35), inset 0 1px 0 rgba(255, 248, 220, 0.22);
     }
     .qp-update-banner.show { display: flex; }
+    .qp-update-banner.ready-restart {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(59, 130, 246, 0.20) 58%, rgba(250, 204, 21, 0.20));
+      border-color: rgba(110, 231, 183, 0.62);
+      color: #ecfdf5;
+      box-shadow: 0 3px 12px rgba(6, 30, 24, 0.38), inset 0 1px 0 rgba(209, 250, 229, 0.26);
+    }
+    .qp-chip.restart-cta {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(59, 130, 246, 0.28));
+      border-color: rgba(110, 231, 183, 0.72);
+      color: #ecfdf5;
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(16, 185, 129, 0.24);
+    }
+    .qp-chip.restart-cta:hover:not(:disabled) {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.48), rgba(59, 130, 246, 0.38));
+      border-color: rgba(167, 243, 208, 0.9);
+    }
 
     .qp-body {
       flex: 1;
@@ -984,15 +1001,24 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.68",
+      pendingRestart: false,
+      restarting: false,
+      currentVersion: "10.69",
       remoteVersion: "",
+      installedVersion: "",
       notes: null,
       stage: "idle",
       progressPct: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      changedFiles: 0,
+      updateMethod: "",
       error: "",
       checkedAt: 0,
     };
     let lastAutoNotifiedUpdateVer = "";
+    let lastNotifiedRestartVer = "";
+    let restartBannerDismissed = false;
 
     function curLang() {
       return I18N ? I18N.normLang(prefs?.language) : "zh-CN";
@@ -1003,21 +1029,34 @@
     function localizeEggItem(egg) {
       return I18N ? I18N.localizeEgg(egg, curLang()) : egg;
     }
+    function isUpdateReadyToRestart(u = updateState) {
+      return Boolean(u && (u.pendingRestart || u.stage === "ready_to_restart") && !u.installing && !u.restarting);
+    }
+    function isUpdateRestarting(u = updateState) {
+      return Boolean(u && (u.restarting || u.stage === "restarting"));
+    }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.68";
-      const rv = u.remoteVersion || v;
+      const v = u.currentVersion || "10.69";
+      const rv = u.installedVersion || u.remoteVersion || v;
+      if (isUpdateRestarting(u)) return tt("set.restarting");
+      if (isUpdateReadyToRestart(u)) return tt("set.readyRestart", { rv });
       if (u.installing) {
         if (u.stage === "downloading") {
+          const pctStr = u.progressPct > 0 ? u.progressPct + "%" : "";
           const dlMb = u.downloadedBytes > 0 ? (u.downloadedBytes / 1048576).toFixed(u.downloadedBytes < 2 * 1048576 ? 2 : 1) : "";
           const totMb = u.totalBytes > 0 ? (u.totalBytes / 1048576).toFixed(u.totalBytes < 2 * 1048576 ? 2 : 1) : "";
-          const mbPart = dlMb ? (totMb ? ` (${dlMb}/${totMb} MB)` : ` (${dlMb} MB)`) : "";
-          const pctPart = (u.progressPct > 0 ? u.progressPct + "%" : "") + mbPart;
-          return tt("set.downloading", { pct: pctPart });
+          if (u.updateMethod === "delta" && u.changedFiles > 0) {
+            return tt("set.downloadingDelta", { n: u.changedFiles, pct: pctStr });
+          }
+          if (dlMb) {
+            const mbLabel = totMb ? `${dlMb}/${totMb}` : dlMb;
+            return tt("set.downloadingMb", { pct: pctStr, mb: mbLabel });
+          }
+          return tt("set.downloading", { pct: pctStr });
         }
         if (u.stage === "extracting") return tt("set.extracting");
         if (u.stage === "overwriting") return tt("set.overwriting");
-        if (u.stage === "restarting") return tt("set.restarting");
         if (u.stage === "done") return tt("set.updateDone", { rv });
       }
       if (u.error) return tt("set.updateErr", { err: u.error });
@@ -1040,12 +1079,26 @@
       const txt = document.getElementById("qp-update-banner-txt");
       const btn = document.getElementById("qp-update-banner-btn");
       if (!ban || !txt || !btn) return;
-      const show = Boolean(updateState?.hasUpdate || updateState?.installing);
+      const readyRestart = isUpdateReadyToRestart(updateState);
+      const restarting = isUpdateRestarting(updateState);
+      const show = Boolean(updateState?.hasUpdate || updateState?.installing || restarting || (readyRestart && !restartBannerDismissed));
       ban.classList.toggle("show", show);
+      ban.classList.toggle("ready-restart", readyRestart || restarting);
       if (!show) return;
-      txt.textContent = formatUpdateStageLine();
-      btn.disabled = Boolean(updateState.installing);
-      btn.textContent = updateState.installing ? tt("set.installingBtn") : tt("set.installBtn");
+      const rv = updateState.installedVersion || updateState.remoteVersion || updateState.currentVersion || "10.69";
+      if (restarting) {
+        txt.textContent = tt("set.restarting");
+        btn.disabled = true;
+        btn.textContent = tt("set.restartingBtn");
+      } else if (readyRestart) {
+        txt.textContent = tt("set.readyRestartShort", { rv });
+        btn.disabled = false;
+        btn.textContent = tt("set.restartShortBtn");
+      } else {
+        txt.textContent = formatUpdateStageLine();
+        btn.disabled = Boolean(updateState.installing);
+        btn.textContent = updateState.installing ? tt("set.installingBtn") : tt("set.installBtn");
+      }
     }
     function updateStaticChromeLang() {
       const lang = curLang();
@@ -5123,16 +5176,25 @@
     }
 
     async function triggerUpdateInstall() {
-      if (updateState.installing) return;
+      if (updateState.installing || isUpdateRestarting(updateState)) return;
+      if (isUpdateReadyToRestart(updateState)) {
+        triggerUpdateRestart();
+        return;
+      }
       showBubble(tt("toast.updateStart"), "work", 5000);
+      restartBannerDismissed = false;
       updateState.installing = true;
+      updateState.pendingRestart = false;
       updateState.stage = "downloading";
+      updateState.progressPct = 5;
+      updateState.downloadedBytes = 0;
       renderUpdateBanner();
       if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
       try {
         const r = await fetch(`${BASE}/api/update/apply`, { method: "POST" });
         const d = await r.json();
-        if (d) updateState = { ...updateState, ...d };
+        if (d?.status) updateState = { ...updateState, ...d.status };
+        else if (d) updateState = { ...updateState, ...d };
         renderUpdateBanner();
         if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
         if (d && d.ok === false && d.error) {
@@ -5146,8 +5208,51 @@
       }
     }
 
+    let restartPollTimer = null;
+    function waitForCompanionRestartAndReload(prevVersion) {
+      if (restartPollTimer) clearTimeout(restartPollTimer);
+      const deadline = Date.now() + 20000;
+      let sawDown = false;
+      const probe = async () => {
+        if (Date.now() > deadline) return;
+        try {
+          const r = await fetch(`${BASE}/health?t=${Date.now()}`, { cache: "no-store" });
+          if (r.ok) {
+            const h = await r.json();
+            if (sawDown || (h?.version && prevVersion && h.version !== prevVersion) || (h?.update && !h.update.restarting && !h.update.pendingRestart)) {
+              location.reload();
+              return;
+            }
+          }
+        } catch {
+          sawDown = true;
+        }
+        restartPollTimer = setTimeout(probe, 650);
+      };
+      restartPollTimer = setTimeout(probe, 900);
+    }
+
+    async function triggerUpdateRestart() {
+      if (isUpdateRestarting(updateState)) return;
+      const prevVersion = updateState?.currentVersion || "";
+      updateState.restarting = true;
+      updateState.stage = "restarting";
+      updateState.progressPct = 100;
+      if (!IS_PANEL_VIEW) {
+        playSound("nya");
+        showBubble(tt("toast.updateRestartingBubble"), "work", 5000);
+      }
+      renderUpdateBanner();
+      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      try {
+        await fetch(`${BASE}/api/update/restart`, { method: "POST" });
+      } catch {}
+      waitForCompanionRestartAndReload(prevVersion);
+    }
+
     document.getElementById("qp-update-banner-btn")?.addEventListener("click", () => {
-      triggerUpdateInstall();
+      if (isUpdateReadyToRestart(updateState)) triggerUpdateRestart();
+      else triggerUpdateInstall();
     });
 
     // --- Automatic Renderer Error Capture -> Companion Ring Buffer ---
@@ -5355,7 +5460,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.68";
+        const curVer = updateState?.currentVersion || "10.69";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5551,8 +5656,11 @@
         ];
         const activeL = curLang();
         const upd = updateState || {};
-        const updBusy = Boolean(upd.checking || upd.installing);
-        const updShowInstall = Boolean(upd.hasUpdate && !upd.installing);
+        const updReadyRestart = isUpdateReadyToRestart(upd);
+        const updRestarting = isUpdateRestarting(upd);
+        const updBusy = Boolean(upd.checking || upd.installing || updRestarting);
+        const updShowInstall = Boolean(upd.hasUpdate && !upd.installing && !updReadyRestart && !updRestarting);
+        const updTargetVer = upd.installedVersion || upd.remoteVersion || "";
         qpBody.innerHTML = `
           <div class="qp-row" style="gap:6px;">
             <span style="white-space:nowrap;">${tt("set.langLabel")}</span>
@@ -5560,16 +5668,17 @@
               ${langButtons.map((b) => `<button class="qp-chip ${activeL === b.id ? "active" : ""}" data-lang="${b.id}" style="padding:2.5px 6px;font-size:10px;">${b.label}</button>`).join("")}
             </div>
           </div>
-          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;${updReadyRestart ? "border-color:rgba(110,231,183,0.52);background:linear-gradient(135deg,rgba(16,185,129,0.12),rgba(59,130,246,0.08));" : ""}">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.68"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : updReadyRestart ? "#6ee7b7" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.69"}${(upd.hasUpdate || updReadyRestart || updRestarting) && updTargetVer ? ` → v${updTargetVer}${updReadyRestart ? " ✓" : ""}` : ""}</span>
             </div>
-            <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
-            ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}
+            <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing || updReadyRestart) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
+            ${(upd.installing || updReadyRestart || updRestarting) ? `<div class="bond-bar" style="height:4px;"><span style="width:${(updReadyRestart || updRestarting) ? 100 : Math.max(8, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 86 : 15))}%;background:${(updReadyRestart || updRestarting) ? "linear-gradient(90deg,#34d399,#60a5fa,#fde68a)" : "linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a)"};"></span></div>` : ""}
             <div style="display:flex;gap:5px;">
-              <button class="qp-chip" data-cmd="check-update" style="flex:1;padding:3px 6px;" ${updBusy ? "disabled" : ""}>${upd.checking ? tt("set.checkingBtn") : (upd.hasUpdate ? tt("set.recheckBtn") : tt("set.checkBtn"))}</button>
-              ${(updShowInstall || upd.installing) ? `<button class="qp-chip active" data-cmd="apply-update" style="flex:1;padding:3px 6px;" ${upd.installing ? "disabled" : ""}>${upd.installing ? tt("set.installingBtn") : tt("set.installBtn")}</button>` : ""}
+              ${(updReadyRestart || updRestarting)
+                ? `<button class="qp-chip restart-cta" data-cmd="restart-update" style="flex:2;padding:4px 8px;" ${updRestarting ? "disabled" : ""}>${updRestarting ? tt("set.restartingBtn") : tt("set.restartBtn")}</button><button class="qp-chip" data-cmd="dismiss-restart-banner" style="flex:1;padding:4px 6px;" ${updRestarting ? "disabled" : ""}>${tt("set.laterBtn")}</button>`
+                : `<button class="qp-chip" data-cmd="check-update" style="flex:1;padding:3px 6px;" ${updBusy ? "disabled" : ""}>${upd.checking ? tt("set.checkingBtn") : (upd.hasUpdate ? tt("set.recheckBtn") : tt("set.checkBtn"))}</button>${(updShowInstall || upd.installing) ? `<button class="qp-chip active" data-cmd="apply-update" style="flex:1;padding:3px 6px;" ${upd.installing ? "disabled" : ""}>${upd.installing ? tt("set.installingBtn") : tt("set.installBtn")}</button>` : ""}`}
             </div>
           </div>
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
@@ -5898,6 +6007,12 @@
           if (cmd === "dim") cycleBrightnessWithFeedback();
           else if (cmd === "check-update") triggerUpdateCheck(true);
           else if (cmd === "apply-update") triggerUpdateInstall();
+          else if (cmd === "restart-update") triggerUpdateRestart();
+          else if (cmd === "dismiss-restart-banner") {
+            restartBannerDismissed = true;
+            renderUpdateBanner();
+            setPanelOpen(false);
+          }
           else if (cmd === "toggle-bug-drawer") {
             showBugReportDrawer = !showBugReportDrawer;
             bugReportDraft.statusMsg = "";
@@ -6305,9 +6420,21 @@
         try {
           const d = JSON.parse(ev.data);
           updateState = { ...updateState, ...d };
+          const readyVer = d.installedVersion || d.remoteVersion || "";
+          if ((d.pendingRestart || d.stage === "ready_to_restart") && readyVer && readyVer !== lastNotifiedRestartVer) {
+            lastNotifiedRestartVer = readyVer;
+            restartBannerDismissed = false;
+            if (!IS_PANEL_VIEW) {
+              playSound("nya");
+              showBubble(tt("toast.updateReadyRestartBubble", { rv: readyVer }), "success", 7200);
+            }
+          }
+          if (d.restarting || d.stage === "restarting") {
+            waitForCompanionRestartAndReload(updateState?.currentVersion || "");
+          }
           renderUpdateBanner();
           if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
-          if (!IS_PANEL_VIEW && d.hasUpdate && !d.installing && d.remoteVersion && d.remoteVersion !== lastAutoNotifiedUpdateVer) {
+          if (!IS_PANEL_VIEW && d.hasUpdate && !d.installing && !d.pendingRestart && d.remoteVersion && d.remoteVersion !== lastAutoNotifiedUpdateVer) {
             lastAutoNotifiedUpdateVer = d.remoteVersion;
             setTimeout(() => {
               showBubble(tt("toast.updateReadyBubble", { rv: d.remoteVersion }), "egg", 6200);
