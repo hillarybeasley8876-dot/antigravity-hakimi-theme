@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.59";
+const VERSION = "10.60";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -6974,7 +6974,7 @@ function buildInjectionScript(
         embDragRaf = 0;
         return;
       }
-      const dt = embDragLastFrameMs > 0 ? Math.min(0.04, Math.max(0.002, (now - embDragLastFrameMs) / 1000)) : 0.016;
+      const dt = embDragLastFrameMs > 0 ? Math.min(0.04, Math.max(0.004, (now - embDragLastFrameMs) / 1000)) : 0.016;
       embDragLastFrameMs = now;
       if (now - dragLastMoveMs > 28) {
         const decay = Math.exp(-dt * 16);
@@ -6982,21 +6982,6 @@ function buildInjectionScript(
         embDragVelY *= decay;
         if (Math.abs(embDragVelX) < 0.04) embDragVelX = 0;
         if (Math.abs(embDragVelY) < 0.04) embDragVelY = 0;
-      }
-      const follow = 1 - Math.exp(-dt * 58);
-      dragCurX += (dragTargetX - dragCurX) * follow;
-      dragCurY += (dragTargetY - dragCurY) * follow;
-      if (Math.abs(dragTargetX - dragCurX) < 0.35) dragCurX = dragTargetX;
-      if (Math.abs(dragTargetY - dragCurY) < 0.35) dragCurY = dragTargetY;
-      const nx = Math.round(dragCurX);
-      const ny = Math.round(dragCurY);
-      if (nx !== petX || ny !== petY) {
-        petX = nx;
-        petY = ny;
-        savedFullPos = { x: nx, y: ny };
-        embStrollSubX = nx;
-        embStrollSubY = ny;
-        applyPetBox();
       }
       const movingTilt = Math.abs(embDragVelX) >= 0.14 || Math.abs(embDragVelY) >= 0.14;
       if (movingTilt && now - dragLastTiltAt >= 16) {
@@ -7016,57 +7001,42 @@ function buildInjectionScript(
       embDragging = false;
       dragShield.style.display = "none";
       if (embDragRaf) { cancelAnimationFrame(embDragRaf); embDragRaf = 0; }
-      const rvx = Math.max(-22, Math.min(22, embDragVelX));
-      const rvy = Math.max(-22, Math.min(22, embDragVelY));
+      const rvx = Math.max(-18, Math.min(18, embDragVelX));
+      const rvy = Math.max(-18, Math.min(18, embDragVelY));
       embDragVelX = 0;
       embDragVelY = 0;
       dragTiltZeroSent = true;
       if (embCoastRaf) { cancelAnimationFrame(embCoastRaf); embCoastRaf = 0; }
       if (notifyPet) {
         sendToPet("__petDragEnd", { vx: Number(rvx.toFixed(1)), vy: Number(rvy.toFixed(1)) });
-        if (Math.hypot(rvx, rvy) >= 0.9 && !embOrb) {
-          let cvx = rvx * 0.48;
-          let cvy = Math.max(-4.8, Math.min(4.8, rvy * 0.28));
+        if (Math.abs(rvx) >= 1.6 && !embOrb) {
+          let cvx = Math.max(-4.2, Math.min(4.2, rvx * 0.24));
           let subX = petX;
-          let subY = petY;
           let lastCoastMs = performance.now();
-          const coastUntil = lastCoastMs + 240;
+          const coastUntil = lastCoastMs + 135;
           const stepCoast = (now) => {
-            if (embDragging || now >= coastUntil || (Math.abs(cvx) < 0.16 && Math.abs(cvy) < 0.16)) {
+            if (embDragging || now >= coastUntil || Math.abs(cvx) < 0.18) {
               embCoastRaf = 0;
               return;
             }
-            const dt = Math.min(0.04, Math.max(0.002, (now - lastCoastMs) / 1000));
+            const dt = Math.min(0.04, Math.max(0.004, (now - lastCoastMs) / 1000));
             lastCoastMs = now;
             const stepScale = dt / 0.008;
-            const padX = Math.round(petW * 0.28);
+            const padX = Math.round(petW * 0.14);
             const minX = -padX;
             const maxX = window.innerWidth - petW + padX;
-            const minY = -16;
-            const maxY = window.innerHeight - petH + 24;
             let rawX = subX + cvx * stepScale;
-            let rawY = subY + cvy * stepScale;
             if (rawX <= minX || rawX >= maxX) {
               rawX = Math.max(minX, Math.min(maxX, rawX));
-              cvx *= -0.35;
-            }
-            if (rawY <= minY || rawY >= maxY) {
-              rawY = Math.max(minY, Math.min(maxY, rawY));
-              cvy *= -0.25;
+              cvx = 0;
             }
             subX = rawX;
-            subY = rawY;
-            const damp = Math.exp(-dt * 14.5);
-            cvx *= damp;
-            cvy *= damp;
+            cvx *= Math.exp(-dt * 18);
             const nx = Math.round(subX);
-            const ny = Math.round(subY);
-            if (nx !== petX || ny !== petY) {
+            if (nx !== petX) {
               petX = nx;
-              petY = ny;
               savedFullPos = { x: petX, y: petY };
               embStrollSubX = petX;
-              embStrollSubY = petY;
               applyPetBox();
             }
             embCoastRaf = requestAnimationFrame(stepCoast);
@@ -7083,22 +7053,30 @@ function buildInjectionScript(
         return;
       }
       const nowPerf = performance.now();
-      const dtMove = dragLastMoveMs > 0 ? Math.min(0.04, Math.max(0.002, (nowPerf - dragLastMoveMs) / 1000)) : 0.008;
+      const dtMove = dragLastMoveMs > 0 ? Math.min(0.04, Math.max(0.006, (nowPerf - dragLastMoveMs) / 1000)) : 0.008;
       dragLastMoveMs = nowPerf;
       const normScale = 0.008 / dtMove;
-      const dx = (ev.clientX - dragLastX) * normScale;
-      const dy = (ev.clientY - dragLastY) * normScale;
+      const dx = Math.max(-26, Math.min(26, (ev.clientX - dragLastX) * normScale));
+      const dy = Math.max(-26, Math.min(26, (ev.clientY - dragLastY) * normScale));
       dragLastX = ev.clientX;
       dragLastY = ev.clientY;
-      embDragVelX = embDragVelX * 0.62 + dx * 0.38;
-      embDragVelY = embDragVelY * 0.62 + dy * 0.38;
-      const padX = Math.round(petW * 0.28);
+      embDragVelX = embDragVelX * 0.60 + dx * 0.40;
+      embDragVelY = embDragVelY * 0.60 + dy * 0.40;
+      const padX = Math.round(petW * 0.14);
       const minX = -padX;
       const maxX = window.innerWidth - petW + padX;
-      const minY = -16;
-      const maxY = window.innerHeight - petH + 24;
-      dragTargetX = Math.max(minX, Math.min(maxX, ev.clientX - dragGrabX));
-      dragTargetY = Math.max(minY, Math.min(maxY, ev.clientY - dragGrabTopY));
+      const minY = -10;
+      const maxY = window.innerHeight - petH + 10;
+      const nx = Math.max(minX, Math.min(maxX, Math.round(ev.clientX - dragGrabX)));
+      const ny = Math.max(minY, Math.min(maxY, Math.round(ev.clientY - dragGrabTopY)));
+      if (nx !== petX || ny !== petY) {
+        petX = nx;
+        petY = ny;
+        savedFullPos = { x: nx, y: ny };
+        embStrollSubX = nx;
+        embStrollSubY = ny;
+        applyPetBox();
+      }
       const nowMs = Date.now();
       if (Math.abs(dx) >= 5) {
         const dir = dx > 0 ? 1 : -1;
@@ -7117,9 +7095,9 @@ function buildInjectionScript(
       }
       if (nowMs - lastEdgeAt > 2200) {
         let edgeHit = "";
-        if (dragTargetY <= minY + 4) edgeHit = "top";
-        else if (dragTargetX <= minX + 6) edgeHit = "left";
-        else if (dragTargetX >= maxX - 6) edgeHit = "right";
+        if (ny <= minY + 4) edgeHit = "top";
+        else if (nx <= minX + 6) edgeHit = "left";
+        else if (nx >= maxX - 6) edgeHit = "right";
         if (edgeHit) {
           lastEdgeAt = nowMs;
           sendToPet("__petOnEdge", edgeHit);

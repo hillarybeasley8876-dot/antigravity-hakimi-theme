@@ -150,27 +150,85 @@ function run() {
     } catch (e) {}
   }
 
-  function getScreenVisibleFrameAtPoint(px, py) {
+  function getScreenVisibleFrameAtPoint(px, py, preferredVf) {
     try {
       var screens = $.NSScreen.screens;
       var count = screens ? screens.count : 0;
+      var bestMatch = null;
       for (var i = 0; i < count; i++) {
         var sc = screens.objectAtIndex(i);
         var sf = sc.frame;
         if (
           px >= sf.origin.x &&
-          px <= sf.origin.x + sf.size.width &&
+          px < sf.origin.x + sf.size.width &&
           py >= sf.origin.y &&
-          py <= sf.origin.y + sf.size.height
+          py < sf.origin.y + sf.size.height
         ) {
-          return sc.visibleFrame;
+          // Require cursor to enter >= 16px inside a different monitor so corner-flicks never teleport across screens
+          if (
+            preferredVf &&
+            (sc.visibleFrame.origin.x !== preferredVf.origin.x || sc.visibleFrame.origin.y !== preferredVf.origin.y)
+          ) {
+            var deepEnough =
+              px >= sf.origin.x + 16 &&
+              px <= sf.origin.x + sf.size.width - 16 &&
+              py >= sf.origin.y + 16 &&
+              py <= sf.origin.y + sf.size.height - 16;
+            if (!deepEnough) return preferredVf;
+          }
+          bestMatch = sc.visibleFrame;
+          break;
         }
       }
+      if (bestMatch) return bestMatch;
     } catch (e) {}
+    if (preferredVf) return preferredVf;
     try {
       if (win && win.screen) return win.screen.visibleFrame;
     } catch (e) {}
     return $.NSScreen.mainScreen.visibleFrame;
+  }
+
+  function clampOriginToVf(x, y, w, h, vf) {
+    var padX = Math.round(w * 0.14);
+    var minX = vf.origin.x - padX;
+    var maxX = vf.origin.x + vf.size.width - w + padX;
+    var minY = vf.origin.y - 10;
+    var maxY = vf.origin.y + vf.size.height - h + 10;
+    return {
+      x: Math.max(minX, Math.min(maxX, x)),
+      y: Math.max(minY, Math.min(maxY, y)),
+      minX: minX,
+      maxX: maxX,
+      minY: minY,
+      maxY: maxY
+    };
+  }
+
+  function ensurePetOnScreen() {
+    try {
+      if (isOrbMode || nativeDragging) return;
+      var f = win.frame;
+      var cx = f.origin.x + f.size.width * 0.5;
+      var cy = f.origin.y + f.size.height * 0.5;
+      var screens = $.NSScreen.screens;
+      var count = screens ? screens.count : 0;
+      for (var i = 0; i < count; i++) {
+        var vf = screens.objectAtIndex(i).visibleFrame;
+        if (cx >= vf.origin.x && cx <= vf.origin.x + vf.size.width && cy >= vf.origin.y && cy <= vf.origin.y + vf.size.height) {
+          return;
+        }
+      }
+      var mainVf = $.NSScreen.mainScreen.visibleFrame;
+      var c = clampOriginToVf(f.origin.x, f.origin.y, f.size.width, f.size.height, mainVf);
+      var rx = Math.round(c.x);
+      var ry = Math.round(c.y);
+      win.setFrameOrigin($.NSMakePoint(rx, ry));
+      savedFullOrigin = { x: rx, y: ry };
+      strollSubX = rx;
+      strollSubY = ry;
+      if (isPanelOpen) positionPanelNearPet();
+    } catch (e) {}
   }
 
   function getPetScreenVisibleFrame() {
@@ -205,8 +263,7 @@ function run() {
   var dragMouseStartY = 0;
   var dragWinStartX = 0;
   var dragWinStartY = 0;
-  var dragWinCurX = 0;
-  var dragWinCurY = 0;
+  var dragActiveVf = null;
   var dragLastMX = 0;
   var dragLastMY = 0;
   var dragLastTickMs = 0;
@@ -220,9 +277,8 @@ function run() {
   var dragDizzySent = false;
   var landCoastActive = false;
   var landCoastVx = 0;
-  var landCoastVy = 0;
   var landCoastSubX = 0;
-  var landCoastSubY = 0;
+  var landCoastVf = null;
   var landCoastLastMs = 0;
   var landCoastUntil = 0;
 
@@ -297,27 +353,28 @@ function run() {
     nativeDragging = false;
     strollSubX = null;
     strollSubY = null;
-    var rvx = Math.max(-22, Math.min(22, dragVelX));
-    var rvy = Math.max(-22, Math.min(22, dragVelY));
+    var rvx = Math.max(-18, Math.min(18, dragVelX));
+    var rvy = Math.max(-18, Math.min(18, dragVelY));
     dragVelX = 0;
     dragVelY = 0;
     dragTiltZeroSent = true;
-    var rSpeed = Math.hypot(rvx, rvy);
-    if (rSpeed >= 0.9 && !isOrbMode) {
+    var lockVf = dragActiveVf || getPetScreenVisibleFrame();
+    dragActiveVf = null;
+    // Gentle, strictly-bounded horizontal micro-settle (~18px max; zero vertical window drift so she lands right where placed!)
+    if (Math.abs(rvx) >= 1.6 && !isOrbMode) {
       var curF = win.frame;
       landCoastActive = true;
       landCoastSubX = curF.origin.x;
-      landCoastSubY = curF.origin.y;
-      landCoastVx = rvx * 0.48;
-      // AppKit Y increases upward, screen rvy increases downward; keep vertical carry gentle so pet lands where placed!
-      landCoastVy = Math.max(-4.8, Math.min(4.8, -rvy * 0.28));
+      landCoastVf = lockVf;
+      landCoastVx = Math.max(-4.2, Math.min(4.2, rvx * 0.24));
       landCoastLastMs = Date.now();
-      landCoastUntil = landCoastLastMs + 240;
+      landCoastUntil = landCoastLastMs + 135;
     } else {
       landCoastActive = false;
       landCoastVx = 0;
-      landCoastVy = 0;
+      landCoastVf = null;
     }
+    ensurePetOnScreen();
     evalPetJs("window.__petDragEnd && window.__petDragEnd(" + rvx.toFixed(1) + "," + rvy.toFixed(1) + ");");
   }
 
@@ -379,34 +436,30 @@ function run() {
           return;
         }
         var nowMs = Date.now();
-        var dtDrag = dragLastTickMs > 0 ? Math.min(0.04, Math.max(0.002, (nowMs - dragLastTickMs) / 1000.0)) : 0.008;
+        var dtDrag = dragLastTickMs > 0 ? Math.min(0.04, Math.max(0.006, (nowMs - dragLastTickMs) / 1000.0)) : 0.008;
         dragLastTickMs = nowMs;
         var normScale = 0.008 / dtDrag;
-        var dx = (m.x - dragLastMX) * normScale;
-        var dyScreen = -(m.y - dragLastMY) * normScale;
+        var dx = Math.max(-26, Math.min(26, (m.x - dragLastMX) * normScale));
+        var dyScreen = Math.max(-26, Math.min(26, -(m.y - dragLastMY) * normScale));
         dragLastMX = m.x;
         dragLastMY = m.y;
-        dragVelX = dragVelX * 0.62 + dx * 0.38;
-        dragVelY = dragVelY * 0.62 + dyScreen * 0.38;
+        dragVelX = dragVelX * 0.60 + dx * 0.40;
+        dragVelY = dragVelY * 0.60 + dyScreen * 0.40;
         if (Math.abs(dragVelX) < 0.04) dragVelX = 0;
         if (Math.abs(dragVelY) < 0.04) dragVelY = 0;
 
-        var curVf = getScreenVisibleFrameAtPoint(m.x, m.y);
-        var padX = Math.round(f.size.width * 0.28);
-        var minX = curVf.origin.x - padX;
-        var maxX = curVf.origin.x + curVf.size.width - f.size.width + padX;
-        var minY = curVf.origin.y - 24;
-        var maxY = curVf.origin.y + curVf.size.height - f.size.height + 16;
-        var targetNx = Math.max(minX, Math.min(maxX, dragWinStartX + (m.x - dragMouseStartX)));
-        var targetNy = Math.max(minY, Math.min(maxY, dragWinStartY + (m.y - dragMouseStartY)));
-        // Silky micro-damped subpixel cursor follow (~45ms settle: zero pixel-step jitter, instant response!)
-        var follow = 1 - Math.exp(-dtDrag * 58.0);
-        dragWinCurX += (targetNx - dragWinCurX) * follow;
-        dragWinCurY += (targetNy - dragWinCurY) * follow;
-        if (Math.abs(targetNx - dragWinCurX) < 0.35) dragWinCurX = targetNx;
-        if (Math.abs(targetNy - dragWinCurY) < 0.35) dragWinCurY = targetNy;
-        var nx = Math.round(dragWinCurX);
-        var ny = Math.round(dragWinCurY);
+        // 1:1 locked window tracking (zero cursor lag/drift!) + corner-safe multi-monitor clamping
+        var curVf = getScreenVisibleFrameAtPoint(m.x, m.y, dragActiveVf);
+        dragActiveVf = curVf;
+        var clamped = clampOriginToVf(
+          dragWinStartX + (m.x - dragMouseStartX),
+          dragWinStartY + (m.y - dragMouseStartY),
+          f.size.width,
+          f.size.height,
+          curVf
+        );
+        var nx = Math.round(clamped.x);
+        var ny = Math.round(clamped.y);
         if (nx !== Math.round(f.origin.x) || ny !== Math.round(f.origin.y)) {
           win.setFrameOrigin($.NSMakePoint(nx, ny));
           if (!isOrbMode) savedFullOrigin = { x: nx, y: ny };
@@ -441,9 +494,9 @@ function run() {
         }
         if (nowMs - lastEdgeNotifyAt > 2200) {
           var edgeHit = "";
-          if (ny >= maxY - 4) edgeHit = "top";
-          else if (nx <= minX + 6) edgeHit = "left";
-          else if (nx >= maxX - 6) edgeHit = "right";
+          if (ny >= clamped.maxY - 4) edgeHit = "top";
+          else if (nx <= clamped.minX + 6) edgeHit = "left";
+          else if (nx >= clamped.maxX - 6) edgeHit = "right";
           if (edgeHit) {
             lastEdgeNotifyAt = nowMs;
             evalPetJs("window.__petOnEdge && window.__petOnEdge('" + edgeHit + "');");
@@ -454,38 +507,28 @@ function run() {
 
       if (landCoastActive && !nativeDragging && !isOrbMode) {
         var nowCoast = Date.now();
-        var dtCoast = landCoastLastMs > 0 ? Math.min(0.04, Math.max(0.002, (nowCoast - landCoastLastMs) / 1000.0)) : 0.008;
+        var dtCoast = landCoastLastMs > 0 ? Math.min(0.04, Math.max(0.004, (nowCoast - landCoastLastMs) / 1000.0)) : 0.008;
         landCoastLastMs = nowCoast;
-        if (nowCoast >= landCoastUntil || (Math.abs(landCoastVx) < 0.16 && Math.abs(landCoastVy) < 0.16)) {
+        if (nowCoast >= landCoastUntil || Math.abs(landCoastVx) < 0.18) {
           landCoastActive = false;
           landCoastVx = 0;
-          landCoastVy = 0;
+          landCoastVf = null;
         } else {
-          var coastVf = getPetScreenVisibleFrame();
-          var padCX = Math.round(f.size.width * 0.28);
+          var coastVf = landCoastVf || getPetScreenVisibleFrame();
+          var padCX = Math.round(f.size.width * 0.14);
           var minCX = coastVf.origin.x - padCX;
           var maxCX = coastVf.origin.x + coastVf.size.width - f.size.width + padCX;
-          var minCY = coastVf.origin.y - 24;
-          var maxCY = coastVf.origin.y + coastVf.size.height - f.size.height + 16;
           var stepScale = dtCoast / 0.008;
           var rawCx = landCoastSubX + landCoastVx * stepScale;
-          var rawCy = landCoastSubY + landCoastVy * stepScale;
           if (rawCx <= minCX || rawCx >= maxCX) {
             rawCx = Math.max(minCX, Math.min(maxCX, rawCx));
-            landCoastVx *= -0.35;
-          }
-          if (rawCy <= minCY || rawCy >= maxCY) {
-            rawCy = Math.max(minCY, Math.min(maxCY, rawCy));
-            landCoastVy *= -0.25;
+            landCoastVx = 0;
           }
           landCoastSubX = rawCx;
-          landCoastSubY = rawCy;
-          var damp = Math.exp(-dtCoast * 14.5);
-          landCoastVx *= damp;
-          landCoastVy *= damp;
+          landCoastVx *= Math.exp(-dtCoast * 18.0);
           var cnx = Math.round(landCoastSubX);
-          var cny = Math.round(landCoastSubY);
-          if (cnx !== Math.round(f.origin.x) || cny !== Math.round(f.origin.y)) {
+          var cny = Math.round(f.origin.y);
+          if (cnx !== Math.round(f.origin.x)) {
             win.setFrameOrigin($.NSMakePoint(cnx, cny));
             savedFullOrigin = { x: cnx, y: cny };
             strollSubX = cnx;
@@ -825,6 +868,9 @@ function run() {
     try {
       // Never run CGWindowListCopyWindowInfo / findAntigravityApp mid-drag (prevents 10-60ms native drag hitches!)
       if (nativeDragging) return;
+      if (isShowingOnScreen && !nativeStrolling && !landCoastActive) {
+        ensurePetOnScreen();
+      }
       if (!boundToAgy) {
         dockedOnce = true;
         if (isPetVisible || isOrbMode) {
@@ -935,17 +981,16 @@ function run() {
               nativeDragging = true;
               landCoastActive = false;
               landCoastVx = 0;
-              landCoastVy = 0;
+              landCoastVf = null;
               dragVelX = 0;
               dragVelY = 0;
               dragTiltZeroSent = true;
               setWinIgnoresMouse(false);
+              dragActiveVf = getScreenVisibleFrameAtPoint(dm.x, dm.y, getPetScreenVisibleFrame());
               dragMouseStartX = dm.x;
               dragMouseStartY = dm.y;
               dragWinStartX = hasGrab ? dm.x - rawGrabX : df.origin.x;
               dragWinStartY = hasGrab ? dm.y - rawGrabY : df.origin.y;
-              dragWinCurX = df.origin.x;
-              dragWinCurY = df.origin.y;
               dragLastMX = dm.x;
               dragLastMY = dm.y;
               dragLastTickMs = Date.now();
@@ -959,9 +1004,10 @@ function run() {
               nativeDragging = false;
               dragVelX = 0;
               dragVelY = 0;
+              dragActiveVf = null;
               landCoastActive = false;
               landCoastVx = 0;
-              landCoastVy = 0;
+              landCoastVf = null;
             } else if (type === "alphaMask") {
               var mw = Number(ObjC.unwrap(body.objectForKey("w"))) || 0;
               var mh = Number(ObjC.unwrap(body.objectForKey("h"))) || 0;

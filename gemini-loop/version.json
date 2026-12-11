@@ -1,14 +1,14 @@
 {
-  "version": "10.59",
+  "version": "10.60",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T15:18:00+08:00",
+  "updatedAt": "2026-12-11T15:29:00+08:00",
   "notes": {
-    "zh-CN": "修复输入框打字偶尔不触发彩蛋（重构输入法 LCP/LCS 精准差分引擎，彻底解决拼音上屏长度变短、组词污染与切对话失联问题，补全 30+ 触发词）；全面升级二阶弹簧果冻弹性物理（拎起弹性拉伸、2D 丝滑阻尼跟手与钟摆晃动、放手 2D 惯性滑行与无重影 Q 弹落地）；Windows 同步增强侧边栏开关即时唤醒与系统托盘图标（左键显隐/右键面板与归位）",
-    "zh-TW": "修復輸入框打字偶爾不觸發彩蛋（重構輸入法 LCP/LCS 精準差分引擎，徹底解決拼音上屏長度變短、組詞污染與切對話失聯問題，補全 30+ 觸發詞）；全面升級二階彈簧果凍彈性物理（拎起彈性拉伸、2D 絲滑阻尼跟手與鐘擺晃動、放手 2D 慣性滑行與無重影 Q 彈落地）；Windows 同步增強側邊欄開關即時喚醒與系統托盤圖示（左鍵顯隱/右鍵面板與歸位）",
-    "en": "Fixed intermittent missed typing Easter egg triggers (IME-safe LCP/LCS diff engine + 30+ keywords); upgraded pet animation to 2nd-order spring-damper jelly physics with silky damped drag, 2D scruff-pivot pendulum stretch/squish, inertial glide, and ghost-free landing bounce; added Windows system tray quick-toggle icon & native prefs visibility wake sync alongside the Antigravity sidebar switch",
-    "ja": "入力欄タイピング連動の取りこぼし修正（IME対応LCP/LCS差分エンジン＋30語以上補完）、2次バネ減衰によるもちもち弾性物理（滑らか追従・振り子揺れ・慣性滑空・残像なし着地）、Windowsシステムトレイ常駐アイコン＆サイドバー即時同期を追加",
-    "ko": "입력창 타이핑 이스터에그 간헐적 미발동 수정(IME 안전 LCP/LCS 차분 엔진 + 30+ 키워드), 2차 스프링 젤리 탄성 물리(부드러운 드래그·진자 스윙·관성 활강·잔상 없는 착지), Windows 시스템 트레이 빠른 토글 및 사이드바 즉시 동기화 추가"
+    "zh-CN": "修复甩手拖动时桌宠位置漂移与多屏拐角误甩出屏幕外的问题：窗口恢复 1:1 零延迟紧跟光标（所有 Q 弹/钟摆/拉伸手感保留在画面弹簧物理内），新增多屏 16px 跨屏防误触保护、收紧安全边距与离屏自动拉回机制，放手改为柔和微滑停稳不再漂走",
+    "zh-TW": "修復甩手拖動時桌寵位置漂移與多屏拐角誤甩出螢幕外的問題：視窗恢復 1:1 零延遲緊跟游標（所有 Q 彈/鐘擺/拉伸手感保留在畫面彈簧物理內），新增多屏 16px 跨屏防誤觸保護、收緊安全邊距與離屏自動拉回機制，放手改為柔和微滑停穩不再漂走",
+    "en": "Fixed pet window drift and accidental off-screen fling on fast drags / multi-monitor corners: restored 1:1 zero-lag cursor lock (keeping all bouncy pendulum & jelly stretch inside canvas spring physics), added 16px cross-monitor guard, tightened safe screen bounds with auto on-screen recovery, and replaced long release coast with a crisp micro-settle",
+    "ja": "素早いドラッグ時の位置ズレ・マルチディスプレイ角での画面外飛び出しを修正：ウィンドウを1:1遅延なし追従へ戻し（もちもち振り子・弾性物理はキャンバス内で維持）、16px跨ぎ誤爆防止・安全マージン・画面内自動復帰を追加",
+    "ko": "빠른 드래그 시 창 밀림 및 멀티 모니터 모서리 화면 이탈 수정: 창은 1:1 즉시 추종으로 복원(말랑한 진자·탄성 물리는 캔버스 내부에서 유지), 16px 모니터 경계 오작동 방지·안전 여백 강화·화면 밖 자동 복귀 추가"
   }
 }

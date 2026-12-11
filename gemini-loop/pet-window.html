@@ -977,7 +977,7 @@
       checking: false,
       installing: false,
       hasUpdate: false,
-      currentVersion: "10.59",
+      currentVersion: "10.60",
       remoteVersion: "",
       notes: null,
       stage: "idle",
@@ -998,7 +998,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.59";
+      const v = u.currentVersion || "10.60";
       const rv = u.remoteVersion || v;
       if (u.installing) {
         if (u.stage === "downloading") return tt("set.downloading", { pct: u.progressPct > 0 ? u.progressPct + "%" : "" });
@@ -3945,10 +3945,10 @@
         const vxStretch = Math.min(0.06, Math.abs(dragFeedVx) * 0.0028);
         squashTargetY = 1.0 + vyStretch + vxStretch * 0.55;
         squashTargetX = 1.0 / Math.max(0.84, Math.min(1.18, squashTargetY));
-        // Silky elastic pendulum + subtle trailing body lag
-        targetTilt = Math.max(-24, Math.min(24, dragFeedVx * 1.25));
-        bodyTargetX = Math.max(-13, Math.min(13, -dragFeedVx * 0.78));
-        bodyTargetY = Math.max(-10, Math.min(10, -dragFeedVy * 0.62));
+        // Silky elastic pendulum + tight sprite micro-inertia (window stays 1:1 locked to cursor!)
+        targetTilt = Math.max(-22, Math.min(22, dragFeedVx * 1.15));
+        bodyTargetX = Math.max(-8, Math.min(8, -dragFeedVx * 0.45));
+        bodyTargetY = Math.max(-6, Math.min(6, -dragFeedVy * 0.35));
       } else {
         if (!wandMode && !catHovered && !landAnim.active) {
           targetTilt *= Math.exp(-dtTotal * 11.0);
@@ -5219,7 +5219,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.59";
+        const curVer = updateState?.currentVersion || "10.60";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5427,7 +5427,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.59"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.60"}${upd.hasUpdate && upd.remoteVersion ? ` → v${upd.remoteVersion}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${upd.installing ? `<div class="bond-bar" style="height:4px;"><span style="width:${Math.max(12, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 88 : upd.stage === "restarting" ? 96 : 25))}%;background:linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a);"></span></div>` : ""}

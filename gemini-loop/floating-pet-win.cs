@@ -685,8 +685,8 @@ namespace HakimiFloatingPetWin
         private int _dragMouseStartY = 0;
         private int _dragWinStartX = 0;
         private int _dragWinStartY = 0;
-        private double _dragWinCurX = 0;
-        private double _dragWinCurY = 0;
+        private RECT _dragActiveWa = new RECT();
+        private bool _hasDragActiveWa = false;
         private int _dragLastMX = 0;
         private int _dragLastMY = 0;
         private long _dragLastTickMs = 0;
@@ -702,9 +702,9 @@ namespace HakimiFloatingPetWin
 
         private bool _landCoastActive = false;
         private double _landCoastVx = 0;
-        private double _landCoastVy = 0;
         private double _landCoastSubX = 0;
-        private double _landCoastSubY = 0;
+        private RECT _landCoastWa = new RECT();
+        private bool _hasLandCoastWa = false;
         private long _landCoastLastMs = 0;
         private long _landCoastUntil = 0;
 
@@ -1382,31 +1382,32 @@ namespace HakimiFloatingPetWin
             if (!_nativeDragging) return;
             _nativeDragging = false;
             _hasStrollSub = false;
-            double rvx = Math.Max(-22.0, Math.Min(22.0, _dragVelX));
-            double rvy = Math.Max(-22.0, Math.Min(22.0, _dragVelY));
+            double rvx = Math.Max(-18.0, Math.Min(18.0, _dragVelX));
+            double rvy = Math.Max(-18.0, Math.Min(18.0, _dragVelY));
             _dragVelX = 0;
             _dragVelY = 0;
             _dragTiltZeroSent = true;
-            double rSpeed = Math.Sqrt(rvx * rvx + rvy * rvy);
-            if (rSpeed >= 0.9 && !_isOrbMode)
+            RECT lockWa = _hasDragActiveWa ? _dragActiveWa : Native.GetWorkAreaForWindow(_petWin.Handle);
+            _hasDragActiveWa = false;
+            if (Math.Abs(rvx) >= 1.6 && !_isOrbMode)
             {
                 RECT curF;
                 if (Native.GetWindowRect(_petWin.Handle, out curF))
                 {
                     _landCoastSubX = curF.Left;
-                    _landCoastSubY = curF.Top;
                 }
                 _landCoastActive = true;
-                _landCoastVx = rvx * 0.48;
-                _landCoastVy = Math.Max(-4.8, Math.Min(4.8, rvy * 0.28));
+                _landCoastWa = lockWa;
+                _hasLandCoastWa = true;
+                _landCoastVx = Math.Max(-4.2, Math.Min(4.2, rvx * 0.24));
                 _landCoastLastMs = NowMs();
-                _landCoastUntil = _landCoastLastMs + 240;
+                _landCoastUntil = _landCoastLastMs + 135;
             }
             else
             {
                 _landCoastActive = false;
                 _landCoastVx = 0;
-                _landCoastVy = 0;
+                _hasLandCoastWa = false;
             }
             EvalPetJs(
                 "window.__petDragEnd && window.__petDragEnd(" +
@@ -1478,33 +1479,33 @@ namespace HakimiFloatingPetWin
                         return;
                     }
                     long nowMs = NowMs();
-                    double dtDrag = _dragLastTickMs > 0 ? Math.Min(0.04, Math.Max(0.002, (nowMs - _dragLastTickMs) / 1000.0)) : 0.008;
+                    double dtDrag = _dragLastTickMs > 0 ? Math.Min(0.04, Math.Max(0.006, (nowMs - _dragLastTickMs) / 1000.0)) : 0.008;
                     _dragLastTickMs = nowMs;
                     double normScale = 0.008 / dtDrag;
-                    double dxCss = ((m.X - _dragLastMX) / scale) * normScale;
-                    double dyCss = ((m.Y - _dragLastMY) / scale) * normScale;
+                    double dxCss = Math.Max(-26.0, Math.Min(26.0, ((m.X - _dragLastMX) / scale) * normScale));
+                    double dyCss = Math.Max(-26.0, Math.Min(26.0, ((m.Y - _dragLastMY) / scale) * normScale));
                     _dragLastMX = m.X;
                     _dragLastMY = m.Y;
-                    _dragVelX = _dragVelX * 0.62 + dxCss * 0.38;
-                    _dragVelY = _dragVelY * 0.62 + dyCss * 0.38;
+                    _dragVelX = _dragVelX * 0.60 + dxCss * 0.40;
+                    _dragVelY = _dragVelY * 0.60 + dyCss * 0.40;
                     if (Math.Abs(_dragVelX) < 0.04) _dragVelX = 0;
                     if (Math.Abs(_dragVelY) < 0.04) _dragVelY = 0;
 
-                    RECT curWa = Native.GetWorkAreaForPoint(m);
-                    int padX = (int)Math.Round(f.Width * 0.28);
+                    RECT candWa = Native.GetWorkAreaForPoint(m);
+                    int margin16 = ScalePx(16, scale);
+                    bool sameWa = _hasDragActiveWa && candWa.Left == _dragActiveWa.Left && candWa.Top == _dragActiveWa.Top;
+                    bool deepInCand = m.X >= candWa.Left + margin16 && m.X <= candWa.Right - margin16 && m.Y >= candWa.Top + margin16 && m.Y <= candWa.Bottom - margin16;
+                    RECT curWa = (!_hasDragActiveWa || sameWa || deepInCand) ? candWa : _dragActiveWa;
+                    _dragActiveWa = curWa;
+                    _hasDragActiveWa = true;
+
+                    int padX = (int)Math.Round(f.Width * 0.14);
                     int minX = curWa.Left - padX;
                     int maxX = curWa.Right - f.Width + padX;
-                    int minY = curWa.Top - ScalePx(16, scale);
-                    int maxY = curWa.Bottom - f.Height + ScalePx(24, scale);
-                    double targetNx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
-                    double targetNy = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
-                    double follow = 1.0 - Math.Exp(-dtDrag * 58.0);
-                    _dragWinCurX += (targetNx - _dragWinCurX) * follow;
-                    _dragWinCurY += (targetNy - _dragWinCurY) * follow;
-                    if (Math.Abs(targetNx - _dragWinCurX) < 0.35) _dragWinCurX = targetNx;
-                    if (Math.Abs(targetNy - _dragWinCurY) < 0.35) _dragWinCurY = targetNy;
-                    int nx = (int)Math.Round(_dragWinCurX);
-                    int ny = (int)Math.Round(_dragWinCurY);
+                    int minY = curWa.Top - ScalePx(10, scale);
+                    int maxY = curWa.Bottom - f.Height + ScalePx(10, scale);
+                    int nx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
+                    int ny = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
                     if (nx != f.Left || ny != f.Top)
                     {
                         MovePetWindowOrigin(nx, ny);
@@ -1566,47 +1567,35 @@ namespace HakimiFloatingPetWin
                 if (_landCoastActive && !_nativeDragging && !_isOrbMode)
                 {
                     long nowCoast = NowMs();
-                    double dtCoast = _landCoastLastMs > 0 ? Math.Min(0.04, Math.Max(0.002, (nowCoast - _landCoastLastMs) / 1000.0)) : 0.008;
+                    double dtCoast = _landCoastLastMs > 0 ? Math.Min(0.04, Math.Max(0.004, (nowCoast - _landCoastLastMs) / 1000.0)) : 0.008;
                     _landCoastLastMs = nowCoast;
-                    if (nowCoast >= _landCoastUntil || (Math.Abs(_landCoastVx) < 0.16 && Math.Abs(_landCoastVy) < 0.16))
+                    if (nowCoast >= _landCoastUntil || Math.Abs(_landCoastVx) < 0.18)
                     {
                         _landCoastActive = false;
                         _landCoastVx = 0;
-                        _landCoastVy = 0;
+                        _hasLandCoastWa = false;
                     }
                     else
                     {
-                        RECT coastWa = Native.GetWorkAreaForWindow(_petWin.Handle);
-                        int padCX = (int)Math.Round(f.Width * 0.28);
+                        RECT coastWa = _hasLandCoastWa ? _landCoastWa : Native.GetWorkAreaForWindow(_petWin.Handle);
+                        int padCX = (int)Math.Round(f.Width * 0.14);
                         int minCX = coastWa.Left - padCX;
                         int maxCX = coastWa.Right - f.Width + padCX;
-                        int minCY = coastWa.Top - ScalePx(16, scale);
-                        int maxCY = coastWa.Bottom - f.Height + ScalePx(24, scale);
                         double stepScale = dtCoast / 0.008;
                         double rawCx = _landCoastSubX + _landCoastVx * scale * stepScale;
-                        double rawCy = _landCoastSubY + _landCoastVy * scale * stepScale;
                         if (rawCx <= minCX || rawCx >= maxCX)
                         {
                             rawCx = Math.Max(minCX, Math.Min(maxCX, rawCx));
-                            _landCoastVx *= -0.35;
-                        }
-                        if (rawCy <= minCY || rawCy >= maxCY)
-                        {
-                            rawCy = Math.Max(minCY, Math.Min(maxCY, rawCy));
-                            _landCoastVy *= -0.25;
+                            _landCoastVx = 0;
                         }
                         _landCoastSubX = rawCx;
-                        _landCoastSubY = rawCy;
-                        double damp = Math.Exp(-dtCoast * 14.5);
-                        _landCoastVx *= damp;
-                        _landCoastVy *= damp;
+                        _landCoastVx *= Math.Exp(-dtCoast * 18.0);
                         int cnx = (int)Math.Round(_landCoastSubX);
-                        int cny = (int)Math.Round(_landCoastSubY);
-                        if (cnx != f.Left || cny != f.Top)
+                        if (cnx != f.Left)
                         {
-                            MovePetWindowOrigin(cnx, cny);
-                            _savedFullX = cnx; _savedFullY = cny;
-                            _strollSubX = cnx; _strollSubY = cny; _hasStrollSub = true;
+                            MovePetWindowOrigin(cnx, f.Top);
+                            _savedFullX = cnx; _savedFullY = f.Top;
+                            _strollSubX = cnx; _strollSubY = f.Top; _hasStrollSub = true;
                             if (_isPanelOpen) PositionPanelNearPet();
                         }
                     }
@@ -2193,17 +2182,17 @@ namespace HakimiFloatingPetWin
                     _nativeDragging = true;
                     _landCoastActive = false;
                     _landCoastVx = 0;
-                    _landCoastVy = 0;
+                    _hasLandCoastWa = false;
                     _dragVelX = 0;
                     _dragVelY = 0;
                     _dragTiltZeroSent = true;
                     SetWinIgnoresMouse(false);
+                    _dragActiveWa = Native.GetWorkAreaForPoint(dm);
+                    _hasDragActiveWa = true;
                     _dragMouseStartX = dm.X;
                     _dragMouseStartY = dm.Y;
                     _dragWinStartX = hasGrab ? (dm.X - ScalePx(rawGrabX, scale)) : df.Left;
                     _dragWinStartY = hasGrab ? (dm.Y - ScalePx(grabTopCss, scale)) : df.Top;
-                    _dragWinCurX = df.Left;
-                    _dragWinCurY = df.Top;
                     _dragLastMX = dm.X;
                     _dragLastMY = dm.Y;
                     _dragLastTickMs = NowMs();
@@ -2221,9 +2210,10 @@ namespace HakimiFloatingPetWin
                     _nativeDragging = false;
                     _dragVelX = 0;
                     _dragVelY = 0;
+                    _hasDragActiveWa = false;
                     _landCoastActive = false;
                     _landCoastVx = 0;
-                    _landCoastVy = 0;
+                    _hasLandCoastWa = false;
                 }
                 else if (type == "alphaMask")
                 {
