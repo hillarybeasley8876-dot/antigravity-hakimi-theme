@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.55";
+const VERSION = "10.56";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -974,9 +974,11 @@ function broadcastEvent(eventName, payload) {
 function setWorkState(nextState, source = "api") {
   if (!VALID_WORK_STATES.has(nextState)) return;
   const now = Date.now();
-  if (source === "dom") {
+  if (source === "dom" && nextState !== "idle") {
     lastDomWorkAt = now;
-  } else if (source === "transcript" && now - lastDomWorkAt < 10000) {
+  } else if (source === "transcript" && nextState === "idle" && now - lastDomWorkAt < 10000) {
+    return;
+  } else if (source === "transcript" && now - lastDomWorkAt < 4500) {
     return;
   }
 
@@ -5813,6 +5815,8 @@ function buildInjectionScript(
     ensureSidebarArtMounted();
     scanVisibleQuotaDom();
     const cancelBtn =
+      document.querySelector('[data-testid="input-cancel-button"]') ||
+      document.querySelector("button.agy-stop-button") ||
       document.querySelector('button[aria-label="Cancel (⌃C)"]') ||
       document.querySelector('button[aria-label*="Cancel ("]') ||
       document.querySelector('button[aria-label*="Permissions cannot be changed while the agent is running"]');
@@ -5825,7 +5829,7 @@ function buildInjectionScript(
         const btns = Array.from(latestTurn.querySelectorAll("button"));
         const waitingApproval = btns.some((b) => {
           const t = (b.innerText || "").trim();
-          return /^(Proceed|Approve|Allow|Submit|Reject|Confirm|Accept|继续|允许|批准|提交)$/i.test(t);
+          return /^(Proceed|Approve|Allow|Submit|Reject|Confirm|Accept|Allow Once|Always Allow|继续|允许|批准|提交)$/i.test(t);
         });
         if (waitingApproval) {
           pushDomWorkState("wait");
@@ -5833,13 +5837,44 @@ function buildInjectionScript(
         }
       }
       const subagentActive = Boolean(document.querySelector('button[aria-label="Stop subagent"]'));
+      const toolElapsedActive = Boolean(
+        latestTurn && latestTurn.querySelector('[data-testid="tool-group-elapsed"]')
+      );
+      const toolGroupShimmer = Boolean(
+        latestTurn && latestTurn.querySelector('[data-testid="tool-group-collapsible"] .animate-shimmer-text')
+      );
+      const thinkingTrigger = latestTurn
+        ? latestTurn.querySelector('[data-testid="thinking-collapsible-trigger"]')
+        : null;
+      const thinkingShimmer = Boolean(
+        thinkingTrigger &&
+          (thinkingTrigger.querySelector(".animate-shimmer-text") ||
+            thinkingTrigger.classList.contains("animate-shimmer-text"))
+      );
+      const nonThinkShimmer = Array.from(
+        latestTurn ? latestTurn.querySelectorAll(".animate-shimmer-text") : []
+      ).some((el) => {
+        if (el.closest('[data-testid="thinking-collapsible-trigger"]')) return false;
+        const txt = (el.innerText || "").trim();
+        return Boolean(txt) && !/^Thinking\\b/i.test(txt);
+      });
       const latestText = latestTurn ? (latestTurn.innerText || "").slice(-600) : "";
+      const textToolHint = /(Running command|Executing|Calling tool|Searching|Reading file|Editing file|Writing file|Browser Step|\\bRan |\\bAnalyzed |\\bEdited |\\bExplored )/i.test(
+        latestText
+      );
       const runningTool =
-        subagentActive ||
-        /(Running command|Executing|Calling tool|Searching|Reading file|Editing file|Writing file|Browser Step)/i.test(
-          latestText
+        subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || textToolHint;
+      if (runningTool) {
+        pushDomWorkState("tool");
+      } else if (thinkingShimmer) {
+        pushDomWorkState("think");
+      } else {
+        const hasCompletedStep = Boolean(
+          latestTurn &&
+            latestTurn.querySelector('[data-testid="tool-group-collapsible"], [data-testid="thinking-collapsible-trigger"]')
         );
-      pushDomWorkState(runningTool ? "tool" : "think");
+        pushDomWorkState(hasCompletedStep ? "result" : "think");
+      }
       return;
     }
 
@@ -5853,7 +5888,9 @@ function buildInjectionScript(
       return;
     }
 
-    pushDomWorkState("idle");
+    if (!lastSentState) {
+      lastSentState = "idle";
+    }
   }
 
   // --- Cross-Platform Embedded Floating Pet & Quick-Panel Host (fallback when native host disabled) ---
@@ -6749,7 +6786,7 @@ function readLastJsonLine(filePath) {
 }
 
 function pollTranscriptTaskState() {
-  if (Date.now() - lastDomWorkAt < 10000) return;
+  if (Date.now() - lastDomWorkAt < 4500) return;
   if (!fs.existsSync(BRAIN_DIR)) return;
 
   let newestFile = "";

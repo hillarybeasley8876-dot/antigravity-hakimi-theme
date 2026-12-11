@@ -1,14 +1,14 @@
 {
-  "version": "10.55",
+  "version": "10.56",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "updatedAt": "2026-12-11T10:12:00+08:00",
+  "updatedAt": "2026-12-11T11:20:00+08:00",
   "notes": {
-    "zh-CN": "修复 Windows 右上角窗口按钮白底与按住 Command/Ctrl 侧边栏快捷键黑底遮挡 bug，统一蓝粉星辰晶体键帽配色，兼容浅色模式与多窗口，并同步替换为已确认的 4a6cb562 版 4K 动态壁纸与静态底图",
-    "zh-TW": "修復 Windows 右上角視窗按鈕白底與按住 Command/Ctrl 側邊欄快捷鍵黑底遮擋 bug，統一藍粉星辰晶體鍵帽配色，相容淺色模式與多視窗，並同步替換為已確認的 4a6cb562 版 4K 動態桌布與靜態底圖",
-    "en": "Fixed Windows top-right window controls white box and sidebar Command/Ctrl shortcut dark smear overlay with unified sapphire-sakura crystal keycaps, improved light-mode & multi-window support, and updated to the confirmed 4a6cb562 4K wallpaper loop",
-    "ja": "Windows右上のウィンドウボタン白背景および Command/Ctrl 長押し時のサイドバーショートカット黒帯バグを修正し、青紫桜クリスタル配色のキーキャップへ統一、確認済み 4a6cb562 版4K壁紙・ループ動画へ更新",
-    "ko": "Windows 우측 상단 창 제어 버튼 흰색 박스 및 Command/Ctrl 길게 누를 때 사이드바 단축키 검은 잔상 버그 수정(사파이어·사쿠라 크리스탈 키캡 통일), 라이트 모드·다중 창 지원 및 4a6cb562 4K 배경화면 적용"
+    "zh-CN": "修复新版 Antigravity 桌宠工作状态识别：适配 tool-group-elapsed / agent-loading / 思考折叠选择器，区分思考（think）、工具执行（tool）与整理回复（result）动画，并解除空闲标签页与 DOM 心跳对 transcript 状态源的阻塞",
+    "zh-TW": "修復新版 Antigravity 桌寵工作狀態辨識：適配 tool-group-elapsed / agent-loading / 思考折疊選擇器，區分思考（think）、工具執行（tool）與整理回覆（result）動畫，並解除空閒分頁與 DOM 心跳對 transcript 狀態源的阻塞",
+    "en": "Fixed pet working-state detection for Antigravity 2.39: matched tool-group-elapsed / agent-loading / thinking-collapsible DOM selectors to distinguish think, tool-working, and result states, and stopped idle tabs/heartbeats from locking out transcript fallback",
+    "ja": "Antigravity 2.39 のペット作業状態検出を修正：tool-group-elapsed / agent-loading / 思考トグルに対応し、思考（think）・ツール実行（tool）・回答整理（result）アニメを正しく切り替えるよう改善",
+    "ko": "Antigravity 2.39 데스크톱 펫 작업 상태 감지 수정: tool-group-elapsed / agent-loading / 생각 접기 DOM 선택자에 맞춰 생각(think)·도구 실행(tool)·결과 정리(result) 애니메이션 복구"
   }
 }
