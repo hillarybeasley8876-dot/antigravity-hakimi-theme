@@ -1438,10 +1438,11 @@ namespace HakimiFloatingPetWin
             try
             {
                 if (!_compRectValid || NowMs() < _composerSnapCooldownUntil) return false;
-                IntPtr agyHwnd = FindAntigravityMainWindow();
-                if (agyHwnd == IntPtr.Zero || Native.IsIconic(agyHwnd) || !Native.IsWindowVisible(agyHwnd)) return false;
+                IntPtr agyHwnd;
                 RECT agyR;
-                if (!Native.GetWindowRect(agyHwnd, out agyR) || agyR.Width < 200 || agyR.Height < 200) return false;
+                HashSet<uint> agyPids;
+                if (!FindAntigravityMainWindow(out agyHwnd, out agyR, out agyPids)) return false;
+                if (agyHwnd == IntPtr.Zero || agyR.Width < 200 || agyR.Height < 200) return false;
                 zone.Left = agyR.Left + (int)Math.Round(agyR.Width * _compRelLeft);
                 zone.Top = agyR.Top + (int)Math.Round(agyR.Height * _compRelTop);
                 zone.Right = agyR.Left + (int)Math.Round(agyR.Width * _compRelRight);
