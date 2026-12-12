@@ -728,6 +728,18 @@ namespace HakimiFloatingPetWin
         private NotifyIcon _trayIcon = null;
         private IntPtr _trayIconHandle = IntPtr.Zero;
         private ToolStripMenuItem _trayToggleItem = null;
+        private ToolStripMenuItem _trayRelaunchThemeItem = null;
+        private ToolStripMenuItem _trayPanelItem = null;
+        private ToolStripMenuItem _trayDockItem = null;
+        private ToolStripMenuItem _trayQuitItem = null;
+        private string _lang = "zh-CN";
+        private bool _bgEnabled = true;
+        private bool _cdpConnected = false;
+        private long _lastCdpProbeMs = 0;
+        private bool _cdpProbeInFlight = false;
+        private long _noCdpFirstSeenMs = 0;
+        private IntPtr _lastNotifiedNoCdpHwnd = IntPtr.Zero;
+        private long _lastRelaunchReqMs = 0;
 
         public HakimiPetApp(int port, string baseDir, int companionPid)
         {
@@ -817,22 +829,70 @@ namespace HakimiFloatingPetWin
             }
         }
 
+        private string PickLang(string zhCn, string zhTw, string en, string ja, string ko)
+        {
+            string l = (_lang ?? "zh-CN").Trim();
+            if (l.StartsWith("zh-TW", StringComparison.OrdinalIgnoreCase) || l.StartsWith("zh-HK", StringComparison.OrdinalIgnoreCase)) return zhTw;
+            if (l.StartsWith("en", StringComparison.OrdinalIgnoreCase)) return en;
+            if (l.StartsWith("ja", StringComparison.OrdinalIgnoreCase)) return ja;
+            if (l.StartsWith("ko", StringComparison.OrdinalIgnoreCase)) return ko;
+            return zhCn;
+        }
+
+        private void TriggerThemedAntigravityRelaunch()
+        {
+            long now = NowMs();
+            if (now - _lastRelaunchReqMs < 6000) return;
+            _lastRelaunchReqMs = now;
+            _noCdpFirstSeenMs = 0;
+            Log("Requesting themed Antigravity relaunch via /api/relaunch-antigravity");
+            PostCompanion("/api/relaunch-antigravity", "{}");
+        }
+
         private void UpdateTrayMenuText()
         {
             try
             {
                 if (_trayToggleItem != null)
                 {
-                    _trayToggleItem.Text = _petEnabledOverall ? "隐藏哈基米桌宠" : "显示哈基米桌宠";
+                    _trayToggleItem.Text = _petEnabledOverall
+                        ? PickLang("隐藏哈基米桌宠", "隱藏哈基米桌寵", "Hide Hakimi Pet", "ハキミを隠す", "하키미 펫 숨기기")
+                        : PickLang("显示哈基米桌宠", "顯示哈基米桌寵", "Show Hakimi Pet", "ハキミを表示", "하키미 펫 표시");
+                }
+                if (_trayRelaunchThemeItem != null)
+                {
+                    _trayRelaunchThemeItem.Text = _cdpConnected
+                        ? PickLang("🔄 重新挂载主题模式（重启 Antigravity）", "🔄 重新掛載主題模式（重啟 Antigravity）", "🔄 Reload Theme Mode (Relaunch Antigravity)", "🔄 テーマモード再読込（Antigravity 再起動）", "🔄 테마 모드 다시 마운트 (Antigravity 재시작)")
+                        : PickLang("✨ 加载 4K 壁纸与主题（当前未挂载 · 点击启用）", "✨ 載入 4K 桌布與主題（目前未掛載 · 點擊啟用）", "✨ Enable 4K Theme & Buttons (Relaunch Antigravity)", "✨ 4K壁紙＆テーマを有効化（現在未接続）", "✨ 4K 배경·테마 활성화 (현재 미연결 · 클릭)");
                 }
                 if (_trayDockModeItem != null)
                 {
                     bool perched = string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
-                    _trayDockModeItem.Text = perched ? "让哈基米跳回桌面悬浮" : "让哈基米趴到输入框";
+                    _trayDockModeItem.Text = perched
+                        ? PickLang("让哈基米跳回桌面悬浮", "讓哈基米跳回桌面懸浮", "Pop Hakimi Back to Desktop", "ハキミをデスクトップへ戻す", "하키미를 데스크톱으로 꺼내기")
+                        : PickLang("让哈基米趴到输入框", "讓哈基米趴到輸入框", "Perch Hakimi on Chat Box", "ハキミを入力欄に乗せる", "하키미를 입력창에 올리기");
+                }
+                if (_trayPanelItem != null)
+                {
+                    _trayPanelItem.Text = PickLang("打开 / 收起快捷面板", "開啟 / 收起快捷面板", "Toggle Quick Panel", "クイックパネルを開く / 閉じる", "빠른 패널 열기 / 닫기");
+                }
+                if (_trayDockItem != null)
+                {
+                    _trayDockItem.Text = PickLang("一键归位停靠", "一鍵歸位停靠", "Dock Pet to Corner", "所定位置へドック", "기본 위치로 도킹");
+                }
+                if (_trayQuitItem != null)
+                {
+                    _trayQuitItem.Text = PickLang("退出哈基米桌宠", "退出哈基米桌寵", "Quit Hakimi Pet", "ハキミを終了", "하키미 종료");
                 }
                 if (_trayIcon != null)
                 {
-                    _trayIcon.Text = _petEnabledOverall ? "哈基米桌宠（左键隐藏 / 右键菜单）" : "哈基米桌宠（左键显示 / 右键菜单）";
+                    string tip = !_cdpConnected
+                        ? PickLang("哈基米 · 主题未挂载（右键一键启用）", "哈基米 · 主題未掛載（右鍵一鍵啟用）", "Hakimi · Theme detached (Right-click)", "ハキミ · テーマ未接続（右クリック）", "하키미 · 테마 미연결 (우클릭 활성화)")
+                        : (_petEnabledOverall
+                            ? PickLang("哈基米桌宠（左键隐藏 / 右键菜单）", "哈基米桌寵（左鍵隱藏 / 右鍵選單）", "Hakimi Pet (Click: hide / Right-click)", "ハキミ（左:隠す / 右:メニュー）", "하키미 펫 (좌클릭:숨김 / 우클릭:메뉴)")
+                            : PickLang("哈基米桌宠（左键显示 / 右键菜单）", "哈基米桌寵（左鍵顯示 / 右鍵選單）", "Hakimi Pet (Click: show / Right-click)", "ハキミ（左:表示 / 右:メニュー）", "하키미 펫 (좌클릭:표시 / 우클릭:메뉴)"));
+                    if (tip.Length > 62) tip = tip.Substring(0, 62);
+                    _trayIcon.Text = tip;
                 }
             }
             catch { }
@@ -855,6 +915,10 @@ namespace HakimiFloatingPetWin
             {
                 var menu = new ContextMenuStrip();
                 _trayToggleItem = new ToolStripMenuItem("隐藏哈基米桌宠", null, delegate { TogglePetFromTray(); });
+                _trayRelaunchThemeItem = new ToolStripMenuItem("✨ 加载 4K 壁纸与主题（当前未挂载 · 点击启用）", null, delegate
+                {
+                    TriggerThemedAntigravityRelaunch();
+                });
                 _trayDockModeItem = new ToolStripMenuItem("让哈基米趴到输入框", null, delegate
                 {
                     bool perched = string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase);
@@ -865,7 +929,7 @@ namespace HakimiFloatingPetWin
                     PostCompanion("/api/pet-dock", "{\"dockMode\":\"" + nextMode + "\"}");
                     UpdateTrayMenuText();
                 });
-                var panelItem = new ToolStripMenuItem("打开 / 收起快捷面板", null, delegate
+                _trayPanelItem = new ToolStripMenuItem("打开 / 收起快捷面板", null, delegate
                 {
                     if (string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase))
                     {
@@ -884,7 +948,7 @@ namespace HakimiFloatingPetWin
                     }
                     SetPanelOpenState(!_isPanelOpen);
                 });
-                var dockItem = new ToolStripMenuItem("一键归位停靠", null, delegate
+                _trayDockItem = new ToolStripMenuItem("一键归位停靠", null, delegate
                 {
                     if (string.Equals(_petDockMode, "composer", StringComparison.OrdinalIgnoreCase))
                     {
@@ -900,13 +964,15 @@ namespace HakimiFloatingPetWin
                     DockToAntigravity();
                     UpdateTrayMenuText();
                 });
-                var quitItem = new ToolStripMenuItem("退出哈基米桌宠", null, delegate { ExitThread(); });
+                _trayQuitItem = new ToolStripMenuItem("退出哈基米桌宠", null, delegate { ExitThread(); });
                 menu.Items.Add(_trayToggleItem);
-                menu.Items.Add(_trayDockModeItem);
-                menu.Items.Add(panelItem);
-                menu.Items.Add(dockItem);
+                menu.Items.Add(_trayRelaunchThemeItem);
                 menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add(quitItem);
+                menu.Items.Add(_trayDockModeItem);
+                menu.Items.Add(_trayPanelItem);
+                menu.Items.Add(_trayDockItem);
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(_trayQuitItem);
 
                 _trayIcon = new NotifyIcon();
                 _trayIcon.Icon = CreateStarGemTrayIcon();
@@ -914,6 +980,10 @@ namespace HakimiFloatingPetWin
                 _trayIcon.MouseClick += delegate(object sender, MouseEventArgs e)
                 {
                     if (e.Button == MouseButtons.Left) TogglePetFromTray();
+                };
+                _trayIcon.BalloonTipClicked += delegate
+                {
+                    TriggerThemedAntigravityRelaunch();
                 };
                 _trayIcon.Visible = true;
                 UpdateTrayMenuText();
@@ -984,6 +1054,14 @@ namespace HakimiFloatingPetWin
                     int sz = Convert.ToInt32(v, CultureInfo.InvariantCulture);
                     _savedSizeH = Math.Max(180, Math.Min(340, sz));
                 }
+                if (obj.TryGetValue("language", out v) && v is string && !string.IsNullOrEmpty((string)v))
+                {
+                    _lang = (string)v;
+                }
+                if (obj.TryGetValue("bgEnabled", out v) && v is bool)
+                {
+                    _bgEnabled = (bool)v;
+                }
                 if (obj.TryGetValue("boundToAgy", out v) && v is bool)
                 {
                     _boundToAgy = (bool)v;
@@ -992,6 +1070,14 @@ namespace HakimiFloatingPetWin
                 {
                     string dm = (string)v;
                     _petDockMode = string.Equals(dm, "composer", StringComparison.OrdinalIgnoreCase) ? "composer" : "desktop";
+                }
+                if (obj.TryGetValue("language", out v) && v is string && !string.IsNullOrEmpty((string)v))
+                {
+                    _lang = (string)v;
+                }
+                if (obj.TryGetValue("bgEnabled", out v) && v is bool)
+                {
+                    _bgEnabled = (bool)v;
                 }
                 if (obj.TryGetValue("petVisible", out v) && v is bool)
                 {
@@ -2042,6 +2128,14 @@ namespace HakimiFloatingPetWin
                 var obj = _json.DeserializeObject(raw) as Dictionary<string, object>;
                 if (obj == null) return;
                 object v;
+                if (obj.TryGetValue("language", out v) && v is string && !string.IsNullOrEmpty((string)v))
+                {
+                    _lang = (string)v;
+                }
+                if (obj.TryGetValue("bgEnabled", out v) && v is bool)
+                {
+                    _bgEnabled = (bool)v;
+                }
                 if (obj.TryGetValue("boundToAgy", out v) && v is bool)
                 {
                     _boundToAgy = (bool)v;
@@ -2050,6 +2144,14 @@ namespace HakimiFloatingPetWin
                 {
                     string dm = (string)v;
                     _petDockMode = string.Equals(dm, "composer", StringComparison.OrdinalIgnoreCase) ? "composer" : "desktop";
+                }
+                if (obj.TryGetValue("language", out v) && v is string && !string.IsNullOrEmpty((string)v))
+                {
+                    _lang = (string)v;
+                }
+                if (obj.TryGetValue("bgEnabled", out v) && v is bool)
+                {
+                    _bgEnabled = (bool)v;
                 }
                 if (obj.TryGetValue("petVisible", out v) && v is bool)
                 {
@@ -2177,12 +2279,112 @@ namespace HakimiFloatingPetWin
             });
         }
 
+        private void CheckAntigravityCdpAndNotify()
+        {
+            long now = NowMs();
+            if (now - _lastCdpProbeMs < 3500 || _cdpProbeInFlight) return;
+            _lastCdpProbeMs = now;
+
+            IntPtr agyHwnd;
+            RECT agyRect;
+            HashSet<uint> agyPids;
+            bool hasAgyWin = FindAntigravityMainWindow(out agyHwnd, out agyRect, out agyPids);
+            if (!hasAgyWin && (agyPids == null || agyPids.Count == 0))
+            {
+                _noCdpFirstSeenMs = 0;
+                _lastNotifiedNoCdpHwnd = IntPtr.Zero;
+            }
+
+            _cdpProbeInFlight = true;
+            IntPtr capturedHwnd = agyHwnd;
+            bool capturedHasWin = hasAgyWin;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool gotHealth = false;
+                bool cdpOk = false;
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + _port + "/health");
+                    req.Timeout = 1400;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    {
+                        if ((int)resp.StatusCode == 200)
+                        {
+                            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                            {
+                                string body = sr.ReadToEnd();
+                                gotHealth = true;
+                                var h = _json.DeserializeObject(body) as Dictionary<string, object>;
+                                object cdpVal;
+                                if (h != null && h.TryGetValue("cdpConnected", out cdpVal) && cdpVal is bool)
+                                {
+                                    cdpOk = (bool)cdpVal;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { gotHealth = false; }
+                _cdpProbeInFlight = false;
+                if (!gotHealth || _petWin == null || _petWin.IsDisposed || !_petWin.IsHandleCreated) return;
+                try
+                {
+                    _petWin.BeginInvoke((Action)delegate
+                    {
+                        bool changed = (_cdpConnected != cdpOk);
+                        _cdpConnected = cdpOk;
+                        if (changed) UpdateTrayMenuText();
+
+                        long curMs = NowMs();
+                        if (!capturedHasWin || cdpOk || !_bgEnabled)
+                        {
+                            _noCdpFirstSeenMs = 0;
+                            if (cdpOk) _lastNotifiedNoCdpHwnd = IntPtr.Zero;
+                            return;
+                        }
+                        if (_noCdpFirstSeenMs == 0)
+                        {
+                            _noCdpFirstSeenMs = curMs;
+                            return;
+                        }
+                        // Antigravity main window has been open >= 8s without CDP (e.g. after self-update --updated or vanilla shortcut)
+                        if (curMs - _noCdpFirstSeenMs >= 8000 &&
+                            capturedHwnd != IntPtr.Zero &&
+                            capturedHwnd != _lastNotifiedNoCdpHwnd &&
+                            curMs - _lastRelaunchReqMs > 18000 &&
+                            _trayIcon != null)
+                        {
+                            _lastNotifiedNoCdpHwnd = capturedHwnd;
+                            string title = PickLang(
+                                "哈基米主题未挂载（检测到 Antigravity 更新/普通启动）",
+                                "哈基米主題未掛載（偵測到 Antigravity 更新/一般啟動）",
+                                "Hakimi Theme Not Mounted (Antigravity Updated / Normal Launch)",
+                                "ハキミテーマ未接続（Antigravity 更新/通常起動を検知）",
+                                "하키미 테마 미연결 (Antigravity 업데이트/일반 실행 감지)"
+                            );
+                            string text = PickLang(
+                                "点击此通知立即以主题模式重启 Antigravity，恢复 4K 壁纸与侧边栏按钮 ✨（也可随时右键右下角托盘星标启用）",
+                                "點擊此通知立即以主題模式重啟 Antigravity，恢復 4K 桌布與側邊欄按鈕 ✨（也可隨時右鍵右下角系統匣星標啟用）",
+                                "Click this notification to relaunch Antigravity in Theme Mode & restore 4K wallpaper + sidebar buttons ✨",
+                                "この通知をクリックするとテーマモードで Antigravity を再起動し、4K壁紙とサイドバーボタンを復元します ✨",
+                                "이 알림을 클릭하면 테마 모드로 Antigravity를 재시작하여 4K 배경과 사이드바 버튼을 복원합니다 ✨"
+                            );
+                            _trayIcon.ShowBalloonTip(10000, title, text, ToolTipIcon.Info);
+                            Log("Shown no-CDP recovery balloon tip for Antigravity hwnd=" + capturedHwnd);
+                        }
+                    });
+                }
+                catch { }
+            });
+        }
+
         private void SyncBindingTick()
         {
             try
             {
                 CheckCompanionLiveness();
                 SyncPrefsFileVisibility();
+                CheckAntigravityCdpAndNotify();
                 if (_nativeDragging) return;
 
                 if (!_boundToAgy)

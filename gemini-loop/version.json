@@ -1,16 +1,16 @@
 {
-  "version": "10.70",
+  "version": "10.71",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.70/antigravity-hakimi-theme-v10.70.zip",
-  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.70/antigravity-hakimi-code-v10.70.zip",
-  "updatedAt": "2026-12-12T00:08:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.71/antigravity-hakimi-theme-v10.71.zip",
+  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.71/antigravity-hakimi-code-v10.71.zip",
+  "updatedAt": "2026-12-12T13:38:00+08:00",
   "notes": {
-    "zh-CN": "修复专注番茄钟脚部 3D 图层遮挡关系：新增位于角色背后的独立背景特效层（#bg-fx-canvas z-index: 1），将番茄钟脚底发光进度环与星光进度点按前后半弧精确拆层（后半弧从袜子/尾巴/鞋跟后方穿过、前半弧环绕鞋尖前方），禅意心流光环（zen）及指南针/双星/落地冲击波同步升级真 3D 前后景分层；并将倒计时胶囊默认下移至脚底与光环下方，悬停展开工具栏时丝滑上浮且不遮挡双脚",
-    "zh-TW": "修復專注番茄鐘腳部 3D 圖層遮擋關係：新增位於角色背後的獨立背景特效層（#bg-fx-canvas z-index: 1），將番茄鐘腳底發光進度環與星光進度點依前後半弧精確拆層（後半弧從襪子/尾巴/鞋跟後方穿過、前半弧環繞鞋尖前方），禪意心流光環（zen）及指南針/雙星/落地衝擊波同步升級真 3D 前後景分層；並將倒數膠囊預設下移至腳底與光環下方，懸停展開工具列時絲滑上浮且不遮擋雙腳",
-    "en": "Fixed Focus Pomodoro 3D depth occlusion around Hakimi's feet: added a dedicated behind-pet FX canvas (#bg-fx-canvas, z-index: 1) so the luminous Pomodoro floor ring & leading starlight tip split cleanly across back (behind socks/tail/heels) and front (wrapping around boot toes) arcs; upgraded zen mandala, compass, twinstar, zerog & landing shockwave to true 3D front/back layering; moved the countdown pill cleanly below her boots & floor ring when idle with smooth hover lift above controls",
-    "ja": "集中ポモドーロの足元3Dレイヤー遮蔽を修正：キャラ背面の専用エフェクト層（#bg-fx-canvas z-index: 1）を追加し、足元の発光リングと星光インジケーターを前後半弧に分割（後半弧は靴下・しっぽ・かかとの後ろ、前半弧はつま先の前を通過）。禅オーラ・コンパス・双星・着地波紋も前後レイヤーに対応し、カウントダウンピルも靴とリングの下にすっきり配置しました",
-    "ko": "집중 뽀모도로 발밑 3D 레이어 가림 수정: 캐릭터 뒤 전용 이펙트 캔버스(#bg-fx-canvas z-index: 1)를 추가해 뽀모도로 발광 링과 별빛 팁을 앞/뒤 반호로 정밀 분할(뒤쪽은 양말·꼬리·뒤꿈치 뒤로, 앞쪽은 신발 앞을 감싸도록 렌더링). 젠 오라·나침반·쌍성·착지 충격파도 3D 앞뒤 레이어로 업그레이드하고, 타이머 필을 발과 링 아래로 내려 가림을 완전히 없앴습니다"
+    "zh-CN": "解决 Windows 下 Antigravity 本体自更新（--updated）或普通快捷方式启动后主题与按钮消失的死锁问题：即使桌宠处于隐藏状态也始终常驻右下角系统托盘图标，托盘右键菜单新增多语言「✨ 加载 4K 壁纸与主题（重启 Antigravity）」，并在后台检测到 Antigravity 无 CDP 端口运行满 8 秒时自动弹出一次性托盘通知，点击通知即可一键以主题模式重载恢复壁纸与侧边栏开关",
+    "zh-TW": "解決 Windows 下 Antigravity 本體自更新（--updated）或一般捷徑啟動後主題與按鈕消失的死結問題：即使桌寵處於隱藏狀態也始終常駐右下角系統匣圖示，系統匣右鍵選單新增多語言「✨ 載入 4K 桌布與主題（重啟 Antigravity）」，並在背景偵測到 Antigravity 無 CDP 連接埠執行滿 8 秒時自動彈出一次性通知，點擊通知即可一鍵以主題模式重載恢復桌布與側邊欄開關",
+    "en": "Fixed Windows UI deadlock after Antigravity self-updates (--updated) or launches without CDP flags: keeps the Windows System Tray star icon always resident even when Hakimi is hidden, adds a multilingual '✨ Enable 4K Theme & Buttons (Relaunch Antigravity)' item to the tray menu, and automatically pops a one-time 1-click recovery notification when Antigravity runs >8s without CDP attached",
+    "ja": "Windows で Antigravity 本体の自動更新（--updated）や通常起動後にテーマとボタンが消えるデッドロックを解消：ペット非表示時もタスクトレイの星アイコンを常駐させ、右クリックメニューに多言語対応の「✨ 4K壁紙＆テーマを有効化」を追加。さらに CDP 未接続のまま Antigravity が8秒以上起動している場合は通知バルーンを表示し、ワンクリックでテーマモードへ再起動・復元できます",
+    "ko": "Windows에서 Antigravity 자체 업데이트(--updated) 또는 일반 실행 후 테마와 버튼이 사라지는 데드락 해결: 펫이 숨겨진 상태에서도 시스템 트레이 별 아이콘을 항상 상주시키고, 우클릭 메뉴에 다국어 「✨ 4K 배경·테마 활성화」를 추가했으며, CDP 미연결 상태로 8초 이상 실행 시 알림 풍선을 띄워 클릭 한 번으로 테마 모드를 즉시 복원합니다"
   }
 }

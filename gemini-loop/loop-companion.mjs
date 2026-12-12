@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.70";
+const VERSION = "10.71";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -2038,6 +2038,9 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/relaunch-antigravity") {
       if (req.method === "POST") {
         try {
+          if (!USE_EMBEDDED_PET && IS_WIN) {
+            ensureFloatingPetRunning().catch(() => {});
+          }
           const child = spawn(process.execPath, [RELAUNCH_SCRIPT_PATH], {
             detached: true,
             stdio: "ignore",
@@ -9766,7 +9769,9 @@ function pollTranscriptTaskState() {
 }
 
 createHttpServer();
-if (!USE_EMBEDDED_PET && IS_WIN && currentPrefs.petVisible) {
+// Always launch floating-pet-win.exe on Windows in native mode even when petVisible is false,
+// so the System Tray icon & 1-click theme reload remain accessible if Antigravity self-updates without CDP.
+if (!USE_EMBEDDED_PET && IS_WIN) {
   ensureFloatingPetRunning().catch(() => {});
 }
 setInterval(() => {
