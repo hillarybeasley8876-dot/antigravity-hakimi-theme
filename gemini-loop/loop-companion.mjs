@@ -24,7 +24,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
-const VERSION = "10.71";
+const VERSION = "10.72";
 const PORT = Number(process.env.HAKIMI_PORT) || 19829;
 const BASE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_ROOT = path.resolve(BASE_DIR, "..");
@@ -356,6 +356,7 @@ function loadPrefs() {
     specularGlow: true,
     petVisible: true,
     boundToAgy: false,
+    autoAttachTheme: true,
     soundEnabled: true,
     showBubbles: true,
     autoStroll: false,
@@ -402,6 +403,7 @@ function loadPrefs() {
       if (typeof j?.specularGlow === "boolean") defaults.specularGlow = j.specularGlow;
       if (typeof j?.petVisible === "boolean") defaults.petVisible = j.petVisible;
       if (typeof j?.boundToAgy === "boolean") defaults.boundToAgy = j.boundToAgy;
+      if (typeof j?.autoAttachTheme === "boolean") defaults.autoAttachTheme = j.autoAttachTheme;
       if (typeof j?.soundEnabled === "boolean") defaults.soundEnabled = j.soundEnabled;
       if (typeof j?.showBubbles === "boolean") defaults.showBubbles = j.showBubbles;
       if (typeof j?.autoStroll === "boolean") defaults.autoStroll = j.autoStroll;
@@ -500,6 +502,37 @@ const seenThinkingEfforts = new Set();
 const sseClients = new Set();
 let activeServer = null;
 const RELAUNCH_SCRIPT_PATH = path.join(BASE_DIR, "relaunch-antigravity-themed.mjs");
+const MACOS_INSTALLER_SCRIPT_PATH = path.join(BASE_DIR, "install-macos-autostart.mjs");
+const MACOS_LAUNCHER_NAME = "Antigravity (哈基米).app";
+
+function findMacosLauncherPath() {
+  if (!IS_MAC) return "";
+  for (const dir of ["/Applications", path.join(os.homedir(), "Applications")]) {
+    const p = path.join(dir, MACOS_LAUNCHER_NAME);
+    try {
+      if (fs.existsSync(path.join(p, "Contents", "MacOS", "launch"))) return p;
+    } catch {}
+  }
+  return "";
+}
+
+let relaunchInFlightUntil = 0;
+function triggerThemedRelaunch(reason = "manual") {
+  const now = Date.now();
+  if (now < relaunchInFlightUntil) return false;
+  relaunchInFlightUntil = now + 18000;
+  if (!USE_EMBEDDED_PET && IS_WIN) {
+    ensureFloatingPetRunning().catch(() => {});
+  }
+  console.log(`[loop-companion] Triggering themed Antigravity relaunch (reason=${reason})...`);
+  const child = spawn(process.execPath, [RELAUNCH_SCRIPT_PATH], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  child.unref();
+  return true;
+}
 const COMPANION_LOG_PATH = path.join(BASE_DIR, "loop-companion.log");
 
 // --- Privacy-Safe Bug & Diagnostic Reporter (for GitHub Issues & Fuse Triage) ---
@@ -610,6 +643,7 @@ function buildBugDiagnosticBundle(opts = {}) {
       petVisible: Boolean(currentPrefs.petVisible),
       petDockMode: currentPrefs.petDockMode || "desktop",
       boundToAgy: Boolean(currentPrefs.boundToAgy),
+      autoAttachTheme: currentPrefs.autoAttachTheme !== false,
       soundEnabled: Boolean(currentPrefs.soundEnabled),
       showBubbles: Boolean(currentPrefs.showBubbles),
       autoStroll: Boolean(currentPrefs.autoStroll),
@@ -1849,6 +1883,8 @@ function createHttpServer() {
           textureEnabled: currentPrefs.textureEnabled,
           specularGlow: currentPrefs.specularGlow,
           petVisible: currentPrefs.petVisible,
+          autoAttachTheme: currentPrefs.autoAttachTheme !== false,
+          macosLauncherPath: findMacosLauncherPath(),
           language: currentPrefs.language || "zh-CN",
           workState: currentWorkState,
           unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
@@ -2038,17 +2074,50 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/relaunch-antigravity") {
       if (req.method === "POST") {
         try {
-          if (!USE_EMBEDDED_PET && IS_WIN) {
-            ensureFloatingPetRunning().catch(() => {});
-          }
-          const child = spawn(process.execPath, [RELAUNCH_SCRIPT_PATH], {
-            detached: true,
-            stdio: "ignore",
-            windowsHide: true,
-          });
-          child.unref();
+          triggerThemedRelaunch("manual");
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: true, relaunching: true }));
+        } catch (err) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+        }
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/install-macos-launcher") {
+      if (req.method === "POST") {
+        if (!IS_MAC) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "macOS only" }));
+          return;
+        }
+        try {
+          const body = await readJsonBody(req);
+          let launcherPath = findMacosLauncherPath();
+          if (body?.reveal && launcherPath) {
+            execFile("/usr/bin/open", ["-R", launcherPath], () => {});
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true, launcherPath, revealed: true }));
+            return;
+          }
+          if (!fs.existsSync(MACOS_INSTALLER_SCRIPT_PATH)) {
+            res.writeHead(404, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "install-macos-autostart.mjs missing" }));
+            return;
+          }
+          await execFileAsync(process.execPath, [MACOS_INSTALLER_SCRIPT_PATH, "--launcher-only"], {
+            timeout: 15000,
+          });
+          launcherPath = findMacosLauncherPath();
+          if (launcherPath && body?.reveal !== false) {
+            execFile("/usr/bin/open", ["-R", launcherPath], () => {});
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, launcherPath }));
         } catch (err) {
           res.writeHead(500, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
@@ -2337,6 +2406,13 @@ function createHttpServer() {
           langChanged = true;
         }
         if (typeof body.boundToAgy === "boolean") currentPrefs.boundToAgy = body.boundToAgy;
+        if (typeof body.autoAttachTheme === "boolean") {
+          currentPrefs.autoAttachTheme = body.autoAttachTheme;
+          if (!body.autoAttachTheme) {
+            autoAttachNoCdpPid = "";
+            autoAttachNoCdpSince = 0;
+          }
+        }
         if (typeof body.soundEnabled === "boolean") currentPrefs.soundEnabled = body.soundEnabled;
         let dockChanged = false;
         if (typeof body.showBubbles === "boolean") currentPrefs.showBubbles = body.showBubbles;
@@ -9287,7 +9363,7 @@ async function getCandidatePorts() {
     if (IS_MAC) {
       const pids = [];
       try {
-        const { stdout } = await execFileAsync("ps", ["-ax", "-o", "pid=,command="]);
+        const { stdout } = await execFileAsync("/bin/ps", ["-ax", "-o", "pid=,command="]);
         for (const line of stdout.split("\n")) {
           if (!line.includes("/Antigravity.app/")) continue;
           const mPid = line.trim().match(/^(\d+)\s+(.*)$/);
@@ -9298,14 +9374,16 @@ async function getCandidatePorts() {
           if (mPort) {
             const p = Number(mPort[1]);
             if (p > 0) ports.add(p);
-            pids.push(pid);
+            if (/\/Antigravity\.app\/Contents\/MacOS\/Antigravity(?:\s|$)/.test(cmd)) {
+              pids.push(pid);
+            }
           }
         }
       } catch {}
 
       for (const pid of pids) {
         try {
-          const { stdout } = await execFileAsync("lsof", ["-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN"]);
+          const { stdout } = await execFileAsync("/usr/sbin/lsof", ["-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN"]);
           for (const line of stdout.split("\n")) {
             const m = line.match(/127\.0\.0\.1:(\d+)\s+\(LISTEN\)/);
             if (m) ports.add(Number(m[1]));
@@ -9621,12 +9699,141 @@ async function tick() {
       }
       if (anySuccess) {
         setCdpConnected(true);
+        autoAttachNoCdpPid = "";
+        autoAttachNoCdpSince = 0;
         return;
       }
     }
     setCdpConnected(false);
+    await maybeAutoAttachVanillaAntigravity();
   } finally {
     tickInFlight = false;
+  }
+}
+
+// --- Auto-Attach Watchdog: silently relaunch vanilla (no-CDP) Antigravity when prefs.autoAttachTheme is ON ---
+let autoAttachNoCdpPid = "";
+let autoAttachNoCdpSince = 0;
+let lastAutoAttachScanAt = 0;
+let lastAutoAttachRelaunchAt = 0;
+const autoAttachAttemptedPids = new Set();
+const autoAttachTimestamps = [];
+
+async function detectVanillaAntigravityMainPid() {
+  if (IS_MAC) {
+    try {
+      const { stdout } = await execFileAsync("/bin/ps", ["-ax", "-o", "pid=,command="], { timeout: 3000 });
+      let vanillaPid = "";
+      for (const line of stdout.split("\n")) {
+        const m = line.trim().match(/^(\d+)\s+(.*)$/);
+        if (!m) continue;
+        const pid = m[1];
+        const cmd = m[2];
+        if (/Antigravity.*(?:ShipIt|Squirrel)/i.test(cmd)) return { updating: true, pid: "" };
+        if (!/\/Antigravity\.app\/Contents\/MacOS\/Antigravity(?:\s|$)/.test(cmd)) continue;
+        if (/--remote-debugging-port=/.test(cmd)) return { hasCdpFlag: true, pid: "" };
+        if (!vanillaPid) vanillaPid = pid;
+      }
+      return { pid: vanillaPid };
+    } catch {
+      return null;
+    }
+  }
+  if (IS_WIN) {
+    try {
+      const { stdout } = await execFileAsync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Get-CimInstance Win32_Process -Filter \"Name='Antigravity.exe' OR Name='Update.exe'\" | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json -Compress",
+        ],
+        { windowsHide: true, timeout: 4000 }
+      );
+      const raw = stdout.trim();
+      if (!raw) return { pid: "" };
+      const parsed = JSON.parse(raw);
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      let vanillaPid = "";
+      for (const item of arr) {
+        const name = String(item?.Name || "").toLowerCase();
+        const cmd = String(item?.CommandLine || "");
+        if (name === "update.exe") {
+          if (/antigravity/i.test(cmd)) return { updating: true, pid: "" };
+          continue;
+        }
+        if (/--type=|relaunch-antigravity|--squirrel/i.test(cmd)) continue;
+        if (/--remote-debugging-port=/.test(cmd)) return { hasCdpFlag: true, pid: "" };
+        if (!vanillaPid && item?.ProcessId) vanillaPid = String(item.ProcessId);
+      }
+      return { pid: vanillaPid };
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const { stdout } = await execFileAsync("ps", ["-ax", "-o", "pid=,args="], { timeout: 3000 });
+    let vanillaPid = "";
+    for (const line of stdout.split("\n")) {
+      const m = line.trim().match(/^(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const pid = m[1];
+      const cmd = m[2];
+      if (!/(?:^|\/)antigravity(?:\s|$)/i.test(cmd)) continue;
+      if (/--type=|relaunch-antigravity|loop-companion/i.test(cmd)) continue;
+      if (/--remote-debugging-port=/.test(cmd)) return { hasCdpFlag: true, pid: "" };
+      if (!vanillaPid) vanillaPid = pid;
+    }
+    return { pid: vanillaPid };
+  } catch {
+    return null;
+  }
+}
+
+async function maybeAutoAttachVanillaAntigravity() {
+  if (cdpConnected || !currentPrefs.autoAttachTheme) {
+    autoAttachNoCdpPid = "";
+    autoAttachNoCdpSince = 0;
+    return;
+  }
+  if (uninstallingPauseTick || updateRuntime.installing || updateRuntime.restarting) return;
+  const now = Date.now();
+  if (now < relaunchInFlightUntil || now - lastAutoAttachRelaunchAt < 25000) return;
+  if (now - lastAutoAttachScanAt < 2500) return;
+  lastAutoAttachScanAt = now;
+
+  while (autoAttachTimestamps.length > 0 && now - autoAttachTimestamps[0] > 5 * 60 * 1000) {
+    autoAttachTimestamps.shift();
+  }
+  if (autoAttachTimestamps.length >= 2) return;
+
+  const scan = await detectVanillaAntigravityMainPid();
+  if (!scan || scan.updating || scan.hasCdpFlag || !scan.pid) {
+    autoAttachNoCdpPid = "";
+    autoAttachNoCdpSince = 0;
+    return;
+  }
+  if (autoAttachAttemptedPids.has(scan.pid)) return;
+
+  if (autoAttachNoCdpPid !== scan.pid) {
+    autoAttachNoCdpPid = scan.pid;
+    autoAttachNoCdpSince = now;
+    return;
+  }
+
+  // Confirmed vanilla Antigravity running without CDP for >= 3.5s
+  if (now - autoAttachNoCdpSince >= 3500) {
+    autoAttachAttemptedPids.add(scan.pid);
+    if (autoAttachAttemptedPids.size > 24) {
+      const oldest = autoAttachAttemptedPids.values().next().value;
+      autoAttachAttemptedPids.delete(oldest);
+    }
+    lastAutoAttachRelaunchAt = now;
+    autoAttachTimestamps.push(now);
+    autoAttachNoCdpPid = "";
+    autoAttachNoCdpSince = 0;
+    triggerThemedRelaunch(`auto-attach:pid=${scan.pid}`);
   }
 }
 

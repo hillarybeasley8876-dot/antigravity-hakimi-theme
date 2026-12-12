@@ -126,7 +126,7 @@ async function resolveAgyBinary() {
   return "antigravity";
 }
 
-async function isAgyRunning(agyBin) {
+async function findRunningAgyPids(agyBin) {
   if (IS_WIN) {
     try {
       const { stdout } = await execFileAsync(
@@ -134,17 +134,37 @@ async function isAgyRunning(agyBin) {
         ["/FI", "IMAGENAME eq Antigravity.exe", "/NH"],
         { windowsHide: true, timeout: 3000 }
       );
-      return /Antigravity\.exe/i.test(stdout);
+      return /Antigravity\.exe/i.test(stdout) ? ["win"] : [];
     } catch {
-      return false;
+      return [];
     }
   }
   try {
-    const { stdout } = await execFileAsync("pgrep", ["-f", agyBin]);
-    return stdout.trim().length > 0;
+    const psBin = IS_MAC ? "/bin/ps" : "ps";
+    const { stdout } = await execFileAsync(psBin, ["-ax", "-o", "pid=,command="], { timeout: 3000 });
+    const hits = [];
+    for (const line of stdout.split("\n")) {
+      const m = line.trim().match(/^(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const pid = m[1];
+      const cmd = m[2];
+      if (IS_MAC) {
+        if (/\/Antigravity\.app\/Contents\/MacOS\/Antigravity(?:\s|$)/.test(cmd)) {
+          hits.push({ pid, cmd, hasCdpFlag: /--remote-debugging-port=/.test(cmd) });
+        }
+      } else if (cmd.includes(agyBin) && !/--type=|relaunch-antigravity/.test(cmd)) {
+        hits.push({ pid, cmd, hasCdpFlag: /--remote-debugging-port=/.test(cmd) });
+      }
+    }
+    return hits;
   } catch {
-    return false;
+    return [];
   }
+}
+
+async function isAgyRunning(agyBin) {
+  const hits = await findRunningAgyPids(agyBin);
+  return hits.length > 0;
 }
 
 async function quitAntigravity(agyBin) {
@@ -160,9 +180,10 @@ async function quitAntigravity(agyBin) {
     }
     if (await isAgyRunning(agyBin)) {
       log("Sending SIGTERM to remaining Antigravity process...");
-      try {
-        await execFileAsync("/usr/bin/pkill", ["-TERM", "-f", agyBin]);
-      } catch {}
+      const rem = await findRunningAgyPids(agyBin);
+      for (const p of rem) {
+        try { process.kill(Number(p.pid), "SIGTERM"); } catch {}
+      }
       for (let i = 0; i < 20; i++) {
         if (!(await isAgyRunning(agyBin))) break;
         await sleep(250);
@@ -233,8 +254,33 @@ function readDetectedPort() {
   return null;
 }
 
+async function isCdpPortAlive(port) {
+  if (!port || typeof globalThis.fetch !== "function") return false;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 1200);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctrl.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function focusAntigravity(agyBin) {
+  if (IS_MAC) {
+    const appBundleMatch = agyBin.match(/^(.*\.app)(?:\/Contents\/MacOS\/[^/]+)?$/);
+    const appBundle = appBundleMatch ? appBundleMatch[1] : "/Applications/Antigravity.app";
+    try {
+      await execFileAsync("/usr/bin/open", ["-a", appBundle], { timeout: 6000 });
+    } catch {}
+  }
+}
+
 async function main() {
-  log(`Relaunch requested (platform=${process.platform}, node=${process.version})`);
+  const smartMode = process.argv.includes("--smart");
+  log(`Relaunch requested (platform=${process.platform}, node=${process.version}, smart=${smartMode})`);
 
   const agyBin = await resolveAgyBinary();
   if (!agyBin || (!IS_WIN && agyBin.startsWith("/") && !fs.existsSync(agyBin))) {
@@ -246,13 +292,44 @@ async function main() {
   }
   log(`Resolved Antigravity binary: ${agyBin}`);
 
-  // 1 & 2. Gracefully quit Antigravity before relaunching with CDP flags
-  await quitAntigravity(agyBin);
+  const runningHits = await findRunningAgyPids(agyBin);
+  const wasRunning = runningHits.length > 0;
+  if (smartMode && wasRunning) {
+    const existing = readDetectedPort();
+    const portAlive = existing ? await isCdpPortAlive(existing.port) : false;
+    const anyHasCdpFlag = runningHits.some((h) => h && typeof h === "object" && h.hasCdpFlag);
+    let companionCdpOk = false;
+    if (!portAlive && typeof globalThis.fetch === "function") {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 1000);
+        const hr = await fetch(`http://127.0.0.1:${Number(process.env.HAKIMI_PORT) || 19829}/health`, { signal: ctrl.signal });
+        clearTimeout(t);
+        if (hr.ok) {
+          const hj = await hr.json();
+          companionCdpOk = Boolean(hj?.cdpConnected);
+        }
+      } catch {}
+    }
+    if (portAlive || companionCdpOk || anyHasCdpFlag) {
+      log(
+        `Smart launch: Antigravity already running with active CDP (port=${existing?.port || "cmdline"}, companion=${companionCdpOk}); focusing window.`
+      );
+      await focusAntigravity(agyBin);
+      return;
+    }
+  }
 
-  // 3. Wait for SingletonLock to clear
-  for (let i = 0; i < 16; i++) {
-    if (!hasAnyLockFile()) break;
-    await sleep(250);
+  // 1 & 2. Gracefully quit Antigravity before relaunching with CDP flags (skip if not running!)
+  if (wasRunning) {
+    await quitAntigravity(agyBin);
+    // 3. Wait for SingletonLock to clear
+    for (let i = 0; i < 16; i++) {
+      if (!hasAnyLockFile()) break;
+      await sleep(250);
+    }
+  } else {
+    log("Antigravity not running; performing direct cold launch with CDP flags.");
   }
 
   for (const dir of AGY_DATA_DIRS) {

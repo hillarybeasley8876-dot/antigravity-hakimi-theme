@@ -148,6 +148,18 @@ function removeAutostartArtifacts() {
         } catch {}
       }
     }
+    for (const appDir of ["/Applications", path.join(os.homedir(), "Applications")]) {
+      const appPath = path.join(appDir, "Antigravity (哈基米).app");
+      if (!fs.existsSync(appPath)) continue;
+      if (DRY_RUN) {
+        log(`[dry-run] Would remove macOS launcher app: ${appPath}`);
+        continue;
+      }
+      try {
+        fs.rmSync(appPath, { recursive: true, force: true });
+        log(`Removed macOS launcher app: ${appPath}`);
+      } catch {}
+    }
     return;
   }
 

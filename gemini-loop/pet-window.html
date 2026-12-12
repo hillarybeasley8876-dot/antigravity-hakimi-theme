@@ -1024,7 +1024,7 @@
       hasUpdate: false,
       pendingRestart: false,
       restarting: false,
-      currentVersion: "10.71",
+      currentVersion: "10.72",
       remoteVersion: "",
       installedVersion: "",
       notes: null,
@@ -1058,7 +1058,7 @@
     }
     function formatUpdateStageLine() {
       const u = updateState || {};
-      const v = u.currentVersion || "10.71";
+      const v = u.currentVersion || "10.72";
       const rv = u.installedVersion || u.remoteVersion || v;
       if (isUpdateRestarting(u)) return tt("set.restarting");
       if (isUpdateReadyToRestart(u)) return tt("set.readyRestart", { rv });
@@ -1106,7 +1106,7 @@
       ban.classList.toggle("show", show);
       ban.classList.toggle("ready-restart", readyRestart || restarting);
       if (!show) return;
-      const rv = updateState.installedVersion || updateState.remoteVersion || updateState.currentVersion || "10.71";
+      const rv = updateState.installedVersion || updateState.remoteVersion || updateState.currentVersion || "10.72";
       if (restarting) {
         txt.textContent = tt("set.restarting");
         btn.disabled = true;
@@ -1743,6 +1743,7 @@
       specularGlow: true,
       petVisible: true,
       boundToAgy: false,
+      autoAttachTheme: true,
       soundEnabled: true,
       showBubbles: true,
       autoStroll: false,
@@ -5597,7 +5598,7 @@
           </div>
         `;
       } else if (activeTab === "shortcuts") {
-        const curVer = updateState?.currentVersion || "10.71";
+        const curVer = updateState?.currentVersion || "10.72";
         qpBody.innerHTML = `
           <div class="qp-grid">
             <button class="qp-card-btn" data-agv="new_chat" data-label="${tt("sc.newChat")}">${ICONS.plus}<span>${tt("sc.newChat")}</span></button>
@@ -5621,7 +5622,11 @@
           </div>
           <div class="qp-glass-box" style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;">
             <span>${tt("sc.eggStats", { e: eggCount, t: totalEggs, l: DB ? DB.totalLines : 780 })}</span>
-            ${IS_EMBEDDED_HOST
+            <div class="qp-row"><span>${tt("set.autoAttachLabel")}</span>${switchHtml('data-opt="autoAttachTheme"', prefs.autoAttachTheme !== false)}</div>
+          ${hostPlatform === "darwin"
+            ? `<div class="qp-row"><span>${tt("set.macLauncherLabel")}</span><button class="qp-chip ${macosLauncherPath ? "" : "active"}" data-cmd="mac-launcher" style="padding:2.5px 8px;font-size:10px;">${macosLauncherPath ? tt("set.macLauncherReveal") : tt("set.macLauncherCreate")}</button></div>`
+            : ""}
+          ${IS_EMBEDDED_HOST
               ? `<span style="color:#f4d898;font-weight:500;">${tt("sc.embeddedBadge")}</span>`
               : `<button class="qp-chip ${prefs.boundToAgy === false ? "active" : ""}" data-cmd="toggle-detach" style="padding:2px 8px;font-size:10px;">${prefs.boundToAgy === false ? tt("sc.freeDesktopOn") : tt("sc.freeDesktopOff")}</button>`}
           </div>
@@ -5808,7 +5813,7 @@
           <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;${updReadyRestart ? "border-color:rgba(110,231,183,0.52);background:linear-gradient(135deg,rgba(16,185,129,0.12),rgba(59,130,246,0.08));" : ""}">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
               <span style="font-weight:500;">🚀 ${tt("set.updateTitle")}</span>
-              <span style="font-size:10px;color:${upd.error ? "#fda4af" : updReadyRestart ? "#6ee7b7" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.71"}${(upd.hasUpdate || updReadyRestart || updRestarting) && updTargetVer ? ` → v${updTargetVer}${updReadyRestart ? " ✓" : ""}` : ""}</span>
+              <span style="font-size:10px;color:${upd.error ? "#fda4af" : updReadyRestart ? "#6ee7b7" : upd.hasUpdate ? "#fde68a" : "#6ee7b7"};">v${upd.currentVersion || "10.72"}${(upd.hasUpdate || updReadyRestart || updRestarting) && updTargetVer ? ` → v${updTargetVer}${updReadyRestart ? " ✓" : ""}` : ""}</span>
             </div>
             <div style="font-size:10px;color:var(--ink-muted);line-height:1.35;">${formatUpdateStageLine()}${(upd.hasUpdate || upd.installing || updReadyRestart) ? `<br/><span style="color:#e6ecff;">${getUpdateNotesText()}</span>` : ""}</div>
             ${(upd.installing || updReadyRestart || updRestarting) ? `<div class="bond-bar" style="height:4px;"><span style="width:${(updReadyRestart || updRestarting) ? 100 : Math.max(8, upd.progressPct || (upd.stage === "extracting" ? 72 : upd.stage === "overwriting" ? 86 : 15))}%;background:${(updReadyRestart || updRestarting) ? "linear-gradient(90deg,#34d399,#60a5fa,#fde68a)" : "linear-gradient(90deg,#60a5fa,#f5a6d8,#fde68a)"};"></span></div>` : ""}
@@ -5905,6 +5910,10 @@
               </div>
             ` : ""}
           </div>
+          <div class="qp-row"><span>${tt("set.autoAttachLabel")}</span>${switchHtml('data-opt="autoAttachTheme"', prefs.autoAttachTheme !== false)}</div>
+          ${hostPlatform === "darwin"
+            ? `<div class="qp-row"><span>${tt("set.macLauncherLabel")}</span><button class="qp-chip ${macosLauncherPath ? "" : "active"}" data-cmd="mac-launcher" style="padding:2.5px 8px;font-size:10px;">${macosLauncherPath ? tt("set.macLauncherReveal") : tt("set.macLauncherCreate")}</button></div>`
+            : ""}
           ${IS_EMBEDDED_HOST
             ? `<div class="qp-row"><span>${tt("set.hostModeLabel")}</span><span style="font-size:10.5px;color:#93c5fd;">${tt("set.hostModeVal")}</span></div>`
             : `<div class="qp-row"><span>${tt("set.freeDesktopLabel")}</span>${switchHtml('data-opt="freeDesktop"', prefs.boundToAgy === false)}</div>`}
@@ -6007,6 +6016,7 @@
           }
           savePrefsPatch({ [key]: val });
           if (key === "boundToAgy") { postNative({ type: "setBound", bound: val }); showBubble(DB ? DB.pickAction(val ? "attachAgy" : "detachFree") : tt(val ? "toast.attachAgy" : "toast.detachFree"), "", 2600); }
+          else if (key === "autoAttachTheme") showBubble(tt(val ? "toast.autoAttachOn" : "toast.autoAttachOff"), "", 2800);
           else if (key === "autoStroll") showBubble(tt(val ? "toast.strollOn" : "toast.strollOff"), "", 2200);
           else if (key === "soundEnabled" && val) playSound("nya");
         });
@@ -6183,6 +6193,21 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ purge: true }),
             }).catch(() => {});
+          }
+          else if (cmd === "mac-launcher") {
+            btn.disabled = true;
+            fetch(`${BASE}/api/install-macos-launcher`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ reveal: Boolean(macosLauncherPath) }),
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d?.launcherPath) macosLauncherPath = d.launcherPath;
+                showBubble(tt("toast.macLauncherDone"), "success", 3400);
+                renderQuickPanel();
+              })
+              .catch(() => { btn.disabled = false; });
           }
           else if (cmd === "bug-open") {
             activeTab = "settings";
@@ -6495,11 +6520,14 @@
       if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
     }
 
-    if (IS_PANEL_VIEW) {
-      fetch(`${BASE}/health`, { cache: "no-store" }).then((r) => r.json()).then((h) => {
-        if (typeof h?.cdpConnected === "boolean") updateCdpUi(h.cdpConnected);
-      }).catch(() => {});
-    }
+    let hostPlatform = "";
+    let macosLauncherPath = "";
+    fetch(`${BASE}/health`, { cache: "no-store" }).then((r) => r.json()).then((h) => {
+      if (typeof h?.platform === "string") hostPlatform = h.platform;
+      if (typeof h?.macosLauncherPath === "string") macosLauncherPath = h.macosLauncherPath;
+      if (IS_PANEL_VIEW && typeof h?.cdpConnected === "boolean") updateCdpUi(h.cdpConnected);
+      else if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+    }).catch(() => {});
 
     let prefsHydratedOnce = false;
     function applyPrefsFromServer(p) {

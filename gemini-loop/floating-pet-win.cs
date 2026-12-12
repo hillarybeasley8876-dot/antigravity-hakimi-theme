@@ -735,6 +735,7 @@ namespace HakimiFloatingPetWin
         private string _lang = "zh-CN";
         private bool _bgEnabled = true;
         private bool _cdpConnected = false;
+        private bool _autoAttachTheme = true;
         private long _lastCdpProbeMs = 0;
         private bool _cdpProbeInFlight = false;
         private long _noCdpFirstSeenMs = 0;
@@ -2302,6 +2303,7 @@ namespace HakimiFloatingPetWin
             {
                 bool gotHealth = false;
                 bool cdpOk = false;
+                bool autoAttachOn = true;
                 try
                 {
                     var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + _port + "/health");
@@ -2320,6 +2322,11 @@ namespace HakimiFloatingPetWin
                                 {
                                     cdpOk = (bool)cdpVal;
                                 }
+                                object aaVal;
+                                if (h != null && h.TryGetValue("autoAttachTheme", out aaVal) && aaVal is bool)
+                                {
+                                    autoAttachOn = (bool)aaVal;
+                                }
                             }
                         }
                     }
@@ -2333,6 +2340,7 @@ namespace HakimiFloatingPetWin
                     {
                         bool changed = (_cdpConnected != cdpOk);
                         _cdpConnected = cdpOk;
+                        _autoAttachTheme = autoAttachOn;
                         if (changed) UpdateTrayMenuText();
 
                         long curMs = NowMs();
@@ -2347,8 +2355,9 @@ namespace HakimiFloatingPetWin
                             _noCdpFirstSeenMs = curMs;
                             return;
                         }
-                        // Antigravity main window has been open >= 8s without CDP (e.g. after self-update --updated or vanilla shortcut)
-                        if (curMs - _noCdpFirstSeenMs >= 8000 &&
+                        // When autoAttachTheme is ON, give loop-companion ~18s to auto-relaunch silently before showing fallback balloon
+                        long notifyDelayMs = _autoAttachTheme ? 18000 : 8000;
+                        if (curMs - _noCdpFirstSeenMs >= notifyDelayMs &&
                             capturedHwnd != IntPtr.Zero &&
                             capturedHwnd != _lastNotifiedNoCdpHwnd &&
                             curMs - _lastRelaunchReqMs > 18000 &&
