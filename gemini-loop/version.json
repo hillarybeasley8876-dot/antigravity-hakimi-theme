@@ -1,16 +1,16 @@
 {
-  "version": "10.71",
+  "version": "10.72",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "main",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.71/antigravity-hakimi-theme-v10.71.zip",
-  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.71/antigravity-hakimi-code-v10.71.zip",
-  "updatedAt": "2026-12-12T13:38:00+08:00",
+  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.72/antigravity-hakimi-theme-v10.72.zip",
+  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v10.72/antigravity-hakimi-code-v10.72.zip",
+  "updatedAt": "2026-12-12T17:55:00+08:00",
   "notes": {
-    "zh-CN": "解决 Windows 下 Antigravity 本体自更新（--updated）或普通快捷方式启动后主题与按钮消失的死锁问题：即使桌宠处于隐藏状态也始终常驻右下角系统托盘图标，托盘右键菜单新增多语言「✨ 加载 4K 壁纸与主题（重启 Antigravity）」，并在后台检测到 Antigravity 无 CDP 端口运行满 8 秒时自动弹出一次性托盘通知，点击通知即可一键以主题模式重载恢复壁纸与侧边栏开关",
-    "zh-TW": "解決 Windows 下 Antigravity 本體自更新（--updated）或一般捷徑啟動後主題與按鈕消失的死結問題：即使桌寵處於隱藏狀態也始終常駐右下角系統匣圖示，系統匣右鍵選單新增多語言「✨ 載入 4K 桌布與主題（重啟 Antigravity）」，並在背景偵測到 Antigravity 無 CDP 連接埠執行滿 8 秒時自動彈出一次性通知，點擊通知即可一鍵以主題模式重載恢復桌布與側邊欄開關",
-    "en": "Fixed Windows UI deadlock after Antigravity self-updates (--updated) or launches without CDP flags: keeps the Windows System Tray star icon always resident even when Hakimi is hidden, adds a multilingual '✨ Enable 4K Theme & Buttons (Relaunch Antigravity)' item to the tray menu, and automatically pops a one-time 1-click recovery notification when Antigravity runs >8s without CDP attached",
-    "ja": "Windows で Antigravity 本体の自動更新（--updated）や通常起動後にテーマとボタンが消えるデッドロックを解消：ペット非表示時もタスクトレイの星アイコンを常駐させ、右クリックメニューに多言語対応の「✨ 4K壁紙＆テーマを有効化」を追加。さらに CDP 未接続のまま Antigravity が8秒以上起動している場合は通知バルーンを表示し、ワンクリックでテーマモードへ再起動・復元できます",
-    "ko": "Windows에서 Antigravity 자체 업데이트(--updated) 또는 일반 실행 후 테마와 버튼이 사라지는 데드락 해결: 펫이 숨겨진 상태에서도 시스템 트레이 별 아이콘을 항상 상주시키고, 우클릭 메뉴에 다국어 「✨ 4K 배경·테마 활성화」를 추가했으며, CDP 미연결 상태로 8초 이상 실행 시 알림 풍선을 띄워 클릭 한 번으로 테마 모드를 즉시 복원합니다"
+    "zh-CN": "全自动随 Antigravity 加载主题（A+B 双方案）：① 新增跨平台「随 Antigravity 启动自动加载主题」守护开关（默认开启，支持 5 语言；检测到从原版图标启动或本体自更新重启后未带 CDP 参数时，3.5 秒后自动静默带参重载，内置单 PID 防重复、更新进程避让与 5 分钟熔断保护）；② 新增 macOS 原生专属启动器「Antigravity (哈基米).app」与一键自启安装脚本（install-macos-autostart.command），支持拖入 Dock / 聚焦搜索零闪烁一步启动（已带主题运行时自动聚焦不误重启），并接入设置面板与一键卸载清理",
+    "zh-TW": "全自動隨 Antigravity 載入主題（A+B 雙方案）：① 新增跨平台「隨 Antigravity 啟動自動載入主題」守護開關（預設開啟，支援 5 語言；偵測到從原版圖示啟動或本體自更新重啟後未帶 CDP 參數時，3.5 秒後自動靜默帶參重載，內建單 PID 防重複、更新程序避讓與 5 分鐘熔斷保護）；② 新增 macOS 原生專屬啟動器「Antigravity (哈基米).app」與一鍵自啟安裝腳本（install-macos-autostart.command），支援拖入 Dock / 聚焦搜尋零閃爍一步啟動（已帶主題執行時自動聚焦不誤重啟），並接入設定面板與一鍵卸載清理",
+    "en": "Seamless Antigravity theme auto-launch (Dual A+B): (1) Cross-platform 'Auto-Load Theme with Antigravity' watchdog toggle (enabled by default, 5 languages) — automatically relaunches vanilla or post-update no-CDP Antigravity instances into 4K themed mode after 3.5s, with per-PID deduplication, updater detection & circuit-breaker safeguards; (2) Native macOS launcher app 'Antigravity (哈基米).app' + 1-click installer (install-macos-autostart.command) with native icon, LSUIElement zero-duplicate Dock presence, smart focus/cold-launch mode (--smart), Settings shortcut & full uninstall cleanup",
+    "ja": "Antigravity起動時の自動テーマ読み込み（A+B両対応）：① クロスプラットフォーム対応「Antigravity起動時にテーマを自動適用」トグル（既定ON・5言語対応）を追加し、通常起動や本体アップデート後のCDP未接続を検知して3.5秒後に自動でテーマ再起動（同一PID重複防止・更新回避・サーキットブレーカー付き）；② macOS専用ランチャー「Antigravity (哈基米).app」＆ワンクリック自動起動インストーラーを追加（Dock・Spotlight対応、起動済みならフォーカスのみ、設定パネル＆アンインストール完全連携）",
+    "ko": "Antigravity 실행 시 테마 자동 적용(A+B 통합): ① 크로스 플랫폼 'Antigravity 실행 시 테마 자동 적용' 토글(기본 ON·5개 언어) 추가 — 일반 아이콘 실행이나 자체 업데이트 후 CDP 미연결 상태를 감지해 3.5초 뒤 자동으로 테마 모드 재실행(PID 중복 방지·업데이터 회피·서킷 브레이커 내장); ② macOS 전용 런처 앱 'Antigravity (哈基米).app' 및 원클릭 설치 스크립트(install-macos-autostart.command) 추가(Dock/Spotlight 지원, 이미 실행 중이면 포커스만, 설정 및 완전 제거 연동)"
   }
 }
