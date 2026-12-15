@@ -1657,7 +1657,34 @@ namespace HakimiFloatingPetWin
             _dragTiltZeroSent = true;
             RECT lockWa = _hasDragActiveWa ? _dragActiveWa : Native.GetWorkAreaForWindow(_petWin.Handle);
             _hasDragActiveWa = false;
-            if (Math.Abs(rvx) >= 1.6 && !_isOrbMode)
+            // Side magnet: releasing the pet within 64px of the IDE's left/right edge snaps it flush to that side
+            // (it stays freely draggable again on the next grab).
+            bool snappedSide = false;
+            RECT petRectEnd;
+            if (!_isOrbMode && _boundToAgy && _hasLastAgyRect && Native.GetWindowRect(_petWin.Handle, out petRectEnd))
+            {
+                double scaleEnd = Native.GetDpiScale(_petWin.Handle);
+                int padEdgeEnd = ScalePx(6, scaleEnd);
+                int magnetPx = ScalePx(64, scaleEnd);
+                int leftTarget = _lastAgyRect.Left + padEdgeEnd;
+                int rightTarget = Math.Max(leftTarget, _lastAgyRect.Right - petRectEnd.Width - padEdgeEnd);
+                int distLeft = Math.Abs(petRectEnd.Left - leftTarget);
+                int distRight = Math.Abs(petRectEnd.Left - rightTarget);
+                int clampedY = Math.Max(_lastAgyRect.Top + ScalePx(40, scaleEnd), Math.Min(_lastAgyRect.Bottom - petRectEnd.Height - padEdgeEnd, petRectEnd.Top));
+                if (distLeft <= magnetPx || distRight <= magnetPx)
+                {
+                    int snapX = distLeft <= distRight ? leftTarget : rightTarget;
+                    MovePetWindowOrigin(snapX, clampedY);
+                    _savedFullX = snapX;
+                    _savedFullY = clampedY;
+                    _strollSubX = snapX;
+                    _strollSubY = clampedY;
+                    _hasStrollSub = true;
+                    if (_isPanelOpen) PositionPanelNearPet();
+                    snappedSide = true;
+                }
+            }
+            if (!snappedSide && Math.Abs(rvx) >= 1.6 && !_isOrbMode)
             {
                 RECT curF;
                 if (Native.GetWindowRect(_petWin.Handle, out curF))
@@ -1665,7 +1692,7 @@ namespace HakimiFloatingPetWin
                     _landCoastSubX = curF.Left;
                 }
                 _landCoastActive = true;
-                _landCoastWa = lockWa;
+                _landCoastWa = (_boundToAgy && _hasLastAgyRect) ? _lastAgyRect : lockWa;
                 _hasLandCoastWa = true;
                 _landCoastVx = Math.Max(-4.2, Math.Min(4.2, rvx * 0.24));
                 _landCoastLastMs = NowMs();
@@ -1784,6 +1811,16 @@ namespace HakimiFloatingPetWin
                     int maxX = curWa.Right - f.Width + padX;
                     int minY = _isOrbMode ? (curWa.Top - orbPad) : (curWa.Top - ScalePx(10, scale));
                     int maxY = _isOrbMode ? (curWa.Bottom - f.Height + orbPad) : (curWa.Bottom - f.Height + ScalePx(10, scale));
+                    // Confine the full-size pet to the Antigravity window while it is IDE-bound, so it can be
+                    // dragged anywhere inside the IDE but never escapes onto the desktop.
+                    if (!_isOrbMode && _boundToAgy && _hasLastAgyRect)
+                    {
+                        int padEdgeDrag = ScalePx(6, scale);
+                        minX = _lastAgyRect.Left + padEdgeDrag;
+                        maxX = Math.Max(minX, _lastAgyRect.Right - f.Width - padEdgeDrag);
+                        minY = _lastAgyRect.Top + ScalePx(40, scale); // stay below the title/top bar buttons
+                        maxY = Math.Max(minY, _lastAgyRect.Bottom - f.Height - padEdgeDrag);
+                    }
                     int nx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
                     int ny = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
                     if (nx != f.Left || ny != f.Top)
