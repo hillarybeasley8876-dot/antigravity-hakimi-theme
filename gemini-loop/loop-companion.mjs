@@ -6594,6 +6594,16 @@ function buildInjectionScript(
         inset 0 -1px 0 rgba(236, 242, 255, 0.08),
         0 8px 22px rgba(4, 6, 20, 0.34) !important;
     }
+    /* Strip Antigravity's native inner code surface box to avoid double border & gap */
+    html pre .md-code-surface {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      margin: 0 !important;
+    }
+    html pre .md-code-surface > div:first-child {
+      border-bottom: 1px solid rgba(200, 212, 255, 0.10) !important;
+    }
 
     html blockquote {
       background-image:
