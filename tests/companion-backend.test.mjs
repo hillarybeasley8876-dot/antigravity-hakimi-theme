@@ -1323,3 +1323,25 @@ test("high/medium/low hardware presets and custom optimization parameters persis
     }
   }
 });
+
+test("model selector menu and nested submenus ship optical glass tokens across all 4 presets and no-blur fallback", () => {
+  const src = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  // All 4 presets define dedicated translucent menu tokens (--gh-menu-a/b/c/solid/item-hover/bar/check)
+  const menuATokens = [...src.matchAll(/--gh-menu-a:\s*rgba\(/g)];
+  assert.equal(menuATokens.length, 4, "all 4 material presets must define --gh-menu-a");
+  assert.match(src, /html:is\(\[data-gh-glass="off"\], \[data-gh-gpu="0"\]\) :is\(\[role="menu"\]/);
+  assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="model-selector-panel"\]\)/);
+  assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="orchestrator-picker-row"\]\)/);
+  assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="model-selector-effort-header"\]\)/);
+  assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="model-quota-panel"\]\)/);
+  assert.match(src, /\[data-testid="model-selector-orchestrator"\] > span:first-child > span\[data-icon\]:empty/);
+  assert.match(src, /\[data-testid="model-selector-effort-option"\]\[data-effort="xhigh"\]/);
+  // Daylight overrides live inside @layer ghDaylightSurfaces so layered !important beats unlayered dark rules
+  const layerStart = src.indexOf("@layer ghDaylightSurfaces {");
+  const layerEnd = src.indexOf("\n    }\n    html[data-gh-preset=\"daylight\"] body :is(.agy-dialog", layerStart);
+  assert.ok(layerStart > 0 && layerEnd > layerStart, "@layer ghDaylightSurfaces bounds should exist");
+  const layerSlice = src.slice(layerStart, layerEnd);
+  assert.match(layerSlice, /html\[data-gh-preset="daylight"\] :is\(\[role="menu"\], \[role="listbox"\]:not\(:empty\)/);
+  assert.match(layerSlice, /html\[data-gh-preset="daylight"\] \[data-testid="model-selector-orchestrator"\] > span:first-child > span\[data-icon\]:empty/);
+  assert.match(layerSlice, /html\[data-gh-preset="daylight"\] \[data-testid="model-quota-panel"\] \.grid/);
+});
