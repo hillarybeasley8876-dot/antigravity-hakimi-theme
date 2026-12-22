@@ -1332,11 +1332,11 @@ test("model selector menu and nested submenus ship optical glass tokens across a
   assert.match(src, /html:is\(\[data-gh-glass="off"\], \[data-gh-gpu="0"\]\) :is\(\[role="menu"\]/);
   assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="model-selector-panel"\]\)/);
   assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="orchestrator-picker-row"\]\)/);
-  assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="model-selector-effort-header"\]\)/);
+  assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(:is\(\[data-testid="model-selector-effort-header"\], \[data-testid="model-selector-effort-option"\], \[data-testid="orchestrator-picker-effort"\]\)\)/);
   assert.match(src, /html \[role="menu"\]\.agy-overlay:has\(\[data-testid="model-quota-panel"\]\)/);
   assert.match(src, /\[data-testid="model-selector-orchestrator"\] > span:first-child > span\[data-icon\]:empty/);
   assert.match(src, /\[data-testid="model-selector-trigger"\]\[data-model-label\^="Orchestrator" i\]:not\(:has\(\[data-icon\], img\[data-testid="model-selector-icon"\]\)\)::before/);
-  assert.match(src, /\[data-testid="model-selector-effort-option"\]\[data-effort="xhigh"\]/);
+  assert.match(src, /:is\(\[data-testid="model-selector-effort-option"\], \[data-testid="orchestrator-picker-effort"\]\):is\(\[data-effort="xhigh"\], \[data-effort="max"\]\)/);
   // Daylight overrides live inside @layer ghDaylightSurfaces so layered !important beats unlayered dark rules
   const layerStart = src.indexOf("@layer ghDaylightSurfaces {");
   const layerEnd = src.indexOf("\n    }\n    html[data-gh-preset=\"daylight\"] body :is(.agy-dialog", layerStart);

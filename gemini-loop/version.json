@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.2",
+  "version": "11.33-dev.3",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-22T13:58:00+08:00",
+  "updatedAt": "2026-12-22T18:18:00+08:00",
   "notes": {
-    "zh-CN": "修复模型选择器 Orchestrator 图标同步与高亮图标方框伪影（dev 预发版）：1) 选中 Orchestrator 时在输入框左下角模型按钮同步显示同款星轨图标（暗色与星昼浅色双配色，零 DOM 侵入）；2) 移除浮层菜单图标在毛玻璃合成层上的 drop-shadow / scale 叠加，彻底消除高亮与已选行图标周围的浅色方框伪影。",
-    "zh-TW": "修復模型選擇器 Orchestrator 圖示同步與高亮圖示方框偽影（dev 預發版）：1) 選取 Orchestrator 時於輸入框左下角模型按鈕同步顯示同款星軌圖示（暗色與星晝淺色雙配色）；2) 移除浮層選單圖示在毛玻璃合成層上的 drop-shadow / scale 疊加，徹底消除高亮列圖示周圍的淺色方框偽影。",
-    "en": "Fixed Orchestrator icon parity on the composer model selector trigger and icon halo artifacts inside blurred menus (dev build): 1) Render the matching pure-CSS constellation icon on [data-testid=\"model-selector-trigger\"] when Orchestrator is selected (dark & Daylight variants); 2) Removed drop-shadow/scale layer promotion on menu model icons inside backdrop-filter overlays to eliminate faint square box seams on highlighted/selected rows.",
-    "ja": "モデル選択メニューの Orchestrator アイコン同期およびアイコン周辺の四角い滲み修正（dev 版）：1) Orchestrator 選択時にコンポーザー左下のモデルボタンにも同じ星座アイコンを表示（ダーク／星昼ライト両対応）；2) backdrop-filter オーバーレイ内アイコンの drop-shadow／scale 合成レイヤーを除去し、ハイライト行のアイコン周囲に現れる薄い四角枠を解消。",
-    "ko": "모델 선택기 Orchestrator 아이콘 동기화 및 강조 행 아이콘 사각 아티팩트 수정(dev 빌드): 1) Orchestrator 선택 시 입력창 좌하단 모델 버튼에도 동일한 성좌 아이콘 표시(다크/Daylight 지원); 2) backdrop-filter 메뉴 내 아이콘의 drop-shadow/scale 레이어 승격을 제거해 강조·선택 행 아이콘 주변의 옅은 사각 테두리 현상 해소."
+    "zh-CN": "补全 Orchestrator 三级思考强度子菜单美化并彻底消除多级子菜单透字（dev 预发版）：1) 将 Orchestrator 子模型下的三级思考强度选项（[data-testid=\"orchestrator-picker-effort\"]）完整对齐至与模型思考强度菜单一致的星点色系（天蓝/紫藤/樱粉/星金）、行高内边距与星昼浅色配色；2) 针对 Base UI 嵌套子菜单受 Chromium Backdrop Root 限制无法二次模糊底层文字的问题，为二级/三级嵌套菜单启用高遮罩星晶底色，彻底消除背后对话文字透字干扰。",
+    "zh-TW": "補全 Orchestrator 三級思考強度子選單美化並徹底消除多級子選單透字（dev 預發版）：1) 將 Orchestrator 子模型下的三級思考強度選項（[data-testid=\"orchestrator-picker-effort\"]）完整對齊星點色系、行高內距與星晝淺色配色；2) 針對巢狀子選單受 Backdrop Root 限制造成的透字問題，為二／三級巢狀選單啟用高遮罩星晶底色。",
+    "en": "Extended Thinking Effort submenu styling to Orchestrator's 3rd-level effort picker and eliminated nested submenu text bleed-through (dev build): 1) Matched [data-testid=\"orchestrator-picker-effort\"] rows with the same tier star dots, spacing, min-width, and dark/Daylight palettes as [data-testid=\"model-selector-effort-option\"]; 2) Backed [data-nested] submenus with --gh-menu-solid so Chromium's Backdrop Root nesting limitation never lets sharp chat text bleed through Level 2/3 menus.",
+    "ja": "Orchestrator 第 3 階層思考強度サブメニューの美化補完および多階層サブメニューの文字透け解消（dev 版）：1) [data-testid=\"orchestrator-picker-effort\"] にも通常モデルと同じ色分けドット・余白・ダーク／星昼ライト配色を適用；2) [data-nested] サブメニューに --gh-menu-solid 下地を敷き、Chromium の Backdrop Root 制約による背面テキスト透けを完全解消。",
+    "ko": "Orchestrator 3단계 사고 강도 서브메뉴 스타일 통일 및 중첩 서브메뉴 텍스트 비침 제거(dev 빌드): 1) [data-testid=\"orchestrator-picker-effort\"] 항목에 동일한 티어 별빛 도트, 여백 및 다크/Daylight 팔레트 적용; 2) [data-nested] 서브메뉴에 --gh-menu-solid 바탕을 적용해 Chromium Backdrop Root 제약으로 인한 배경 대화 텍스트 비침 현상을 완전히 해소."
   }
 }

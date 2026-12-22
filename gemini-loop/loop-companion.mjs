@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.2";
+const VERSION = "11.33-dev.3";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -8628,7 +8628,10 @@ function buildInjectionScript(
         inset 0 -1px 0 rgba(246, 168, 222, 0.14) !important;
     }
     html [role="menu"].agy-overlay[data-nested] {
-      background-color: rgba(14, 18, 44, 0.28) !important;
+      /* Base UI mounts nested submenus as DOM descendants of Level 1 [role="menu"] (a Backdrop Root),
+         so Chromium cannot re-blur underlying chat prose behind nested panes; pair rich optical gradients
+         with --gh-menu-solid so Level 2/3 panes stay crystal-clean with zero sharp text bleed-through. */
+      background-color: var(--gh-menu-solid, rgba(16, 20, 46, 0.96)) !important;
       box-shadow:
         0 0 0 0.5px rgba(5, 8, 24, 0.48),
         0 10px 26px rgba(4, 6, 24, 0.58),
@@ -8654,7 +8657,7 @@ function buildInjectionScript(
     html [role="menu"].agy-overlay:has([data-testid="orchestrator-picker-row"]) {
       min-width: 236px !important;
     }
-    html [role="menu"].agy-overlay:has([data-testid="model-selector-effort-header"]) {
+    html [role="menu"].agy-overlay:has(:is([data-testid="model-selector-effort-header"], [data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])) {
       min-width: 176px !important;
     }
     html [role="menu"].agy-overlay:has([data-testid="model-quota-panel"]) {
@@ -8725,7 +8728,7 @@ function buildInjectionScript(
       border: 1px solid transparent !important;
       transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.14s ease !important;
     }
-    html [role="menu"].agy-overlay:has(:is([data-testid="model-selector-panel"], [data-testid="orchestrator-picker-row"], [data-testid="model-selector-effort-header"])) .agy-overlay-item {
+    html [role="menu"].agy-overlay:has(:is([data-testid="model-selector-panel"], [data-testid="orchestrator-picker-row"], [data-testid="model-selector-effort-header"], [data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])) .agy-overlay-item {
       padding: 6px 9px 6px 11px !important;
       min-height: 31px !important;
       gap: 7px !important;
@@ -8875,35 +8878,35 @@ function buildInjectionScript(
       color: var(--gh-menu-check, #9ed4ff) !important;
       transform: scale(1.1);
     }
-    /* Thinking Effort Submenu: Harmonized Starlight Effort Tier Accents */
-    html [data-testid="model-selector-effort-option"] {
+    /* Thinking Effort Submenus (Model Level 2 & Orchestrator Level 3): Harmonized Starlight Effort Tier Accents */
+    html :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]) {
       display: inline-flex !important;
       align-items: center !important;
       gap: 7px !important;
+      padding-left: 5px !important;
+      margin-left: -3px !important;
       font-weight: 500 !important;
     }
-    html [data-testid="model-selector-effort-option"]::before {
+    html :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])::before {
       content: "";
       width: 6px;
       height: 6px;
       border-radius: 999px;
       flex: none;
       background: currentColor;
-      box-shadow: 0 0 7px currentColor;
+      box-shadow: 0 0 5px currentColor;
       opacity: 0.90;
     }
-    html [data-testid="model-selector-effort-option"][data-effort="minimal"],
-    html [data-testid="model-selector-effort-option"][data-effort="low"] {
+    html :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]):is([data-effort="minimal"], [data-effort="low"]) {
       color: #90d2ff !important;
     }
-    html [data-testid="model-selector-effort-option"][data-effort="medium"] {
+    html :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])[data-effort="medium"] {
       color: #c2c8ff !important;
     }
-    html [data-testid="model-selector-effort-option"][data-effort="high"] {
+    html :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])[data-effort="high"] {
       color: #f5b2e4 !important;
     }
-    html [data-testid="model-selector-effort-option"][data-effort="xhigh"],
-    html [data-testid="model-selector-effort-option"][data-effort="max"] {
+    html :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]):is([data-effort="xhigh"], [data-effort="max"]) {
       color: #ffe09e !important;
       text-shadow: 0 0 8px rgba(255, 214, 138, 0.36);
     }
@@ -9947,7 +9950,7 @@ function buildInjectionScript(
           inset 0 -1px 0 rgba(228, 152, 208, 0.14) !important;
       }
       html[data-gh-preset="daylight"] [role="menu"].agy-overlay[data-nested] {
-        background-color: rgba(250, 252, 255, 0.24) !important;
+        background-color: var(--gh-menu-solid) !important;
       }
       html[data-gh-preset="daylight"]:is([data-gh-glass="off"], [data-gh-gpu="0"]) :is([role="menu"], [role="listbox"]:not(:empty), .bg-popover, .agy-overlay, [data-hover-card-popup], [data-select-popup]) {
         background-color: var(--gh-menu-solid) !important;
@@ -10010,21 +10013,19 @@ function buildInjectionScript(
       html[data-gh-preset="daylight"] [data-testid="model-selector-panel"] div[data-tooltip-id] {
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82) !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-effort-option"]::before {
+      html[data-gh-preset="daylight"] :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])::before {
         box-shadow: none !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-effort-option"][data-effort="minimal"],
-      html[data-gh-preset="daylight"] [data-testid="model-selector-effort-option"][data-effort="low"] {
+      html[data-gh-preset="daylight"] :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]):is([data-effort="minimal"], [data-effort="low"]) {
         color: #2563eb !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-effort-option"][data-effort="medium"] {
+      html[data-gh-preset="daylight"] :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])[data-effort="medium"] {
         color: #4f46e5 !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-effort-option"][data-effort="high"] {
+      html[data-gh-preset="daylight"] :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"])[data-effort="high"] {
         color: #b43c92 !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-effort-option"][data-effort="xhigh"],
-      html[data-gh-preset="daylight"] [data-testid="model-selector-effort-option"][data-effort="max"] {
+      html[data-gh-preset="daylight"] :is([data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]):is([data-effort="xhigh"], [data-effort="max"]) {
         color: #c47108 !important;
         text-shadow: none !important;
       }
@@ -18861,10 +18862,10 @@ function buildInjectionScript(
     if (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ") return;
     const menuItem = t.closest('[role="menuitem"], [role="menuitemradio"], [data-testid^="model-selector-"]');
     const opt =
-      t.closest('[data-testid="model-selector-effort-option"]') ||
-      (menuItem && menuItem.querySelector ? menuItem.querySelector('[data-testid="model-selector-effort-option"]') : null);
+      t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') ||
+      (menuItem && menuItem.querySelector ? menuItem.querySelector('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') : null);
     if (!opt && !menuItem && !t.closest('[role="menu"], [role="listbox"]')) return;
-    if (!t.closest('[data-testid="model-selector-effort-option"]')) {
+    if (!t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]')) {
       ctxLastUserModelInteractAt = Date.now();
     }
     if (opt) {
