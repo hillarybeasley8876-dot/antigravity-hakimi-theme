@@ -1065,19 +1065,15 @@ async function localFileMatchesGitSha(filePath, targetSha, expectedSize) {
     }
     const buf = await fs.promises.readFile(filePath);
     if (computeGitBlobShaFromBuffer(buf) === targetSha) return true;
-    // On Windows with core.autocrlf=true or UTF-8 BOM normalized .ps1 files, compare CRLF/LF and optional BOM variants
+    // On Windows with core.autocrlf=true or UTF-8 BOM normalized .ps1/.bat files, compare CRLF/LF and optional BOM variants symmetrically
     if (buf.length < 4 * 1024 * 1024 && !buf.includes(0x00)) {
       const hasBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
       const rawTxt = buf.toString("utf8");
       const noBomTxt = hasBom ? rawTxt.slice(1) : rawTxt;
-      const candidates = new Set();
-      if (buf.includes(0x0d)) {
-        candidates.add(rawTxt.replace(/\r\n/g, "\n"));
-        candidates.add(noBomTxt.replace(/\r\n/g, "\n"));
-      }
-      if (hasBom) {
-        candidates.add(noBomTxt);
-      }
+      const lfTxt = noBomTxt.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      const crlfTxt = lfTxt.replace(/\n/g, "\r\n");
+      const candidates = new Set([lfTxt, crlfTxt, "\uFEFF" + lfTxt, "\uFEFF" + crlfTxt]);
+      if (hasBom && buf.includes(0x0d)) candidates.add(rawTxt.replace(/\r\n/g, "\n"));
       for (const cand of candidates) {
         if (computeGitBlobShaFromBuffer(Buffer.from(cand, "utf8")) === targetSha) return true;
       }
@@ -1173,12 +1169,82 @@ export async function fetchLatestReleaseRedirectTag({
   };
 }
 
+export async function diffLocalFilesAgainstRemoteTree({
+  repo = DEFAULT_REPO,
+  branch = DEFAULT_BRANCH,
+  commitSha = "",
+  targetRoot,
+  preserveCustomWallpaper = false,
+  userAgent,
+} = {}) {
+  if (repo !== DEFAULT_REPO || !targetRoot || !fs.existsSync(targetRoot)) return null;
+  const ghHeaders = getOptionalGitHubAuthHeaders();
+  let resolvedSha = String(commitSha || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(resolvedSha)) {
+    try {
+      const liveRefs = await fetchLiveGitHubRefs({ repo, branch, timeoutMs: 8000 });
+      if (liveRefs?.branchSha && /^[0-9a-f]{40}$/i.test(liveRefs.branchSha)) {
+        resolvedSha = liveRefs.branchSha.toLowerCase();
+      }
+    } catch {}
+  }
+  if (!/^[0-9a-f]{40}$/.test(resolvedSha)) {
+    const refJson = JSON.parse(
+      await httpFetchText(`https://api.github.com/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`, {
+        accept: "application/vnd.github+json",
+        headers: ghHeaders,
+        userAgent,
+        timeoutMs: 10000,
+      })
+    );
+    resolvedSha = String(refJson?.object?.sha || "").trim().toLowerCase();
+  }
+  if (!/^[0-9a-f]{40}$/.test(resolvedSha)) return null;
+
+  const treeJson = JSON.parse(
+    await httpFetchText(`https://api.github.com/repos/${repo}/git/trees/${resolvedSha}?recursive=1`, {
+      accept: "application/vnd.github+json",
+      headers: ghHeaders,
+      userAgent,
+      timeoutMs: 12000,
+    })
+  );
+  if (!treeJson || treeJson.truncated || !Array.isArray(treeJson.tree)) return null;
+
+  const changed = [];
+  let totalFiles = 0;
+  for (const item of treeJson.tree) {
+    if (item?.type !== "blob") continue;
+    if (item.mode === "120000" || !/^[0-9a-f]{40}$/i.test(item.sha) || !Number.isSafeInteger(item.size) || item.size < 0) {
+      throw new Error("Invalid Git tree entry");
+    }
+    const relPosix = item.path;
+    const destPath = checkedUpdatePath(targetRoot, relPosix, preserveCustomWallpaper);
+    if (destPath === null) continue;
+    totalFiles += 1;
+    const sha = item.sha.toLowerCase();
+    if (!(await localFileMatchesGitSha(destPath, sha, item.size))) {
+      changed.push({ relPosix, sha, size: item.size });
+    }
+  }
+  const totalBytes = changed.reduce((acc, f) => acc + Math.max(1, f.size), 0);
+  return {
+    verified: true,
+    commitSha: resolvedSha,
+    changed,
+    changedCount: changed.length,
+    totalBytes,
+    totalFiles,
+  };
+}
+
 async function tryFastDeltaSync({
   repo = DEFAULT_REPO,
   branch = DEFAULT_BRANCH,
   targetRoot,
   workDir,
   preserveCustomWallpaper = false,
+  prefetchedTreeDiff = null,
   maxFiles = 48,
   maxTotalBytes = 0,
   onProgress,
@@ -1191,54 +1257,21 @@ async function tryFastDeltaSync({
     fs.existsSync(path.join(targetRoot, "themes", "custom", "bg.mp4"));
   if (!hasBaseline) return null;
 
-  const ghHeaders = getOptionalGitHubAuthHeaders();
-  let commitSha = "";
-  try {
-    const liveRefs = await fetchLiveGitHubRefs({ repo, branch, timeoutMs: 8000 });
-    if (liveRefs?.branchSha && /^[0-9a-f]{40}$/i.test(liveRefs.branchSha)) {
-      commitSha = liveRefs.branchSha;
-    }
-  } catch {}
-
-  if (!commitSha) {
-    const refJson = JSON.parse(
-      await httpFetchText(`https://api.github.com/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`, {
-        accept: "application/vnd.github+json",
-        headers: ghHeaders,
-        userAgent,
-        timeoutMs: 10000,
-      })
-    );
-    commitSha = refJson?.object?.sha || "";
-  }
-  if (!commitSha || !/^[0-9a-f]{40}$/i.test(commitSha)) return null;
-
-  const treeJson = JSON.parse(
-    await httpFetchText(`https://api.github.com/repos/${repo}/git/trees/${commitSha}?recursive=1`, {
-      accept: "application/vnd.github+json",
-      headers: ghHeaders,
-      userAgent,
-      timeoutMs: 12000,
-    })
-  );
-  if (!treeJson || treeJson.truncated || !Array.isArray(treeJson.tree)) return null;
-
-  const changed = [];
-  for (const item of treeJson.tree) {
-    if (item?.type !== "blob") continue;
-    if (item.mode === "120000" || !/^[0-9a-f]{40}$/i.test(item.sha) || !Number.isSafeInteger(item.size) || item.size < 0) {
-      throw new Error("Invalid Git tree entry");
-    }
-    const relPosix = item.path;
-    const destPath = checkedUpdatePath(targetRoot, relPosix, preserveCustomWallpaper);
-    if (destPath === null) continue;
-    const sha = item.sha.toLowerCase();
-    if (!await localFileMatchesGitSha(destPath, sha, item.size)) {
-      changed.push({ relPosix, sha, size: item.size });
-    }
-  }
-
-  const totalBytes = changed.reduce((acc, f) => acc + Math.max(1, f.size), 0);
+  const diff =
+    prefetchedTreeDiff &&
+    prefetchedTreeDiff.verified &&
+    /^[0-9a-f]{40}$/i.test(String(prefetchedTreeDiff.commitSha || "")) &&
+    Array.isArray(prefetchedTreeDiff.changed)
+      ? prefetchedTreeDiff
+      : await diffLocalFilesAgainstRemoteTree({
+          repo,
+          branch,
+          targetRoot,
+          preserveCustomWallpaper,
+          userAgent,
+        });
+  if (!diff || !diff.verified) return null;
+  const { commitSha, changed, totalBytes } = diff;
 
   // If too many files or bytes changed (e.g. major asset overhaul), let compressed zip archive handle it
   if (changed.length > maxFiles) return null;
@@ -1321,6 +1354,10 @@ export async function checkRemoteVersion({
   versionJsonUrl = "",
   companionRawUrl = "",
   defaultZipUrl = "",
+  targetRoot = "",
+  preserveCustomWallpaper = false,
+  verifyHashes = false,
+  includeTreeDiff = false,
   userAgent,
 } = {}) {
   const cleanBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
@@ -1512,24 +1549,83 @@ export async function checkRemoteVersion({
   }
 
   const curClean = String(currentVersion || "0").trim().replace(/^[vV]/, "");
+  const versionCmp = compareVersions(best.remoteVersion, curClean);
+  const versionUp = versionCmp > 0;
   const channelSwitch =
     cleanBranch === DEFAULT_BRANCH &&
     parseSemverParts(curClean).pre.length > 0 &&
     parseSemverParts(best.remoteVersion).pre.length === 0 &&
     curClean.toLowerCase() !== best.remoteVersion.toLowerCase();
   const cleanCurSha = String(currentCommitSha || "").trim().toLowerCase();
-  const devCommitUpdated =
+  const devShaChanged =
     cleanBranch !== DEFAULT_BRANCH &&
+    Boolean(liveBranchSha) &&
+    (!cleanCurSha || liveBranchSha.toLowerCase() !== cleanCurSha);
+  let devCommitUpdated =
+    cleanBranch !== DEFAULT_BRANCH &&
+    versionCmp === 0 &&
     Boolean(liveBranchSha) &&
     Boolean(cleanCurSha) &&
     liveBranchSha.toLowerCase() !== cleanCurSha;
-  const hasUpdate = compareVersions(best.remoteVersion, curClean) > 0 || channelSwitch || devCommitUpdated;
-  return {
+
+  // Verify local file Git SHA-1 hashes against the remote tree before deciding whether a pull is needed.
+  let hashDiff = null;
+  const canHashVerify =
+    isOfficialGitHubSource &&
+    Boolean(targetRoot) &&
+    fs.existsSync(path.join(targetRoot, "gemini-loop", "loop-companion.mjs")) &&
+    Boolean(liveBranchSha);
+  const shouldHashVerify =
+    canHashVerify &&
+    (Boolean(verifyHashes) ||
+      versionUp ||
+      channelSwitch ||
+      (cleanBranch !== DEFAULT_BRANCH && versionCmp >= 0 && devShaChanged));
+  if (shouldHashVerify) {
+    try {
+      hashDiff = await diffLocalFilesAgainstRemoteTree({
+        repo,
+        branch: cleanBranch,
+        commitSha: liveBranchSha,
+        targetRoot,
+        preserveCustomWallpaper,
+        userAgent,
+      });
+    } catch {
+      hashDiff = null;
+    }
+  }
+
+  let hasUpdate = versionUp || channelSwitch || devCommitUpdated;
+  if (cleanBranch !== DEFAULT_BRANCH) {
+    if (versionCmp < 0) {
+      // Never offer a downgrade when local dev build is newer than remote dev HEAD.
+      hasUpdate = false;
+      devCommitUpdated = false;
+    } else if (versionCmp === 0 && Boolean(cleanCurSha) && liveBranchSha && liveBranchSha.toLowerCase() === cleanCurSha) {
+      // Remote dev HEAD has not moved since the last verified sync; keep uncommitted local edits untouched.
+      hasUpdate = false;
+      devCommitUpdated = false;
+    } else if (hashDiff && hashDiff.verified) {
+      // On dev, local Git SHA-1 hash verification is the source of truth:
+      // pull ONLY when at least one tracked file's hash actually differs from remote dev HEAD.
+      hasUpdate = hashDiff.changedCount > 0;
+      devCommitUpdated = hashDiff.changedCount > 0 && !versionUp;
+    }
+  } else if (hashDiff && hashDiff.verified && hasUpdate && hashDiff.changedCount === 0) {
+    // On stable, if every tracked file already matches remote main byte-for-byte, no pull is needed.
+    hasUpdate = false;
+  }
+
+  const out = {
     currentVersion: String(currentVersion || "0"),
     remoteVersion: best.remoteVersion,
     hasUpdate,
     channelSwitch,
     devCommitUpdated,
+    hashVerified: Boolean(hashDiff?.verified),
+    changedFiles: hashDiff?.verified ? hashDiff.changedCount : 0,
+    changedBytes: hashDiff?.verified ? hashDiff.totalBytes : 0,
     branch: cleanBranch,
     commitSha: liveBranchSha || "",
     zipUrl: best.zipUrl || effDefaultZipUrl,
@@ -1540,6 +1636,10 @@ export async function checkRemoteVersion({
     updatedAt: best.updatedAt || "",
     checkedAt: Date.now(),
   };
+  if (includeTreeDiff && hashDiff?.verified) {
+    out.treeDiff = hashDiff;
+  }
+  return out;
 }
 
 export async function extractZipArchive(zipPath, extractDir) {
@@ -1623,6 +1723,7 @@ export function shouldPreserveRelPath(relPosix, destPath, preserveCustomWallpape
   if (!relPosix) return true;
   relPosix = relPosix.toLowerCase();
   if (/(?:^|\/)(?:\.git|node_modules|__macosx)(?:\/|$)/.test(relPosix)) return true;
+  if (relPosix === ".gitignore" || relPosix === ".gitattributes" || relPosix === ".github" || relPosix.startsWith(".github/")) return true;
   if (relPosix === "gemini-loop/docs/index.bleve" || relPosix.startsWith("gemini-loop/docs/index.bleve/")) return true;
   if (relPosix === "gemini-loop/.video-cache" || relPosix.startsWith("gemini-loop/.video-cache/")) return true;
   const base = path.posix.basename(relPosix);
@@ -1878,6 +1979,7 @@ export async function applyUpdateFromUrl({
   branch = DEFAULT_BRANCH,
   targetRoot,
   preserveCustomWallpaper = false,
+  prefetchedTreeDiff = null,
   versionJsonPath,
   onStage,
   userAgent,
@@ -1968,6 +2070,7 @@ export async function applyUpdateFromUrl({
           targetRoot,
           workDir,
           preserveCustomWallpaper,
+          prefetchedTreeDiff,
           maxFiles: 24,
           maxTotalBytes: 12 * 1024 * 1024,
           userAgent,
@@ -2021,6 +2124,7 @@ export async function applyUpdateFromUrl({
           targetRoot,
           workDir,
           preserveCustomWallpaper,
+          prefetchedTreeDiff,
           maxFiles: 96,
           maxTotalBytes: 0,
           userAgent,

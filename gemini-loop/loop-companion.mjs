@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.3";
+const VERSION = "11.33-dev.4";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -2258,6 +2258,7 @@ const updateRuntime = {
   hasUpdate: false,
   channelSwitch: false,
   devCommitUpdated: false,
+  hashVerified: false,
   remoteCommitSha: "",
   pendingRestart: false,
   restarting: false,
@@ -2288,6 +2289,7 @@ function publicUpdateStatus() {
     hasUpdate: updateRuntime.hasUpdate,
     channelSwitch: Boolean(updateRuntime.channelSwitch),
     devCommitUpdated: Boolean(updateRuntime.devCommitUpdated),
+    hashVerified: Boolean(updateRuntime.hashVerified),
     remoteCommitSha: updateRuntime.remoteCommitSha || "",
     pendingRestart: updateRuntime.pendingRestart,
     restarting: updateRuntime.restarting,
@@ -2331,6 +2333,9 @@ async function checkForUpdates({ manual = false, forceChannelRefresh = false } =
       repo: activeRepo,
       branch: activeBranch,
       defaultZipUrl: resolveActiveBranchZipUrl(activeRepo, activeBranch),
+      targetRoot: THEME_ROOT,
+      preserveCustomWallpaper: Boolean(currentPrefs.customWallpaper),
+      verifyHashes: Boolean(manual || forceChannelRefresh),
       userAgent: `antigravity-hakimi-theme/${VERSION}`,
     });
     if (myChannelEpoch !== updateChannelEpoch) {
@@ -2346,10 +2351,15 @@ async function checkForUpdates({ manual = false, forceChannelRefresh = false } =
     updateRuntime.remoteVersion = res.remoteVersion;
     updateRuntime.channelSwitch = Boolean(res.channelSwitch);
     updateRuntime.devCommitUpdated = Boolean(res.devCommitUpdated);
+    updateRuntime.hashVerified = Boolean(res.hashVerified);
+    updateRuntime.changedFiles = res.hashVerified ? Number(res.changedFiles || 0) : 0;
     updateRuntime.remoteCommitSha = res.commitSha || "";
-    if (activeBranch !== "main" && res.commitSha && !currentPrefs.devSyncedSha && !res.hasUpdate) {
-      currentPrefs.devSyncedSha = res.commitSha.toLowerCase();
-      savePrefs(currentPrefs);
+    if (activeBranch !== "main" && res.commitSha && res.hashVerified && Number(res.changedFiles || 0) === 0) {
+      const nextSha = res.commitSha.toLowerCase();
+      if (currentPrefs.devSyncedSha !== nextSha) {
+        currentPrefs.devSyncedSha = nextSha;
+        savePrefs(currentPrefs);
+      }
     }
     updateRuntime.zipUrl = res.zipUrl || updateRuntime.zipUrl;
     updateRuntime.releaseZipUrl = res.releaseZipUrl || "";
@@ -2685,25 +2695,33 @@ async function applyGitHubUpdate() {
 
   const activeRepo = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
   const activeBranch = resolveActiveUpdateBranch();
-  const isDevDirectPull = activeBranch !== "main";
+  const isDevBranch = activeBranch !== "main";
   const defaultBranchZip = resolveActiveBranchZipUrl(activeRepo, activeBranch);
   let checkedCommitSha = "";
+  let prefetchedTreeDiff = null;
   try {
-    // Re-check remote metadata before downloading. On `dev`, skip the version-comparison gate completely
-    // so clicking "Pull Latest" directly delta-syncs the newest `dev` commit even without a version bump!
+    // Always check remote metadata and verify local file SHA-1 hashes before pulling any update.
+    // Never force-pull blindly on either `main` or `dev`.
     try {
       const checkRes = await checkRemoteVersion({
         currentVersion: effectiveCurrentVersion,
-        currentCommitSha: isDevDirectPull ? (currentPrefs.devSyncedSha || "") : "",
+        currentCommitSha: isDevBranch ? (currentPrefs.devSyncedSha || "") : "",
         repo: activeRepo,
         branch: activeBranch,
         defaultZipUrl: defaultBranchZip,
+        targetRoot: THEME_ROOT,
+        preserveCustomWallpaper: Boolean(currentPrefs.customWallpaper),
+        verifyHashes: true,
+        includeTreeDiff: true,
         userAgent: `antigravity-hakimi-theme/${VERSION}`,
       });
       checkedCommitSha = checkRes.commitSha || "";
+      prefetchedTreeDiff = checkRes.treeDiff || null;
       updateRuntime.remoteVersion = checkRes.remoteVersion;
       updateRuntime.channelSwitch = Boolean(checkRes.channelSwitch);
       updateRuntime.devCommitUpdated = Boolean(checkRes.devCommitUpdated);
+      updateRuntime.hashVerified = Boolean(checkRes.hashVerified);
+      updateRuntime.changedFiles = checkRes.hashVerified ? Number(checkRes.changedFiles || 0) : 0;
       updateRuntime.remoteCommitSha = checkedCommitSha;
       updateRuntime.zipUrl = checkRes.zipUrl || defaultBranchZip;
       updateRuntime.releaseZipUrl = checkRes.releaseZipUrl || "";
@@ -2712,8 +2730,18 @@ async function applyGitHubUpdate() {
       updateRuntime.notes = checkRes.notes && Object.keys(checkRes.notes).length ? checkRes.notes : updateRuntime.notes;
       updateRuntime.checkedAt = checkRes.checkedAt;
       updateRuntime.hasUpdate = checkRes.hasUpdate;
-      if (!isDevDirectPull && !checkRes.hasUpdate) {
+      if (!checkRes.hasUpdate || (checkRes.hashVerified && Number(checkRes.changedFiles || 0) === 0)) {
+        if (isDevBranch && checkedCommitSha && checkRes.hashVerified && Number(checkRes.changedFiles || 0) === 0) {
+          const nextSha = checkedCommitSha.toLowerCase();
+          if (currentPrefs.devSyncedSha !== nextSha) {
+            currentPrefs.devSyncedSha = nextSha;
+            savePrefs(currentPrefs);
+          }
+        }
         updateRuntime.installing = false;
+        updateRuntime.hasUpdate = false;
+        updateRuntime.channelSwitch = false;
+        updateRuntime.devCommitUpdated = false;
         updateRuntime.pendingRestart = prevPendingRestart;
         updateRuntime.stage = prevPendingRestart ? "ready_to_restart" : "up_to_date";
         updateRuntime.progressPct = 100;
@@ -2729,23 +2757,24 @@ async function applyGitHubUpdate() {
       emitUpdateStatus();
     } catch (refreshErr) {
       const hasCachedUrl = Boolean(updateRuntime.releaseZipUrl || updateRuntime.codeZipUrl || updateRuntime.zipUrl);
-      if (!isDevDirectPull && (!hadCheckedUpdate || !hasCachedUrl)) {
+      if (isDevBranch || !hadCheckedUpdate || !hasCachedUrl) {
         throw refreshErr;
       }
     }
     const branchZip =
-      isDevDirectPull
+      isDevBranch
         ? defaultBranchZip
         : (updateRuntime.zipUrl || defaultBranchZip);
-    const targetZip = isDevDirectPull ? branchZip : (updateRuntime.releaseZipUrl || branchZip);
+    const targetZip = isDevBranch ? branchZip : (updateRuntime.releaseZipUrl || branchZip);
     const result = await applyUpdateFromUrl({
-      codeZipUrl: isDevDirectPull ? "" : (updateRuntime.codeZipUrl || ""),
+      codeZipUrl: isDevBranch ? "" : (updateRuntime.codeZipUrl || ""),
       zipUrl: targetZip,
       fallbackZipUrl: branchZip,
       repo: activeRepo,
       branch: activeBranch,
       targetRoot: THEME_ROOT,
       preserveCustomWallpaper: Boolean(currentPrefs.customWallpaper),
+      prefetchedTreeDiff,
       versionJsonPath: VERSION_JSON_PATH,
       userAgent: `antigravity-hakimi-theme/${VERSION}`,
       onStage: (patch) => {
@@ -2759,10 +2788,10 @@ async function applyGitHubUpdate() {
     updateRuntime.channelSwitch = false;
     updateRuntime.devCommitUpdated = false;
     const syncedSha = (result.commitSha || checkedCommitSha || "").trim().toLowerCase();
-    if (isDevDirectPull && syncedSha) {
+    if (isDevBranch && syncedSha) {
       currentPrefs.devSyncedSha = syncedSha;
       savePrefs(currentPrefs);
-    } else if (!isDevDirectPull && currentPrefs.devSyncedSha) {
+    } else if (!isDevBranch && currentPrefs.devSyncedSha) {
       currentPrefs.devSyncedSha = "";
       savePrefs(currentPrefs);
     }
@@ -4669,6 +4698,8 @@ function createHttpServer() {
         updateRuntime.hasUpdate = false;
         updateRuntime.channelSwitch = false;
         updateRuntime.devCommitUpdated = false;
+        updateRuntime.hashVerified = false;
+        updateRuntime.changedFiles = 0;
         updateRuntime.error = "";
         updateRuntime.zipUrl = resolveActiveBranchZipUrl(localVersionMeta.repo, resolveActiveUpdateBranch());
         if (nextCh === "dev") {

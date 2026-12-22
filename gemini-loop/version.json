@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.3",
+  "version": "11.33-dev.4",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-22T18:18:00+08:00",
+  "updatedAt": "2026-12-22T19:50:00+08:00",
   "notes": {
-    "zh-CN": "补全 Orchestrator 三级思考强度子菜单美化并彻底消除多级子菜单透字（dev 预发版）：1) 将 Orchestrator 子模型下的三级思考强度选项（[data-testid=\"orchestrator-picker-effort\"]）完整对齐至与模型思考强度菜单一致的星点色系（天蓝/紫藤/樱粉/星金）、行高内边距与星昼浅色配色；2) 针对 Base UI 嵌套子菜单受 Chromium Backdrop Root 限制无法二次模糊底层文字的问题，为二级/三级嵌套菜单启用高遮罩星晶底色，彻底消除背后对话文字透字干扰。",
-    "zh-TW": "補全 Orchestrator 三級思考強度子選單美化並徹底消除多級子選單透字（dev 預發版）：1) 將 Orchestrator 子模型下的三級思考強度選項（[data-testid=\"orchestrator-picker-effort\"]）完整對齊星點色系、行高內距與星晝淺色配色；2) 針對巢狀子選單受 Backdrop Root 限制造成的透字問題，為二／三級巢狀選單啟用高遮罩星晶底色。",
-    "en": "Extended Thinking Effort submenu styling to Orchestrator's 3rd-level effort picker and eliminated nested submenu text bleed-through (dev build): 1) Matched [data-testid=\"orchestrator-picker-effort\"] rows with the same tier star dots, spacing, min-width, and dark/Daylight palettes as [data-testid=\"model-selector-effort-option\"]; 2) Backed [data-nested] submenus with --gh-menu-solid so Chromium's Backdrop Root nesting limitation never lets sharp chat text bleed through Level 2/3 menus.",
-    "ja": "Orchestrator 第 3 階層思考強度サブメニューの美化補完および多階層サブメニューの文字透け解消（dev 版）：1) [data-testid=\"orchestrator-picker-effort\"] にも通常モデルと同じ色分けドット・余白・ダーク／星昼ライト配色を適用；2) [data-nested] サブメニューに --gh-menu-solid 下地を敷き、Chromium の Backdrop Root 制約による背面テキスト透けを完全解消。",
-    "ko": "Orchestrator 3단계 사고 강도 서브메뉴 스타일 통일 및 중첩 서브메뉴 텍스트 비침 제거(dev 빌드): 1) [data-testid=\"orchestrator-picker-effort\"] 항목에 동일한 티어 별빛 도트, 여백 및 다크/Daylight 팔레트 적용; 2) [data-nested] 서브메뉴에 --gh-menu-solid 바탕을 적용해 Chromium Backdrop Root 제약으로 인한 배경 대화 텍스트 비침 현상을 완전히 해소."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.4] 更新机制重构为「先检查更新 → 校验本地文件哈希 → 有差异才拉新」：1) 移除 dev 分支强制「拉取最新」按钮及后端跳过检查的直拉逻辑，双通道统一先执行远端检查与 Git SHA-1 哈希比对；2) 校验本地全部受控文件哈希（跳过 .gitignore/.github 与用户自定义壁纸，双向兼容 Windows BOM/CRLF，且绝不降级高于远端的本地版本），哈希一致时直接提示已是最新且不下载、不覆写；3) 点击更新前二次校验并直接复用本次哈希差异清单（减少重复 API 请求），逐文件校验下载哈希后再原子替换。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.4] 更新機制重構為「先檢查更新 → 校驗本地檔案雜湊 → 有差異才拉新」：1) 移除 dev 分支強制「拉取最新」按鈕及後端跳過檢查的直拉邏輯，雙通道統一先執行遠端檢查與 Git SHA-1 雜湊比對；2) 校驗本地受控檔案雜湊（略過 .gitignore/.github 與使用者自訂桌布，雙向相容 Windows BOM/CRLF，且絕不降級高於遠端的本地版本），雜湊一致時直接提示已是最新且不下載；3) 更新前二次校驗並直接複用雜湊差異清單，逐檔校驗下載雜湊後原子替換。",
+    "en": "[Dev v11.33-dev.4] Refactored update workflow to Check → Verify File Hashes → Pull Only on Diff: 1) Removed the dev force-pull button and backend check bypass so both Stable and Dev verify remote commits and local Git SHA-1 hashes before pulling; 2) Compares all tracked local file hashes (ignoring .gitignore/.github & preserved wallpapers, with symmetric LF/CRLF/BOM matching and strict no-downgrade guard) and stays up-to-date with zero downloads when hashes match; 3) Re-verifies hashes before applying updates and reuses the precomputed tree diff to avoid duplicate GitHub API requests.",
+    "ja": "[Dev v11.33-dev.4] 更新フローを「更新確認 → ローカルファイルハッシュ検証 → 差分時のみ取得」へ刷新：1) dev の強制「最新を取得」ボタンとチェックバイパスを撤廃し、安定版・dev 共通で Git SHA-1 ハッシュ検証を必須化；2) .gitignore/.github やカスタム壁紙を除外し LF/CRLF/BOM 差異を吸収＋ダウングレード防止を実装、ハッシュ一致時はダウンロードせず最新と表示；3) 適用前にも再検証し差分リストを再利用して API 消費を削減。",
+    "ko": "[Dev v11.33-dev.4] 업데이트 흐름을 '업데이트 확인 → 로컬 파일 해시 검증 → 변경 시에만 동기화'로 개편: 1) dev 강제 최신 동기화 버튼과 백엔드 검증 우회를 제거해 안정판·dev 모두 Git SHA-1 해시 검증 후 동기화하도록 통일; 2) .gitignore/.github 및 사용자 배경을 제외하고 LF/CRLF/BOM 양방향 호환 및 다운그레이드 방지 적용, 해시 일치 시 다운로드 없이 최신 상태 유지; 3) 적용 전 재검증 및 사전 계산된 트리 차분을 재사용해 중복 API 호출 제거."
   }
 }

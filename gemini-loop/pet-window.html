@@ -2450,6 +2450,7 @@
       const rv = u.installedVersion || u.remoteVersion || v;
       if (isUpdateRestarting(u)) return tt("set.restarting");
       if (isUpdateReadyToRestart(u)) return tt("set.readyRestart", { rv });
+      if (u.checking || (u.installing && u.stage === "checking")) return tt("set.verifyingHash");
       if (u.installing) {
         if (u.stage === "downloading") {
           const pctStr = u.progressPct > 0 ? u.progressPct + "%" : "";
@@ -2470,8 +2471,17 @@
       }
       if (u.error) return tt("set.updateErr", { err: u.error });
       if (u.hasUpdate && u.channelSwitch && u.remoteVersion) return tt("set.switchToStableFound", { v, rv: u.remoteVersion });
-      if (u.hasUpdate && u.devCommitUpdated && u.remoteCommitSha) return tt("set.devCommitFound", { sha: u.remoteCommitSha.slice(0, 7) });
-      if (u.hasUpdate && u.remoteVersion) return tt("set.updateFound", { v, rv: u.remoteVersion });
+      if (u.hasUpdate && u.devCommitUpdated && u.remoteCommitSha) {
+        return u.changedFiles > 0
+          ? tt("set.devCommitHashFound", { sha: u.remoteCommitSha.slice(0, 7), n: u.changedFiles })
+          : tt("set.devCommitFound", { sha: u.remoteCommitSha.slice(0, 7) });
+      }
+      if (u.hasUpdate && u.remoteVersion) {
+        return u.hashVerified && u.changedFiles > 0
+          ? tt("set.updateFoundHash", { v, rv: u.remoteVersion, n: u.changedFiles })
+          : tt("set.updateFound", { v, rv: u.remoteVersion });
+      }
+      if (u.hashVerified) return tt("set.upToDateVerified", { v });
       return tt("set.upToDate", { v });
     }
     function getUpdateNotesText() {
@@ -9905,7 +9915,7 @@
       restartBannerDismissed = false;
       updateState.installing = true;
       updateState.pendingRestart = false;
-      updateState.stage = "downloading";
+      updateState.stage = "checking";
       updateState.progressPct = 5;
       updateState.downloadedBytes = 0;
       renderUpdateBanner();
@@ -9919,6 +9929,8 @@
         if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
         if (d && d.ok === false && d.error) {
           showBubble(tt("toast.updateFail", { err: d.error }), "error", 4200);
+        } else if (d && d.upToDate) {
+          showBubble(tt("toast.noUpdate", { v: updateState.currentVersion }), "success", 2800);
         }
       } catch (e) {
         updateState.installing = false;
@@ -10732,11 +10744,11 @@
         const updRestarting = isUpdateRestarting(upd);
         const updBusy = Boolean(upd.checking || upd.installing || updRestarting);
         const updChannel = upd.channel === "dev" ? "dev" : (prefs?.updateChannel === "dev" ? "dev" : "stable");
-        const updShowInstall = Boolean((upd.hasUpdate || updChannel === "dev") && !upd.installing && !updReadyRestart && !updRestarting);
+        const updShowInstall = Boolean(upd.hasUpdate && !upd.installing && !updReadyRestart && !updRestarting);
         const updTargetVer = upd.installedVersion || upd.remoteVersion || "";
         const updInstallLbl = upd.channelSwitch
           ? tt("set.switchInstallBtn")
-          : (updChannel === "dev" && !upd.hasUpdate ? tt("set.pullDevBtn") : tt("set.installBtn"));
+          : tt("set.installBtn");
         qpBody.innerHTML = `
           <div class="qp-row" style="gap:6px;">
             <span style="white-space:nowrap;">${tt("set.langLabel")}</span>

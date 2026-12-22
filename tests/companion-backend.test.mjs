@@ -18,7 +18,7 @@ import { acceptStartup, readShutdownMarker, trimAppendLog } from "../gemini-loop
 import { createEventStreamHub, localRequestUrl, probeCompanion } from "../gemini-loop/companion-http.mjs";
 import { listTargets, cdpSend, cdpProbeAndMount } from "../gemini-loop/companion-cdp.mjs";
 import { createTranscriptReader } from "../gemini-loop/companion-transcripts.mjs";
-import { applyUpdateFromUrl, DEFAULT_REPO, compareVersions, copyTreeSafe, validateStagedUpdateTree } from "../gemini-loop/updater.mjs";
+import { applyUpdateFromUrl, checkRemoteVersion, DEFAULT_REPO, compareVersions, copyTreeSafe, validateStagedUpdateTree } from "../gemini-loop/updater.mjs";
 
 const source = fileURLToPath(new URL("../gemini-loop/", import.meta.url));
 function temporary(t, beforeRemove) {
@@ -1345,4 +1345,129 @@ test("model selector menu and nested submenus ship optical glass tokens across a
   assert.match(layerSlice, /html\[data-gh-preset="daylight"\] :is\(\[role="menu"\], \[role="listbox"\]:not\(:empty\)/);
   assert.match(layerSlice, /html\[data-gh-preset="daylight"\] \[data-testid="model-selector-orchestrator"\] > span:first-child > span\[data-icon\]:empty/);
   assert.match(layerSlice, /html\[data-gh-preset="daylight"\] \[data-testid="model-quota-panel"\] \.grid/);
+});
+
+test("dev and stable updates check remote metadata and verify local Git SHA-1 hashes before pulling (no force-pull bypass)", async t => {
+  const root = temporary(t);
+  const origNoProxy = process.env.NO_PROXY;
+  process.env.NO_PROXY = "*";
+  t.after(() => {
+    if (origNoProxy === undefined) delete process.env.NO_PROXY;
+    else process.env.NO_PROXY = origNoProxy;
+  });
+  const compBuf = Buffer.from('const VERSION = "11.33-dev.4";\nexport default true;\n');
+  const verBuf = Buffer.from(JSON.stringify({ version: "11.33-dev.4", branch: "dev" }));
+  const assets = {
+    "gemini-loop/loop-companion.mjs": compBuf,
+    "gemini-loop/version.json": verBuf,
+    "gemini-loop/sheets/manifest.json": Buffer.from('{"clips":{}}'),
+    "themes/custom/bg.mp4": Buffer.alloc(64, 1),
+    "themes/custom/bg.jpg": Buffer.alloc(32, 2),
+  };
+  for (const [rel, buf] of Object.entries(assets)) {
+    const dest = path.join(root, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, buf);
+  }
+  const sha = b => createHash("sha1").update("blob " + b.length + "\0").update(b).digest("hex");
+  const makeTree = files => Object.entries(files).map(([p, b]) => ({ type: "blob", mode: "100644", path: p, sha: sha(b), size: b.length }));
+
+  const shaSame = "a".repeat(40);
+  const shaChanged = "b".repeat(40);
+  let activeSha = shaSame;
+  let remoteFiles = { ...assets, ".gitignore": Buffer.from("node_modules/\n"), ".github/ISSUE_TEMPLATE/bug_report.yml": Buffer.from("name: Bug\n") };
+  let treeFetches = 0;
+  let blobDownloads = 0;
+
+  t.mock.method(https, "get", (url, opts, callback) => {
+    let body;
+    if (url.pathname.endsWith("/info/refs")) {
+      body = Buffer.from(`${activeSha} refs/heads/dev\n`);
+    } else if (url.pathname.endsWith("/" + activeSha + "/gemini-loop/version.json")) {
+      body = remoteFiles["gemini-loop/version.json"];
+    } else if (url.pathname.endsWith("/" + activeSha + "/gemini-loop/loop-companion.mjs")) {
+      if (opts?.headers?.Range) body = remoteFiles["gemini-loop/loop-companion.mjs"];
+      else { blobDownloads += 1; body = remoteFiles["gemini-loop/loop-companion.mjs"]; }
+    } else if (url.pathname.endsWith("/git/trees/" + activeSha)) {
+      treeFetches += 1;
+      body = Buffer.from(JSON.stringify({ tree: makeTree(remoteFiles) }));
+    } else {
+      throw new Error("Unexpected offline request: " + url.pathname);
+    }
+    const res = Object.assign(Readable.from([body]), { statusCode: 200, complete: true, headers: {} });
+    queueMicrotask(() => callback(res));
+    return Object.assign(new EventEmitter(), { setTimeout() {} });
+  });
+
+  // 1. Even with empty currentCommitSha & root .gitignore/.github absent locally, matching hashes => hasUpdate: false
+  const resMatch = await checkRemoteVersion({
+    currentVersion: "11.33-dev.4",
+    currentCommitSha: "",
+    branch: "dev",
+    targetRoot: root,
+    verifyHashes: true,
+    includeTreeDiff: true,
+  });
+  assert.equal(resMatch.hashVerified, true);
+  assert.equal(resMatch.changedFiles, 0);
+  assert.equal(resMatch.hasUpdate, false);
+  assert.equal(resMatch.devCommitUpdated, false);
+  assert.equal(blobDownloads, 0);
+
+  // 1b. Newer local dev build must never be downgraded to older remote dev HEAD
+  const resNewerLocal = await checkRemoteVersion({
+    currentVersion: "11.33-dev.5",
+    currentCommitSha: "",
+    branch: "dev",
+    targetRoot: root,
+    verifyHashes: true,
+  });
+  assert.equal(resNewerLocal.hasUpdate, false);
+  assert.equal(resNewerLocal.devCommitUpdated, false);
+
+  // 2. When a tracked file changes on dev (even WITHOUT bumping version!), hash verification flags hasUpdate: true
+  activeSha = shaChanged;
+  const updatedComp = Buffer.from('const VERSION = "11.33-dev.4";\nexport default "patched";\n');
+  remoteFiles = { ...remoteFiles, "gemini-loop/loop-companion.mjs": updatedComp };
+  const prevTrees = treeFetches;
+  const resDiff = await checkRemoteVersion({
+    currentVersion: "11.33-dev.4",
+    currentCommitSha: shaSame,
+    branch: "dev",
+    targetRoot: root,
+    verifyHashes: true,
+    includeTreeDiff: true,
+  });
+  assert.equal(resDiff.hashVerified, true);
+  assert.equal(resDiff.changedFiles, 1);
+  assert.equal(resDiff.hasUpdate, true);
+  assert.equal(resDiff.devCommitUpdated, true);
+  assert.equal(treeFetches, prevTrees + 1);
+
+  // 3. Passing prefetchedTreeDiff into applyUpdateFromUrl reuses verified diff without a duplicate /git/trees call
+  const applyRes = await applyUpdateFromUrl({
+    branch: "dev",
+    targetRoot: root,
+    zipUrl: "https://github.com/" + DEFAULT_REPO + "/archive/refs/heads/dev.zip",
+    prefetchedTreeDiff: resDiff.treeDiff,
+  });
+  assert.equal(applyRes.method, "delta");
+  assert.equal(applyRes.changedCount, 1);
+  assert.equal(treeFetches, prevTrees + 1, "prefetchedTreeDiff must avoid redundant tree API request");
+  assert.equal(blobDownloads, 1);
+  assert.equal(fs.readFileSync(path.join(root, "gemini-loop/loop-companion.mjs"), "utf8"), updatedComp.toString("utf8"));
+
+  // 4. Verify UI & companion removed dev force-pull bypass and localized all 5 languages
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petSrc = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.doesNotMatch(lcSrc, /isDevDirectPull/);
+  assert.match(lcSrc, /if \(!checkRes\.hasUpdate \|\| \(checkRes\.hashVerified && Number\(checkRes\.changedFiles \|\| 0\) === 0\)\)/);
+  assert.match(petSrc, /const updShowInstall = Boolean\(upd\.hasUpdate && !upd\.installing && !updReadyRestart && !updRestarting\);/);
+  assert.doesNotMatch(petSrc, /upd\.hasUpdate \|\| updChannel === "dev"/);
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const key of ["set.channelHintDev", "set.verifyingHash", "set.upToDateVerified", "set.devCommitHashFound", "set.updateFoundHash"]) {
+      const text = i18n.t(lang, key);
+      assert.ok(typeof text === "string" && text.length > 0 && text !== key, `Missing ${lang} key ${key}`);
+    }
+  }
 });
