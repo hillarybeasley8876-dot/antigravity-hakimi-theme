@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.1",
+  "version": "11.33-dev.2",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-22T13:30:00+08:00",
+  "updatedAt": "2026-12-22T13:58:00+08:00",
   "notes": {
-    "zh-CN": "全面美化 Antigravity 模型选择器菜单、多级子菜单（Orchestrator / 思考强度 / 用量配额）与全局浮层菜单（dev 预发版）：1) 通透光学星晶浮层壳体：移除小菜单厚重噪点与不透明遮挡底色，改用四套材质预设专属通透玻璃渐层、光标镜面折射与顶缘虹彩高光（无模糊/关闭 GPU 加速自动回退高对比实底）；2) 模型行与激活态精雕：新增流光左侧指示条、宝石悬停/子菜单展开高亮态、当前已选模型柔和常亮与星光勾选发光、箭头悬停微滑反馈；3) Orchestrator 星轨图标与徽章升级：为 Orchestrator 空图标槽补充零 DOM 侵入星轨编排图标，优化思考强度副标签层次、New 徽章升级为虹彩流光胶囊；4) 思考强度子菜单色系对齐（低/中/高/超高与星光滑块同源星点配色）及 View Usage 用量面板磨砂指标小卡片，同步完整适配「星昼」浅瓷与三套暗色材质预设。",
-    "zh-TW": "全面美化 Antigravity 模型選擇器選單、多級子選單（Orchestrator／思考強度／用量配額）與全域浮層選單（dev 預發版）：1) 通透光學星晶浮層殼體，支援四套材質預設通透玻璃、游標鏡面高光與頂緣虹彩邊框；2) 模型列新增流光左側指示條、寶石懸停與子選單展開高亮、目前選中列常亮與星光勾選發光；3) 補齊 Orchestrator 空圖示槽星軌圖示，升級思考強度微標籤與 New 虹彩膠囊；4) 思考強度子選單色系與滑桿對齊，並將 View Usage 用量面板升級為霧面指標小卡片，全面適配「星晝」淺瓷與三套暗色材質。",
-    "en": "Beautified Antigravity's Model Selector menu, nested submenus (Orchestrator, Thinking Effort, View Usage), and global overlay menus (dev build): 1) True translucent optical crystal glass shells per material preset (Crystal / Velvet / Aurora / Daylight) with cursor specular reflection, prism top-edge rim, zero heavy grain speckle, and solid high-contrast fallback when blur/GPU is off; 2) Refined menu rows with luminous left indicator beams, jewel hover & open-submenu highlights, subtle active-model resting tint, glowing checkmarks, and smooth chevron glide; 3) Pure-CSS constellation icon for Orchestrator's empty icon slot, crisp effort typography hierarchy, and iridescent New jewel pills; 4) Effort submenu tier dots color-matched to the Thinking Effort Slider plus recessed frosted metric cards inside the View Usage quota panel.",
-    "ja": "Antigravity のモデル選択メニュー・ネストサブメニュー（Orchestrator／思考強度／使用量）および各種オーバーレイメニューを全面美化（dev 版）：1) 4 プリセット対応の透明感ある光学クリスタルガラスシェル・カーソル鏡面反射・上部プリズムハイライト（ブラー／GPU オフ時は高コントラスト実背景へ自動フォールバック）；2) 左端ルミナスバー、ホバー／サブメニュー展開ハイライト、選択中モデルの常時ハイライトと発光チェックマーク；3) Orchestrator 空スロットへの星座アイコン補完、思考強度タグ＆New ジュエルバッジ刷新；4) 思考強度サブメニューの色相統一と View Usage クォータパネルのすりガラスカード化（星昼ライトモード完全対応）。",
-    "ko": "Antigravity 모델 선택 메뉴, 중첩 서브메뉴(Orchestrator / 사고 강도 / 사용량) 및 전역 오버레이 메뉴 전면 미화(dev 빌드): 1) 4종 재질 프리셋별 투명 광학 크리스탈 글래스 셸, 커서 반사광 및 상단 프리즘 림(블러/GPU 꺼짐 시 고대비 불투명 폴백); 2) 좌측 발광 인디케이터 바, 호버/서브메뉴 오픈 하이라이트, 선택된 모델 상시 강조 및 발광 체크마크; 3) Orchestrator 빈 아이콘 슬롯에 순수 CSS 성좌 아이콘 추가, 사고 강도 마이크로 태그 및 New 주얼 배지 리디자인; 4) 슬라이더와 통일된 사고 강도 서브메뉴 포인트 컬러 및 View Usage 사용량 카드 스타일링(Daylight 완벽 대응)."
+    "zh-CN": "修复模型选择器 Orchestrator 图标同步与高亮图标方框伪影（dev 预发版）：1) 选中 Orchestrator 时在输入框左下角模型按钮同步显示同款星轨图标（暗色与星昼浅色双配色，零 DOM 侵入）；2) 移除浮层菜单图标在毛玻璃合成层上的 drop-shadow / scale 叠加，彻底消除高亮与已选行图标周围的浅色方框伪影。",
+    "zh-TW": "修復模型選擇器 Orchestrator 圖示同步與高亮圖示方框偽影（dev 預發版）：1) 選取 Orchestrator 時於輸入框左下角模型按鈕同步顯示同款星軌圖示（暗色與星晝淺色雙配色）；2) 移除浮層選單圖示在毛玻璃合成層上的 drop-shadow / scale 疊加，徹底消除高亮列圖示周圍的淺色方框偽影。",
+    "en": "Fixed Orchestrator icon parity on the composer model selector trigger and icon halo artifacts inside blurred menus (dev build): 1) Render the matching pure-CSS constellation icon on [data-testid=\"model-selector-trigger\"] when Orchestrator is selected (dark & Daylight variants); 2) Removed drop-shadow/scale layer promotion on menu model icons inside backdrop-filter overlays to eliminate faint square box seams on highlighted/selected rows.",
+    "ja": "モデル選択メニューの Orchestrator アイコン同期およびアイコン周辺の四角い滲み修正（dev 版）：1) Orchestrator 選択時にコンポーザー左下のモデルボタンにも同じ星座アイコンを表示（ダーク／星昼ライト両対応）；2) backdrop-filter オーバーレイ内アイコンの drop-shadow／scale 合成レイヤーを除去し、ハイライト行のアイコン周囲に現れる薄い四角枠を解消。",
+    "ko": "모델 선택기 Orchestrator 아이콘 동기화 및 강조 행 아이콘 사각 아티팩트 수정(dev 빌드): 1) Orchestrator 선택 시 입력창 좌하단 모델 버튼에도 동일한 성좌 아이콘 표시(다크/Daylight 지원); 2) backdrop-filter 메뉴 내 아이콘의 drop-shadow/scale 레이어 승격을 제거해 강조·선택 행 아이콘 주변의 옅은 사각 테두리 현상 해소."
   }
 }

@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.1";
+const VERSION = "11.33-dev.2";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -8747,7 +8747,7 @@ function buildInjectionScript(
       pointer-events: none;
       transition: opacity 0.15s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease;
     }
-    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto),
+    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto),
     html .agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]) {
       background-color: transparent !important;
       background-image: var(--gh-menu-item-active) !important;
@@ -8755,13 +8755,13 @@ function buildInjectionScript(
       box-shadow: inset 0 1px 0 rgba(240, 246, 255, 0.10) !important;
       color: #ffffff !important;
     }
-    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto)::before,
+    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto)::before,
     html .agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"])::before {
       opacity: 0.72;
       transform: translateY(-50%) scaleY(0.80);
       box-shadow: 0 0 5px rgba(156, 206, 255, 0.42);
     }
-    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto) > span:first-child > span:nth-child(2) {
+    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto) > span:first-child > span:nth-child(2) {
       font-weight: 560 !important;
     }
     html .agy-overlay .agy-overlay-item:is([data-highlighted], [data-popup-open], :focus-visible):not([data-disabled]),
@@ -8782,29 +8782,34 @@ function buildInjectionScript(
     html [role="menu"] img[data-testid="model-selector-icon"] {
       width: 15px !important;
       height: 15px !important;
-      transition: transform 0.16s ease, filter 0.16s ease !important;
     }
-    html .agy-overlay-item:is([data-highlighted], [data-popup-open], :has(> span.ml-auto)) img[data-testid="model-selector-icon"] {
-      transform: scale(1.05);
-      filter: drop-shadow(0 0 2.5px rgba(176, 210, 255, 0.42));
-    }
-    /* Crisp luminous constellation icon for Orchestrator's empty 14x14 icon slot (zero DOM mutation) */
+    /* Crisp luminous constellation icon for Orchestrator's empty 14x14 icon slot (zero DOM mutation, zero drop-shadow box seam) */
     html [data-testid="model-selector-orchestrator"] > span:first-child > span[data-icon]:empty {
       width: 15px !important;
       height: 15px !important;
       display: inline-block !important;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Ccircle cx='8' cy='8' r='5.6' stroke='%239ec8ff' stroke-opacity='0.40' stroke-width='0.95' stroke-dasharray='2.4 2'/%3E%3Cpath d='M8 2.4L9.2 6.8L13.6 8L9.2 9.2L8 13.6L6.8 9.2L2.4 8L6.8 6.8L8 2.4Z' fill='%23b8d6ff'/%3E%3Ccircle cx='8' cy='8' r='1.35' fill='%23fff2cc'/%3E%3Ccircle cx='12.8' cy='3.9' r='1.3' fill='%23f6a8de'/%3E%3Ccircle cx='3.4' cy='12.1' r='1.2' fill='%2380e4ff'/%3E%3C/svg%3E");
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Ccircle cx='8' cy='8' r='5.6' stroke='%239ec8ff' stroke-opacity='0.44' stroke-width='0.95' stroke-dasharray='2.4 2'/%3E%3Cpath d='M8 2.4L9.2 6.8L13.6 8L9.2 9.2L8 13.6L6.8 9.2L2.4 8L6.8 6.8L8 2.4Z' fill='%23b8d6ff'/%3E%3Ccircle cx='8' cy='8' r='1.35' fill='%23fff2cc'/%3E%3Ccircle cx='12.8' cy='3.9' r='1.3' fill='%23f6a8de'/%3E%3Ccircle cx='3.4' cy='12.1' r='1.2' fill='%2380e4ff'/%3E%3C/svg%3E");
       background-position: center;
       background-repeat: no-repeat;
       background-size: contain;
-      transition: transform 0.16s ease, filter 0.16s ease;
     }
-    html [data-testid="model-selector-orchestrator"]:is([data-highlighted], [data-popup-open], :has(> span.ml-auto)) > span:first-child > span[data-icon]:empty {
-      transform: scale(1.06);
-      filter: drop-shadow(0 0 2.5px rgba(186, 214, 255, 0.54));
+    /* Match the exact same Orchestrator constellation icon on the composer model-selector trigger pill when Orchestrator is active */
+    html [data-testid="model-selector-trigger"][data-model-label^="Orchestrator" i]:not(:has([data-icon], img[data-testid="model-selector-icon"])) {
+      padding-left: 6px !important;
+    }
+    html [data-testid="model-selector-trigger"][data-model-label^="Orchestrator" i]:not(:has([data-icon], img[data-testid="model-selector-icon"]))::before {
+      content: "";
+      width: 14px;
+      height: 14px;
+      display: inline-block;
+      flex: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Ccircle cx='8' cy='8' r='5.6' stroke='%239ec8ff' stroke-opacity='0.44' stroke-width='0.95' stroke-dasharray='2.4 2'/%3E%3Cpath d='M8 2.4L9.2 6.8L13.6 8L9.2 9.2L8 13.6L6.8 9.2L2.4 8L6.8 6.8L8 2.4Z' fill='%23b8d6ff'/%3E%3Ccircle cx='8' cy='8' r='1.35' fill='%23fff2cc'/%3E%3Ccircle cx='12.8' cy='3.9' r='1.3' fill='%23f6a8de'/%3E%3Ccircle cx='3.4' cy='12.1' r='1.2' fill='%2380e4ff'/%3E%3C/svg%3E");
+      background-position: center;
+      background-repeat: no-repeat;
+      background-size: contain;
     }
     /* Checkmark & submenu right chevron polish */
-    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="orchestrator-picker-row"]) > span.ml-auto svg,
+    html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"]) > span.ml-auto svg,
     html .agy-overlay [role="menuitemradio"] [data-checked] svg {
       color: var(--gh-menu-check, #9ed4ff) !important;
       filter: drop-shadow(0 0 5px rgba(146, 206, 255, 0.56));
@@ -8912,11 +8917,9 @@ function buildInjectionScript(
     html [data-testid="model-selector-view-usage"] > span:first-child svg {
       color: var(--gh-menu-check, #9ed4ff) !important;
       opacity: 0.90;
-      transition: transform 0.16s ease, filter 0.16s ease !important;
     }
     html [data-testid="model-selector-view-usage"]:is([data-highlighted], [data-popup-open], :hover) > span:first-child svg {
-      transform: scale(1.06);
-      filter: drop-shadow(0 0 6px rgba(154, 206, 255, 0.56));
+      opacity: 1;
     }
     /* Usage Submenu Recessed Frosted Mini-Cards */
     html [data-testid="model-quota-panel"] [role="group"] {
@@ -9968,7 +9971,7 @@ function buildInjectionScript(
         color: #16203d !important;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 2px 8px rgba(48, 82, 168, 0.12) !important;
       }
-      html[data-gh-preset="daylight"] .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto),
+      html[data-gh-preset="daylight"] .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"]):has(> span.ml-auto),
       html[data-gh-preset="daylight"] .agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]) {
         background-image: var(--gh-menu-item-active) !important;
         border-color: rgba(102, 146, 232, 0.14) !important;
@@ -9987,13 +9990,11 @@ function buildInjectionScript(
       html[data-gh-preset="daylight"] .agy-overlay .agy-overlay-item:is([data-highlighted], [data-popup-open], :focus-visible):not([data-disabled])::before {
         box-shadow: 0 0 6px rgba(74, 134, 244, 0.44) !important;
       }
-      html[data-gh-preset="daylight"] .agy-overlay-item:is([data-highlighted], [data-popup-open], :has(> span.ml-auto)) img[data-testid="model-selector-icon"] {
-        filter: drop-shadow(0 1px 3px rgba(48, 82, 168, 0.22)) !important;
-      }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-orchestrator"] > span:first-child > span[data-icon]:empty {
+      html[data-gh-preset="daylight"] [data-testid="model-selector-orchestrator"] > span:first-child > span[data-icon]:empty,
+      html[data-gh-preset="daylight"] [data-testid="model-selector-trigger"][data-model-label^="Orchestrator" i]:not(:has([data-icon], img[data-testid="model-selector-icon"]))::before {
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Ccircle cx='8' cy='8' r='5.6' stroke='%234a76e8' stroke-opacity='0.36' stroke-width='0.95' stroke-dasharray='2.4 2'/%3E%3Cpath d='M8 2.4L9.2 6.8L13.6 8L9.2 9.2L8 13.6L6.8 9.2L2.4 8L6.8 6.8L8 2.4Z' fill='%23466ee4'/%3E%3Ccircle cx='8' cy='8' r='1.35' fill='%23f59e0b'/%3E%3Ccircle cx='12.8' cy='3.9' r='1.3' fill='%23d462ae'/%3E%3Ccircle cx='3.4' cy='12.1' r='1.2' fill='%232563eb'/%3E%3C/svg%3E") !important;
       }
-      html[data-gh-preset="daylight"] .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="orchestrator-picker-row"]) > span.ml-auto svg,
+      html[data-gh-preset="daylight"] .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"]) > span.ml-auto svg,
       html[data-gh-preset="daylight"] .agy-overlay [role="menuitemradio"] [data-checked] svg {
         filter: none !important;
       }
