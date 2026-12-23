@@ -1552,3 +1552,416 @@ test("composer status bar widgets (effort slider & context/compact dock) default
     }
   }
 });
+
+test("custom accent colors (Issue #17) separate light/dark presets, reject invalid hex, variableize Daylight th, persist, and localize in all 5 languages", async t => {
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+
+  const initPrefs = await (await fetch(base + "/api/pet-prefs")).json();
+  assert.deepEqual(initPrefs.accentColors, {
+    light: { strongInk: "", codeInk: "", linkInk: "", syncTableHeader: true },
+    dark: { strongInk: "", codeInk: "", linkInk: "", syncTableHeader: true },
+  });
+
+  // Update light (Daylight) palette via /api/wallpaper including 3-digit shorthand hex
+  const wpRes = await fetch(base + "/api/wallpaper", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      accentColors: {
+        light: { strongInk: "#b45309", codeInk: "#36c", linkInk: "0369a1", syncTableHeader: false },
+      },
+    }),
+  });
+  assert.equal(wpRes.status, 200);
+  const wpJson = await wpRes.json();
+  assert.deepEqual(wpJson.accentColors.light, {
+    strongInk: "#b45309",
+    codeInk: "#3366cc",
+    linkInk: "#0369a1",
+    syncTableHeader: false,
+  });
+  assert.deepEqual(wpJson.accentColors.dark, {
+    strongInk: "",
+    codeInk: "",
+    linkInk: "",
+    syncTableHeader: true,
+  });
+
+  // Update dark palette via /api/pet-prefs independently without clobbering light
+  const pDark = await (await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      accentColors: {
+        dark: { strongInk: "#ffd27d", codeInk: "#e8f1ff", linkInk: "#7dd3fc", syncTableHeader: true },
+      },
+    }),
+  })).json();
+  assert.equal(pDark.accentColors.light.strongInk, "#b45309");
+  assert.equal(pDark.accentColors.dark.strongInk, "#ffd27d");
+  assert.equal(pDark.accentColors.dark.linkInk, "#7dd3fc");
+
+  // Reject malformed / CSS-injection strings without corrupting stored values
+  const pBad = await (await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      accentColors: {
+        light: { strongInk: "red; background:url(evil)", codeInk: "#zzzzzz", linkInk: 12345 },
+        dark: "not-an-object",
+      },
+    }),
+  })).json();
+  assert.equal(pBad.accentColors.light.strongInk, "#b45309");
+  assert.equal(pBad.accentColors.light.codeInk, "#3366cc");
+  assert.equal(pBad.accentColors.light.linkInk, "#0369a1");
+  assert.equal(pBad.accentColors.dark.strongInk, "#ffd27d");
+
+  // Reset only light bucket via null while keeping dark intact
+  const pResetLight = await (await fetch(base + "/api/wallpaper", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ accentColors: { light: null } }),
+  })).json();
+  assert.deepEqual(pResetLight.accentColors.light, {
+    strongInk: "",
+    codeInk: "",
+    linkInk: "",
+    syncTableHeader: true,
+  });
+  assert.equal(pResetLight.accentColors.dark.strongInk, "#ffd27d");
+
+  const saved = JSON.parse(fs.readFileSync(path.join(run.dir, "prefs.json"), "utf8"));
+  assert.equal(saved.accentColors.dark.strongInk, "#ffd27d");
+  assert.equal(saved.accentColors.light.strongInk, "");
+
+  // Verify Daylight & Dark th CSS variableization and cleanup hooks in loop-companion.mjs
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /html\[data-gh-preset="daylight"\] :is\(\.md-table-host, \.agy-md-table\) th \{\s*color: var\(--gh-th-ink, #39288a\) !important;/);
+  assert.match(lcSrc, /html :is\(\.md-table-host, \.agy-md-table\) th \{\s*color: var\(--gh-th-ink, var\(--gh-strong-ink, #fff1d4\)\) !important;/);
+  assert.match(lcSrc, /window\.__ghApplyAccentColors =/);
+  assert.match(lcSrc, /clearAccentColorInlineVars\(\);/);
+
+  // Verify pet-window.html Theme tab accent color UI & script syntax
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.match(petHtml, /class="accent-card"/);
+  assert.match(petHtml, /data-accent-picker=/);
+  assert.match(petHtml, /data-accent-hex=/);
+  assert.match(petHtml, /data-accent-sync-th="1"/);
+  assert.match(petHtml, /data-accent-reset="1"/);
+  const scriptBlocks = [...petHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const [, code] of scriptBlocks) {
+    assert.doesNotThrow(() => new vm.Script(code, { filename: "pet-window-accent.js" }));
+  }
+
+  // Verify 5-language localization coverage
+  const keys = [
+    "wp.accentTitle",
+    "wp.accentModeLight",
+    "wp.accentModeDark",
+    "wp.accentResetBtn",
+    "wp.accentStrongLabel",
+    "wp.accentCodeLabel",
+    "wp.accentLinkLabel",
+    "wp.accentSyncThLabel",
+    "wp.accentHint",
+    "wp.accentDefaultPh",
+    "wp.accentPalettesLight.default",
+    "wp.accentPalettesLight.amber",
+    "wp.accentPalettesDark.default",
+    "wp.accentPalettesDark.gold",
+    "toast.accentUpdated",
+    "toast.accentReset",
+    "toast.accentInvalidHex",
+  ];
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const key of keys) {
+      const text = i18n.t(lang, key);
+      assert.ok(typeof text === "string" && text.length > 0 && text !== key, `Missing ${lang} key ${key}`);
+    }
+  }
+});
+
+test("desktop side-edge dock/peek animation & double-click/middle-click focus Antigravity (Issue #16) persist, keep Win/Mac parity, and localize in all 5 languages", async t => {
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+
+  const initPrefs = await (await fetch(base + "/api/pet-prefs")).json();
+  assert.equal(initPrefs.petDblClickAction, "focusAgy");
+
+  // Toggle petDblClickAction and reject invalid values
+  const pPanel = await (await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ petDblClickAction: "panel" }),
+  })).json();
+  assert.equal(pPanel.petDblClickAction, "panel");
+
+  const pInvalid = await (await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ petDblClickAction: "shell-exec" }),
+  })).json();
+  assert.equal(pInvalid.petDblClickAction, "panel");
+
+  const saved = JSON.parse(fs.readFileSync(path.join(run.dir, "prefs.json"), "utf8"));
+  assert.equal(saved.petDblClickAction, "panel");
+
+  // /api/focus-agy responds cleanly on POST and rejects GET with 405
+  const getFocus = await fetch(base + "/api/focus-agy");
+  assert.equal(getFocus.status, 405);
+  const postFocus = await fetch(base + "/api/focus-agy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trigger: "dblclick" }),
+  });
+  assert.equal(postFocus.status, 200);
+  const focusJson = await postFocus.json();
+  assert.equal(focusJson.ok, true);
+  assert.equal(typeof focusJson.focused, "boolean");
+  assert.equal(typeof focusJson.cdpTargetsFocused, "number");
+
+  // Verify Windows & macOS native host parity for Desktop side-edge dock/peek + reliable Antigravity focus
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  assert.match(winCs, /GetDesktopPetBounds\(/);
+  assert.match(winCs, /HasAdjacentMonitorOnSide\(/);
+  assert.match(winCs, /NotifySideDockState\(/);
+  assert.match(winCs, /window\.__petOnSideDock/);
+  assert.match(winCs, /DockToSideEdge\(/);
+  assert.match(winCs, /FindAntigravityWindowForFocus\(/);
+  assert.match(winCs, /FocusAntigravityMainWindow\(/);
+  assert.match(winCs, /AttachThreadInput\(/);
+  assert.match(winCs, /window\.__petOnFocusAgyResult/);
+  assert.match(winCs, /else if \(type == "dockSideEdge"\)/);
+
+  const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
+  assert.match(macJs, /function getDesktopPetBoundsAppKit\(/);
+  assert.match(macJs, /function hasAdjacentScreenOnSide\(/);
+  assert.match(macJs, /function notifySideDockState\(/);
+  assert.match(macJs, /window\.__petOnSideDock/);
+  assert.match(macJs, /function dockToSideEdge\(/);
+  assert.match(macJs, /else if \(type === "dockSideEdge"\)/);
+  assert.match(macJs, /NSApplicationActivateAllWindows/);
+  assert.match(macJs, /window\.__petOnFocusAgyResult/);
+  // Ensure desktop mode syncBindingTick does NOT clear side dock every 350ms
+  assert.doesNotMatch(macJs, /if \(!boundToAgy\) \{\s*clearSideDock\(\);/);
+
+  // Verify pet-window.html visual state, middle-click, double-click, and settings UI
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.match(petHtml, /window\.__petOnSideDock = function/);
+  assert.match(petHtml, /window\.__petOnFocusAgyResult = function/);
+  assert.match(petHtml, /function summonAntigravity\(/);
+  assert.match(petHtml, /body\.side-docked\.side-dock-peeking #canvas-box/);
+  assert.match(petHtml, /e\.button === 1/);
+  assert.match(petHtml, /data-dblclick-act=/);
+  assert.match(petHtml, /data-cmd="focus-agy"/);
+  assert.match(petHtml, /data-cmd="edge-dock-right"/);
+
+  // Verify 5-language localization coverage
+  const keys = [
+    "sc.focusAgy",
+    "sc.edgeDockRight",
+    "sc.edgeUndock",
+    "set.dblClickLabel",
+    "set.dblClickHint",
+    "set.dblClickOpts.focusAgy",
+    "set.dblClickOpts.panel",
+    "set.dblClickOpts.pat",
+    "toast.dblClickFocusAgy",
+    "toast.dblClickPanel",
+    "toast.dblClickPat",
+    "toast.focusAgyOk",
+    "toast.focusAgyRestored",
+    "toast.focusAgyNotFound",
+    "toast.sideDockRight",
+    "toast.sideDockLeft",
+    "toast.sideUndock",
+  ];
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const key of keys) {
+      const text = i18n.t(lang, key);
+      assert.ok(typeof text === "string" && text.length > 0 && text !== key, `Missing ${lang} key ${key}`);
+    }
+  }
+});
+
+test("Codex audit behavioral regressions: rapid preset reversal, sparse accent merge, non-recursive focus, reqId dedupe, triple-click timing & left-undock", () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
+
+  // 1) Simulate applyThemePresetSmooth rapid reversal (crystal -> daylight -> crystal within 40ms)
+  const swapMatch = lcSrc.match(/let themeSwapSeq = 0;[\s\S]*?window\.__ghApplyThemePreset = applyThemePresetSmooth;/);
+  assert.ok(swapMatch, "applyThemePresetSmooth block must exist");
+  let nextTimerId = 1;
+  const timers = new Map();
+  let nowFake = 0;
+  const appliedAccentPresets = [];
+  const docEl = { dataset: { ghPreset: "crystal" } };
+  const veilNode = { id: "gemini-hakimi-theme-veil", style: {}, removed: false, remove() { this.removed = true; } };
+  const swapCtx = {
+    instanceDisposed: false,
+    THEME_VEIL_ID: "gemini-hakimi-theme-veil",
+    currentAccentColors: { light: { strongInk: "#b45309" }, dark: { strongInk: "#ffd27d" } },
+    document: {
+      documentElement: docEl,
+      body: { appendChild() {} },
+      getElementById: (id) => (id === "gemini-hakimi-theme-veil" && !veilNode.removed ? veilNode : null),
+      createElement: () => { veilNode.removed = false; return veilNode; },
+    },
+    window: { matchMedia: () => ({ matches: false }), __ghSplashActive: false },
+    requestAnimationFrame: (fn) => { fn(); return 1; },
+    setTimeout: (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, at: nowFake + ms }); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+    isWorkbenchMinimized: () => false,
+    applyAccentColorsToRoot: (preset) => { appliedAccentPresets.push(preset); },
+    syncNativeTitleBarOverlay: () => {},
+  };
+  vm.runInNewContext(swapMatch[0], swapCtx);
+  swapCtx.window.__ghApplyThemePreset("daylight");
+  nowFake = 40;
+  swapCtx.window.__ghApplyThemePreset("crystal");
+  // Flush all remaining timers up to t=1000ms
+  for (const [, entry] of [...timers.entries()].sort((a, b) => a[1].at - b[1].at)) {
+    nowFake = entry.at;
+    entry.fn();
+  }
+  assert.equal(docEl.dataset.ghPreset, "crystal", "rapid crystal->daylight->crystal reversal must remain crystal");
+  assert.equal(appliedAccentPresets.at(-1), "crystal", "final accent palette must match crystal");
+
+  // 2) Simulate focusAntigravityWindowViaCdp rejecting CDP protocol error objects
+  const focusCdpMatch = lcSrc.match(/async function focusAntigravityWindowViaCdp\(\) \{[\s\S]*?\n\}/);
+  assert.ok(focusCdpMatch, "focusAntigravityWindowViaCdp must exist");
+  const cdpCtx = {
+    verifiedTargetMap: new Map([["ws://err1", 1], ["ws://ok1", 2]]),
+    cdpSend: async (wsUrl) => {
+      if (wsUrl === "ws://err1") return [{ error: { code: -32000, message: "denied" } }, { result: {} }];
+      return [{ result: {} }, { result: { result: { value: "ok" } } }];
+    },
+  };
+  vm.runInNewContext(focusCdpMatch[0] + "; globalThis.__run = focusAntigravityWindowViaCdp;", cdpCtx);
+  return cdpCtx.__run().then((focusedCount) => {
+    assert.equal(focusedCount, 1, "CDP protocol errors must not count as focused targets");
+
+    // 3) Simulate pet-window.html focus dispatch (composer peek non-recursive, separate panel single dispatch, stale reqId ignored)
+    const focusBlock = petHtml.match(/function settleFocusAgyResult\([\s\S]*?function summonAntigravity\([\s\S]*?\n    \}/);
+    assert.ok(focusBlock, "focus dispatch block must exist");
+    const runFocusScenario = ({ isPanel, isPeek, hasNative }) => {
+      const sentNative = [];
+      const sentCmd = [];
+      const apiCalls = [];
+      const bubbles = [];
+      const pendingFetches = [];
+      let tId = 1;
+      const tMap = new Map();
+      const ctx = {
+        IS_PANEL_VIEW: isPanel,
+        IS_EMBEDDED_HOST: false,
+        BASE: "http://127.0.0.1:19829",
+        prefs: { sizePx: 240 },
+        canvasBox: { clientWidth: 360, clientHeight: 240 },
+        window: hasNative ? { chrome: { webview: { postMessage() {} } } } : {},
+        focusAgyReqSeq: 0,
+        activeFocusAgyReqId: 0,
+        focusAgySettled: true,
+        pendingFocusAgyFallbackTimer: null,
+        touchUserActivity: () => {},
+        isPeekAuthoritative: () => isPeek,
+        setPanelOpen: () => {},
+        postNative: (m) => sentNative.push(m),
+        sendPetCmd: (cmd, arg) => {
+          sentCmd.push({ cmd, arg });
+          if (isPeek) ctx.executeLocalFocusAgy(arg);
+        },
+        impulseJelly: () => {},
+        spawnBurst: () => {},
+        synthPlay: () => {},
+        showBubble: (text, tone) => bubbles.push({ text, tone }),
+        tt: (k) => k,
+        setTimeout: (fn, ms) => { const id = tId++; tMap.set(id, { fn, ms }); return id; },
+        clearTimeout: (id) => { tMap.delete(id); },
+        fetch: (url) => {
+          apiCalls.push(url);
+          return new Promise((resolve) => pendingFetches.push(resolve));
+        },
+      };
+      vm.runInNewContext(focusBlock[0], ctx);
+      return { ctx, sentNative, sentCmd, apiCalls, bubbles, pendingFetches, tMap };
+    };
+
+    // 3a) Composer peek panel must NOT recurse infinitely
+    const peekSc = runFocusScenario({ isPanel: true, isPeek: true, hasNative: false });
+    assert.doesNotThrow(() => peekSc.ctx.summonAntigravity("shortcut"));
+    assert.equal(peekSc.sentNative.length, 1);
+    assert.equal(peekSc.sentCmd.length, 0);
+    assert.equal(peekSc.apiCalls.length, 1);
+
+    // 3b) Separate panel must dispatch ONCE (via sendPetCmd only, not also postNative)
+    const panelSc = runFocusScenario({ isPanel: true, isPeek: false, hasNative: true });
+    panelSc.ctx.summonAntigravity("shortcut");
+    assert.equal(panelSc.sentNative.length, 0);
+    assert.equal(panelSc.sentCmd.length, 1);
+    assert.equal(panelSc.sentCmd[0].cmd, "focusAgy");
+
+    // 3c) Desktop pet: untagged reqId=0 reply (from runAgvShortcut) must be ignored, and timeout fallback settles once
+    const petSc = runFocusScenario({ isPanel: false, isPeek: false, hasNative: true });
+    petSc.ctx.summonAntigravity("dblclick");
+    assert.equal(petSc.sentNative.length, 1);
+    const reqId = petSc.sentNative[0].reqId;
+    assert.ok(reqId > 0);
+    // Untagged legacy reply (reqId=0) must NOT settle active request or cancel fallback
+    petSc.ctx.window.__petOnFocusAgyResult(true, "focused", 0);
+    assert.equal(petSc.bubbles.length, 0, "untagged reqId=0 focus reply must be ignored");
+    // Fire timeout fallback
+    for (const [, t] of [...petSc.tMap.entries()]) t.fn();
+    assert.equal(petSc.apiCalls.length, 1);
+    petSc.pendingFetches[0]({ json: async () => ({ focused: false }) });
+    return Promise.resolve().then(() => Promise.resolve()).then(() => {
+      assert.equal(petSc.bubbles.length, 1);
+      assert.equal(petSc.bubbles[0].text, "toast.focusAgyNotFound");
+      // Late native reply arrives after settlement -> must be ignored!
+      petSc.ctx.window.__petOnFocusAgyResult(true, "focused", reqId);
+      assert.equal(petSc.bubbles.length, 1, "late native reply after fallback settlement must not emit second bubble");
+
+      // 4) Sparse accent delta merge, card-bound mode preservation, and forced commit rerender / deferred blur rerender
+      const accentFnMatch = petHtml.match(/function flushPendingAccentDeltas\(\)[\s\S]*?function commitAccentBucketPatch\([\s\S]*?\n    \}/);
+      assert.ok(accentFnMatch, "sparse accent merge functions must exist");
+      const postedPayloads = [];
+      const rerenderCalls = [];
+      const accCtx = {
+        BASE: "http://127.0.0.1:19829",
+        prefs: { accentColors: { light: { strongInk: "", codeInk: "", linkInk: "", syncTableHeader: true }, dark: { strongInk: "", codeInk: "", linkInk: "", syncTableHeader: true } } },
+        accentLivePostTimer: null,
+        accentRerenderDeferred: false,
+        pendingAccentDeltas: { light: {}, dark: {} },
+        getAccentBucket: (m) => ({ ...accCtx.prefs.accentColors[m] }),
+        enqueueCompanionPost: (_u, body) => postedPayloads.push(body),
+        showBubble: () => {},
+        renderQuickPanel: (force = false) => { rerenderCalls.push(force); },
+        setTimeout: (fn) => { fn(); return 1; },
+        clearTimeout: () => {},
+      };
+      vm.runInNewContext(accentFnMatch[0], accCtx);
+      accCtx.commitAccentBucketPatch("dark", { codeInk: "#aabbcc" }, { rerender: false });
+      assert.deepEqual(JSON.parse(JSON.stringify(postedPayloads[0])), { accentColors: { dark: { codeInk: "#aabbcc" } } }, "must post sparse delta only so concurrent strongInk edits are never clobbered");
+      accCtx.commitAccentBucketPatch("dark", { strongInk: "#ffd27d" }, { forceRerender: true });
+      assert.equal(rerenderCalls.at(-1), true, "final picker/hex commit must force panel rerender");
+      assert.match(petHtml, /function renderQuickPanel\(force = false\)[\s\S]{0,800}accentRerenderDeferred = true;/);
+
+      // 5) Timing boundary invariant, left-undock, composer edge transfer, physical monitor bounds, Windows verified focus & macOS visible check
+      assert.match(petHtml, /const TAP_STREAK_WINDOW_MS = 280;[\s\S]*?TAP_STREAK_WINDOW_MS \+ 20/);
+      assert.match(petHtml, /const reqEdge = sideDockState\.edge \? "clear" : "right";/);
+      assert.match(petHtml, /cmd === "wand" \|\| cmd === "stroll" \|\| cmd === "dock" \|\| cmd === "dockSideEdge"/);
+      assert.match(petHtml, /data-accent-mode="\$\{curAccentMode\}"/);
+      assert.match(winCs, /Screen curSc = FindScreenForWorkArea\(curWa\);[\s\S]*?screens\[i\]\.Bounds/);
+      assert.match(winCs, /GetOutermostWorkAreaForSide\(/);
+      assert.match(winCs, /bool verifiedFg = !stillIconic && \(nowFg == agyHwnd/);
+      assert.match(winCs, /private void DockToAntigravity\(\)\s*\{\s*ClearSideDock\(\);/);
+      assert.match(macJs, /var curPhys = curSc \? curSc\.frame : curVf;/);
+      assert.match(macJs, /getOutermostScreenVisibleFrame\(/);
+      assert.match(macJs, /cachedAgyTopRect\.visible === false/);
+      assert.match(macJs, /var okFocus = needReopen \? reopened : \(activated \|\| reopened\);/);
+      assert.match(macJs, /function dockToAntigravity\(\) \{\s*clearSideDock\(\);/);
+    });
+  });
+});

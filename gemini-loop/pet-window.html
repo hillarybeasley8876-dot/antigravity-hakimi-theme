@@ -1243,6 +1243,130 @@
       border: 1px solid rgba(167, 139, 250, 0.45);
     }
     .qp-glass-box.qp-uninstall { border-color: rgba(251, 113, 133, 0.22); }
+    .accent-card {
+      border-radius: 9px;
+      padding: 7px 9px;
+      background: rgba(8, 12, 32, 0.48);
+      border: 1px solid rgba(208, 218, 255, 0.15);
+      box-shadow: inset 0 1px 0 rgba(236, 242, 255, 0.11), inset 0 -1px 0 rgba(8, 10, 26, 0.34);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .accent-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .accent-mode-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 9.2px;
+      font-weight: 500;
+      color: var(--accent-blue);
+      background: rgba(96, 165, 250, 0.14);
+      border: 1px solid rgba(147, 197, 253, 0.32);
+    }
+    .accent-pal-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .accent-pal-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2.5px 6px;
+      border-radius: 6px;
+      border: 1px solid rgba(208, 218, 255, 0.18);
+      background: rgba(16, 22, 52, 0.54);
+      color: var(--ink);
+      font-size: 9.6px;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+    }
+    .accent-pal-btn:hover { background: rgba(28, 38, 82, 0.72); border-color: rgba(196, 220, 255, 0.42); }
+    .accent-pal-btn.active {
+      border-color: rgba(167, 196, 255, 0.62);
+      background: linear-gradient(135deg, rgba(96, 165, 250, 0.24), rgba(244, 162, 216, 0.18));
+    }
+    .accent-pal-dots { display: inline-flex; align-items: center; gap: 2px; }
+    .accent-pal-dots i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.34);
+    }
+    .accent-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .accent-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 4px 5px;
+      border-radius: 7px;
+      background: var(--sub-card-bg);
+      border: 1px solid var(--line-soft);
+      min-width: 0;
+    }
+    .accent-field-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 3px;
+      font-size: 9.6px;
+      color: var(--ink-muted);
+    }
+    .accent-field-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .accent-swatch {
+      width: 19px;
+      height: 19px;
+      padding: 0;
+      border: 1px solid rgba(220, 232, 255, 0.38);
+      border-radius: 5px;
+      background: transparent;
+      cursor: pointer;
+      flex: none;
+    }
+    .accent-swatch::-webkit-color-swatch-wrapper { padding: 1px; }
+    .accent-swatch::-webkit-color-swatch { border: none; border-radius: 3.5px; }
+    .accent-hex {
+      width: 100%;
+      min-width: 0;
+      padding: 2px 4px;
+      border-radius: 5px;
+      border: 1px solid var(--line-soft);
+      background: var(--input-bg);
+      color: var(--input-ink);
+      font-size: 9.6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      outline: none;
+    }
+    .accent-hex:focus { border-color: rgba(147, 197, 253, 0.65); }
+    .accent-clear-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 11px;
+      line-height: 1;
+      padding: 0 2px;
+      cursor: pointer;
+      opacity: 0.72;
+    }
+    .accent-clear-btn:hover { opacity: 1; color: var(--accent-rose); }
     .wp-picker-card {
       border-radius: 9px;
       padding: 7px 9px;
@@ -1639,6 +1763,16 @@
     body.snap-magnet #canvas-box {
       filter: drop-shadow(0 0 18px rgba(176, 212, 255, 0.90)) drop-shadow(0 0 8px rgba(246, 174, 226, 0.74));
     }
+    body.side-docked #canvas-box {
+      filter: drop-shadow(0 0 10px rgba(154, 198, 255, 0.34));
+    }
+    body.side-docked.side-dock-peeking #canvas-box {
+      filter: drop-shadow(0 0 14px rgba(176, 212, 255, 0.64)) drop-shadow(0 0 6px rgba(246, 174, 226, 0.44));
+    }
+    body.side-docked:not(.side-dock-peeking) #pet-controls {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
 
     #pet-ctrl-tip {
       position: fixed;
@@ -1765,6 +1899,7 @@
       color: #24214c;
     }
     html[data-gh-preset="daylight"] .qp-glass-box,
+    html[data-gh-preset="daylight"] .accent-card,
     html[data-gh-preset="daylight"] .wp-picker-card,
     html[data-gh-preset="daylight"] .vital-card,
     html[data-gh-preset="daylight"] .sup-card,
@@ -1775,6 +1910,27 @@
       border-color: rgba(132, 148, 226, 0.24);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 1px 4px rgba(96, 108, 184, 0.06);
       color: var(--ink);
+    }
+    html[data-gh-preset="daylight"] .accent-mode-pill {
+      color: #2c4db2;
+      background: rgba(86, 152, 248, 0.14);
+      border-color: rgba(102, 148, 232, 0.34);
+    }
+    html[data-gh-preset="daylight"] .accent-pal-btn {
+      background: rgba(244, 248, 255, 0.84);
+      border-color: rgba(126, 148, 222, 0.28);
+      color: #1f2248;
+    }
+    html[data-gh-preset="daylight"] .accent-pal-btn:hover {
+      background: rgba(232, 241, 255, 0.96);
+      border-color: rgba(96, 134, 228, 0.48);
+    }
+    html[data-gh-preset="daylight"] .accent-pal-btn.active {
+      background: linear-gradient(135deg, rgba(86, 154, 252, 0.20), rgba(228, 134, 204, 0.18));
+      border-color: rgba(92, 128, 228, 0.56);
+    }
+    html[data-gh-preset="daylight"] .accent-swatch {
+      border-color: rgba(112, 136, 208, 0.42);
     }
     html[data-gh-preset="daylight"] .sup-card.sup-legend,
     html[data-gh-preset="daylight"] .sup-card.sup-legend:hover:not(.locked) {
@@ -2421,7 +2577,13 @@
         prefs.dismissedWpAnnounceId = payload.dismissedWpAnnounceId;
       }
       if (!IS_PANEL_VIEW) renderUpdateDialog();
-      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      const editingAccent =
+        (typeof accentInputActiveUntil === "number" && Date.now() < accentInputActiveUntil) ||
+        Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-accent-picker], [data-accent-hex]"));
+      if (IS_PANEL_VIEW || panelOpen) {
+        if (editingAccent) accentRerenderDeferred = true;
+        else renderQuickPanel();
+      }
     }
     let lastAutoNotifiedUpdateVer = "";
     let lastNotifiedRestartVer = "";
@@ -3387,6 +3549,11 @@
           else if (d.call === "__petOnEdge" && typeof window.__petOnEdge === "function") window.__petOnEdge(d.arg);
           else if (d.call === "__petOnBoundary" && typeof window.__petOnBoundary === "function") window.__petOnBoundary(d.arg);
           else if (d.call === "__petOnDock" && typeof window.__petOnDock === "function") window.__petOnDock(d.arg);
+          else if (d.call === "__petOnSideDock" && typeof window.__petOnSideDock === "function" && d.arg) {
+            window.__petOnSideDock(d.arg.edge, d.arg.peeking, d.arg.surface);
+          } else if (d.call === "__petOnFocusAgyResult" && typeof window.__petOnFocusAgyResult === "function" && d.arg) {
+            window.__petOnFocusAgyResult(d.arg.ok, d.arg.status, d.arg.reqId);
+          }
           else if (d.call === "__petWandMove" && typeof window.__petWandMove === "function" && d.arg) {
             window.__petWandMove(d.arg.x, d.arg.y, d.arg.inside, d.arg.near);
           } else if (d.call === "__peekPing" && IS_PEEK_PANEL_HOST) {
@@ -3676,8 +3843,13 @@
       themePreset: "crystal",
       textureEnabled: true,
       specularGlow: true,
+      accentColors: {
+        light: { strongInk: "", codeInk: "", linkInk: "", syncTableHeader: true },
+        dark: { strongInk: "", codeInk: "", linkInk: "", syncTableHeader: true },
+      },
       petVisible: true,
       boundToAgy: false,
+      petDblClickAction: "focusAgy",
       autoAttachTheme: true,
       autoExitWithAgy: false,
       splashMode: "full",
@@ -3758,6 +3930,109 @@
     let strollPausedByPanel = false;
     let strollRemainingOnPause = 0;
     let strollDirX = -0.82;
+    let sideDockState = { edge: "", peeking: false, surface: "desktop", since: 0, lastPeekSoundAt: 0 };
+    let sideDockSnapSuppressLandAt = 0;
+    let accentInputActiveUntil = 0;
+    let accentRerenderDeferred = false;
+    let accentLivePostTimer = null;
+    let pendingAccentDeltas = { light: {}, dark: {} };
+    let focusAgyReqSeq = 0;
+    let activeFocusAgyReqId = 0;
+    let focusAgySettled = true;
+    let pendingFocusAgyFallbackTimer = null;
+
+    const ACCENT_PRESET_DEFAULTS = {
+      crystal: { strongInk: "#fff1d4", codeInk: "#f4f7ff", linkInk: "#92dcff" },
+      velvet: { strongInk: "#ffe7b8", codeInk: "#faf3ff", linkInk: "#a6deff" },
+      aurora: { strongInk: "#ffecf8", codeInk: "#f2faff", linkInk: "#80e8ff" },
+      daylight: { strongInk: "#553cc6", codeInk: "#27408f", linkInk: "#1752c4" },
+    };
+    const ACCENT_PALETTES = {
+      light: [
+        { id: "default", strongInk: "", codeInk: "", linkInk: "", dots: ["#553cc6", "#27408f", "#1752c4"] },
+        { id: "amber", strongInk: "#b45309", codeInk: "#1d4ed8", linkInk: "#0369a1", dots: ["#b45309", "#1d4ed8", "#0369a1"] },
+        { id: "emerald", strongInk: "#047857", codeInk: "#0f766e", linkInk: "#0284c7", dots: ["#047857", "#0f766e", "#0284c7"] },
+        { id: "sakura", strongInk: "#be185d", codeInk: "#6d28d9", linkInk: "#2563eb", dots: ["#be185d", "#6d28d9", "#2563eb"] },
+        { id: "slate", strongInk: "#1e293b", codeInk: "#334155", linkInk: "#1d4ed8", dots: ["#1e293b", "#334155", "#1d4ed8"] },
+      ],
+      dark: [
+        { id: "default", strongInk: "", codeInk: "", linkInk: "", dots: ["#fff1d4", "#f4f7ff", "#92dcff"] },
+        { id: "gold", strongInk: "#ffd27d", codeInk: "#e8f1ff", linkInk: "#7dd3fc", dots: ["#ffd27d", "#e8f1ff", "#7dd3fc"] },
+        { id: "mint", strongInk: "#6ee7b7", codeInk: "#d8f8ff", linkInk: "#67e8f9", dots: ["#6ee7b7", "#d8f8ff", "#67e8f9"] },
+        { id: "sakura", strongInk: "#f9a8d4", codeInk: "#ede9fe", linkInk: "#93c5fd", dots: ["#f9a8d4", "#ede9fe", "#93c5fd"] },
+        { id: "cyan", strongInk: "#7dd3fc", codeInk: "#fde68a", linkInk: "#c4b5fd", dots: ["#7dd3fc", "#fde68a", "#c4b5fd"] },
+      ],
+    };
+
+    function normalizeHexClient(raw) {
+      if (typeof raw !== "string") return "";
+      const s = raw.trim();
+      if (!s) return "";
+      const m = s.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+      if (!m) return null;
+      let h = m[1].toLowerCase();
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      return "#" + h;
+    }
+
+    function getActiveAccentMode() {
+      const preset = document.documentElement.dataset.ghPreset || prefs.themePreset || "crystal";
+      return preset === "daylight" ? "light" : "dark";
+    }
+
+    function getAccentBucket(mode) {
+      const m = mode === "light" ? "light" : "dark";
+      const src = prefs.accentColors && typeof prefs.accentColors === "object" ? prefs.accentColors[m] : null;
+      return {
+        strongInk: normalizeHexClient(src?.strongInk) || "",
+        codeInk: normalizeHexClient(src?.codeInk) || "",
+        linkInk: normalizeHexClient(src?.linkInk) || "",
+        syncTableHeader: src?.syncTableHeader !== false,
+      };
+    }
+
+    function flushPendingAccentDeltas() {
+      if (accentLivePostTimer) {
+        clearTimeout(accentLivePostTimer);
+        accentLivePostTimer = null;
+      }
+      const payloadAccent = {};
+      if (Object.keys(pendingAccentDeltas.light).length > 0) {
+        payloadAccent.light = { ...pendingAccentDeltas.light };
+        pendingAccentDeltas.light = {};
+      }
+      if (Object.keys(pendingAccentDeltas.dark).length > 0) {
+        payloadAccent.dark = { ...pendingAccentDeltas.dark };
+        pendingAccentDeltas.dark = {};
+      }
+      if (Object.keys(payloadAccent).length > 0) {
+        enqueueCompanionPost(`${BASE}/api/wallpaper`, { accentColors: payloadAccent });
+      }
+    }
+
+    function commitAccentBucketPatch(mode, patch, opts = {}) {
+      const m = mode === "light" ? "light" : "dark";
+      const prevLight = getAccentBucket("light");
+      const prevDark = getAccentBucket("dark");
+      const cleanPatch = {};
+      for (const k of ["strongInk", "codeInk", "linkInk", "syncTableHeader"]) {
+        if (Object.prototype.hasOwnProperty.call(patch, k)) cleanPatch[k] = patch[k];
+      }
+      if (Object.keys(cleanPatch).length === 0) return;
+      const target = m === "light" ? { ...prevLight, ...cleanPatch } : { ...prevDark, ...cleanPatch };
+      prefs.accentColors = m === "light" ? { light: target, dark: prevDark } : { light: prevLight, dark: target };
+      Object.assign(pendingAccentDeltas[m], cleanPatch);
+      if (opts.debounceMs > 0) {
+        if (accentLivePostTimer) clearTimeout(accentLivePostTimer);
+        accentLivePostTimer = setTimeout(flushPendingAccentDeltas, opts.debounceMs);
+      } else {
+        flushPendingAccentDeltas();
+      }
+      if (opts.toast) showBubble(opts.toast, "", 2000);
+      if (opts.rerender !== false) {
+        renderQuickPanel(Boolean(opts.forceRerender));
+      }
+    }
     let strollDirY = -0.57;
     let strollUntil = 0;
     let strollLastStepAt = 0;
@@ -7055,9 +7330,160 @@
       }
     };
 
+    window.__petOnSideDock = function (edge, peeking, surface) {
+      if (IS_PANEL_VIEW) return;
+      const nextEdge = edge === "left" || edge === "right" ? edge : "";
+      const nextPeeking = Boolean(nextEdge && peeking);
+      const nextSurface = surface === "ide" ? "ide" : "desktop";
+      const prevEdge = sideDockState.edge;
+      const prevPeeking = sideDockState.peeking;
+      const edgeChanged = nextEdge !== prevEdge;
+      const peekChanged = nextPeeking !== prevPeeking;
+      sideDockState.edge = nextEdge;
+      sideDockState.peeking = nextPeeking;
+      sideDockState.surface = nextSurface;
+      document.body.classList.toggle("side-docked", Boolean(nextEdge));
+      document.body.classList.toggle("side-dock-left", nextEdge === "left");
+      document.body.classList.toggle("side-dock-right", nextEdge === "right");
+      document.body.classList.toggle("side-dock-peeking", nextPeeking);
+      if (edgeChanged) broadcastPetUiState();
+      if (nextEdge) {
+        if (strollActive) stopStroll(true);
+        facingLeft = nextEdge === "right";
+        if (edgeChanged) {
+          const nowSd = performance.now();
+          sideDockState.since = nowSd;
+          sideDockSnapSuppressLandAt = nowSd;
+          squashX = 0.84;
+          squashY = 1.15;
+          squashVx = -0.95;
+          squashVy = 0.95;
+          tiltVel += nextEdge === "right" ? -92 : 92;
+          const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+          const H = canvasBox.clientHeight || prefs.sizePx;
+          spawnBurst(W * (nextEdge === "right" ? 0.64 : 0.36), H * 0.46, 10, ["#93c5fd", "#f9a8d4", "#fde68a"], "star4");
+          synthPlay("starChime");
+          showBubble(tt(nextEdge === "right" ? "toast.sideDockRight" : "toast.sideDockLeft"), "", 3200);
+        } else if (peekChanged && nextPeeking) {
+          impulseJelly(0.08, -0.075, 0.72, -0.72);
+          nextBlinkAt = performance.now() + 80;
+          if (performance.now() - sideDockState.lastPeekSoundAt >= 2600) {
+            sideDockState.lastPeekSoundAt = performance.now();
+            synthPlay("starChime");
+          }
+        } else if (peekChanged && !nextPeeking) {
+          impulseJelly(-0.04, 0.04, -0.32, 0.32);
+        }
+      } else if (edgeChanged && prevEdge && !dragging && !nativeDragActive) {
+        impulseJelly(0.08, -0.07, 0.68, -0.68);
+        showBubble(tt("toast.sideUndock"), "", 2200);
+      }
+    };
+
+    function settleFocusAgyResult(reqId, ok, status) {
+      if (reqId !== activeFocusAgyReqId || focusAgySettled) return;
+      focusAgySettled = true;
+      if (pendingFocusAgyFallbackTimer) {
+        clearTimeout(pendingFocusAgyFallbackTimer);
+        pendingFocusAgyFallbackTimer = null;
+      }
+      if (ok) {
+        if (!IS_PANEL_VIEW) {
+          const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+          const H = canvasBox.clientHeight || prefs.sizePx;
+          impulseJelly(0.12, -0.11, 1.0, -1.0);
+          spawnBurst(W * 0.5, H * 0.42, 12, ["#93c5fd", "#fde68a", "#f9a8d4"], "star4");
+        }
+        synthPlay("flashZip");
+        showBubble(tt(status === "restored" ? "toast.focusAgyRestored" : "toast.focusAgyOk"), "success", 2400);
+      } else {
+        showBubble(tt("toast.focusAgyNotFound"), "", 2800);
+      }
+    }
+
+    function runFocusAgyApiFallback(reqId) {
+      if (reqId !== activeFocusAgyReqId || focusAgySettled) return;
+      fetch(`${BASE}/api/focus-agy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trigger: "fallback" }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          settleFocusAgyResult(reqId, Boolean(d?.focused), "focused");
+        })
+        .catch(() => settleFocusAgyResult(reqId, false, "error"));
+    }
+
+    window.__petOnFocusAgyResult = function (ok, status, reqId) {
+      const targetId = Number(reqId);
+      if (!(targetId > 0) || targetId !== activeFocusAgyReqId || focusAgySettled) return;
+      if (pendingFocusAgyFallbackTimer) {
+        clearTimeout(pendingFocusAgyFallbackTimer);
+        pendingFocusAgyFallbackTimer = null;
+      }
+      if (IS_PANEL_VIEW && !isPeekAuthoritative()) return;
+      if (ok) {
+        settleFocusAgyResult(targetId, true, status);
+      } else {
+        runFocusAgyApiFallback(targetId);
+      }
+    };
+
+    function executeLocalFocusAgy(trigger = "dblclick") {
+      touchUserActivity();
+      if (pendingFocusAgyFallbackTimer) {
+        clearTimeout(pendingFocusAgyFallbackTimer);
+        pendingFocusAgyFallbackTimer = null;
+      }
+      const reqId = ++focusAgyReqSeq;
+      activeFocusAgyReqId = reqId;
+      focusAgySettled = false;
+
+      if (IS_PANEL_VIEW && isPeekAuthoritative()) {
+        postNative({ type: "focusAgy", reqId });
+        setPanelOpen(false);
+        runFocusAgyApiFallback(reqId);
+        return;
+      }
+
+      const hasNativeBridge = Boolean(
+        window.webkit?.messageHandlers?.pet?.postMessage ||
+        window.chrome?.webview?.postMessage ||
+        IS_EMBEDDED_HOST
+      );
+      if (hasNativeBridge) {
+        postNative({ type: "focusAgy", reqId });
+        pendingFocusAgyFallbackTimer = setTimeout(() => {
+          pendingFocusAgyFallbackTimer = null;
+          runFocusAgyApiFallback(reqId);
+        }, 350);
+      } else {
+        runFocusAgyApiFallback(reqId);
+      }
+    }
+
+    function summonAntigravity(trigger = "dblclick") {
+      touchUserActivity();
+      if (IS_PANEL_VIEW && !isPeekAuthoritative()) {
+        setPanelOpen(false);
+        sendPetCmd("focusAgy", trigger);
+        return;
+      }
+      executeLocalFocusAgy(trigger);
+    }
+
     function startStroll(durationMs = 18000, manual = false) {
       if (IS_PANEL_VIEW || mode === "drag") return;
       if (!manual && mode === "workloop") return;
+      if (sideDockState.edge) {
+        if (!manual) return;
+        postNative({ type: "dockSideEdge", edge: "clear" });
+        sideDockState.edge = "";
+        sideDockState.peeking = false;
+        document.body.classList.remove("side-docked", "side-dock-left", "side-dock-right", "side-dock-peeking");
+        broadcastPetUiState();
+      }
       strollActive = true;
       strollPausedByPanel = false;
       strollRemainingOnPause = 0;
@@ -8176,7 +8602,15 @@
         bodyTargetX = Math.max(-8, Math.min(8, -dragFeedVx * 0.45));
         bodyTargetY = Math.max(-6, Math.min(6, -dragFeedVy * 0.35));
       } else {
-        if (!wandMode && !catHovered && !landAnim.active) {
+        if (typeof sideDockState !== "undefined" && sideDockState && sideDockState.edge && !wandMode && !landAnim.active) {
+          const edgeDir = sideDockState.edge === "right" ? -1 : 1;
+          if (!sideDockState.peeking) {
+            facingLeft = sideDockState.edge === "right";
+            targetTilt = edgeDir * (7.2 + Math.sin(now / 1500) * 1.4);
+          } else if (!catHovered) {
+            targetTilt = edgeDir * (2.2 + Math.sin(now / 1200) * 0.8);
+          }
+        } else if (!wandMode && !catHovered && !landAnim.active) {
           targetTilt *= Math.exp(-dtTotal * 11.0);
         }
       }
@@ -8839,7 +9273,7 @@
         const ambientIntervalMs = prefs.autoStroll
           ? 11000
           : (unattendedMs >= 10 * 60 * 1000 ? 60000 : 16000);
-        if (allowAmbientNow && !isNapping && currentWorkState === "idle" && manifest && !pendingTransition && now - lastAmbientAt >= ambientIntervalMs) {
+        if (allowAmbientNow && !isNapping && !sideDockState.edge && currentWorkState === "idle" && manifest && !pendingTransition && now - lastAmbientAt >= ambientIntervalMs) {
           lastAmbientAt = now;
           if (prefs.autoStroll && !wandMode && Math.random() < 0.58) {
             startStroll(11000 + Math.random() * 5000, false);
@@ -9019,7 +9453,7 @@
     function sendPetCmd(cmd, arg = null) {
       if (!IS_PANEL_VIEW) { execPetCmd(cmd, arg); return; }
       if (isPeekAuthoritative()) {
-        if (cmd === "wand" || cmd === "stroll" || cmd === "dock") {
+        if (cmd === "wand" || cmd === "stroll" || cmd === "dock" || cmd === "dockSideEdge") {
           prefs.petDockMode = "desktop";
           setPanelOpen(false);
           fetch(`${BASE}/api/pet-dock`, {
@@ -9027,7 +9461,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               dockMode: "desktop",
-              atCursor: cmd !== "dock",
+              atCursor: cmd !== "dock" && cmd !== "dockSideEdge",
               pendingCmd: { cmd, arg },
             }),
           }).catch(() => {});
@@ -9052,7 +9486,7 @@
       fetch(`${BASE}/api/pet-cmd`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cmd: "uiState", arg: { wandMode, pomoEndAt, pomoTotalMs, strollActive, napUntil } }),
+        body: JSON.stringify({ cmd: "uiState", arg: { wandMode, pomoEndAt, pomoTotalMs, strollActive, napUntil, sideDockEdge: sideDockState.edge } }),
       }).catch(() => {});
     }
 
@@ -9642,6 +10076,7 @@
           wandMode = Boolean(arg.wandMode);
           strollActive = Boolean(arg.strollActive);
           if (typeof arg.napUntil === "number") napUntil = arg.napUntil;
+          if (typeof arg.sideDockEdge === "string") sideDockState.edge = arg.sideDockEdge;
           renderQuickPanel();
         } else if (cmd === "openTab" && arg && typeof arg.tab === "string") {
           if (["care", "play", "eggs", "wallpaper", "shortcuts", "settings"].includes(arg.tab)) {
@@ -9808,6 +10243,8 @@
       }
       else if (cmd === "egg" && typeof arg === "string") triggerEasterEgg(arg, false);
       else if (cmd === "dock") postNative({ type: "dock" });
+      else if (cmd === "focusAgy") executeLocalFocusAgy(typeof arg === "string" ? arg : "shortcut");
+      else if (cmd === "dockSideEdge") postNative({ type: "dockSideEdge", edge: typeof arg === "string" ? arg : "toggle-right" });
       else if (cmd === "entrance") {
         if (prefs.petDockMode === "composer") {
           synthPlay("helloChime");
@@ -10146,14 +10583,18 @@
       return `<label class="mac-switch"><input type="checkbox" ${attr} ${checked ? "checked" : ""} /><span class="mac-slider"></span></label>`;
     }
 
-    function renderQuickPanel() {
+    function renderQuickPanel(force = false) {
       updateHeaderMeta();
       updateStaticChromeLang();
       document.querySelectorAll(".qp-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === activeTab));
       const ae = document.activeElement;
-      if (ae && qpBody.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) {
+      if (!force && ae && qpBody.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) {
+        if (ae.matches && ae.matches("[data-accent-picker], [data-accent-hex]")) {
+          accentRerenderDeferred = true;
+        }
         return;
       }
+      accentRerenderDeferred = false;
 
       const unlockedSet = new Set(prefs.unlockedEggs || []);
       const eggCount = unlockedSet.size;
@@ -10318,6 +10759,12 @@
           <div class="qp-strip">
             <button class="qp-chip ${strollActive ? "active" : ""}" data-cmd="stroll">${strollActive ? tt("sc.strollStop") : tt("sc.strollStart")}</button>
             <button class="qp-chip ${prefs.petDockMode === "composer" ? "active" : ""}" data-cmd="perch">${tt("sc.perchComposer")}</button>
+            <button class="qp-chip" data-cmd="focus-agy">⚡ ${tt("sc.focusAgy")}</button>
+            ${isEmbeddedOnlyHost()
+              ? ""
+              : `<button class="qp-chip ${sideDockState.edge ? "active" : ""}" data-cmd="edge-dock-right">${sideDockState.edge ? tt("sc.edgeUndock") : tt("sc.edgeDockRight")}</button>`}
+          </div>
+          <div class="qp-strip">
             <button class="qp-chip" data-cmd="splash-preview">${tt("sc.splashBtn")}</button>
             <button class="qp-chip" data-cmd="bug-open">${tt("sc.bugReport")}</button>
           </div>
@@ -10670,6 +11117,70 @@
           </div>
         `;
         const curWpPerfTier = resolveDisplayedPerfTier(prefs);
+        const curAccentMode = getActiveAccentMode();
+        const curPresetId = document.documentElement.dataset.ghPreset || prefs.themePreset || "crystal";
+        const curAccentBucket = getAccentBucket(curAccentMode);
+        const curAccentDefaults = ACCENT_PRESET_DEFAULTS[curPresetId] || ACCENT_PRESET_DEFAULTS.crystal;
+        const accentHasCustom = Boolean(
+          curAccentBucket.strongInk ||
+          curAccentBucket.codeInk ||
+          curAccentBucket.linkInk ||
+          curAccentBucket.syncTableHeader === false
+        );
+        const accentPals = ACCENT_PALETTES[curAccentMode] || ACCENT_PALETTES.dark;
+        const accentPalNamePrefix = curAccentMode === "light" ? "wp.accentPalettesLight." : "wp.accentPalettesDark.";
+        const accentCardHtml = `
+          <div class="accent-card" data-accent-mode="${curAccentMode}">
+            <div class="accent-head">
+              <div style="display:inline-flex;align-items:center;gap:5px;min-width:0;">
+                <span style="font-weight:550;">🎨 ${tt("wp.accentTitle")}</span>
+                <span class="accent-mode-pill">${tt(curAccentMode === "light" ? "wp.accentModeLight" : "wp.accentModeDark")}</span>
+              </div>
+              <button class="qp-chip ${accentHasCustom ? "active" : ""}" data-accent-reset="1" type="button" style="padding:1.5px 7px;font-size:9.6px;" ${accentHasCustom ? "" : "disabled"}>${tt("wp.accentResetBtn")}</button>
+            </div>
+            <div class="accent-pal-row">
+              ${accentPals.map((pal) => {
+                const isPalActive =
+                  curAccentBucket.strongInk === pal.strongInk &&
+                  curAccentBucket.codeInk === pal.codeInk &&
+                  curAccentBucket.linkInk === pal.linkInk;
+                return `
+                  <button class="accent-pal-btn ${isPalActive ? "active" : ""}" data-accent-pal="${pal.id}" type="button">
+                    <span class="accent-pal-dots">${pal.dots.map((c) => `<i style="background:${c};"></i>`).join("")}</span>
+                    <span>${escapeHtmlText(tt(accentPalNamePrefix + pal.id))}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+            <div class="accent-grid">
+              ${[
+                ["strongInk", tt("wp.accentStrongLabel"), curAccentDefaults.strongInk],
+                ["codeInk", tt("wp.accentCodeLabel"), curAccentDefaults.codeInk],
+                ["linkInk", tt("wp.accentLinkLabel"), curAccentDefaults.linkInk],
+              ].map(([fieldKey, fieldLbl, defHex]) => {
+                const curVal = curAccentBucket[fieldKey] || "";
+                const pickerVal = curVal || defHex;
+                return `
+                  <div class="accent-field">
+                    <div class="accent-field-top">
+                      <span>${escapeHtmlText(fieldLbl)}</span>
+                      ${curVal ? `<button class="accent-clear-btn" data-accent-clear="${fieldKey}" type="button" title="${escapeHtmlText(tt("wp.accentResetBtn"))}">×</button>` : ""}
+                    </div>
+                    <div class="accent-field-ctrl">
+                      <input class="accent-swatch" type="color" data-accent-picker="${fieldKey}" value="${pickerVal}" />
+                      <input class="accent-hex" type="text" maxlength="7" data-accent-hex="${fieldKey}" value="${escapeHtmlText(curVal)}" placeholder="${escapeHtmlText(tt("wp.accentDefaultPh"))}" autocomplete="off" spellcheck="false" />
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+            <div class="qp-row" style="padding:0;">
+              <span style="font-size:10.5px;color:var(--wp-label);">${tt("wp.accentSyncThLabel")}</span>
+              ${switchHtml('data-accent-sync-th="1"', curAccentBucket.syncTableHeader !== false)}
+            </div>
+            <div style="font-size:9.3px;color:var(--ink-muted);line-height:1.32;">${tt("wp.accentHint")}</div>
+          </div>
+        `;
         qpBody.innerHTML = `
           <div class="qp-row" style="gap:6px;">
             <span>⚡ ${tt("set.perfQuickLabel")}</span>
@@ -10701,6 +11212,7 @@
           </div>
           <div class="qp-row"><span>${tt("wp.textureLabel")}</span>${switchHtml('data-mat="textureEnabled"', prefs.textureEnabled !== false)}</div>
           <div class="qp-row"><span>${tt("wp.specularLabel")}</span>${switchHtml('data-mat="specularGlow"', prefs.specularGlow !== false)}</div>
+          ${accentCardHtml}
           ${wpPickerHtml}
           <div class="qp-row">
             <span>${tt("wp.dimLabel")}</span>
@@ -11004,6 +11516,22 @@
           ${isEmbeddedOnlyHost()
             ? `<div class="qp-row"><span>${tt("set.hostModeLabel")}</span><span style="font-size:10.5px;color:var(--accent-blue);">${tt("set.hostModeVal")}</span></div>`
             : `<div class="qp-row"><span>${tt("set.freeDesktopLabel")}</span>${switchHtml('data-opt="freeDesktop"', prefs.boundToAgy === false)}</div>`}
+          <div class="qp-row" style="flex-direction:column;align-items:stretch;gap:4px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span>${tt("set.dblClickLabel")}</span>
+              <div class="qp-seg">
+                ${(() => {
+                  const curDbl = ["focusAgy", "panel", "pat"].includes(prefs.petDblClickAction) ? prefs.petDblClickAction : "focusAgy";
+                  return [
+                    ["focusAgy", tt("set.dblClickOpts.focusAgy")],
+                    ["panel", tt("set.dblClickOpts.panel")],
+                    ["pat", tt("set.dblClickOpts.pat")],
+                  ].map(([v, lbl]) => `<button class="qp-chip ${curDbl === v ? "active" : ""}" data-dblclick-act="${v}" type="button">${lbl}</button>`).join("");
+                })()}
+              </div>
+            </div>
+            <div style="font-size:9.5px;color:var(--ink-muted);line-height:1.35;">${tt("set.dblClickHint")}</div>
+          </div>
           <div class="qp-row"><span>${tt("set.autoStrollLabel")}</span>${switchHtml('data-opt="autoStroll"', Boolean(prefs.autoStroll))}</div>
           <div class="qp-row"><span>${tt("set.composerPetLabel")}</span>${switchHtml('data-opt="perchComposer"', prefs.petDockMode === "composer")}</div>
           <div class="qp-row"><span>${tt("set.petShadowLabel")}</span>${switchHtml('data-opt="petShadow"', prefs.petShadow !== false)}</div>
@@ -11207,6 +11735,121 @@
           applyMaterialAttrs(prefs);
           enqueueCompanionPost(`${BASE}/api/wallpaper`, { [key]: val });
           showBubble(tt(key === "textureEnabled" ? (val ? "toast.texOn" : "toast.texOff") : (val ? "toast.specOn" : "toast.specOff")), "", 1800);
+          renderQuickPanel();
+        });
+      });
+      const resolveCardAccentMode = (el) => {
+        const m = el?.closest?.(".accent-card")?.dataset?.accentMode;
+        return m === "light" || m === "dark" ? m : getActiveAccentMode();
+      };
+      qpBody.querySelectorAll("[data-accent-pal]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const mode = resolveCardAccentMode(btn);
+          const pal = (ACCENT_PALETTES[mode] || []).find((p) => p.id === btn.dataset.accentPal);
+          if (!pal) return;
+          commitAccentBucketPatch(
+            mode,
+            { strongInk: pal.strongInk, codeInk: pal.codeInk, linkInk: pal.linkInk },
+            { toast: tt(pal.id === "default" ? "toast.accentReset" : "toast.accentUpdated") }
+          );
+        });
+      });
+      qpBody.querySelectorAll("[data-accent-picker]").forEach((inp) => {
+        const fieldKey = inp.dataset.accentPicker;
+        const applyFromPicker = (isFinal) => {
+          const mode = resolveCardAccentMode(inp);
+          const norm = normalizeHexClient(inp.value);
+          if (!norm) return;
+          accentInputActiveUntil = isFinal ? 0 : Date.now() + 1200;
+          const hexEl = qpBody.querySelector(`[data-accent-hex="${fieldKey}"]`);
+          if (hexEl) hexEl.value = norm;
+          commitAccentBucketPatch(
+            mode,
+            { [fieldKey]: norm },
+            {
+              debounceMs: isFinal ? 0 : 60,
+              rerender: isFinal,
+              forceRerender: isFinal,
+              toast: isFinal ? tt("toast.accentUpdated") : "",
+            }
+          );
+        };
+        inp.addEventListener("input", () => applyFromPicker(false));
+        inp.addEventListener("change", () => applyFromPicker(true));
+        inp.addEventListener("blur", () => {
+          accentInputActiveUntil = 0;
+          flushPendingAccentDeltas();
+          if (accentRerenderDeferred) {
+            accentRerenderDeferred = false;
+            setTimeout(() => { if (IS_PANEL_VIEW || panelOpen) renderQuickPanel(); }, 0);
+          }
+        });
+      });
+      qpBody.querySelectorAll("[data-accent-hex]").forEach((inp) => {
+        const fieldKey = inp.dataset.accentHex;
+        const commitHex = () => {
+          const mode = resolveCardAccentMode(inp);
+          const raw = inp.value.trim();
+          accentInputActiveUntil = 0;
+          if (!raw) {
+            commitAccentBucketPatch(mode, { [fieldKey]: "" }, { forceRerender: true, toast: tt("toast.accentUpdated") });
+            return;
+          }
+          const norm = normalizeHexClient(raw);
+          if (!norm) {
+            showBubble(tt("toast.accentInvalidHex"), "warn", 2600);
+            inp.value = getAccentBucket(mode)[fieldKey] || "";
+            return;
+          }
+          commitAccentBucketPatch(mode, { [fieldKey]: norm }, { forceRerender: true, toast: tt("toast.accentUpdated") });
+        };
+        inp.addEventListener("focus", () => { accentInputActiveUntil = Date.now() + 30000; });
+        inp.addEventListener("keydown", (ev) => {
+          ev.stopPropagation();
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            commitHex();
+          } else if (ev.key === "Escape") {
+            accentInputActiveUntil = 0;
+            inp.blur();
+          }
+        });
+        inp.addEventListener("change", commitHex);
+        inp.addEventListener("blur", () => {
+          accentInputActiveUntil = 0;
+          if (accentRerenderDeferred) {
+            accentRerenderDeferred = false;
+            setTimeout(() => { if (IS_PANEL_VIEW || panelOpen) renderQuickPanel(); }, 0);
+          }
+        });
+      });
+      qpBody.querySelectorAll("[data-accent-clear]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const fieldKey = btn.dataset.accentClear;
+          const mode = resolveCardAccentMode(btn);
+          commitAccentBucketPatch(mode, { [fieldKey]: "" }, { toast: tt("toast.accentUpdated") });
+        });
+      });
+      qpBody.querySelector("[data-accent-sync-th]")?.addEventListener("change", (ev) => {
+        const mode = resolveCardAccentMode(ev.target);
+        commitAccentBucketPatch(mode, { syncTableHeader: Boolean(ev.target.checked) }, { toast: tt("toast.accentUpdated") });
+      });
+      qpBody.querySelector("[data-accent-reset]")?.addEventListener("click", (ev) => {
+        const mode = resolveCardAccentMode(ev.currentTarget);
+        commitAccentBucketPatch(
+          mode,
+          { strongInk: "", codeInk: "", linkInk: "", syncTableHeader: true },
+          { toast: tt("toast.accentReset") }
+        );
+      });
+      qpBody.querySelectorAll("[data-dblclick-act]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const act = btn.dataset.dblclickAct;
+          if (!["focusAgy", "panel", "pat"].includes(act)) return;
+          prefs.petDblClickAction = act;
+          savePrefsPatch({ petDblClickAction: act });
+          const toastKey = act === "panel" ? "toast.dblClickPanel" : act === "pat" ? "toast.dblClickPat" : "toast.dblClickFocusAgy";
+          showBubble(tt(toastKey), "", 2400);
           renderQuickPanel();
         });
       });
@@ -11711,6 +12354,13 @@
           } else if (cmd === "dock") {
             if (isPeekAuthoritative()) sendPetCmd("dock");
             else postNative({ type: "dock" });
+          } else if (cmd === "focus-agy") {
+            summonAntigravity("shortcut");
+          } else if (cmd === "edge-dock-right") {
+            const reqEdge = sideDockState.edge ? "clear" : "right";
+            setPanelOpen(false);
+            if (IS_PANEL_VIEW) sendPetCmd("dockSideEdge", reqEdge);
+            else postNative({ type: "dockSideEdge", edge: reqEdge });
           }
           else if (cmd === "perch") {
             const nextDock = prefs.petDockMode === "composer" ? "desktop" : "composer";
@@ -12092,7 +12742,13 @@
         maybeNotifyPeekReady();
       }
       if (!IS_PANEL_VIEW) renderUpdateDialog();
-      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      const editingAccent =
+        Date.now() < accentInputActiveUntil ||
+        Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-accent-picker], [data-accent-hex]"));
+      if (IS_PANEL_VIEW || panelOpen) {
+        if (editingAccent) accentRerenderDeferred = true;
+        else renderQuickPanel();
+      }
     }
 
     function connectEvents() {
@@ -12763,7 +13419,7 @@
       enterNativeDragVisuals(false);
     };
 
-    window.__petDragEnd = function (releaseVx = 0, releaseVy = 0) {
+    window.__petDragEnd = function (releaseVx = 0, releaseVy = 0, suppressLandBubble = false) {
       releaseStagePointerCapture();
       releaseOrbPointerCapture();
       if (orbDragActive || document.body.classList.contains("orb-mode")) {
@@ -12820,15 +13476,49 @@
       dragLiftBlend = 0;
       // Gentle elastic release elongation before gravity touchdown
       impulseJelly(-0.05, 0.06, -0.45, 0.55);
-      if (!dizzyTriggeredInDrag) {
+      if (!dizzyTriggeredInDrag && !suppressLandBubble && (performance.now() - sideDockSnapSuppressLandAt > 450)) {
         showBubble(DB ? DB.pickAction("land") : tt("toast.safeLand"), "", 2200);
       }
     };
 
     stageEl.addEventListener("dragstart", (e) => e.preventDefault());
+    stageEl.addEventListener("mousedown", (e) => {
+      if (IS_PANEL_VIEW || e.button !== 1) return;
+      if (e.target.closest("#pet-controls") || e.target.closest("#pet-update-dialog") || e.target.closest("#btn-relaunch")) return;
+      const rect = canvasBox.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      if (isPointOnCat(cx, cy, true)) {
+        e.preventDefault();
+      }
+    });
+    stageEl.addEventListener("auxclick", (e) => {
+      if (IS_PANEL_VIEW || e.button !== 1) return;
+      if (e.target.closest("#pet-controls") || e.target.closest("#pet-update-dialog") || e.target.closest("#btn-relaunch")) return;
+      const rect = canvasBox.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      if (isPointOnCat(cx, cy, true)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
 
     stageEl.addEventListener("pointerdown", (e) => {
-      if (IS_PANEL_VIEW || e.button !== 0) return;
+      if (IS_PANEL_VIEW) return;
+      if (e.button === 1) {
+        if (e.target.closest("#pet-controls") || e.target.closest("#pet-update-dialog") || e.target.closest("#btn-relaunch")) return;
+        const rectMid = canvasBox.getBoundingClientRect();
+        const cxMid = e.clientX - rectMid.left;
+        const cyMid = e.clientY - rectMid.top;
+        if (isPointOnCat(cxMid, cyMid, true)) {
+          e.preventDefault();
+          e.stopPropagation();
+          summonAntigravity("middleclick");
+        }
+        return;
+      }
+      if (e.button !== 0) return;
       touchUserActivity();
       if (nativeDragActive) {
         postNative({ type: "dragRelease" });
@@ -12937,9 +13627,10 @@
       postNative({ type: "dragDisarm" });
       if (isCancel || wasPill) return;
       const cx = downCX, cy = downCY;
+      const TAP_STREAK_WINDOW_MS = 280;
       const nowTap = Date.now();
-      const sameSpot = Math.hypot(cx - lastTapCX, cy - lastTapCY) <= 18;
-      tapStreak = nowTap - lastTapAt <= 240 && sameSpot ? tapStreak + 1 : 1;
+      const sameSpot = Math.hypot(cx - lastTapCX, cy - lastTapCY) <= 22;
+      tapStreak = nowTap - lastTapAt <= TAP_STREAK_WINDOW_MS && sameSpot ? tapStreak + 1 : 1;
       lastTapAt = nowTap;
       lastTapCX = cx;
       lastTapCY = cy;
@@ -12953,8 +13644,11 @@
         if (tapStreak === 2) {
           dblPanelTimer = setTimeout(() => {
             dblPanelTimer = null;
-            setPanelOpen("toggle");
-          }, 255);
+            const dblAct = ["focusAgy", "panel", "pat"].includes(prefs.petDblClickAction) ? prefs.petDblClickAction : "focusAgy";
+            if (dblAct === "panel") setPanelOpen("toggle");
+            else if (dblAct === "pat") handleZonePoke(z, cx, cy);
+            else summonAntigravity("dblclick");
+          }, TAP_STREAK_WINDOW_MS + 20);
         } else {
           if (tapStreak === 3) {
             const nowCatch = Date.now();

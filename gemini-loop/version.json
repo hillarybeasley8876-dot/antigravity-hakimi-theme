@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.5",
+  "version": "11.33-dev.6",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-23T10:30:00+08:00",
+  "updatedAt": "2026-12-23T20:10:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v11.33-dev.5] 1) 新增输入框状态栏双组件独立开关（均默认开启、零重启热生效）：支持在控制面板设置页「输入框状态栏组件」及侧边栏 ◇ 快捷弹层「栏位」中分别显示/隐藏「思考强度快捷滑块」与「上下文占用与一键压缩栏」（与 Power Tools 等状态栏插件共存更清爽，关闭上下文栏不影响拍一拍查额度）；2) 修复模型选择器悬停未选中模型时，Thinking effort 子菜单误给默认思考档位打勾与高亮的显示问题（覆盖暗色与星昼白昼全部 4 套预设）。",
-    "zh-TW": "[Dev 分支更新 v11.33-dev.5] 1) 新增輸入框狀態欄雙組件獨立開關（皆預設開啟、免重啟即時生效）：支援於控制面板設定頁「輸入框狀態欄組件」及側邊欄 ◇ 快捷彈層「欄位」中分別顯示／隱藏「思考強度快捷滑桿」與「上下文占用與一鍵壓縮欄」（與 Power Tools 等狀態欄擴充功能共存更清爽，關閉上下文欄不影響拍一拍查額度）；2) 修復模型選擇器懸停未選中模型時，Thinking effort 子選單誤給預設思考檔位打勾與高亮的顯示問題（涵蓋暗色與星晝白晝全部 4 套預設）。",
-    "en": "[Dev v11.33-dev.5] 1) Added independent show/hide toggles (both ON by default, live with zero restart) for the Composer Thinking Effort Slider and Context Usage & /compact Bar in both Settings ('Composer Status Bar Widgets') and the sidebar quick style popover ('Bar'), keeping the composer clean alongside Power Tools without affecting pat-to-check quota; 2) Fixed the Model selector Thinking effort submenu falsely highlighting and checkmarking an unselected model's default effort across all 4 presets.",
-    "ja": "[Dev v11.33-dev.5] 1) 入力欄の「思考強度クイックスライダー」と「コンテキスト残量＆圧縮バー」を個別に表示／非表示できるトグルを追加（既定オン・再起動不要）。設定パネルとサイドバーの ◇ クイック調整ポップアップ双方から即座に切替可能で、Power Tools 併用時の混雑を解消します；2) モデル選択メニューで未選択モデルにホバーした際、Thinking effort サブメニューの既定強度にチェックとハイライトが誤表示される不具合を全 4 プリセットで修正。",
-    "ko": "[Dev v11.33-dev.5] 1) 입력창의 '사고 강도 퀵 슬라이더'와 '컨텍스트 사용량 및 압축 바'를 개별 표시/숨김할 수 있는 토글을 추가했습니다(기본 켜짐, 재시작 없이 즉시 반영). 설정 패널과 사이드바 ◇ 빠른 조절 팝업 모두에서 전환할 수 있어 Power Tools 등과 함께 써도 깔끔합니다; 2) 모델 선택기에서 미선택 모델에 호버할 때 Thinking effort 하위 메뉴의 기본 강도에 체크 표시와 하이라이트가 잘못 뜨는 문제를 4개 프리셋 전체에서 수정했습니다."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.6] 修复 Issue #17 与 #16：1) 「主题」面板新增「强调字体配色」卡片，支持浅色（星昼）与暗色（晶曜/丝绒/极光）独立自定义加粗 strong / 代码 code / 链接 link 颜色、推荐配色一键套用、表头 th 跟随加粗色开关（星昼 th 已变量化）及一键恢复默认，零重启实时生效；2) 桌面自由悬浮模式全面支持左右屏幕边缘磁吸隐藏、悬停探头与朝内探头动画状态（多屏防误吸内缝，Win/Mac 双端同步，快捷页亦支持一键贴右侧吸边）；3) 支持双击桌宠（默认唤出反重力，可在设置切换快捷面板/摸摸头）与中键单击桌宠随时唤出并恢复最小化的 Antigravity 窗口（Win32 强前台唤起 + macOS 激活恢复 + CDP 回退）。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.6] 修復 Issue #17 與 #16：1) 「主題」面板新增「強調字體配色」卡片，支援淺色（星晝）與暗色（晶曜/絲絨/極光）獨立自訂粗體 strong / 程式碼 code / 連結 link 顏色、推薦配色一鍵套用、表頭 th 跟隨粗體色開關（星晝 th 已變數化）及一鍵恢復預設，免重啟即時生效；2) 桌面自由懸浮模式全面支援左右螢幕邊緣磁吸隱藏、懸停探頭與朝內探頭動畫狀態（多螢幕防誤吸內縫，Win/Mac 雙端同步，快捷頁亦支援一鍵貼右側吸邊）；3) 支援雙擊桌寵（預設喚出反重力，可在設定切換快捷面板/摸摸頭）與中鍵單擊桌寵隨時喚出並恢復最小化的 Antigravity 視窗（Win32 強前景喚起 + macOS 啟用恢復 + CDP 回退）。",
+    "en": "[Dev v11.33-dev.6] Fixes Issues #17 & #16: 1) Added 'Emphasis Font Colors' in the Theme tab with independent Light (Daylight) and Dark (Crystal/Velvet/Aurora) palettes for strong / code / link colors, curated 1-click swatches, table header (th) sync toggle (Daylight th CSS-variableized), and 1-click reset with instant zero-restart preview; 2) Extended side-edge magnetic docking, smooth edge tuck, hover peek, and inward-peeking animation states to Free Desktop mode on both Windows & macOS (multi-monitor seam-safe, plus 1-click Dock Right Edge shortcut); 3) Added double-click pet (defaults to Focus Antigravity, configurable in Settings) and middle-click pet actions to bring Antigravity to the front & restore minimized windows (Win32 foreground restore + macOS activate/reopen + CDP fallback).",
+    "ja": "[Dev v11.33-dev.6] Issue #17・#16 を対応：1)「テーマ」タブに「強調フォント配色」を追加。ライト（星昼）とダーク（クリスタル/ベルベット/オーロラ）別に太字 strong・コード code・リンク link の色をカスタマイズ可能（おすすめ配色・表見出し th 連動トグル・既定リセット・再起動不要リアルタイム反映）；2) デスクトップ自由移動モードでも画面左右端へのマグネット吸着・ひょっこり覗き見アニメ状態に対応（マルチモニター継ぎ目誤吸着防止、Win/Mac 両対応、ショートカットからワンクリック右端吸着可）；3) ペットのダブルクリック（既定：Antigravity 呼出、設定で変更可）や中クリックで最小化中の Antigravity も前面に復元・呼び出し可能。",
+    "ko": "[Dev v11.33-dev.6] Issue #17 및 #16 반영: 1) '테마' 탭에 '강조 폰트 색상' 카드를 추가해 라이트(별낮)와 다크(크리스탈/벨벳/오로라)별로 굵게(strong)·코드(code)·링크(link) 색상, 추천 팔레트, 표 머리글(th) 동기화 토글 및 기본값 복원을 재시작 없이 즉시 적용할 수 있습니다; 2) 데스크톱 자유 부유 모드에서도 화면 좌우 가장자리 자석 흡착·숨기·호버 빼꼼 애니메이션 상태를 지원합니다(다중 모니터 경계 오흡착 방지, Win/Mac 동기화, 단축 메뉴 원클릭 우측 흡착); 3) 펫 더블클릭(기본값: Antigravity 호출, 설정 변경 가능) 및 가운데 클릭으로 최소화된 Antigravity 창까지 맨 앞으로 즉시 불러옵니다."
   }
 }

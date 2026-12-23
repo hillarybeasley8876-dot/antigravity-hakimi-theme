@@ -245,14 +245,18 @@ function run() {
   var strollSubX = null;
   var strollSubY = null;
 
-  // IDE side-edge magnet: live tactile snap while dragging + smooth edge tuck & hover peek (macOS parity with PR #5)
+  // Desktop & IDE side-edge magnet: live tactile snap while dragging + smooth edge tuck & hover peek
   var sideDockEdge = ""; // "" | "left" | "right"
+  var sideDockSurface = "desktop"; // "desktop" | "ide"
   var sideDockPeeking = false;
   var sideDockLastHoverMs = 0;
   var sideDockAnimX = 0;
   var sideDockAnimActive = false;
   var sideDockLastTickMs = 0;
   var dragMagnetEdge = ""; // "" | "left" | "right"
+  var lastNotifiedSideEdge = "";
+  var lastNotifiedSidePeek = false;
+  var lastNotifiedSideSurface = "";
 
   var currentGpuAccel = initialPrefs.gpuAcceleration !== false;
   // Persistent JXA block callback prevents ObjC bridge TypeError crash when WebKit finishes evaluateJavaScript
@@ -326,7 +330,7 @@ function run() {
 
   function ensurePetOnScreen() {
     try {
-      if (isOrbMode || nativeDragging || (sideDockEdge && boundToAgy && lastAgyRect)) return;
+      if (isOrbMode || nativeDragging || sideDockEdge) return;
       var f = win.frame;
       var cx = f.origin.x + f.size.width * 0.5;
       var cy = f.origin.y + f.size.height * 0.5;
@@ -457,10 +461,10 @@ function run() {
     }
   }
 
-  function fetchAgyWindowRectSync() {
+  function fetchAgyWindowRectSync(forceFresh) {
     try {
       var nowFetch = Date.now();
-      if (nowFetch - lastAgyRectHttpFetchAt < 1000) return cachedAgyTopRect;
+      if (!forceFresh && nowFetch - lastAgyRectHttpFetchAt < 1000) return cachedAgyTopRect;
       lastAgyRectHttpFetchAt = nowFetch;
       var url = $.NSURL.URLWithString(companionOrigin + "/api/agy-window-rect");
       var req = $.NSURLRequest.requestWithURLCachePolicyTimeoutInterval(
@@ -482,6 +486,8 @@ function run() {
           visible: parsed.rect.visible !== false,
           ts: nowFetch
         };
+      } else if (forceFresh) {
+        cachedAgyTopRect = null;
       }
     } catch (e) {}
     return cachedAgyTopRect;
@@ -669,6 +675,88 @@ function run() {
     return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
   }
 
+  function getDesktopPetBoundsAppKit(curVf, winW, winH) {
+    var insetX = Math.round(winW * 0.27);
+    var topAllow = 6;
+    var bottomAllow = 36;
+    var minX = curVf.origin.x - insetX;
+    var maxX = curVf.origin.x + curVf.size.width - winW + insetX;
+    if (maxX < minX) maxX = minX;
+    var minY = curVf.origin.y - bottomAllow;
+    var maxY = curVf.origin.y + curVf.size.height - winH + topAllow;
+    if (maxY < minY) maxY = minY;
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+  }
+
+  function findScreenForVisibleFrame(curVf) {
+    try {
+      var screens = $.NSScreen.screens;
+      var count = screens ? screens.count : 0;
+      for (var i = 0; i < count; i++) {
+        var sc = screens.objectAtIndex(i);
+        var vf = sc.visibleFrame;
+        if (
+          Math.abs(vf.origin.x - curVf.origin.x) < 2 &&
+          Math.abs(vf.origin.y - curVf.origin.y) < 2 &&
+          Math.abs(vf.size.width - curVf.size.width) < 2 &&
+          Math.abs(vf.size.height - curVf.size.height) < 2
+        ) {
+          return sc;
+        }
+      }
+    } catch (e) {}
+    return (win && win.screen) || $.NSScreen.mainScreen;
+  }
+
+  function hasAdjacentScreenOnSide(curVf, side, refY) {
+    try {
+      var screens = $.NSScreen.screens;
+      var count = screens ? screens.count : 0;
+      if (count <= 1) return false;
+      var curSc = findScreenForVisibleFrame(curVf);
+      var curPhys = curSc ? curSc.frame : curVf;
+      var curRight = curPhys.origin.x + curPhys.size.width;
+      for (var i = 0; i < count; i++) {
+        var otherPhys = screens.objectAtIndex(i).frame;
+        if (Math.abs(otherPhys.origin.x - curPhys.origin.x) < 2 && Math.abs(otherPhys.origin.y - curPhys.origin.y) < 2) continue;
+        if (refY < otherPhys.origin.y - 80 || refY > otherPhys.origin.y + otherPhys.size.height + 80) continue;
+        var otherRight = otherPhys.origin.x + otherPhys.size.width;
+        if (side === "left" && Math.abs(otherRight - curPhys.origin.x) <= 8) return true;
+        if (side === "right" && Math.abs(otherPhys.origin.x - curRight) <= 8) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function getOutermostScreenVisibleFrame(curVf, side, refY) {
+    try {
+      var screens = $.NSScreen.screens;
+      var count = screens ? screens.count : 0;
+      if (count <= 1) return curVf;
+      var best = findScreenForVisibleFrame(curVf);
+      if (!best) return curVf;
+      for (var step = 0; step < count; step++) {
+        var curPhys = best.frame;
+        var curRight = curPhys.origin.x + curPhys.size.width;
+        var next = null;
+        for (var i = 0; i < count; i++) {
+          var cand = screens.objectAtIndex(i);
+          var otherPhys = cand.frame;
+          if (Math.abs(otherPhys.origin.x - curPhys.origin.x) < 2 && Math.abs(otherPhys.origin.y - curPhys.origin.y) < 2) continue;
+          if (refY < otherPhys.origin.y - 80 || refY > otherPhys.origin.y + otherPhys.size.height + 80) continue;
+          var otherRight = otherPhys.origin.x + otherPhys.size.width;
+          if (side === "left" && Math.abs(otherRight - curPhys.origin.x) <= 8) { next = cand; break; }
+          if (side === "right" && Math.abs(otherPhys.origin.x - curRight) <= 8) { next = cand; break; }
+        }
+        if (!next) break;
+        best = next;
+      }
+      return best.visibleFrame;
+    } catch (e) {
+      return curVf;
+    }
+  }
+
   function getSideDockTargetX(edge, peeking, minX, maxX, winW) {
     var tuckOffset = Math.round(winW * 0.20);
     if (edge === "left") return peeking ? minX : (minX - tuckOffset);
@@ -676,11 +764,93 @@ function run() {
     return minX;
   }
 
+  function notifySideDockState(force) {
+    var edge = sideDockEdge || "";
+    var peek = Boolean(edge && sideDockPeeking);
+    var surface = sideDockSurface || "desktop";
+    if (!force && edge === lastNotifiedSideEdge && peek === lastNotifiedSidePeek && surface === lastNotifiedSideSurface) return;
+    lastNotifiedSideEdge = edge;
+    lastNotifiedSidePeek = peek;
+    lastNotifiedSideSurface = surface;
+    evalPetJs(
+      "window.__petOnSideDock && window.__petOnSideDock('" + edge + "'," +
+        (peek ? "true" : "false") + ",'" + surface + "');"
+    );
+  }
+
   function clearSideDock() {
+    var hadDock = Boolean(sideDockEdge);
     sideDockEdge = "";
     sideDockPeeking = false;
     sideDockAnimActive = false;
     dragMagnetEdge = "";
+    if (hadDock) notifySideDockState(false);
+  }
+
+  function dockToSideEdge(rawEdge) {
+    if (isOrbMode) return;
+    var cur = win.frame;
+    var curVf = getPetScreenVisibleFrame();
+    var useIde = Boolean(boundToAgy && lastAgyRect);
+    var targetEdge = String(rawEdge || "");
+    if (targetEdge === "clear") targetEdge = "";
+    else if (targetEdge === "toggle-right") targetEdge = sideDockEdge ? "" : "right";
+    else if (targetEdge === "toggle-left") targetEdge = sideDockEdge ? "" : "left";
+
+    var movedScreen = false;
+    if (!useIde && (targetEdge === "left" || targetEdge === "right")) {
+      var refY = cur.origin.y + cur.size.height * 0.5;
+      if (hasAdjacentScreenOnSide(curVf, targetEdge, refY)) {
+        var outerVf = getOutermostScreenVisibleFrame(curVf, targetEdge, refY);
+        if (Math.abs(outerVf.origin.x - curVf.origin.x) >= 2 || Math.abs(outerVf.origin.y - curVf.origin.y) >= 2) {
+          curVf = outerVf;
+          movedScreen = true;
+        }
+      }
+    }
+
+    var b = useIde
+      ? getIdePetBoundsAppKit(lastAgyRect, curVf, cur.size.width, cur.size.height)
+      : getDesktopPetBoundsAppKit(curVf, cur.size.width, cur.size.height);
+
+    if (targetEdge !== "left" && targetEdge !== "right") {
+      var prevEdge = sideDockEdge;
+      clearSideDock();
+      var releaseX = prevEdge === "left" ? (b.minX + 24) : (b.maxX - 24);
+      var releaseY = Math.max(b.minY, Math.min(b.maxY, Math.round(cur.origin.y)));
+      win.setFrameOrigin($.NSMakePoint(Math.round(releaseX), releaseY));
+      savedFullOrigin = { x: Math.round(releaseX), y: releaseY };
+      strollSubX = Math.round(releaseX);
+      strollSubY = releaseY;
+      if (isPanelOpen) positionPanelNearPet();
+      return;
+    }
+
+    nativeStrolling = false;
+    nativeStrollVx = 0;
+    nativeStrollVy = 0;
+    landCoastActive = false;
+    sideDockEdge = targetEdge;
+    sideDockSurface = useIde ? "ide" : "desktop";
+    sideDockPeeking = false;
+    sideDockLastHoverMs = 0;
+    var clampedY = Math.max(b.minY, Math.min(b.maxY, Math.round(cur.origin.y)));
+    var startX = targetEdge === "left" ? b.minX : b.maxX;
+    if (movedScreen || Math.abs(cur.origin.x - startX) > cur.size.width * 2 || clampedY !== Math.round(cur.origin.y)) {
+      win.setFrameOrigin($.NSMakePoint(Math.round(startX), clampedY));
+      sideDockAnimX = startX;
+    } else {
+      sideDockAnimX = cur.origin.x;
+    }
+    sideDockAnimActive = true;
+    sideDockLastTickMs = Date.now();
+    savedFullOrigin = {
+      x: getSideDockTargetX(targetEdge, false, b.minX, b.maxX, cur.size.width),
+      y: clampedY
+    };
+    strollSubX = sideDockAnimX;
+    strollSubY = clampedY;
+    notifySideDockState(true);
   }
 
   function beginNativeDrag(dm, hasGrab, rawGrabX, rawGrabY, fromArm) {
@@ -760,25 +930,37 @@ function run() {
     var lockVf = dragActiveVf || getPetScreenVisibleFrame();
     dragActiveVf = null;
 
-    // Side magnet + smooth edge tuck when IDE-bound (releasing within 96px of IDE left/right edge)
+    // Side magnet + smooth edge tuck in BOTH Desktop free mode and IDE-bound mode
     var snappedSide = false;
     var latchedEdge = dragMagnetEdge;
     dragMagnetEdge = "";
-    if (!isOrbMode && boundToAgy && lastAgyRect) {
+    var canSideDock = !isOrbMode && (!boundToAgy || Boolean(lastAgyRect));
+    if (canSideDock) {
       var petFEnd = win.frame;
-      var magnetReleasePx = 96;
-      var eb = getIdePetBoundsAppKit(lastAgyRect, lockVf, petFEnd.size.width, petFEnd.size.height);
+      var useIdeEnd = Boolean(boundToAgy && lastAgyRect);
+      var magnetReleasePx = useIdeEnd ? 96 : 72;
+      var eb = useIdeEnd
+        ? getIdePetBoundsAppKit(lastAgyRect, lockVf, petFEnd.size.width, petFEnd.size.height)
+        : getDesktopPetBoundsAppKit(lockVf, petFEnd.size.width, petFEnd.size.height);
+      var centerYEnd = petFEnd.origin.y + petFEnd.size.height * 0.5;
+      var allowLeftEnd = useIdeEnd || !hasAdjacentScreenOnSide(lockVf, "left", centerYEnd);
+      var allowRightEnd = useIdeEnd || !hasAdjacentScreenOnSide(lockVf, "right", centerYEnd);
       var distLeft = Math.abs(petFEnd.origin.x - eb.minX);
       var distRight = Math.abs(petFEnd.origin.x - eb.maxX);
       var clampedEndY = Math.max(eb.minY, Math.min(eb.maxY, Math.round(petFEnd.origin.y)));
       var chosenEdge = "";
-      if (latchedEdge) {
+      if (latchedEdge && ((latchedEdge === "left" && allowLeftEnd) || (latchedEdge === "right" && allowRightEnd))) {
         chosenEdge = latchedEdge;
-      } else if (distLeft <= magnetReleasePx || distRight <= magnetReleasePx) {
-        chosenEdge = distLeft <= distRight ? "left" : "right";
+      } else {
+        var hitLeft = allowLeftEnd && distLeft <= magnetReleasePx;
+        var hitRight = allowRightEnd && distRight <= magnetReleasePx;
+        if (hitLeft && hitRight) chosenEdge = distLeft <= distRight ? "left" : "right";
+        else if (hitLeft) chosenEdge = "left";
+        else if (hitRight) chosenEdge = "right";
       }
       if (chosenEdge) {
         sideDockEdge = chosenEdge;
+        sideDockSurface = useIdeEnd ? "ide" : "desktop";
         sideDockPeeking = false;
         sideDockLastHoverMs = 0;
         sideDockAnimX = petFEnd.origin.x;
@@ -823,7 +1005,8 @@ function run() {
       postCompanion("/api/pet-prefs", { orbPosMac: { x: Math.round(savedOrbOrigin.x), y: Math.round(savedOrbOrigin.y) } });
     }
     ensurePetOnScreen();
-    evalPetJs("window.__petDragEnd && window.__petDragEnd(" + rvx.toFixed(1) + "," + rvy.toFixed(1) + ");");
+    evalPetJs("window.__petDragEnd && window.__petDragEnd(" + rvx.toFixed(1) + "," + rvy.toFixed(1) + "," + (snappedSide ? "true" : "false") + ");");
+    if (snappedSide) notifySideDockState(true);
   }
 
   function fastMotionTick() {
@@ -936,29 +1119,34 @@ function run() {
         );
         var rawNx = Math.round(clamped.x);
         var rawNy = Math.round(clamped.y);
-        if (!isOrbMode && boundToAgy && lastAgyRect) {
-          var db = getIdePetBoundsAppKit(lastAgyRect, curVf, f.size.width, f.size.height);
-          clamped.minX = db.minX;
-          clamped.maxX = db.maxX;
+        if (!isOrbMode && (!boundToAgy || Boolean(lastAgyRect))) {
+          var useIdeDrag = Boolean(boundToAgy && lastAgyRect);
+          var db = useIdeDrag
+            ? getIdePetBoundsAppKit(lastAgyRect, curVf, f.size.width, f.size.height)
+            : getDesktopPetBoundsAppKit(curVf, f.size.width, f.size.height);
+          var allowLeftSnap = useIdeDrag || !hasAdjacentScreenOnSide(curVf, "left", m.y);
+          var allowRightSnap = useIdeDrag || !hasAdjacentScreenOnSide(curVf, "right", m.y);
+          if (useIdeDrag || allowLeftSnap) clamped.minX = db.minX;
+          if (useIdeDrag || allowRightSnap) clamped.maxX = db.maxX;
           clamped.minY = db.minY;
           clamped.maxY = db.maxY;
-          rawNx = Math.max(db.minX, Math.min(db.maxX, Math.round(dragWinStartX + (m.x - dragMouseStartX))));
-          rawNy = Math.max(db.minY, Math.min(db.maxY, Math.round(dragWinStartY + (m.y - dragMouseStartY))));
-          var snapInPx = 44;
-          var breakOutPx = 64;
+          rawNx = Math.max(clamped.minX, Math.min(clamped.maxX, Math.round(dragWinStartX + (m.x - dragMouseStartX))));
+          rawNy = Math.max(clamped.minY, Math.min(clamped.maxY, Math.round(dragWinStartY + (m.y - dragMouseStartY))));
+          var snapInPx = useIdeDrag ? 44 : 38;
+          var breakOutPx = useIdeDrag ? 64 : 56;
           var dLeftM = Math.abs(rawNx - db.minX);
           var dRightM = Math.abs(rawNx - db.maxX);
           if (dragMagnetEdge === "left") {
-            if (dLeftM > breakOutPx) dragMagnetEdge = "";
+            if (!allowLeftSnap || dLeftM > breakOutPx) dragMagnetEdge = "";
             else rawNx = db.minX;
           } else if (dragMagnetEdge === "right") {
-            if (dRightM > breakOutPx) dragMagnetEdge = "";
+            if (!allowRightSnap || dRightM > breakOutPx) dragMagnetEdge = "";
             else rawNx = db.maxX;
           } else {
-            if (dLeftM <= snapInPx && dLeftM <= dRightM) {
+            if (allowLeftSnap && dLeftM <= snapInPx && (!allowRightSnap || dLeftM <= dRightM)) {
               dragMagnetEdge = "left";
               rawNx = db.minX;
-            } else if (dRightM <= snapInPx) {
+            } else if (allowRightSnap && dRightM <= snapInPx) {
               dragMagnetEdge = "right";
               rawNx = db.maxX;
             }
@@ -1080,10 +1268,16 @@ function run() {
         }
       }
 
-      // Smooth 120Hz IDE side-edge tuck & hover peek animation when side-docked
-      if (!nativeDragging && !isOrbMode && boundToAgy && lastAgyRect && sideDockEdge) {
+      // Smooth 120Hz Desktop & IDE side-edge tuck & hover peek animation when side-docked
+      if (!nativeDragging && !isOrbMode && sideDockEdge && (!boundToAgy || Boolean(lastAgyRect))) {
         var curVfD = getPetScreenVisibleFrame();
-        var sdb = getIdePetBoundsAppKit(lastAgyRect, curVfD, f.size.width, f.size.height);
+        var useIdeDock = Boolean(boundToAgy && lastAgyRect);
+        var sdb = useIdeDock
+          ? getIdePetBoundsAppKit(lastAgyRect, curVfD, f.size.width, f.size.height)
+          : getDesktopPetBoundsAppKit(curVfD, f.size.width, f.size.height);
+        var edgeOuterLeft = useIdeDock ? lastAgyRect.x : curVfD.origin.x;
+        var edgeOuterRight = useIdeDock ? (lastAgyRect.x + lastAgyRect.w) : (curVfD.origin.x + curVfD.size.width);
+        sideDockSurface = useIdeDock ? "ide" : "desktop";
         var bodyBot = f.origin.y + 18;
         var bodyTop = f.origin.y + f.size.height - 36;
         var edgePad = 22;
@@ -1091,8 +1285,8 @@ function run() {
         var hoverOnPeek =
           m.y >= bodyBot &&
           m.y <= bodyTop &&
-          ((sideDockEdge === "left" && m.x >= lastAgyRect.x - edgePad && m.x <= f.origin.x + f.size.width - visibleInset) ||
-            (sideDockEdge === "right" && m.x <= lastAgyRect.x + lastAgyRect.w + edgePad && m.x >= f.origin.x + visibleInset));
+          ((sideDockEdge === "left" && m.x >= edgeOuterLeft - edgePad && m.x <= f.origin.x + f.size.width - visibleInset) ||
+            (sideDockEdge === "right" && m.x <= edgeOuterRight + edgePad && m.x >= f.origin.x + visibleInset));
         var wantPeek =
           hoverOnPeek ||
           (sideDockPeeking && wasInsideWin && !lastIgnoresMouse) ||
@@ -1107,12 +1301,14 @@ function run() {
             sideDockAnimX = f.origin.x;
             sideDockAnimActive = true;
             sideDockLastTickMs = nowDock;
+            notifySideDockState(false);
           }
         } else if (sideDockPeeking && nowDock - sideDockLastHoverMs >= 420) {
           sideDockPeeking = false;
           sideDockAnimX = f.origin.x;
           sideDockAnimActive = true;
           sideDockLastTickMs = nowDock;
+          notifySideDockState(false);
         }
         var targetDockX = getSideDockTargetX(sideDockEdge, sideDockPeeking, sdb.minX, sdb.maxX, f.size.width);
         var clampedDockY = Math.max(sdb.minY, Math.min(sdb.maxY, Math.round(f.origin.y)));
@@ -1328,12 +1524,12 @@ function run() {
     return null;
   }
 
-  function getAntigravityMainWindowAppKitRect(_agyPid) {
+  function getAntigravityMainWindowAppKitRect(_agyPid, forceFresh) {
     try {
-      if (!cachedAgyTopRect) {
-        fetchAgyWindowRectSync();
+      if (forceFresh || !cachedAgyTopRect) {
+        fetchAgyWindowRectSync(Boolean(forceFresh));
       }
-      if (!cachedAgyTopRect || cachedAgyTopRect.w < 360 || cachedAgyTopRect.h < 260) {
+      if (!cachedAgyTopRect || cachedAgyTopRect.visible === false || cachedAgyTopRect.w < 360 || cachedAgyTopRect.h < 260) {
         return null;
       }
       var screenH = getPrimaryScreenHeight();
@@ -1403,6 +1599,7 @@ function run() {
   }
 
   function dockToAntigravity() {
+    clearSideDock();
     var agy = boundToAgy ? findAntigravityApp() : null;
     var rect = agy ? getAntigravityMainWindowAppKitRect(agy.processIdentifier) : null;
     var dims = isOrbMode ? { w: ORB_SIZE, h: ORB_SIZE } : calcPetDims(savedSizeH);
@@ -1548,9 +1745,9 @@ function run() {
       var p = JSON.parse(String(ObjC.unwrap(raw)));
       if (!p || typeof p !== "object") return;
       lastPrefsMtimeSec = mSec;
-      if (typeof p.boundToAgy === "boolean") {
+      if (typeof p.boundToAgy === "boolean" && p.boundToAgy !== boundToAgy) {
         boundToAgy = p.boundToAgy;
-        if (!boundToAgy) clearSideDock();
+        clearSideDock();
       }
       if (typeof p.gpuAcceleration === "boolean" && p.gpuAcceleration !== currentGpuAccel) {
         currentGpuAccel = p.gpuAcceleration;
@@ -1600,7 +1797,6 @@ function run() {
         ensurePetOnScreen();
       }
       if (!boundToAgy) {
-        clearSideDock();
         dockedOnce = true;
         if (isPetVisible || isOrbMode) {
           if (!isShowingOnScreen) {
@@ -1942,9 +2138,16 @@ function run() {
               var openFlag = Boolean(ObjC.unwrap(body.objectForKey("open")));
               setPanelOpenState(openFlag);
             } else if (type === "setBound") {
-              boundToAgy = Boolean(ObjC.unwrap(body.objectForKey("bound")));
-              if (!boundToAgy) clearSideDock();
+              var nextBound = Boolean(ObjC.unwrap(body.objectForKey("bound")));
+              if (nextBound !== boundToAgy) {
+                boundToAgy = nextBound;
+                clearSideDock();
+              }
               syncBindingTick();
+            } else if (type === "dockSideEdge") {
+              var reqEdge = "";
+              try { reqEdge = String(ObjC.unwrap(body.objectForKey("edge")) || ""); } catch (e) {}
+              dockToSideEdge(reqEdge);
             } else if (type === "dock") {
               clearSideDock();
               nativeStrolling = false;
@@ -1958,9 +2161,36 @@ function run() {
               var distDock = Math.round(Math.hypot(afterF.origin.x - beforeF.origin.x, afterF.origin.y - beforeF.origin.y));
               evalPetJs("window.__petOnDock && window.__petOnDock(" + distDock + ");");
             } else if (type === "focusAgy") {
+              var reqIdFocus = 0;
+              try { reqIdFocus = Math.round(Number(ObjC.unwrap(body.objectForKey("reqId"))) || 0); } catch (e) {}
               var agyApp = findAntigravityApp();
               if (agyApp) {
-                agyApp.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+                var visRect = getAntigravityMainWindowAppKitRect(agyApp.processIdentifier, true);
+                var wasHidden = Boolean(agyApp.isHidden);
+                var needReopen = !visRect;
+                var needRestore = wasHidden || needReopen;
+                try { agyApp.unhide; } catch (e) {}
+                var actFlags = ($.NSApplicationActivateAllWindows || 1) | ($.NSApplicationActivateIgnoringOtherApps || 2);
+                var activated = false;
+                try { activated = Boolean(agyApp.activateWithOptions(actFlags)); } catch (e) {}
+                var reopened = false;
+                if (needReopen || !activated) {
+                  try {
+                    var reopenTask = $.NSTask.alloc.init;
+                    reopenTask.setLaunchPath("/usr/bin/open");
+                    reopenTask.setArguments($(["-a", "Antigravity"]));
+                    reopenTask.launch;
+                    reopened = true;
+                  } catch (e) {}
+                }
+                var okFocus = needReopen ? reopened : (activated || reopened);
+                var focusStatus = !okFocus ? "failed" : (needRestore ? "restored" : "focused");
+                evalPetJs(
+                  "window.__petOnFocusAgyResult && window.__petOnFocusAgyResult(" +
+                    (okFocus ? "true" : "false") + ",'" + focusStatus + "'," + reqIdFocus + ");"
+                );
+              } else {
+                evalPetJs("window.__petOnFocusAgyResult && window.__petOnFocusAgyResult(false,'not_found'," + reqIdFocus + ");");
               }
             } else if (type === "cdpStatus") {
               var cdpFlag = false;

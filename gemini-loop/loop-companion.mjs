@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.5";
+const VERSION = "11.33-dev.6";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1211,6 +1211,82 @@ function publicQuotaConfig(cfg) {
   };
 }
 
+const VALID_PET_DBLCLICK_ACTIONS = ["focusAgy", "panel", "pat"];
+
+function normalizeAccentHex(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  const m = s.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!m) return "";
+  let hex = m[1].toLowerCase();
+  if (hex.length === 3) {
+    hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+  }
+  return "#" + hex;
+}
+
+function defaultAccentColorBucket() {
+  return {
+    strongInk: "",
+    codeInk: "",
+    linkInk: "",
+    syncTableHeader: true,
+  };
+}
+
+function defaultAccentColors() {
+  return {
+    light: defaultAccentColorBucket(),
+    dark: defaultAccentColorBucket(),
+  };
+}
+
+function sanitizeAccentColorBucket(raw, fallback = defaultAccentColorBucket()) {
+  const base = fallback && typeof fallback === "object" ? fallback : defaultAccentColorBucket();
+  if (raw === null) return defaultAccentColorBucket();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {
+      strongInk: normalizeAccentHex(base.strongInk),
+      codeInk: normalizeAccentHex(base.codeInk),
+      linkInk: normalizeAccentHex(base.linkInk),
+      syncTableHeader: base.syncTableHeader !== false,
+    };
+  }
+  const pickHex = (key) => {
+    if (!Object.prototype.hasOwnProperty.call(raw, key)) return normalizeAccentHex(base[key]);
+    const val = raw[key];
+    if (val === "" || val === null) return "";
+    const norm = normalizeAccentHex(val);
+    return norm || normalizeAccentHex(base[key]);
+  };
+  return {
+    strongInk: pickHex("strongInk"),
+    codeInk: pickHex("codeInk"),
+    linkInk: pickHex("linkInk"),
+    syncTableHeader: typeof raw.syncTableHeader === "boolean" ? raw.syncTableHeader : base.syncTableHeader !== false,
+  };
+}
+
+function sanitizeAccentColors(raw, prev = defaultAccentColors()) {
+  if (raw === null) return defaultAccentColors();
+  const base = prev && typeof prev === "object" ? prev : defaultAccentColors();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {
+      light: sanitizeAccentColorBucket(undefined, base.light),
+      dark: sanitizeAccentColorBucket(undefined, base.dark),
+    };
+  }
+  return {
+    light: Object.prototype.hasOwnProperty.call(raw, "light")
+      ? sanitizeAccentColorBucket(raw.light, base.light)
+      : sanitizeAccentColorBucket(undefined, base.light),
+    dark: Object.prototype.hasOwnProperty.call(raw, "dark")
+      ? sanitizeAccentColorBucket(raw.dark, base.dark)
+      : sanitizeAccentColorBucket(undefined, base.dark),
+  };
+}
+
 function detectDefaultUpdateChannel() {
   const envCh = String(process.env.HAKIMI_UPDATE_CHANNEL || "").trim().toLowerCase();
   if (envCh === "dev" || envCh === "stable") return envCh;
@@ -1245,8 +1321,10 @@ function loadPrefs() {
     themePreset: "crystal",
     textureEnabled: true,
     specularGlow: true,
+    accentColors: defaultAccentColors(),
     petVisible: true,
     boundToAgy: false,
+    petDblClickAction: "focusAgy",
     autoAttachTheme: true,
     autoExitWithAgy: false,
     splashMode: "full",
@@ -1333,8 +1411,12 @@ function loadPrefs() {
       if (THEME_PRESETS.includes(j?.themePreset)) defaults.themePreset = j.themePreset;
       if (typeof j?.textureEnabled === "boolean") defaults.textureEnabled = j.textureEnabled;
       if (typeof j?.specularGlow === "boolean") defaults.specularGlow = j.specularGlow;
+      if (j?.accentColors && typeof j.accentColors === "object") {
+        defaults.accentColors = sanitizeAccentColors(j.accentColors, defaultAccentColors());
+      }
       if (typeof j?.petVisible === "boolean") defaults.petVisible = j.petVisible;
       if (typeof j?.boundToAgy === "boolean") defaults.boundToAgy = j.boundToAgy;
+      if (VALID_PET_DBLCLICK_ACTIONS.includes(j?.petDblClickAction)) defaults.petDblClickAction = j.petDblClickAction;
       if (typeof j?.autoAttachTheme === "boolean") defaults.autoAttachTheme = j.autoAttachTheme;
       if (typeof j?.autoExitWithAgy === "boolean") defaults.autoExitWithAgy = j.autoExitWithAgy;
       if (VALID_SPLASH_MODES.includes(j?.splashMode)) {
@@ -4472,9 +4554,31 @@ async function pushThemeMaterialToAntigravity(prefs) {
   const fx = VALID_PERF_AURA_PARTICLES.includes(prefs.perfAuraParticles) ? prefs.perfAuraParticles : "full";
   const snow = prefs.perfSnowFx !== false ? "1" : "0";
   const fps = VALID_PERF_PET_FPS.includes(Number(prefs.perfPetFps)) ? Number(prefs.perfPetFps) : 60;
+  const accentJson = JSON.stringify(sanitizeAccentColors(prefs.accentColors));
   await evalInAllAppTargets(
-    `if (typeof window.__ghApplyThemePreset === "function") { window.__ghApplyThemePreset("${preset}"); } else { document.documentElement.dataset.ghPreset = "${preset}"; } document.documentElement.dataset.ghTexture = "${tex}"; document.documentElement.dataset.ghSpecular = "${spec}"; document.documentElement.dataset.ghPetShadow = "${shadow}"; document.documentElement.dataset.ghGlass = "${glass}"; document.documentElement.dataset.ghVidUnfocus = "${vidUnfocus}"; document.documentElement.dataset.ghArt = "${art}"; document.documentElement.dataset.ghFx = "${fx}"; document.documentElement.dataset.ghSnow = "${snow}"; document.documentElement.dataset.ghFps = "${fps}"; if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState(); if (typeof window.__ghSyncPerfPipelines === "function") window.__ghSyncPerfPipelines();`
+    `if (typeof window.__ghApplyThemePreset === "function") { window.__ghApplyThemePreset("${preset}"); } else { document.documentElement.dataset.ghPreset = "${preset}"; } if (typeof window.__ghApplyAccentColors === "function") { window.__ghApplyAccentColors(${accentJson}); } document.documentElement.dataset.ghTexture = "${tex}"; document.documentElement.dataset.ghSpecular = "${spec}"; document.documentElement.dataset.ghPetShadow = "${shadow}"; document.documentElement.dataset.ghGlass = "${glass}"; document.documentElement.dataset.ghVidUnfocus = "${vidUnfocus}"; document.documentElement.dataset.ghArt = "${art}"; document.documentElement.dataset.ghFx = "${fx}"; document.documentElement.dataset.ghSnow = "${snow}"; document.documentElement.dataset.ghFps = "${fps}"; if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState(); if (typeof window.__ghSyncPerfPipelines === "function") window.__ghSyncPerfPipelines();`
   );
+}
+
+async function focusAntigravityWindowViaCdp() {
+  let focusedTargets = 0;
+  for (const [wsUrl, verified] of [...verifiedTargetMap]) {
+    if (verifiedTargetMap.get(wsUrl) !== verified) continue;
+    try {
+      const replies = await cdpSend(wsUrl, [
+        { method: "Page.bringToFront" },
+        { method: "Runtime.evaluate", params: { expression: "try { window.focus(); } catch {} 'ok';", returnByValue: true } },
+      ]);
+      const bringOk = Array.isArray(replies) && Boolean(replies[0]) && !replies[0].error;
+      const evalOk = Array.isArray(replies) && Boolean(replies[1]) && !replies[1].error && !replies[1].result?.exceptionDetails;
+      if (bringOk && evalOk) {
+        focusedTargets += 1;
+      }
+    } catch {
+      if (verifiedTargetMap.get(wsUrl) === verified) verifiedTargetMap.delete(wsUrl);
+    }
+  }
+  return focusedTargets;
 }
 
 function syncDerivedPerfPreset() {
@@ -5483,6 +5587,18 @@ function createHttpServer() {
           langChanged = true;
         }
         if (typeof body.boundToAgy === "boolean") currentPrefs.boundToAgy = body.boundToAgy;
+        if (VALID_PET_DBLCLICK_ACTIONS.includes(body.petDblClickAction)) {
+          currentPrefs.petDblClickAction = body.petDblClickAction;
+        }
+        let accentColorsChanged = false;
+        if (body.accentColors !== undefined) {
+          const prevAccentJson = JSON.stringify(sanitizeAccentColors(currentPrefs.accentColors));
+          const nextAccent = sanitizeAccentColors(body.accentColors, currentPrefs.accentColors);
+          if (JSON.stringify(nextAccent) !== prevAccentJson) {
+            currentPrefs.accentColors = nextAccent;
+            accentColorsChanged = true;
+          }
+        }
         if (typeof body.autoAttachTheme === "boolean") {
           currentPrefs.autoAttachTheme = body.autoAttachTheme;
           if (!body.autoAttachTheme) {
@@ -5589,6 +5705,8 @@ function createHttpServer() {
         }
         if (perfKnobTouched || body.perfPreset) {
           registeredVersions.clear();
+          pushThemeMaterialToAntigravity(currentPrefs).catch(() => {});
+        } else if (accentColorsChanged) {
           pushThemeMaterialToAntigravity(currentPrefs).catch(() => {});
         }
         if (bgModeChangedByPreset) {
@@ -6090,6 +6208,27 @@ function createHttpServer() {
       return;
     }
 
+    if (reqUrl.pathname === "/api/focus-agy") {
+      if (req.method === "POST") {
+        await readJsonBody(req);
+        const focusedTargets = await focusAntigravityWindowViaCdp();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            focused: focusedTargets > 0,
+            cdpTargetsFocused: focusedTargets,
+            cdpConnected,
+            platform: process.platform,
+          })
+        );
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
     if (reqUrl.pathname === "/api/wallpapers") {
       if (req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -6221,6 +6360,14 @@ function createHttpServer() {
           currentPrefs.specularGlow = body.specularGlow;
           needMaterialPush = true;
         }
+        if (body.accentColors !== undefined) {
+          const prevAccentJson = JSON.stringify(sanitizeAccentColors(currentPrefs.accentColors));
+          const nextAccent = sanitizeAccentColors(body.accentColors, currentPrefs.accentColors);
+          if (JSON.stringify(nextAccent) !== prevAccentJson) {
+            currentPrefs.accentColors = nextAccent;
+            needMaterialPush = true;
+          }
+        }
         if (VALID_SPLASH_MODES.includes(body.splashMode)) {
           currentPrefs.splashMode = body.splashMode;
           currentPrefs.splashEnabled = body.splashMode !== "off";
@@ -6275,6 +6422,7 @@ function createHttpServer() {
           themePreset: currentPrefs.themePreset,
           textureEnabled: currentPrefs.textureEnabled,
           specularGlow: currentPrefs.specularGlow,
+          accentColors: sanitizeAccentColors(currentPrefs.accentColors),
           hasVideo: activeWp.hasVideo,
           hasImage: activeWp.hasImage,
         })
@@ -7151,6 +7299,7 @@ function buildInjectionScript(
   const activeWallpaper = resolveActiveWallpaper(currentPrefs);
   const initialScale = bgScaleForBlur(initialBlur);
   const safePreset = THEME_PRESETS.includes(themePreset) ? themePreset : "crystal";
+  const initialAccentColors = sanitizeAccentColors(currentPrefs.accentColors);
   const PLATE_VER = VERSION;
   const COMPOSER_PLATE_URL = `http://127.0.0.1:${PORT}/theme/plates/composer-plate.png?v=${PLATE_VER}`;
   const BUBBLE_PLATE_URL = `http://127.0.0.1:${PORT}/theme/plates/bubble-plate.png?v=${PLATE_VER}`;
@@ -7278,6 +7427,123 @@ function buildInjectionScript(
   document.documentElement.dataset.ghFx = "${VALID_PERF_AURA_PARTICLES.includes(currentPrefs.perfAuraParticles) ? currentPrefs.perfAuraParticles : "full"}";
   document.documentElement.dataset.ghSnow = "${currentPrefs.perfSnowFx !== false ? "1" : "0"}";
   document.documentElement.dataset.ghFps = "${VALID_PERF_PET_FPS.includes(Number(currentPrefs.perfPetFps)) ? Number(currentPrefs.perfPetFps) : 60}";
+
+  let currentAccentColors = ${JSON.stringify(initialAccentColors)};
+  const ACCENT_INLINE_PROPS = [
+    "--gh-strong-ink",
+    "--gh-strong-glow",
+    "--gh-strong-aura",
+    "--gh-th-ink",
+    "--gh-code-ink",
+    "--gh-code-glow",
+    "--gh-link-ink",
+    "--gh-link-hover-ink",
+    "--gh-link-line",
+    "--gh-link-hover-line",
+    "--gh-link-glow",
+    "--gh-link-hover-glow",
+    "--gh-pill-border",
+    "--gh-pill-hover-border",
+    "--gh-pill-glow",
+  ];
+  const PRESET_DEFAULT_TH_INK = {
+    crystal: "#fff1d4",
+    velvet: "#ffe7b8",
+    aurora: "#ffecf8",
+    daylight: "#39288a",
+  };
+  function parseAccentHexRgb(hex) {
+    if (typeof hex !== "string") return null;
+    const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixAccentRgb(rgb, target, ratio) {
+    return [
+      Math.round(rgb[0] + (target[0] - rgb[0]) * ratio),
+      Math.round(rgb[1] + (target[1] - rgb[1]) * ratio),
+      Math.round(rgb[2] + (target[2] - rgb[2]) * ratio),
+    ];
+  }
+  function rgbToHexStr(rgb) {
+    return (
+      "#" +
+      rgb
+        .map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, "0"))
+        .join("")
+    );
+  }
+  function clearAccentColorInlineVars() {
+    const st = document.documentElement.style;
+    for (const p of ACCENT_INLINE_PROPS) st.removeProperty(p);
+  }
+  function applyAccentColorsToRoot(rawPreset, cfg) {
+    const st = document.documentElement.style;
+    if (!BG_ENABLED) {
+      clearAccentColorInlineVars();
+      return;
+    }
+    const preset = ["crystal", "velvet", "aurora", "daylight"].includes(rawPreset)
+      ? rawPreset
+      : (document.documentElement.dataset.ghPreset || "${safePreset}");
+    const isLight = preset === "daylight";
+    const bucket = cfg && typeof cfg === "object" ? (isLight ? cfg.light : cfg.dark) : null;
+    const strongRgb = parseAccentHexRgb(bucket?.strongInk);
+    if (strongRgb) {
+      const strongHex = rgbToHexStr(strongRgb);
+      st.setProperty("--gh-strong-ink", strongHex);
+      st.setProperty("--gh-strong-glow", "rgba(" + strongRgb[0] + ", " + strongRgb[1] + ", " + strongRgb[2] + ", " + (isLight ? "0.18" : "0.36") + ")");
+      st.setProperty("--gh-strong-aura", "rgba(" + strongRgb[0] + ", " + strongRgb[1] + ", " + strongRgb[2] + ", " + (isLight ? "0.12" : "0.18") + ")");
+      if (bucket.syncTableHeader !== false) {
+        st.setProperty("--gh-th-ink", strongHex);
+      } else {
+        st.setProperty("--gh-th-ink", PRESET_DEFAULT_TH_INK[preset] || "#fff1d4");
+      }
+    } else {
+      st.removeProperty("--gh-strong-ink");
+      st.removeProperty("--gh-strong-glow");
+      st.removeProperty("--gh-strong-aura");
+      st.removeProperty("--gh-th-ink");
+    }
+    const codeRgb = parseAccentHexRgb(bucket?.codeInk);
+    if (codeRgb) {
+      st.setProperty("--gh-code-ink", rgbToHexStr(codeRgb));
+      st.setProperty("--gh-code-glow", "rgba(" + codeRgb[0] + ", " + codeRgb[1] + ", " + codeRgb[2] + ", " + (isLight ? "0.10" : "0.28") + ")");
+    } else {
+      st.removeProperty("--gh-code-ink");
+      st.removeProperty("--gh-code-glow");
+    }
+    const linkRgb = parseAccentHexRgb(bucket?.linkInk);
+    if (linkRgb) {
+      const hoverRgb = isLight ? mixAccentRgb(linkRgb, [0, 0, 0], 0.22) : mixAccentRgb(linkRgb, [255, 255, 255], 0.42);
+      st.setProperty("--gh-link-ink", rgbToHexStr(linkRgb));
+      st.setProperty("--gh-link-hover-ink", rgbToHexStr(hoverRgb));
+      st.setProperty("--gh-link-line", "rgba(" + linkRgb[0] + ", " + linkRgb[1] + ", " + linkRgb[2] + ", " + (isLight ? "0.46" : "0.52") + ")");
+      st.setProperty("--gh-link-hover-line", "rgba(" + hoverRgb[0] + ", " + hoverRgb[1] + ", " + hoverRgb[2] + ", 0.90)");
+      st.setProperty("--gh-link-glow", "rgba(" + linkRgb[0] + ", " + linkRgb[1] + ", " + linkRgb[2] + ", " + (isLight ? "0.22" : "0.48") + ")");
+      st.setProperty("--gh-link-hover-glow", "rgba(" + hoverRgb[0] + ", " + hoverRgb[1] + ", " + hoverRgb[2] + ", " + (isLight ? "0.36" : "0.72") + ")");
+      st.setProperty("--gh-pill-border", "rgba(" + linkRgb[0] + ", " + linkRgb[1] + ", " + linkRgb[2] + ", " + (isLight ? "0.24" : "0.40") + ")");
+      st.setProperty("--gh-pill-hover-border", "rgba(" + hoverRgb[0] + ", " + hoverRgb[1] + ", " + hoverRgb[2] + ", " + (isLight ? "0.44" : "0.70") + ")");
+      st.setProperty("--gh-pill-glow", "rgba(" + linkRgb[0] + ", " + linkRgb[1] + ", " + linkRgb[2] + ", " + (isLight ? "0.12" : "0.24") + ")");
+    } else {
+      st.removeProperty("--gh-link-ink");
+      st.removeProperty("--gh-link-hover-ink");
+      st.removeProperty("--gh-link-line");
+      st.removeProperty("--gh-link-hover-line");
+      st.removeProperty("--gh-link-glow");
+      st.removeProperty("--gh-link-hover-glow");
+      st.removeProperty("--gh-pill-border");
+      st.removeProperty("--gh-pill-hover-border");
+      st.removeProperty("--gh-pill-glow");
+    }
+  }
+  applyAccentColorsToRoot("${safePreset}", currentAccentColors);
+  window.__ghApplyAccentColors = (nextCfg) => {
+    if (instanceDisposed || !nextCfg || typeof nextCfg !== "object") return;
+    currentAccentColors = nextCfg;
+    applyAccentColorsToRoot(document.documentElement.dataset.ghPreset || "${safePreset}", currentAccentColors);
+  };
 
   // Sync Antigravity's WebGL shaders (voice-speaking-glow, voice orb, home glow) with Hakimi's active preset:
   // 1) Prevents dark-host uDark=1 from compositing near-black/muddy-sepia ramps over Daylight Porcelain;
@@ -9388,7 +9654,7 @@ function buildInjectionScript(
       box-shadow: inset 0 1px 0 rgba(232, 242, 255, 0.12), 0 6px 18px rgba(4, 6, 20, 0.28) !important;
     }
     html :is(.md-table-host, .agy-md-table) th {
-      color: var(--gh-strong-ink, #fff1d4) !important;
+      color: var(--gh-th-ink, var(--gh-strong-ink, #fff1d4)) !important;
       background-color: rgba(16, 26, 60, 0.62) !important;
       text-shadow:
         0 1px 2px rgba(3, 5, 18, 0.92),
@@ -10381,7 +10647,7 @@ function buildInjectionScript(
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 14px rgba(96, 106, 178, 0.08) !important;
     }
     html[data-gh-preset="daylight"] :is(.md-table-host, .agy-md-table) th {
-      color: #39288a !important;
+      color: var(--gh-th-ink, #39288a) !important;
       background-color: rgba(232, 238, 255, 0.82) !important;
       text-shadow: none !important;
     }
@@ -14333,6 +14599,7 @@ function buildInjectionScript(
 
   let titleBarSyncTimer = null;
   let themeSwapSeq = 0;
+  let pendingThemePreset = "";
   let themeSwapTimers = [];
   function clearThemeSwapTimers() {
     for (const tm of themeSwapTimers) clearTimeout(tm);
@@ -14342,14 +14609,23 @@ function buildInjectionScript(
     const nextPreset = ["crystal", "velvet", "aurora", "daylight"].includes(rawPreset) ? rawPreset : "";
     if (!nextPreset || instanceDisposed) return;
     const prevPreset = document.documentElement.dataset.ghPreset || "";
-    if (prevPreset === nextPreset) return;
+    const hadPending = Boolean(pendingThemePreset);
+    if (prevPreset === nextPreset && !hadPending) return;
     const commitPresetDom = () => {
+      pendingThemePreset = "";
       document.documentElement.dataset.ghPreset = nextPreset;
+      try { applyAccentColorsToRoot(nextPreset, currentAccentColors); } catch {}
       try { syncNativeTitleBarOverlay(); } catch {}
       try { if (typeof sidebarStylePopOpen !== "undefined" && sidebarStylePopOpen && typeof renderSidebarStylePop === "function") renderSidebarStylePop(); } catch {}
     };
     const seq = ++themeSwapSeq;
     clearThemeSwapTimers();
+    if (prevPreset === nextPreset) {
+      document.getElementById(THEME_VEIL_ID)?.remove();
+      commitPresetDom();
+      return;
+    }
+    pendingThemePreset = nextPreset;
     const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (reducedMotion || isWorkbenchMinimized() || window.__ghSplashActive || !document.body) {
       document.getElementById(THEME_VEIL_ID)?.remove();
@@ -14440,9 +14716,6 @@ function buildInjectionScript(
   }
   function scheduleTitleBarSync(delayMs = 30) {
     if (titleBarSyncTimer) clearTimeout(titleBarSyncTimer);
-    clearThemeSwapTimers();
-    document.getElementById(THEME_VEIL_ID)?.remove();
-    delete window.__ghApplyThemePreset;
     titleBarSyncTimer = setTimeout(() => {
       titleBarSyncTimer = null;
       syncNativeTitleBarOverlay();
@@ -17289,6 +17562,10 @@ function buildInjectionScript(
       }
       return;
     }
+    if (type === "focusAgy") {
+      try { window.focus(); } catch {}
+      return;
+    }
     if ((type === "panel" && !d.payload.open) || type === "close" || type === "quit" || type === "hide") {
       closePeekPanel(false);
     }
@@ -18652,8 +18929,12 @@ function buildInjectionScript(
             document.documentElement.dataset.ghBlurQuarter = b >= 16 ? "1" : "0";
             if (sidebarStylePopOpen) renderSidebarStylePop();
           }
-          if (typeof p?.themePreset === "string" && p.themePreset !== document.documentElement.dataset.ghPreset) {
+          if (typeof p?.themePreset === "string" && p.themePreset !== (pendingThemePreset || document.documentElement.dataset.ghPreset)) {
             applyThemePresetSmooth(p.themePreset);
+          }
+          if (p?.accentColors && typeof p.accentColors === "object") {
+            currentAccentColors = p.accentColors;
+            applyAccentColorsToRoot(document.documentElement.dataset.ghPreset || "${safePreset}", currentAccentColors);
           }
           if (typeof p?.textureEnabled === "boolean") {
             document.documentElement.dataset.ghTexture = p.textureEnabled ? "1" : "0";
@@ -22043,7 +22324,8 @@ function buildInjectionScript(
         const dist = Math.round(Math.hypot(petX - bx, petY - by));
         sendToPet("__petOnDock", dist);
       } else if (type === "focusAgy") {
-        window.focus();
+        try { window.focus(); } catch {}
+        sendToPet("__petOnFocusAgyResult", { ok: true, status: "focused", reqId: Number(msg.reqId) || 0 });
       } else if (type === "hide") {
         stopEmbStroll();
         setEmbPanel(false);
@@ -22467,8 +22749,11 @@ ${getSplashScriptSource()}
     clearTimeout(tboTimer2);
     if (titleBarSyncTimer) clearTimeout(titleBarSyncTimer);
     clearThemeSwapTimers();
+    pendingThemePreset = "";
     document.getElementById(THEME_VEIL_ID)?.remove();
     delete window.__ghApplyThemePreset;
+    clearAccentColorInlineVars();
+    delete window.__ghApplyAccentColors;
     rootThemeObserver.disconnect();
     try {
       if (colorSchemeMql && typeof colorSchemeMql.removeEventListener === "function") {
@@ -22919,6 +23204,7 @@ function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb) {
     currentPrefs.themePreset,
     currentPrefs.textureEnabled ? 1 : 0,
     currentPrefs.specularGlow ? 1 : 0,
+    JSON.stringify(sanitizeAccentColors(currentPrefs.accentColors)),
     currentPrefs.customWallpaper ? 1 : 0,
     currentPrefs.bgWallpaperId || "default",
     currentPrefs.splashMode || "full",
