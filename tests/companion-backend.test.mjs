@@ -1345,6 +1345,8 @@ test("model selector menu and nested submenus ship optical glass tokens across a
   assert.match(layerSlice, /html\[data-gh-preset="daylight"\] :is\(\[role="menu"\], \[role="listbox"\]:not\(:empty\)/);
   assert.match(layerSlice, /html\[data-gh-preset="daylight"\] \[data-testid="model-selector-orchestrator"\] > span:first-child > span\[data-icon\]:empty/);
   assert.match(layerSlice, /html\[data-gh-preset="daylight"\] \[data-testid="model-quota-panel"\] \.grid/);
+  assert.match(src, /html:has\(\[data-testid="model-selector-effort-group-row"\]\.text-secondary-foreground:is\(\[data-popup-open\], \[aria-expanded="true"\]\)\) \[role="menu"\]\.agy-overlay \[role="menuitemradio"\]:is\(\[data-checked\], \[aria-checked="true"\]\):has\(\[data-testid="model-selector-effort-option"\]\)/);
+  assert.match(layerSlice, /html\[data-gh-preset="daylight"\]:has\(\[data-testid="model-selector-effort-group-row"\]\.text-secondary-foreground:is\(\[data-popup-open\], \[aria-expanded="true"\]\)\) \[role="menu"\]\.agy-overlay \[role="menuitemradio"\]:is\(\[data-checked\], \[aria-checked="true"\]\):has\(\[data-testid="model-selector-effort-option"\]\)/);
 });
 
 test("dev and stable updates check remote metadata and verify local Git SHA-1 hashes before pulling (no force-pull bypass)", async t => {
@@ -1466,6 +1468,85 @@ test("dev and stable updates check remote metadata and verify local Git SHA-1 ha
   assert.doesNotMatch(petSrc, /upd\.hasUpdate \|\| updChannel === "dev"/);
   for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
     for (const key of ["set.channelHintDev", "set.verifyingHash", "set.upToDateVerified", "set.devCommitHashFound", "set.updateFoundHash"]) {
+      const text = i18n.t(lang, key);
+      assert.ok(typeof text === "string" && text.length > 0 && text !== key, `Missing ${lang} key ${key}`);
+    }
+  }
+});
+
+test("composer status bar widgets (effort slider & context/compact dock) default ON, toggle independently, persist, and localize in all 5 languages", async t => {
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const health0 = await (await fetch(base + "/health")).json();
+  assert.equal(health0.codexEffortSlider, true);
+  assert.equal(health0.contextMeterDock, true);
+
+  const postPrefs = async (payload) => {
+    const r = await fetch(base + "/api/pet-prefs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+
+  // Toggle contextMeterDock OFF while keeping codexEffortSlider ON
+  const p1 = await postPrefs({ contextMeterDock: false });
+  assert.equal(p1.contextMeterDock, false);
+  assert.equal(p1.codexEffortSlider, true);
+  const h1 = await (await fetch(base + "/health")).json();
+  assert.equal(h1.contextMeterDock, false);
+  assert.equal(h1.codexEffortSlider, true);
+
+  // Toggle codexEffortSlider OFF as well and check persistence in prefs.json
+  const p2 = await postPrefs({ codexEffortSlider: false });
+  assert.equal(p2.codexEffortSlider, false);
+  assert.equal(p2.contextMeterDock, false);
+  const saved = JSON.parse(fs.readFileSync(path.join(run.dir, "prefs.json"), "utf8"));
+  assert.equal(saved.codexEffortSlider, false);
+  assert.equal(saved.contextMeterDock, false);
+
+  // Restore both to ON
+  const p3 = await postPrefs({ codexEffortSlider: true, contextMeterDock: true });
+  assert.equal(p3.codexEffortSlider, true);
+  assert.equal(p3.contextMeterDock, true);
+
+  // Verify injected script guards, sidebar quick toggles, pet-window switches, and inline JS syntax
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /let contextMeterDockEnabled = \$\{currentPrefs\.contextMeterDock !== false \? "true" : "false"\};/);
+  assert.match(lcSrc, /const needsMeter = contextMeterDockEnabled && !document\.getElementById\(CTX_DOCK_ID\);/);
+  assert.match(lcSrc, /if \(!contextMeterDockEnabled\) \{[\s\S]{0,240}cleanupContextMeterDock\(\);/);
+  assert.match(lcSrc, /data-sp-toggle="codexEffortSlider"/);
+  assert.match(lcSrc, /data-sp-toggle="contextMeterDock"/);
+  assert.match(lcSrc, /if \(typeof p\?\.contextMeterDock === "boolean"\)/);
+
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.match(petHtml, /contextMeterDock: true,/);
+  assert.match(petHtml, /data-opt="codexEffortSlider"/);
+  assert.match(petHtml, /data-opt="contextMeterDock"/);
+  const scriptBlocks = [...petHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const [, code] of scriptBlocks) {
+    assert.doesNotThrow(() => new vm.Script(code, { filename: "pet-window-inline.js" }));
+  }
+
+  // Verify 5-language localization coverage
+  const keys = [
+    "set.composerBarTitle",
+    "set.composerBarHint",
+    "set.codexSliderLabel",
+    "set.contextDockLabel",
+    "toast.codexSliderOn",
+    "toast.codexSliderOff",
+    "toast.contextDockOn",
+    "toast.contextDockOff",
+    "sidebar.styleBarLabel",
+    "sidebar.styleBarEffort",
+    "sidebar.styleBarCtx",
+    "sidebar.styleBarEffortTip",
+    "sidebar.styleBarCtxTip",
+  ];
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const key of keys) {
       const text = i18n.t(lang, key);
       assert.ok(typeof text === "string" && text.length > 0 && text !== key, `Missing ${lang} key ${key}`);
     }

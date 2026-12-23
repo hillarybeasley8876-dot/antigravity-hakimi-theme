@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.4";
+const VERSION = "11.33-dev.5";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1252,6 +1252,7 @@ function loadPrefs() {
     splashMode: "full",
     splashEnabled: true,
     codexEffortSlider: true,
+    contextMeterDock: true,
     petShadow: true,
     gpuAcceleration: true,
     perfPreset: "high",
@@ -1344,6 +1345,7 @@ function loadPrefs() {
         defaults.splashMode = j.splashEnabled ? "full" : "off";
       }
       if (typeof j?.codexEffortSlider === "boolean") defaults.codexEffortSlider = j.codexEffortSlider;
+      if (typeof j?.contextMeterDock === "boolean") defaults.contextMeterDock = j.contextMeterDock;
       if (typeof j?.petShadow === "boolean") defaults.petShadow = j.petShadow;
       if (typeof j?.gpuAcceleration === "boolean") defaults.gpuAcceleration = j.gpuAcceleration;
       if (VALID_PERF_GLASS.includes(j?.perfGlassQuality)) defaults.perfGlassQuality = j.perfGlassQuality;
@@ -4561,6 +4563,7 @@ function createHttpServer() {
           splashMode: VALID_SPLASH_MODES.includes(currentPrefs.splashMode) ? currentPrefs.splashMode : (currentPrefs.splashEnabled === false ? "off" : "full"),
           splashEnabled: currentPrefs.splashMode ? currentPrefs.splashMode !== "off" : currentPrefs.splashEnabled !== false,
           codexEffortSlider: currentPrefs.codexEffortSlider !== false,
+          contextMeterDock: currentPrefs.contextMeterDock !== false,
           petShadow: currentPrefs.petShadow !== false,
           gpuAcceleration: currentPrefs.gpuAcceleration !== false,
           perfPreset: currentPrefs.perfPreset || "high",
@@ -5510,6 +5513,9 @@ function createHttpServer() {
         }
         if (typeof body.codexEffortSlider === "boolean") {
           currentPrefs.codexEffortSlider = body.codexEffortSlider;
+        }
+        if (typeof body.contextMeterDock === "boolean") {
+          currentPrefs.contextMeterDock = body.contextMeterDock;
         }
         if (typeof body.petShadow === "boolean") {
           currentPrefs.petShadow = body.petShadow;
@@ -7205,6 +7211,7 @@ function buildInjectionScript(
   const MAC_UPD_TOAST_ID = "gh-mac-agy-update-toast";
   let splashMode = ${JSON.stringify(VALID_SPLASH_MODES.includes(currentPrefs.splashMode) ? currentPrefs.splashMode : (currentPrefs.splashEnabled === false ? "off" : "full"))};
   let codexEffortSliderEnabled = ${currentPrefs.codexEffortSlider !== false ? "true" : "false"};
+  let contextMeterDockEnabled = ${currentPrefs.contextMeterDock !== false ? "true" : "false"};
 
   if (
     window.__geminiHakimiLoopVersion === TARGET_VERSION &&
@@ -8848,6 +8855,23 @@ function buildInjectionScript(
       color: var(--gh-menu-check, #9ed4ff) !important;
       filter: drop-shadow(0 0 5px rgba(146, 206, 255, 0.56));
     }
+    /* Suppress Antigravity's false default effort checkmark/active highlight when previewing an UNSELECTED model's Thinking effort submenu (no nested :has(), scoped directly to effort radio items so outer model rows are never affected) */
+    html:has([data-testid="model-selector-effort-group-row"].text-secondary-foreground:is([data-popup-open], [aria-expanded="true"])) [role="menu"].agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]):has([data-testid="model-selector-effort-option"]):not(:is([data-highlighted], :hover, :focus-visible)) {
+      background-color: transparent !important;
+      background-image: none !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+      color: inherit !important;
+    }
+    html:has([data-testid="model-selector-effort-group-row"].text-secondary-foreground:is([data-popup-open], [aria-expanded="true"])) [role="menu"].agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]):has([data-testid="model-selector-effort-option"]):not(:is([data-highlighted], :hover, :focus-visible))::before {
+      opacity: 0 !important;
+      transform: translateY(-50%) scaleY(0.35) !important;
+      box-shadow: none !important;
+    }
+    html:has([data-testid="model-selector-effort-group-row"].text-secondary-foreground:is([data-popup-open], [aria-expanded="true"])) [role="menu"].agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]):has([data-testid="model-selector-effort-option"]) [data-checked] {
+      opacity: 0 !important;
+      visibility: hidden !important;
+    }
     html .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"], [data-testid="model-selector-view-usage"]) > span:last-child {
       transition: opacity 0.14s ease, color 0.14s ease !important;
     }
@@ -10031,6 +10055,22 @@ function buildInjectionScript(
       html[data-gh-preset="daylight"] .agy-overlay :is([data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"], [data-testid="orchestrator-picker-row"]) > span.ml-auto svg,
       html[data-gh-preset="daylight"] .agy-overlay [role="menuitemradio"] [data-checked] svg {
         filter: none !important;
+      }
+      html[data-gh-preset="daylight"]:has([data-testid="model-selector-effort-group-row"].text-secondary-foreground:is([data-popup-open], [aria-expanded="true"])) [role="menu"].agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]):has([data-testid="model-selector-effort-option"]):not(:is([data-highlighted], :hover, :focus-visible)) {
+        background-color: transparent !important;
+        background-image: none !important;
+        border-color: transparent !important;
+        box-shadow: none !important;
+        color: inherit !important;
+      }
+      html[data-gh-preset="daylight"]:has([data-testid="model-selector-effort-group-row"].text-secondary-foreground:is([data-popup-open], [aria-expanded="true"])) [role="menu"].agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]):has([data-testid="model-selector-effort-option"]):not(:is([data-highlighted], :hover, :focus-visible))::before {
+        opacity: 0 !important;
+        transform: translateY(-50%) scaleY(0.35) !important;
+        box-shadow: none !important;
+      }
+      html[data-gh-preset="daylight"]:has([data-testid="model-selector-effort-group-row"].text-secondary-foreground:is([data-popup-open], [aria-expanded="true"])) [role="menu"].agy-overlay [role="menuitemradio"]:is([data-checked], [aria-checked="true"]):has([data-testid="model-selector-effort-option"]) [data-checked] {
+        opacity: 0 !important;
+        visibility: hidden !important;
       }
       html[data-gh-preset="daylight"] [data-testid="model-selector-effort-group"] + span.opacity-70,
       html[data-gh-preset="daylight"] [data-testid="orchestrator-picker-row"] > span:first-child > span.opacity-70,
@@ -12162,6 +12202,13 @@ function buildInjectionScript(
       justify-content: space-between;
       gap: 6px;
     }
+    #\${SIDEBAR_STYLE_POP_ID} .gh-sp-row.gh-sp-row-div {
+      padding-top: 5px;
+      border-top: 1px solid rgba(204, 216, 255, 0.14);
+    }
+    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${SIDEBAR_STYLE_POP_ID} .gh-sp-row.gh-sp-row-div {
+      border-top-color: rgba(124, 148, 218, 0.22);
+    }
     #\${SIDEBAR_STYLE_POP_ID} .gh-sp-lbl {
       display: inline-flex;
       align-items: center;
@@ -12177,6 +12224,9 @@ function buildInjectionScript(
       gap: 3px;
       flex: 1;
       min-width: 0;
+    }
+    #\${SIDEBAR_STYLE_POP_ID} .gh-sp-seg.gh-sp-seg-2 {
+      grid-template-columns: repeat(2, 1fr);
     }
     #\${SIDEBAR_STYLE_POP_ID} .gh-sp-chip {
       padding: 2.5px 2px;
@@ -14271,7 +14321,7 @@ function buildInjectionScript(
       syncSnowCanvases();
       const needsPeek = sidebarVisible && petDockMode === "composer" && !document.getElementById(COMPOSER_PEEK_ID);
       const needsSlider = codexEffortSliderEnabled && !document.getElementById(CODEX_SLIDER_ID);
-      const needsMeter = !document.getElementById(CTX_DOCK_ID);
+      const needsMeter = contextMeterDockEnabled && !document.getElementById(CTX_DOCK_ID);
       if (needsPeek || needsSlider || needsMeter) {
         const composer = findActiveComposer();
         if (composer && needsPeek) ensureComposerPeek(composer);
@@ -15967,7 +16017,43 @@ function buildInjectionScript(
             '<button type="button" class="gh-sp-chip' + (Math.abs(curDim - v) < 0.02 ? " active" : "") + '" data-sp-dim="' + v + '">' + (dNames[String(v)] || Math.round(v * 100) + "%") + '</button>'
           ).join("") +
         '</div>' +
+      '</div>' +
+      '<div class="gh-sp-row gh-sp-row-div">' +
+        '<span class="gh-sp-lbl">' +
+          '<svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="3" y1="14" x2="21" y2="14"/></svg>' +
+          '<span>' + (L.styleBarLabel || "栏位") + '</span>' +
+        '</span>' +
+        '<div class="gh-sp-seg gh-sp-seg-2">' +
+          '<button type="button" class="gh-sp-chip' + (codexEffortSliderEnabled ? " active" : "") + '" data-sp-toggle="codexEffortSlider" title="' + (L.styleBarEffortTip || "显示 / 隐藏 输入框思考强度快捷滑块").replace(/"/g, "&quot;") + '">' + (L.styleBarEffort || "思考滑块") + '</button>' +
+          '<button type="button" class="gh-sp-chip' + (contextMeterDockEnabled ? " active" : "") + '" data-sp-toggle="contextMeterDock" title="' + (L.styleBarCtxTip || "显示 / 隐藏 输入框上下文占用与一键压缩栏").replace(/"/g, "&quot;") + '">' + (L.styleBarCtx || "上下文压缩") + '</button>' +
+        '</div>' +
       '</div>';
+
+    pop.querySelectorAll("[data-sp-toggle]").forEach((b) => {
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const key = b.dataset.spToggle;
+        let nextVal = true;
+        if (key === "codexEffortSlider") {
+          codexEffortSliderEnabled = !codexEffortSliderEnabled;
+          nextVal = codexEffortSliderEnabled;
+          if (typeof syncCodexEffortSlider === "function") syncCodexEffortSlider();
+          if (typeof syncContextMeterDock === "function") syncContextMeterDock(false);
+        } else if (key === "contextMeterDock") {
+          contextMeterDockEnabled = !contextMeterDockEnabled;
+          nextVal = contextMeterDockEnabled;
+          if (typeof syncContextMeterDock === "function") syncContextMeterDock(contextMeterDockEnabled);
+        } else {
+          return;
+        }
+        renderSidebarStylePop();
+        fetch("http://127.0.0.1:${PORT}/api/pet-prefs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ [key]: nextVal }),
+        }).catch(() => {});
+      });
+    });
 
     pop.querySelectorAll("[data-sp-preset]").forEach((b) => {
       b.addEventListener("click", (ev) => {
@@ -18591,7 +18677,13 @@ function buildInjectionScript(
           if (typeof p?.codexEffortSlider === "boolean") {
             codexEffortSliderEnabled = p.codexEffortSlider;
             if (typeof syncCodexEffortSlider === "function") syncCodexEffortSlider();
-            if (typeof applyContextDataToDom === "function" && ctxLastData) applyContextDataToDom(ctxLastData);
+            if (typeof syncContextMeterDock === "function") syncContextMeterDock(false);
+            if (sidebarStylePopOpen) renderSidebarStylePop();
+          }
+          if (typeof p?.contextMeterDock === "boolean") {
+            contextMeterDockEnabled = p.contextMeterDock;
+            if (typeof syncContextMeterDock === "function") syncContextMeterDock(p.contextMeterDock);
+            if (sidebarStylePopOpen) renderSidebarStylePop();
           }
           if (typeof p?.petShadow === "boolean") {
             document.documentElement.dataset.ghPetShadow = p.petShadow ? "1" : "0";
@@ -20723,6 +20815,7 @@ function buildInjectionScript(
   }
 
   function openContextPopover(pinned = false) {
+    if (!contextMeterDockEnabled) return;
     if (ctxPopoverOpenTimer) { clearTimeout(ctxPopoverOpenTimer); ctxPopoverOpenTimer = null; }
     if (ctxPopoverCloseTimer) { clearTimeout(ctxPopoverCloseTimer); ctxPopoverCloseTimer = null; }
     if (pinned) ctxPopoverPinned = true;
@@ -20783,6 +20876,7 @@ function buildInjectionScript(
   window.addEventListener("resize", onCtxWinResize);
 
   function applyContextDataToDom(data) {
+    if (!contextMeterDockEnabled) return;
     const dock = document.getElementById(CTX_DOCK_ID);
     if (!dock) return;
     const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
@@ -20841,6 +20935,17 @@ function buildInjectionScript(
 
   function syncContextMeterDock(forceFetch = false, composer = undefined) {
     if (instanceDisposed || window.__ghSplashActive) return;
+    if (!contextMeterDockEnabled) {
+      const hadSub = Boolean(document.getElementById(CTX_SUBROW_ID));
+      if (document.getElementById(CTX_DOCK_ID) || hadSub || document.getElementById(CTX_POPOVER_ID)) {
+        cleanupContextMeterDock();
+        if (hadSub && typeof reportComposerRect === "function") {
+          lastComposerRectSig = "";
+          reportComposerRect(true);
+        }
+      }
+      return;
+    }
     if (composer === undefined) composer = findActiveComposer();
     if (!composer) {
       closeContextPopover(true);
@@ -22818,6 +22923,7 @@ function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb) {
     currentPrefs.bgWallpaperId || "default",
     currentPrefs.splashMode || "full",
     currentPrefs.codexEffortSlider !== false ? 1 : 0,
+    currentPrefs.contextMeterDock !== false ? 1 : 0,
     currentPrefs.soundEnabled !== false ? 1 : 0,
     currentPrefs.language || "zh-CN",
     currentPrefs.petDockMode || "desktop",

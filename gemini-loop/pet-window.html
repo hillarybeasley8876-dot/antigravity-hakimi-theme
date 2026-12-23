@@ -3683,6 +3683,7 @@
       splashMode: "full",
       splashEnabled: true,
       codexEffortSlider: true,
+      contextMeterDock: true,
       petShadow: true,
       gpuAcceleration: true,
       perfPreset: "high",
@@ -10992,7 +10993,14 @@
               <button class="qp-chip" data-cmd="splash-preview" style="padding:2px 6px;font-size:10px;">${tt("set.splashPreviewBtn")}</button>
             </div>
           </div>
-          <div class="qp-row"><span>${tt("set.codexSliderLabel")}</span>${switchHtml('data-opt="codexEffortSlider"', prefs.codexEffortSlider !== false)}</div>
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
+              <span style="font-weight:550;">🎛️ ${tt("set.composerBarTitle")}</span>
+            </div>
+            <div class="qp-row" style="padding:1px 0;"><span>${tt("set.codexSliderLabel")}</span>${switchHtml('data-opt="codexEffortSlider"', prefs.codexEffortSlider !== false)}</div>
+            <div class="qp-row" style="padding:1px 0;"><span>${tt("set.contextDockLabel")}</span>${switchHtml('data-opt="contextMeterDock"', prefs.contextMeterDock !== false)}</div>
+            <div style="font-size:9.6px;color:var(--ink-muted);line-height:1.35;">${tt("set.composerBarHint")}</div>
+          </div>
           ${isEmbeddedOnlyHost()
             ? `<div class="qp-row"><span>${tt("set.hostModeLabel")}</span><span style="font-size:10.5px;color:var(--accent-blue);">${tt("set.hostModeVal")}</span></div>`
             : `<div class="qp-row"><span>${tt("set.freeDesktopLabel")}</span>${switchHtml('data-opt="freeDesktop"', prefs.boundToAgy === false)}</div>`}
@@ -11157,6 +11165,7 @@
           else if (key === "autoExitWithAgy") showBubble(tt(val ? "toast.autoExitOn" : "toast.autoExitOff"), "", 3000);
           else if (key === "splashEnabled") showBubble(tt(val ? "toast.splashOn" : "toast.splashOff"), "", 2600);
           else if (key === "codexEffortSlider") showBubble(tt(val ? "toast.codexSliderOn" : "toast.codexSliderOff"), "", 2400);
+          else if (key === "contextMeterDock") showBubble(tt(val ? "toast.contextDockOn" : "toast.contextDockOff"), "", 2600);
           else if (key === "petShadow") {
             prefs.perfPreset = inferClientPerfPreset(prefs);
             applyMaterialAttrs(prefs);

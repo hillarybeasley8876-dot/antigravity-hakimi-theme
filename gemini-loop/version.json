@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.4",
+  "version": "11.33-dev.5",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-22T19:50:00+08:00",
+  "updatedAt": "2026-12-23T10:30:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v11.33-dev.4] 更新机制重构为「先检查更新 → 校验本地文件哈希 → 有差异才拉新」：1) 移除 dev 分支强制「拉取最新」按钮及后端跳过检查的直拉逻辑，双通道统一先执行远端检查与 Git SHA-1 哈希比对；2) 校验本地全部受控文件哈希（跳过 .gitignore/.github 与用户自定义壁纸，双向兼容 Windows BOM/CRLF，且绝不降级高于远端的本地版本），哈希一致时直接提示已是最新且不下载、不覆写；3) 点击更新前二次校验并直接复用本次哈希差异清单（减少重复 API 请求），逐文件校验下载哈希后再原子替换。",
-    "zh-TW": "[Dev 分支更新 v11.33-dev.4] 更新機制重構為「先檢查更新 → 校驗本地檔案雜湊 → 有差異才拉新」：1) 移除 dev 分支強制「拉取最新」按鈕及後端跳過檢查的直拉邏輯，雙通道統一先執行遠端檢查與 Git SHA-1 雜湊比對；2) 校驗本地受控檔案雜湊（略過 .gitignore/.github 與使用者自訂桌布，雙向相容 Windows BOM/CRLF，且絕不降級高於遠端的本地版本），雜湊一致時直接提示已是最新且不下載；3) 更新前二次校驗並直接複用雜湊差異清單，逐檔校驗下載雜湊後原子替換。",
-    "en": "[Dev v11.33-dev.4] Refactored update workflow to Check → Verify File Hashes → Pull Only on Diff: 1) Removed the dev force-pull button and backend check bypass so both Stable and Dev verify remote commits and local Git SHA-1 hashes before pulling; 2) Compares all tracked local file hashes (ignoring .gitignore/.github & preserved wallpapers, with symmetric LF/CRLF/BOM matching and strict no-downgrade guard) and stays up-to-date with zero downloads when hashes match; 3) Re-verifies hashes before applying updates and reuses the precomputed tree diff to avoid duplicate GitHub API requests.",
-    "ja": "[Dev v11.33-dev.4] 更新フローを「更新確認 → ローカルファイルハッシュ検証 → 差分時のみ取得」へ刷新：1) dev の強制「最新を取得」ボタンとチェックバイパスを撤廃し、安定版・dev 共通で Git SHA-1 ハッシュ検証を必須化；2) .gitignore/.github やカスタム壁紙を除外し LF/CRLF/BOM 差異を吸収＋ダウングレード防止を実装、ハッシュ一致時はダウンロードせず最新と表示；3) 適用前にも再検証し差分リストを再利用して API 消費を削減。",
-    "ko": "[Dev v11.33-dev.4] 업데이트 흐름을 '업데이트 확인 → 로컬 파일 해시 검증 → 변경 시에만 동기화'로 개편: 1) dev 강제 최신 동기화 버튼과 백엔드 검증 우회를 제거해 안정판·dev 모두 Git SHA-1 해시 검증 후 동기화하도록 통일; 2) .gitignore/.github 및 사용자 배경을 제외하고 LF/CRLF/BOM 양방향 호환 및 다운그레이드 방지 적용, 해시 일치 시 다운로드 없이 최신 상태 유지; 3) 적용 전 재검증 및 사전 계산된 트리 차분을 재사용해 중복 API 호출 제거."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.5] 1) 新增输入框状态栏双组件独立开关（均默认开启、零重启热生效）：支持在控制面板设置页「输入框状态栏组件」及侧边栏 ◇ 快捷弹层「栏位」中分别显示/隐藏「思考强度快捷滑块」与「上下文占用与一键压缩栏」（与 Power Tools 等状态栏插件共存更清爽，关闭上下文栏不影响拍一拍查额度）；2) 修复模型选择器悬停未选中模型时，Thinking effort 子菜单误给默认思考档位打勾与高亮的显示问题（覆盖暗色与星昼白昼全部 4 套预设）。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.5] 1) 新增輸入框狀態欄雙組件獨立開關（皆預設開啟、免重啟即時生效）：支援於控制面板設定頁「輸入框狀態欄組件」及側邊欄 ◇ 快捷彈層「欄位」中分別顯示／隱藏「思考強度快捷滑桿」與「上下文占用與一鍵壓縮欄」（與 Power Tools 等狀態欄擴充功能共存更清爽，關閉上下文欄不影響拍一拍查額度）；2) 修復模型選擇器懸停未選中模型時，Thinking effort 子選單誤給預設思考檔位打勾與高亮的顯示問題（涵蓋暗色與星晝白晝全部 4 套預設）。",
+    "en": "[Dev v11.33-dev.5] 1) Added independent show/hide toggles (both ON by default, live with zero restart) for the Composer Thinking Effort Slider and Context Usage & /compact Bar in both Settings ('Composer Status Bar Widgets') and the sidebar quick style popover ('Bar'), keeping the composer clean alongside Power Tools without affecting pat-to-check quota; 2) Fixed the Model selector Thinking effort submenu falsely highlighting and checkmarking an unselected model's default effort across all 4 presets.",
+    "ja": "[Dev v11.33-dev.5] 1) 入力欄の「思考強度クイックスライダー」と「コンテキスト残量＆圧縮バー」を個別に表示／非表示できるトグルを追加（既定オン・再起動不要）。設定パネルとサイドバーの ◇ クイック調整ポップアップ双方から即座に切替可能で、Power Tools 併用時の混雑を解消します；2) モデル選択メニューで未選択モデルにホバーした際、Thinking effort サブメニューの既定強度にチェックとハイライトが誤表示される不具合を全 4 プリセットで修正。",
+    "ko": "[Dev v11.33-dev.5] 1) 입력창의 '사고 강도 퀵 슬라이더'와 '컨텍스트 사용량 및 압축 바'를 개별 표시/숨김할 수 있는 토글을 추가했습니다(기본 켜짐, 재시작 없이 즉시 반영). 설정 패널과 사이드바 ◇ 빠른 조절 팝업 모두에서 전환할 수 있어 Power Tools 등과 함께 써도 깔끔합니다; 2) 모델 선택기에서 미선택 모델에 호버할 때 Thinking effort 하위 메뉴의 기본 강도에 체크 표시와 하이라이트가 잘못 뜨는 문제를 4개 프리셋 전체에서 수정했습니다."
   }
 }
