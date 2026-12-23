@@ -1961,10 +1961,21 @@ test("Codex audit behavioral regressions: rapid preset reversal, sparse accent m
   });
 });
 
-test("side-edge docking polish: no drop bounce-out, no hysteresis snap-back, 1:1 tucked drag-out, unclipped bubbles, tight hover hitbox & clean lifecycle (Win/Mac)", () => {
+test("side-edge docking polish & dedicated side_peek animation: no drop bounce-out, no ping-pong re-latch, mid-slide grab freeze, 48-frame cling/peek sheet & clean lifecycle (Win/Mac)", () => {
   const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
   const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const manifestJson = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const sidePeekPath = path.join(source, "sheets", "side_peek.webp");
+
+  // 0) Dedicated 48-frame side_peek.webp exists, is valid RIFF/WEBP, and preserves exact 106-clip catalog invariant
+  assert.equal(Object.keys(manifestJson.clips).length, 106, "manifest.clips must preserve exact 106-clip catalog count");
+  assert.equal(manifestJson.sidePeekFile, "side_peek.webp");
+  assert.ok(fs.existsSync(sidePeekPath), "sheets/side_peek.webp must exist");
+  const spHead = fs.readFileSync(sidePeekPath).subarray(0, 12);
+  assert.equal(spHead.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(spHead.subarray(8, 12).toString("ascii"), "WEBP");
+  assert.ok(fs.statSync(sidePeekPath).size > 100 * 1024, "side_peek.webp must be a full-resolution sprite sheet");
 
   // 1) Wait-for-cursor-leave suppresses immediate post-drop bounce-out while keeping click/panel/wand wake instant
   assert.match(macJs, /var sideDockWaitCursorLeave = false;/);
@@ -1974,22 +1985,31 @@ test("side-edge docking polish: no drop bounce-out, no hysteresis snap-back, 1:1
   assert.match(winCs, /if \(_sideDockWaitCursorLeave && !hoverOnPeek && \(!_wasInsideWin \|\| _lastIgnoresMouse\)\)/);
   assert.match(winCs, /bool intentionalWake = _isPanelOpen \|\| _wandActive/);
 
-  // 2) Hysteresis invariant: release threshold strictly <= snapInPx (< breakOutPx) + dragBrokeOutFromSide prevents snap-back
-  assert.match(macJs, /var magnetReleasePx = useIdeEnd \? 40 : 34;/);
-  assert.match(macJs, /var snapInPx = useIdeDrag \? 40 : 34;\s*var breakOutPx = useIdeDrag \? 54 : 46;/);
-  assert.match(macJs, /else if \(!brokeOutSide\)/);
+  // 2) Directional dragBrokeOutEdge prevents ping-pong re-latch when pulling out from a tucked edge + freezes slide on dragArm
+  assert.match(macJs, /var dragBrokeOutEdge = "";/);
+  assert.match(macJs, /var magnetReleasePx = useIdeEnd \? 30 : 26;/);
+  assert.match(macJs, /var snapInPx = useIdeDrag \? 30 : 26;\s*var breakOutPx = useIdeDrag \? 40 : 34;\s*var undockPullPx = useIdeDrag \? 26 : 22;/);
+  assert.match(macJs, /if \(dragBrokeOutEdge === "right" && rawNx < db\.maxX - rearmClearPx\) dragBrokeOutEdge = "";/);
+  assert.match(macJs, /dragBrokeOutEdge !== "right" && dRightM <= snapInPx/);
+  assert.match(macJs, /if \(type === "dragArm"\)[\s\S]{0,420}sideDockAnimActive = false;/);
   assert.match(macJs, /if \(sideDockEdge === "left"\) clearSideDock\(\);/);
   assert.match(macJs, /if \(sideDockEdge === "right"\) clearSideDock\(\);/);
-  assert.match(winCs, /int magnetReleasePx = useIdeEnd \? ScalePx\(40, scaleEnd\) : ScalePx\(34, scaleEnd\);/);
-  assert.match(winCs, /int snapInPx = ScalePx\(useIdeDrag \? 40 : 34, scale\);\s*int breakOutPx = ScalePx\(useIdeDrag \? 54 : 46, scale\);/);
-  assert.match(winCs, /else if \(!brokeOutSide\)/);
+
+  assert.match(winCs, /private string _dragBrokeOutEdge = "";/);
+  assert.match(winCs, /int magnetReleasePx = useIdeEnd \? ScalePx\(30, scaleEnd\) : ScalePx\(26, scaleEnd\);/);
+  assert.match(winCs, /int snapInPx = ScalePx\(useIdeDrag \? 30 : 26, scale\);\s*int breakOutPx = ScalePx\(useIdeDrag \? 40 : 34, scale\);\s*int undockPullPx = ScalePx\(useIdeDrag \? 26 : 22, scale\);/);
+  assert.match(winCs, /if \(_dragBrokeOutEdge == "right" && rawNx < snapMaxX - rearmClearPx\) _dragBrokeOutEdge = "";/);
+  assert.match(winCs, /_dragBrokeOutEdge != "right" && dRight <= snapInPx/);
+  assert.match(winCs, /if \(type == "dragArm"\)[\s\S]{0,360}_sideDockAnimActive = false;/);
   assert.match(winCs, /if \(_sideDockEdge == "left"\) ClearSideDock\(\);/);
   assert.match(winCs, /if \(_sideDockEdge == "right"\) ClearSideDock\(\);/);
 
-  // 3) Tightened silhouette hover hitbox (0.31/0.34 inset, 12px edgePad) & generous undock step-in (>=72px / 22%)
-  assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.31 : 0\.34\)\);/);
+  // 3) Tuned 11% tuck offset, tight silhouette hover hitbox (0.36/0.40 inset, 12px edgePad) & generous undock step-in (>=72px / 22%)
+  assert.match(macJs, /var tuckOffset = Math\.round\(winW \* 0\.11\);/);
+  assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.36 : 0\.40\)\);/);
   assert.match(macJs, /var stepIn = Math\.max\(72, Math\.round\(cur\.size\.width \* 0\.22\)\);/);
-  assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.31 : 0\.34\)\);/);
+  assert.match(winCs, /int tuckOffset = \(int\)Math\.Round\(winW \* 0\.11\);/);
+  assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.36 : 0\.40\)\);/);
   assert.match(winCs, /int stepIn = Math\.Max\(ScalePx\(72, scale\), \(int\)Math\.Round\(cur\.Width \* 0\.22\)\);/);
 
   // 4) Stale side-dock cleared on hide & composer pop-out, and sideDockAnimX synced on IDE move
@@ -1998,10 +2018,14 @@ test("side-edge docking polish: no drop bounce-out, no hysteresis snap-back, 1:1
   assert.match(winCs, /_lastPopOutTs = popTs;\s*_composerSnapCooldownUntil = NowMs\(\) \+ 1400;\s*ClearSideDock\(\);/);
   assert.match(winCs, /_sideDockAnimX = nx;/);
 
-  // 5) Speech bubbles, pills & controls stay strictly inside the visible on-screen half when side-docked,
-  //    and tucked controls do not capture ghost pointer hits
-  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(47% \+ 8px\);\s*max-width: calc\(53% - 16px\);/);
-  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(47% \+ 8px\);\s*right: auto;\s*max-width: calc\(53% - 16px\);/);
+  // 5) Dedicated mode==="sidedock" animation loop, dynamic alpha mask, floor-drop landAnim skip & unclipped bubbles
+  assert.match(petHtml, /const SIDE_PEEK_META = \{[\s\S]{0,200}file: "side_peek\.webp"/);
+  assert.match(petHtml, /function publishSideDockAlphaMask\(/);
+  assert.match(petHtml, /function enterSideDockMode\(/);
+  assert.match(petHtml, /if \(mode === "sidedock"\) \{/);
+  assert.match(petHtml, /if \(suppressLandBubble\) \{\s*landAnim\.active = false;/);
+  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(38% \+ 8px\);\s*max-width: calc\(62% - 16px\);/);
+  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(38% \+ 8px\);\s*right: auto;\s*max-width: calc\(62% - 16px\);/);
   assert.match(petHtml, /const controlsHiddenByDock =/);
 
   // 6) Inline scripts in pet-window.html and floating-pet.js compile cleanly

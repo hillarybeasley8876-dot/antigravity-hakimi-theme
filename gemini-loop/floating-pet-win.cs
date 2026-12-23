@@ -820,7 +820,7 @@ namespace HakimiFloatingPetWin
         private string _dragMagnetEdge = ""; // "" | "left" | "right"
         private string _dragStartSideEdge = ""; // "" | "left" | "right"
         private int _dragStartSideX = 0;
-        private bool _dragBrokeOutFromSide = false;
+        private string _dragBrokeOutEdge = ""; // "" | "left" | "right" (blocks re-latching broken-out edge until cleared inward)
         private string _lastNotifiedSideEdge = "";
         private bool _lastNotifiedSidePeek = false;
         private string _lastNotifiedSideSurface = "";
@@ -2458,7 +2458,7 @@ namespace HakimiFloatingPetWin
 
         private static int GetSideDockTargetX(string edge, bool peeking, int minX, int maxX, int winW)
         {
-            int tuckOffset = (int)Math.Round(winW * 0.20);
+            int tuckOffset = (int)Math.Round(winW * 0.11);
             if (edge == "left") return peeking ? minX : (minX - tuckOffset);
             if (edge == "right") return peeking ? maxX : (maxX + tuckOffset);
             return minX;
@@ -2605,7 +2605,7 @@ namespace HakimiFloatingPetWin
             _dragMagnetEdge = _sideDockEdge;
             _dragStartSideEdge = _sideDockEdge;
             _dragStartSideX = df.Left;
-            _dragBrokeOutFromSide = false;
+            _dragBrokeOutEdge = "";
             _landCoastActive = false;
             _landCoastVx = 0;
             _hasLandCoastWa = false;
@@ -2617,8 +2617,11 @@ namespace HakimiFloatingPetWin
             _hasDragActiveWa = true;
             _dragMouseStartX = dm.X;
             _dragMouseStartY = dm.Y;
-            _dragWinStartX = (hasGrab || hasGrabTop) ? (dm.X - ScalePx(rawGrabX, scale)) : df.Left;
-            _dragWinStartY = (hasGrab || hasGrabTop) ? (dm.Y - ScalePx(grabTopCss, scale)) : df.Top;
+            int candWinX = (hasGrab || hasGrabTop) ? (dm.X - ScalePx(rawGrabX, scale)) : df.Left;
+            int candWinY = (hasGrab || hasGrabTop) ? (dm.Y - ScalePx(grabTopCss, scale)) : df.Top;
+            int driftTol = ScalePx(12, scale);
+            _dragWinStartX = Math.Abs(candWinX - df.Left) <= driftTol ? candWinX : df.Left;
+            _dragWinStartY = Math.Abs(candWinY - df.Top) <= driftTol ? candWinY : df.Top;
             _dragLastMX = dm.X;
             _dragLastMY = dm.Y;
             _dragLastTickMs = NowMs();
@@ -2682,10 +2685,10 @@ namespace HakimiFloatingPetWin
             // until the cursor hovers to peek or drags her back off.
             bool snappedSide = false;
             string latchedEdge = _dragMagnetEdge;
-            bool brokeOutSide = _dragBrokeOutFromSide;
+            string brokeOutEdge = _dragBrokeOutEdge;
             _dragMagnetEdge = "";
             _dragStartSideEdge = "";
-            _dragBrokeOutFromSide = false;
+            _dragBrokeOutEdge = "";
             RECT petRectEnd;
             bool canSideDock = !_isOrbMode && (!_boundToAgy || _hasLastAgyRect);
             if (canSideDock && Native.GetWindowRect(_petWin.Handle, out petRectEnd))
@@ -2693,7 +2696,7 @@ namespace HakimiFloatingPetWin
                 double scaleEnd = Native.GetDpiScale(_petWin.Handle);
                 bool useIdeEnd = _boundToAgy && _hasLastAgyRect;
                 // Release threshold stays strictly <= snapInPx (< breakOutPx) so breaking out never sucks back in
-                int magnetReleasePx = useIdeEnd ? ScalePx(40, scaleEnd) : ScalePx(34, scaleEnd);
+                int magnetReleasePx = useIdeEnd ? ScalePx(30, scaleEnd) : ScalePx(26, scaleEnd);
                 int leftTarget, rightTarget, minYEnd, maxYEnd;
                 if (useIdeEnd)
                 {
@@ -2710,14 +2713,14 @@ namespace HakimiFloatingPetWin
                 int distRight = Math.Abs(petRectEnd.Left - rightTarget);
                 int clampedY = Math.Max(minYEnd, Math.Min(maxYEnd, petRectEnd.Top));
                 string chosenEdge = "";
-                if (!string.IsNullOrEmpty(latchedEdge) && ((latchedEdge == "left" && allowLeftEnd) || (latchedEdge == "right" && allowRightEnd)))
+                if (!string.IsNullOrEmpty(latchedEdge) && latchedEdge != brokeOutEdge && ((latchedEdge == "left" && allowLeftEnd) || (latchedEdge == "right" && allowRightEnd)))
                 {
                     chosenEdge = latchedEdge;
                 }
-                else if (!brokeOutSide)
+                else
                 {
-                    bool hitLeft = allowLeftEnd && distLeft <= magnetReleasePx;
-                    bool hitRight = allowRightEnd && distRight <= magnetReleasePx;
+                    bool hitLeft = allowLeftEnd && brokeOutEdge != "left" && distLeft <= magnetReleasePx;
+                    bool hitRight = allowRightEnd && brokeOutEdge != "right" && distRight <= magnetReleasePx;
                     if (hitLeft && hitRight) chosenEdge = distLeft <= distRight ? "left" : "right";
                     else if (hitLeft) chosenEdge = "left";
                     else if (hitRight) chosenEdge = "right";
@@ -2750,6 +2753,17 @@ namespace HakimiFloatingPetWin
                 else
                 {
                     ClearSideDock();
+                    int safeX = Math.Max(leftTarget, Math.Min(rightTarget, petRectEnd.Left));
+                    if (safeX != petRectEnd.Left || clampedY != petRectEnd.Top)
+                    {
+                        MovePetWindowOrigin(safeX, clampedY);
+                        _savedFullX = safeX;
+                        _savedFullY = clampedY;
+                        _strollSubX = safeX;
+                        _strollSubY = clampedY;
+                        _hasStrollSub = true;
+                        if (_isPanelOpen) PositionPanelNearPet();
+                    }
                 }
             }
             else
@@ -3015,22 +3029,28 @@ namespace HakimiFloatingPetWin
                         int maxAllowX = _dragStartSideEdge == "right" ? Math.Max(maxX, _dragStartSideX) : maxX;
                         rawNx = Math.Max(minAllowX, Math.Min(maxAllowX, desiredX));
                         rawNy = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
+                        if (_dragStartSideEdge == "left" && rawNx > _dragStartSideX) _dragStartSideX = Math.Min(snapMinX, rawNx);
+                        if (_dragStartSideEdge == "right" && rawNx < _dragStartSideX) _dragStartSideX = Math.Max(snapMaxX, rawNx);
                         if (_dragStartSideEdge == "left" && rawNx >= snapMinX) _dragStartSideX = snapMinX;
                         if (_dragStartSideEdge == "right" && rawNx <= snapMaxX) _dragStartSideX = snapMaxX;
                         bool allowLeftSnap = useIdeDrag || !HasAdjacentMonitorOnSide(curWa, "left", m.Y);
                         bool allowRightSnap = useIdeDrag || !HasAdjacentMonitorOnSide(curWa, "right", m.Y);
-                        int snapInPx = ScalePx(useIdeDrag ? 40 : 34, scale);
-                        int breakOutPx = ScalePx(useIdeDrag ? 54 : 46, scale);
+                        int snapInPx = ScalePx(useIdeDrag ? 30 : 26, scale);
+                        int breakOutPx = ScalePx(useIdeDrag ? 40 : 34, scale);
+                        int undockPullPx = ScalePx(useIdeDrag ? 26 : 22, scale);
+                        int rearmClearPx = breakOutPx + ScalePx(36, scale);
                         int dLeft = Math.Abs(rawNx - snapMinX);
                         int dRight = Math.Abs(rawNx - snapMaxX);
+                        if (_dragBrokeOutEdge == "left" && rawNx > snapMinX + rearmClearPx) _dragBrokeOutEdge = "";
+                        if (_dragBrokeOutEdge == "right" && rawNx < snapMaxX - rearmClearPx) _dragBrokeOutEdge = "";
                         if (_dragMagnetEdge == "left")
                         {
                             int pullFromLeft = m.X - _dragMouseStartX;
-                            bool brokeLeft = !allowLeftSnap || (_dragStartSideEdge == "left" ? (pullFromLeft >= breakOutPx || rawNx > snapMinX + breakOutPx) : dLeft > breakOutPx);
+                            bool brokeLeft = !allowLeftSnap || (_dragStartSideEdge == "left" ? (pullFromLeft >= undockPullPx || rawNx > snapMinX + breakOutPx) : dLeft > breakOutPx);
                             if (brokeLeft)
                             {
                                 _dragMagnetEdge = "";
-                                _dragBrokeOutFromSide = true;
+                                _dragBrokeOutEdge = "left";
                                 if (_sideDockEdge == "left") ClearSideDock();
                                 if (rawNx >= snapMinX) _dragStartSideEdge = "";
                             }
@@ -3039,11 +3059,11 @@ namespace HakimiFloatingPetWin
                         else if (_dragMagnetEdge == "right")
                         {
                             int pullFromRight = _dragMouseStartX - m.X;
-                            bool brokeRight = !allowRightSnap || (_dragStartSideEdge == "right" ? (pullFromRight >= breakOutPx || rawNx < snapMaxX - breakOutPx) : dRight > breakOutPx);
+                            bool brokeRight = !allowRightSnap || (_dragStartSideEdge == "right" ? (pullFromRight >= undockPullPx || rawNx < snapMaxX - breakOutPx) : dRight > breakOutPx);
                             if (brokeRight)
                             {
                                 _dragMagnetEdge = "";
-                                _dragBrokeOutFromSide = true;
+                                _dragBrokeOutEdge = "right";
                                 if (_sideDockEdge == "right") ClearSideDock();
                                 if (rawNx <= snapMaxX) _dragStartSideEdge = "";
                             }
@@ -3053,8 +3073,8 @@ namespace HakimiFloatingPetWin
                         {
                             if (_dragStartSideEdge == "left" && rawNx >= snapMinX) _dragStartSideEdge = "";
                             if (_dragStartSideEdge == "right" && rawNx <= snapMaxX) _dragStartSideEdge = "";
-                            if (allowLeftSnap && dLeft <= snapInPx && (!allowRightSnap || dLeft <= dRight)) { _dragMagnetEdge = "left"; _dragBrokeOutFromSide = false; rawNx = snapMinX; }
-                            else if (allowRightSnap && dRight <= snapInPx) { _dragMagnetEdge = "right"; _dragBrokeOutFromSide = false; rawNx = snapMaxX; }
+                            if (allowLeftSnap && _dragBrokeOutEdge != "left" && dLeft <= snapInPx && (!allowRightSnap || dLeft <= dRight)) { _dragMagnetEdge = "left"; rawNx = snapMinX; }
+                            else if (allowRightSnap && _dragBrokeOutEdge != "right" && dRight <= snapInPx) { _dragMagnetEdge = "right"; rawNx = snapMaxX; }
                         }
                     }
                     int nx = rawNx;
@@ -3213,7 +3233,7 @@ namespace HakimiFloatingPetWin
                     int bodyTop = f.Top + ScalePx(36, scale);
                     int bodyBot = f.Bottom - ScalePx(18, scale);
                     int edgePad = ScalePx(12, scale);
-                    int visibleInset = (int)Math.Round(f.Width * (_sideDockPeeking ? 0.31 : 0.34));
+                    int visibleInset = (int)Math.Round(f.Width * (_sideDockPeeking ? 0.36 : 0.40));
                     bool hoverOnPeek = m.Y >= bodyTop && m.Y <= bodyBot && (
                         (_sideDockEdge == "left" && m.X >= edgeOuterLeft - edgePad && m.X <= f.Right - visibleInset) ||
                         (_sideDockEdge == "right" && m.X <= edgeOuterRight + edgePad && m.X >= f.Left + visibleInset)
@@ -4580,6 +4600,9 @@ namespace HakimiFloatingPetWin
                 if (type == "dragArm")
                 {
                     if (_nativeDragging) return;
+                    // Freeze any in-flight side-dock peek/tuck slide immediately so grab offset never drifts under the cursor
+                    _sideDockAnimActive = false;
+                    _sideDockWaitCursorLeave = false;
                     POINT dm;
                     Native.GetCursorPos(out dm);
                     double rawGrabX = 0, rawGrabY = 0, rawGrabTop = 0;
@@ -4631,7 +4654,7 @@ namespace HakimiFloatingPetWin
                     _dragSawNativeBtnDown = false;
                     _dragMagnetEdge = "";
                     _dragStartSideEdge = "";
-                    _dragBrokeOutFromSide = false;
+                    _dragBrokeOutEdge = "";
                     if (!string.IsNullOrEmpty(_sideDockEdge))
                     {
                         RECT cfCancel;

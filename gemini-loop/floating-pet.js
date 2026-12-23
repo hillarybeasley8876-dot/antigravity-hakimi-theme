@@ -257,7 +257,7 @@ function run() {
   var dragMagnetEdge = ""; // "" | "left" | "right"
   var dragStartSideEdge = ""; // "" | "left" | "right"
   var dragStartSideX = 0;
-  var dragBrokeOutFromSide = false;
+  var dragBrokeOutEdge = ""; // "" | "left" | "right" (blocks re-latching broken-out edge until cleared inward)
   var lastNotifiedSideEdge = "";
   var lastNotifiedSidePeek = false;
   var lastNotifiedSideSurface = "";
@@ -762,7 +762,7 @@ function run() {
   }
 
   function getSideDockTargetX(edge, peeking, minX, maxX, winW) {
-    var tuckOffset = Math.round(winW * 0.20);
+    var tuckOffset = Math.round(winW * 0.11);
     if (edge === "left") return peeking ? minX : (minX - tuckOffset);
     if (edge === "right") return peeking ? maxX : (maxX + tuckOffset);
     return minX;
@@ -873,7 +873,7 @@ function run() {
     dragMagnetEdge = sideDockEdge;
     dragStartSideEdge = sideDockEdge;
     dragStartSideX = df.origin.x;
-    dragBrokeOutFromSide = false;
+    dragBrokeOutEdge = "";
     landCoastActive = false;
     landCoastVx = 0;
     landCoastVf = null;
@@ -884,8 +884,11 @@ function run() {
     dragActiveVf = getScreenVisibleFrameAtPoint(dm.x, dm.y, getPetScreenVisibleFrame());
     dragMouseStartX = dm.x;
     dragMouseStartY = dm.y;
-    dragWinStartX = hasGrab ? dm.x - rawGrabX : df.origin.x;
-    dragWinStartY = hasGrab ? dm.y - rawGrabY : df.origin.y;
+    var candWinX = hasGrab ? dm.x - rawGrabX : df.origin.x;
+    var candWinY = hasGrab ? dm.y - rawGrabY : df.origin.y;
+    // Guard against mid-slide IPC grab drift (e.g. grabbing while side-dock peek animation was moving)
+    dragWinStartX = Math.abs(candWinX - df.origin.x) <= 12 ? candWinX : df.origin.x;
+    dragWinStartY = Math.abs(candWinY - df.origin.y) <= 12 ? candWinY : df.origin.y;
     dragLastMX = dm.x;
     dragLastMY = dm.y;
     dragLastTickMs = Date.now();
@@ -945,16 +948,16 @@ function run() {
     // Side magnet + smooth edge tuck in BOTH Desktop free mode and IDE-bound mode
     var snappedSide = false;
     var latchedEdge = dragMagnetEdge;
-    var brokeOutSide = dragBrokeOutFromSide;
+    var brokeOutEdge = dragBrokeOutEdge;
     dragMagnetEdge = "";
     dragStartSideEdge = "";
-    dragBrokeOutFromSide = false;
+    dragBrokeOutEdge = "";
     var canSideDock = !isOrbMode && (!boundToAgy || Boolean(lastAgyRect));
     if (canSideDock) {
       var petFEnd = win.frame;
       var useIdeEnd = Boolean(boundToAgy && lastAgyRect);
       // Release threshold stays strictly <= snapInPx (< breakOutPx) so breaking out never sucks back in
-      var magnetReleasePx = useIdeEnd ? 40 : 34;
+      var magnetReleasePx = useIdeEnd ? 30 : 26;
       var eb = useIdeEnd
         ? getIdePetBoundsAppKit(lastAgyRect, lockVf, petFEnd.size.width, petFEnd.size.height)
         : getDesktopPetBoundsAppKit(lockVf, petFEnd.size.width, petFEnd.size.height);
@@ -965,11 +968,11 @@ function run() {
       var distRight = Math.abs(petFEnd.origin.x - eb.maxX);
       var clampedEndY = Math.max(eb.minY, Math.min(eb.maxY, Math.round(petFEnd.origin.y)));
       var chosenEdge = "";
-      if (latchedEdge && ((latchedEdge === "left" && allowLeftEnd) || (latchedEdge === "right" && allowRightEnd))) {
+      if (latchedEdge && latchedEdge !== brokeOutEdge && ((latchedEdge === "left" && allowLeftEnd) || (latchedEdge === "right" && allowRightEnd))) {
         chosenEdge = latchedEdge;
-      } else if (!brokeOutSide) {
-        var hitLeft = allowLeftEnd && distLeft <= magnetReleasePx;
-        var hitRight = allowRightEnd && distRight <= magnetReleasePx;
+      } else {
+        var hitLeft = allowLeftEnd && brokeOutEdge !== "left" && distLeft <= magnetReleasePx;
+        var hitRight = allowRightEnd && brokeOutEdge !== "right" && distRight <= magnetReleasePx;
         if (hitLeft && hitRight) chosenEdge = distLeft <= distRight ? "left" : "right";
         else if (hitLeft) chosenEdge = "left";
         else if (hitRight) chosenEdge = "right";
@@ -999,6 +1002,15 @@ function run() {
         snappedSide = true;
       } else {
         clearSideDock();
+        // If user broke out from a tucked edge and released while still slightly past the visible edge, settle cleanly onscreen
+        var safeX = Math.max(eb.minX, Math.min(eb.maxX, Math.round(petFEnd.origin.x)));
+        if (safeX !== Math.round(petFEnd.origin.x) || clampedEndY !== Math.round(petFEnd.origin.y)) {
+          win.setFrameOrigin($.NSMakePoint(safeX, clampedEndY));
+          savedFullOrigin = { x: safeX, y: clampedEndY };
+          strollSubX = safeX;
+          strollSubY = clampedEndY;
+          if (isPanelOpen) positionPanelNearPet();
+        }
       }
     } else {
       clearSideDock();
@@ -1152,18 +1164,24 @@ function run() {
           var maxAllowX = dragStartSideEdge === "right" ? Math.max(clamped.maxX, Math.round(dragStartSideX)) : clamped.maxX;
           rawNx = Math.max(minAllowX, Math.min(maxAllowX, desiredX));
           rawNy = Math.max(clamped.minY, Math.min(clamped.maxY, Math.round(dragWinStartY + (m.y - dragMouseStartY))));
+          if (dragStartSideEdge === "left" && rawNx > dragStartSideX) dragStartSideX = Math.min(db.minX, rawNx);
+          if (dragStartSideEdge === "right" && rawNx < dragStartSideX) dragStartSideX = Math.max(db.maxX, rawNx);
           if (dragStartSideEdge === "left" && rawNx >= db.minX) dragStartSideX = db.minX;
           if (dragStartSideEdge === "right" && rawNx <= db.maxX) dragStartSideX = db.maxX;
-          var snapInPx = useIdeDrag ? 40 : 34;
-          var breakOutPx = useIdeDrag ? 54 : 46;
+          var snapInPx = useIdeDrag ? 30 : 26;
+          var breakOutPx = useIdeDrag ? 40 : 34;
+          var undockPullPx = useIdeDrag ? 26 : 22;
+          var rearmClearPx = breakOutPx + 36;
           var dLeftM = Math.abs(rawNx - db.minX);
           var dRightM = Math.abs(rawNx - db.maxX);
+          if (dragBrokeOutEdge === "left" && rawNx > db.minX + rearmClearPx) dragBrokeOutEdge = "";
+          if (dragBrokeOutEdge === "right" && rawNx < db.maxX - rearmClearPx) dragBrokeOutEdge = "";
           if (dragMagnetEdge === "left") {
             var pullFromLeft = m.x - dragMouseStartX;
-            var brokeLeft = !allowLeftSnap || (dragStartSideEdge === "left" ? (pullFromLeft >= breakOutPx || rawNx > db.minX + breakOutPx) : dLeftM > breakOutPx);
+            var brokeLeft = !allowLeftSnap || (dragStartSideEdge === "left" ? (pullFromLeft >= undockPullPx || rawNx > db.minX + breakOutPx) : dLeftM > breakOutPx);
             if (brokeLeft) {
               dragMagnetEdge = "";
-              dragBrokeOutFromSide = true;
+              dragBrokeOutEdge = "left";
               if (sideDockEdge === "left") clearSideDock();
               if (rawNx >= db.minX) dragStartSideEdge = "";
             } else if (dragStartSideEdge !== "left") {
@@ -1171,10 +1189,10 @@ function run() {
             }
           } else if (dragMagnetEdge === "right") {
             var pullFromRight = dragMouseStartX - m.x;
-            var brokeRight = !allowRightSnap || (dragStartSideEdge === "right" ? (pullFromRight >= breakOutPx || rawNx < db.maxX - breakOutPx) : dRightM > breakOutPx);
+            var brokeRight = !allowRightSnap || (dragStartSideEdge === "right" ? (pullFromRight >= undockPullPx || rawNx < db.maxX - breakOutPx) : dRightM > breakOutPx);
             if (brokeRight) {
               dragMagnetEdge = "";
-              dragBrokeOutFromSide = true;
+              dragBrokeOutEdge = "right";
               if (sideDockEdge === "right") clearSideDock();
               if (rawNx <= db.maxX) dragStartSideEdge = "";
             } else if (dragStartSideEdge !== "right") {
@@ -1183,13 +1201,11 @@ function run() {
           } else {
             if (dragStartSideEdge === "left" && rawNx >= db.minX) dragStartSideEdge = "";
             if (dragStartSideEdge === "right" && rawNx <= db.maxX) dragStartSideEdge = "";
-            if (allowLeftSnap && dLeftM <= snapInPx && (!allowRightSnap || dLeftM <= dRightM)) {
+            if (allowLeftSnap && dragBrokeOutEdge !== "left" && dLeftM <= snapInPx && (!allowRightSnap || dLeftM <= dRightM)) {
               dragMagnetEdge = "left";
-              dragBrokeOutFromSide = false;
               rawNx = db.minX;
-            } else if (allowRightSnap && dRightM <= snapInPx) {
+            } else if (allowRightSnap && dragBrokeOutEdge !== "right" && dRightM <= snapInPx) {
               dragMagnetEdge = "right";
-              dragBrokeOutFromSide = false;
               rawNx = db.maxX;
             }
           }
@@ -1323,7 +1339,7 @@ function run() {
         var bodyBot = f.origin.y + 18;
         var bodyTop = f.origin.y + f.size.height - 36;
         var edgePad = 12;
-        var visibleInset = Math.round(f.size.width * (sideDockPeeking ? 0.31 : 0.34));
+        var visibleInset = Math.round(f.size.width * (sideDockPeeking ? 0.36 : 0.40));
         var hoverOnPeek =
           m.y >= bodyBot &&
           m.y <= bodyTop &&
@@ -1969,6 +1985,9 @@ function run() {
                 dragArmed = false;
                 return;
               }
+              // Freeze any in-flight side-dock peek/tuck slide immediately so grab offset never drifts under the cursor
+              sideDockAnimActive = false;
+              sideDockWaitCursorLeave = false;
               var dmA = $.NSEvent.mouseLocation;
               var rawArmX = ObjC.unwrap(body.objectForKey("grabX"));
               var rawArmY = ObjC.unwrap(body.objectForKey("grabY"));
@@ -2005,7 +2024,7 @@ function run() {
               nativeDragging = false;
               dragMagnetEdge = "";
               dragStartSideEdge = "";
-              dragBrokeOutFromSide = false;
+              dragBrokeOutEdge = "";
               if (sideDockEdge) {
                 sideDockAnimX = win.frame.origin.x;
                 sideDockAnimActive = true;

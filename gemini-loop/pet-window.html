@@ -1781,14 +1781,14 @@
     body.side-dock-right #quota-pill,
     body.side-dock-right #pet-update-dialog {
       left: auto;
-      right: calc(47% + 8px);
-      max-width: calc(53% - 16px);
+      right: calc(38% + 8px);
+      max-width: calc(62% - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-right #pomo-pill {
       left: auto;
-      right: calc(47% + 8px);
-      max-width: calc(53% - 16px);
+      right: calc(38% + 8px);
+      max-width: calc(62% - 16px);
       transform: none;
     }
     body.side-dock-right #pet-bubble.show,
@@ -1811,15 +1811,15 @@
     body.side-dock-left #pet-bubble,
     body.side-dock-left #quota-pill,
     body.side-dock-left #pet-update-dialog {
-      left: calc(47% + 8px);
+      left: calc(38% + 8px);
       right: auto;
-      max-width: calc(53% - 16px);
+      max-width: calc(62% - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-left #pomo-pill {
-      left: calc(47% + 8px);
+      left: calc(38% + 8px);
       right: auto;
-      max-width: calc(53% - 16px);
+      max-width: calc(62% - 16px);
       transform: none;
     }
     body.side-dock-left #pet-bubble.show,
@@ -6733,8 +6733,8 @@
     let sleepBitmap = null;
 
     let restAlphaMaskSent = false;
-    function publishRestAlphaMask(src) {
-      if (IS_PANEL_VIEW || restAlphaMaskSent || !src) return;
+    function publishRestAlphaMask(src, force = false) {
+      if (IS_PANEL_VIEW || (!force && restAlphaMaskSent) || !src) return;
       const sw = src.width || src.naturalWidth;
       const sh = src.height || src.naturalHeight;
       if (!sw || !sh) return;
@@ -6757,6 +6757,103 @@
         restAlphaMaskSent = true;
         postNative({ type: "alphaMask", w: HIT_W, h: HIT_H, hex });
       } catch {}
+    }
+
+    // Dedicated Side-Edge Cling & Peek Animation Sheet (48 frames, 8x6 @ 600x400: 0..23 tucked cling, 24..47 hover peek wave)
+    const SIDE_PEEK_META = {
+      file: "side_peek.webp",
+      cols: 8,
+      rows: 6,
+      frames: 48,
+      frameW: 600,
+      frameH: 400,
+      fps: 12,
+      tuckedStart: 0,
+      tuckedEnd: 23,
+      peekStart: 24,
+      peekEnd: 47,
+    };
+    let sidePeekBitmap = null;
+    let sidePeekBlob = null;
+    let sidePeekInflight = null;
+    let sidePeekFrameIdx = 0;
+    let sidePeekPrevFrameIdx = 0;
+    let sidePeekLastTick = 0;
+    let sidePeekAlphaEdge = "";
+
+    function publishSideDockAlphaMask(bmp, edge) {
+      if (IS_PANEL_VIEW || !bmp || (edge !== "left" && edge !== "right")) return;
+      if (sidePeekAlphaEdge === edge) return;
+      try {
+        const fw = SIDE_PEEK_META.frameW;
+        const fh = SIDE_PEEK_META.frameH;
+        const cols = SIDE_PEEK_META.cols;
+        hitCtx.save();
+        hitCtx.setTransform(1, 0, 0, 1, 0, 0);
+        hitCtx.clearRect(0, 0, HIT_W, HIT_H);
+        if (edge === "right") {
+          hitCtx.translate(HIT_W, 0);
+          hitCtx.scale(-1, 1);
+        }
+        // Union tucked cling frame 0 + hover peek wave frame 24 so native click-through mask covers both poses seamlessly!
+        hitCtx.drawImage(bmp, 0, 0, fw, fh, 0, 0, HIT_W, HIT_H);
+        hitCtx.drawImage(bmp, (24 % cols) * fw, Math.floor(24 / cols) * fh, fw, fh, 0, 0, HIT_W, HIT_H);
+        hitCtx.restore();
+        const data = hitCtx.getImageData(0, 0, HIT_W, HIT_H).data;
+        hitCacheKey = "";
+        hitCacheSource = null;
+        hitPixels = null;
+        const total = HIT_W * HIT_H;
+        let hex = "";
+        for (let i = 0; i < total; i += 4) {
+          let nib = 0;
+          for (let b = 0; b < 4; b++) {
+            if (i + b < total && data[(i + b) * 4 + 3] >= 24) nib |= (1 << b);
+          }
+          hex += nib.toString(16);
+        }
+        sidePeekAlphaEdge = edge;
+        postNative({ type: "alphaMask", w: HIT_W, h: HIT_H, hex });
+      } catch {}
+    }
+
+    function releaseSidePeekBitmap(clearBlob = false) {
+      if (sidePeekBitmap && typeof sidePeekBitmap.close === "function") {
+        try { sidePeekBitmap.close(); } catch {}
+      }
+      sidePeekBitmap = null;
+      if (clearBlob) sidePeekBlob = null;
+    }
+
+    function requestSidePeekBitmap() {
+      if (IS_PANEL_VIEW) return Promise.resolve(null);
+      if (sidePeekBitmap) return Promise.resolve(sidePeekBitmap);
+      if (sidePeekInflight) return sidePeekInflight;
+      const file = (manifest && typeof manifest.sidePeekFile === "string" && manifest.sidePeekFile) || SIDE_PEEK_META.file;
+      const ver = encodeURIComponent(String(manifest?.layoutVersion || STATIC_SHEET_VER));
+      sidePeekInflight = (async () => {
+        try {
+          let blob = sidePeekBlob;
+          if (!blob) {
+            const res = await fetch(`${BASE}/sheets/${file}?v=${ver}`, { cache: "force-cache" });
+            if (!res.ok) return null;
+            blob = await res.blob();
+            sidePeekBlob = blob;
+          }
+          const bmp = await decodeBlobOffThread(blob);
+          if (!bmp) return null;
+          sidePeekBitmap = bmp;
+          if (sideDockState.edge) {
+            publishSideDockAlphaMask(bmp, sideDockState.edge);
+          }
+          return bmp;
+        } catch {
+          return null;
+        } finally {
+          sidePeekInflight = null;
+        }
+      })();
+      return sidePeekInflight;
     }
 
     // Decode each still once. Keep Image as the immediate fallback if bitmap creation fails.
@@ -6855,6 +6952,9 @@
         for (const k of Array.from(sheetBlobs.keys())) {
           if (!PINNED_BLOBS.has(k)) sheetBlobs.delete(k);
         }
+        releaseSidePeekBitmap(true);
+      } else if (!sideDockState.edge) {
+        releaseSidePeekBitmap(false);
       }
     }
 
@@ -7072,6 +7172,10 @@
 
     function transitionToRest(xfadeMs = 120) {
       cancelPendingTransition();
+      if (!IS_PANEL_VIEW && sideDockState.edge && !dragging && !nativeDragActive && !wandMode && !strollActive && Date.now() >= napUntil) {
+        enterSideDockMode(xfadeMs);
+        return;
+      }
       if (mode !== "rest" || activeClip !== null) {
         snapshotCurrentCanvas(xfadeMs);
       }
@@ -7081,6 +7185,55 @@
       restEnteredAt = performance.now();
       lastAmbientAt = restEnteredAt;
       evictLruSheets();
+    }
+
+    function enterSideDockMode(xfadeMs = 100) {
+      if (IS_PANEL_VIEW || !sideDockState.edge || dragging || nativeDragActive || mode === "drag" || wandMode || Date.now() < napUntil) {
+        return;
+      }
+      cancelPendingTransition();
+      facingLeft = sideDockState.edge === "right";
+      const wantFrame = sideDockState.peeking ? SIDE_PEEK_META.peekStart : SIDE_PEEK_META.tuckedStart;
+      if (sidePeekBitmap) {
+        if (mode !== "sidedock") {
+          snapshotCurrentCanvas(xfadeMs);
+          mode = "sidedock";
+          activeClip = null;
+          prevClip = null;
+          sidePeekFrameIdx = wantFrame;
+          sidePeekPrevFrameIdx = wantFrame;
+          sidePeekLastTick = performance.now();
+        }
+        publishSideDockAlphaMask(sidePeekBitmap, sideDockState.edge);
+        evictLruSheets();
+        wakeLoopNow();
+        return;
+      }
+      // Graceful fallback while side_peek.webp decodes on first dock
+      if (mode !== "rest" && mode !== "sidedock") {
+        snapshotCurrentCanvas(xfadeMs);
+        mode = "rest";
+        activeClip = null;
+        prevClip = null;
+        restEnteredAt = performance.now();
+      }
+      const reqEdge = sideDockState.edge;
+      requestSidePeekBitmap().then((bmp) => {
+        if (!bmp || sideDockState.edge !== reqEdge) return;
+        if (dragging || nativeDragActive || mode === "drag" || wandMode || strollActive || Date.now() < napUntil) return;
+        if (mode !== "rest" && mode !== "sidedock") return;
+        snapshotCurrentCanvas(95);
+        facingLeft = sideDockState.edge === "right";
+        mode = "sidedock";
+        activeClip = null;
+        prevClip = null;
+        const startF = sideDockState.peeking ? SIDE_PEEK_META.peekStart : SIDE_PEEK_META.tuckedStart;
+        sidePeekFrameIdx = startF;
+        sidePeekPrevFrameIdx = startF;
+        sidePeekLastTick = performance.now();
+        publishSideDockAlphaMask(bmp, sideDockState.edge);
+        wakeLoopNow();
+      });
     }
 
     function commitClipState(nextMode, clipName, opts = {}) {
@@ -7248,6 +7401,19 @@
       if (prefs.petDockMode === "composer") {
         relayToPerchedPet({ clip: resolved, loop: false, hop: true });
         if (IS_PANEL_VIEW) return;
+      }
+      // While clinging to a side edge, keep the dedicated wall-cling/wave silhouette cohesive for pats & casual reactions
+      // (explicit Action Theater exactOnly clips still play on demand and smoothly return to side_peek when done)
+      if (!IS_PANEL_VIEW && sideDockState.edge && sidePeekBitmap && !opts.exactOnly && !wandMode) {
+        enterSideDockMode(85);
+        impulseJelly(0.10, -0.095, 0.88, -0.88);
+        if (sideDockState.peeking) {
+          sidePeekPrevFrameIdx = sidePeekFrameIdx;
+          sidePeekFrameIdx = SIDE_PEEK_META.peekStart;
+          sidePeekLastTick = performance.now();
+        }
+        wakeLoopNow();
+        return;
       }
       transitionToClip("oneshot", resolved, {
         xfadeMs: typeof opts.xfadeMs === "number" ? opts.xfadeMs : 110,
@@ -7420,29 +7586,58 @@
           const nowSd = performance.now();
           sideDockState.since = nowSd;
           sideDockSnapSuppressLandAt = nowSd;
-          squashX = 0.84;
-          squashY = 1.15;
-          squashVx = -0.95;
-          squashVy = 0.95;
-          tiltVel += nextEdge === "right" ? -92 : 92;
+          landAnim.active = false;
+          dragLiftBlend = 0;
+          squashX = 0.86;
+          squashY = 1.13;
+          squashVx = -0.82;
+          squashVy = 0.82;
+          tiltVel += nextEdge === "right" ? -52 : 52;
           const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
           const H = canvasBox.clientHeight || prefs.sizePx;
           spawnBurst(W * (nextEdge === "right" ? 0.64 : 0.36), H * 0.46, 10, ["#93c5fd", "#f9a8d4", "#fde68a"], "star4");
           synthPlay("starChime");
           showBubble(tt(nextEdge === "right" ? "toast.sideDockRight" : "toast.sideDockLeft"), "", 3200);
+          enterSideDockMode(95);
         } else if (peekChanged && nextPeeking) {
-          impulseJelly(0.08, -0.075, 0.72, -0.72);
+          impulseJelly(0.065, -0.06, 0.58, -0.58);
           nextBlinkAt = performance.now() + 80;
+          if (mode === "sidedock" && sidePeekBitmap) {
+            snapshotCurrentCanvas(80);
+            sidePeekPrevFrameIdx = sidePeekFrameIdx;
+            sidePeekFrameIdx = SIDE_PEEK_META.peekStart;
+            sidePeekLastTick = performance.now();
+            wakeLoopNow();
+          } else if (mode === "rest") {
+            enterSideDockMode(90);
+          }
           if (performance.now() - sideDockState.lastPeekSoundAt >= 2600) {
             sideDockState.lastPeekSoundAt = performance.now();
             synthPlay("starChime");
           }
         } else if (peekChanged && !nextPeeking) {
-          impulseJelly(-0.04, 0.04, -0.32, 0.32);
+          impulseJelly(-0.035, 0.035, -0.28, 0.28);
+          if (mode === "sidedock" && sidePeekBitmap) {
+            snapshotCurrentCanvas(95);
+            sidePeekPrevFrameIdx = sidePeekFrameIdx;
+            sidePeekFrameIdx = SIDE_PEEK_META.tuckedStart;
+            sidePeekLastTick = performance.now();
+            wakeLoopNow();
+          } else if (mode === "rest") {
+            enterSideDockMode(95);
+          }
         }
-      } else if (edgeChanged && prevEdge && !dragging && !nativeDragActive) {
-        impulseJelly(0.08, -0.07, 0.68, -0.68);
-        showBubble(tt("toast.sideUndock"), "", 2200);
+      } else if (edgeChanged && prevEdge) {
+        sidePeekAlphaEdge = "";
+        publishRestAlphaMask(restImg, true);
+        if (!dragging && !nativeDragActive) {
+          impulseJelly(0.08, -0.07, 0.68, -0.68);
+          if (!resumeActiveWorkStateIfNeeded() && mode === "sidedock") {
+            facingLeft = false;
+            transitionToRest(115);
+          }
+          showBubble(tt("toast.sideUndock"), "", 2200);
+        }
       }
     };
 
@@ -7572,7 +7767,7 @@
     }
 
     function resumeActiveWorkStateIfNeeded() {
-      if (IS_PANEL_VIEW || dragging || nativeDragActive || mode === "drag" || landAnim.active || wandMode || strollActive) {
+      if (IS_PANEL_VIEW || dragging || nativeDragActive || mode === "drag" || landAnim.active || wandMode || strollActive || sideDockState.edge) {
         return false;
       }
       if (Date.now() < napUntil) return false;
@@ -7630,6 +7825,11 @@
       if (cfg.mode === "workloop") {
         if (cfg.sound && prev !== state && desktopFloatingActive) playSound(cfg.sound);
         showBubble(workLabel, cfg.tone, 0);
+        if (sideDockState.edge) {
+          enterSideDockMode(90);
+          impulseJelly(0.05, -0.05, 0.42, -0.42);
+          return;
+        }
         let loopClip = cfg.clip;
         if (state === "tool" && prev !== "tool" && Math.random() < 0.38 && manifest?.clips?.act_code) {
           loopClip = "act_code";
@@ -8670,8 +8870,11 @@
       } else {
         if (typeof sideDockState !== "undefined" && sideDockState && sideDockState.edge && !wandMode && !landAnim.active) {
           const edgeDir = sideDockState.edge === "right" ? -1 : 1;
-          if (!sideDockState.peeking) {
-            facingLeft = sideDockState.edge === "right";
+          facingLeft = sideDockState.edge === "right";
+          if (mode === "sidedock" && sidePeekBitmap) {
+            // Dedicated side_peek.webp already has baked clinging lean & sway; keep bezel edge flush!
+            if (!catHovered) targetTilt *= Math.exp(-dtTotal * 12.0);
+          } else if (!sideDockState.peeking) {
             targetTilt = edgeDir * (7.2 + Math.sin(now / 1500) * 1.4);
           } else if (!catHovered) {
             targetTilt = edgeDir * (2.2 + Math.sin(now / 1200) * 0.8);
@@ -8697,7 +8900,7 @@
       let extraRotDeg = 0, extraY = 0, extraX = 0, wantFloatY = 0;
 
       // Smoothly ramped 120Hz continuous micro-float (zero step jump on mode switch!)
-      const wantMicroFloat = mode !== "rest" && !landAnim.active && !entranceAnim.active ? 1 : 0;
+      const wantMicroFloat = mode !== "rest" && mode !== "sidedock" && !landAnim.active && !entranceAnim.active ? 1 : 0;
       microFloatBlend += (wantMicroFloat - microFloatBlend) * (1 - Math.exp(-dtTotal * 9.5));
       if (microFloatBlend > 0.005) {
         extraY += Math.sin(now / 640) * 1.1 * microFloatBlend;
@@ -8917,12 +9120,12 @@
       if (Math.abs(totalRot) > 0.04) targetCtx.rotate(lastRenderRotRad);
       targetCtx.scale(scaleXDraw, scaleYDraw);
       targetCtx.translate(-pivotX, -pivotY);
-      if (!composite && prefs.petShadow !== false && !isDraggingPose) {
+      if (!composite && prefs.petShadow !== false && !isDraggingPose && mode !== "sidedock") {
         drawContactShadow(targetCtx, W, H, extraY);
       }
-      drawAccessoryBehind(targetCtx, W, H, now);
+      if (mode !== "sidedock") drawAccessoryBehind(targetCtx, W, H, now);
       drawFn(targetCtx, W, H, entAlpha);
-      drawAccessoryFront(targetCtx, W, H, now);
+      if (mode !== "sidedock") drawAccessoryFront(targetCtx, W, H, now);
       targetCtx.restore();
 
       if (clipXfade.active) {
@@ -9363,6 +9566,62 @@
           drawRest(now);
           return;
         }
+      }
+
+      if (mode === "sidedock") {
+        if (!sideDockState.edge || !sidePeekBitmap) {
+          if (!sideDockState.edge) {
+            facingLeft = false;
+            transitionToRest(100);
+          } else {
+            requestSidePeekBitmap();
+          }
+          drawRest(now);
+          return;
+        }
+        facingLeft = sideDockState.edge === "right";
+        const sdStart = sideDockState.peeking ? SIDE_PEEK_META.peekStart : SIDE_PEEK_META.tuckedStart;
+        const sdEnd = sideDockState.peeking ? SIDE_PEEK_META.peekEnd : SIDE_PEEK_META.tuckedEnd;
+        const sdInterval = 1000 / SIDE_PEEK_META.fps;
+        if (sidePeekFrameIdx < sdStart || sidePeekFrameIdx > sdEnd) {
+          sidePeekPrevFrameIdx = sidePeekFrameIdx;
+          sidePeekFrameIdx = sdStart;
+          sidePeekLastTick = now;
+        } else if (now - sidePeekLastTick >= sdInterval) {
+          sidePeekPrevFrameIdx = sidePeekFrameIdx;
+          sidePeekFrameIdx = sidePeekFrameIdx >= sdEnd ? sdStart : sidePeekFrameIdx + 1;
+          sidePeekLastTick = now - sidePeekLastTick > sdInterval * 2.5 ? now : sidePeekLastTick + sdInterval;
+        }
+        const sdCols = SIDE_PEEK_META.cols;
+        const sdFw = SIDE_PEEK_META.frameW;
+        const sdFh = SIDE_PEEK_META.frameH;
+        const sdCol = sidePeekFrameIdx % sdCols;
+        const sdRow = Math.floor(sidePeekFrameIdx / sdCols);
+        const sdBlendMs = 20;
+        const sdBlendEl = now - sidePeekLastTick;
+        const canSdBlend =
+          HAS_PLUS_LIGHTER &&
+          sidePeekPrevFrameIdx !== sidePeekFrameIdx &&
+          sdBlendEl >= 0 &&
+          sdBlendEl < sdBlendMs;
+        drawTransformed(now, (targetCtx, W, H, baseAlpha) => {
+          if (canSdBlend) {
+            const bt = sdBlendEl / sdBlendMs;
+            const eased = bt * bt * (3 - 2 * bt);
+            const pCol = sidePeekPrevFrameIdx % sdCols;
+            const pRow = Math.floor(sidePeekPrevFrameIdx / sdCols);
+            targetCtx.save();
+            targetCtx.globalAlpha = baseAlpha * (1 - eased);
+            targetCtx.drawImage(sidePeekBitmap, pCol * sdFw, pRow * sdFh, sdFw, sdFh, 0, 0, W, H);
+            targetCtx.globalCompositeOperation = "plus-lighter";
+            targetCtx.globalAlpha = baseAlpha * eased;
+            targetCtx.drawImage(sidePeekBitmap, sdCol * sdFw, sdRow * sdFh, sdFw, sdFh, 0, 0, W, H);
+            targetCtx.restore();
+            return;
+          }
+          targetCtx.drawImage(sidePeekBitmap, sdCol * sdFw, sdRow * sdFh, sdFw, sdFh, 0, 0, W, H);
+        });
+        return;
       }
 
       if (!manifest || !activeClip) { transitionToRest(100); drawRest(now); return; }
@@ -13094,7 +13353,17 @@
       const cny = Math.max(0, Math.min(1, ny));
 
       let srcImg = null, sx = 0, sy = 0, sw = 0, sh = 0, key = "rest";
-      if (mode !== "rest" && manifest && activeClip) {
+      if (mode === "sidedock" && sidePeekBitmap) {
+        const sdCols = SIDE_PEEK_META.cols;
+        const sdFw = SIDE_PEEK_META.frameW;
+        const sdFh = SIDE_PEEK_META.frameH;
+        srcImg = sidePeekBitmap;
+        sx = (sidePeekFrameIdx % sdCols) * sdFw;
+        sy = Math.floor(sidePeekFrameIdx / sdCols) * sdFh;
+        sw = sdFw;
+        sh = sdFh;
+        key = `side_peek:${sidePeekFrameIdx}`;
+      } else if (mode !== "rest" && manifest && activeClip) {
         const meta = manifest.clips?.[activeClip];
         const perSheet = meta?.framesPerSheet || manifest.framesPerSheet || 48;
         const clipCols = meta?.cols || manifest.cols || 8;
@@ -13126,6 +13395,14 @@
       }
       try {
         if (sampleHitAlpha(srcImg, sx, sy, sw, sh, key, cnx, cny, forgiving)) return true;
+        if (forgiving && mode === "sidedock" && sidePeekBitmap) {
+          const sdCols = SIDE_PEEK_META.cols;
+          const sdFw = SIDE_PEEK_META.frameW;
+          const sdFh = SIDE_PEEK_META.frameH;
+          const altIdx = sideDockState.peeking ? SIDE_PEEK_META.tuckedStart : SIDE_PEEK_META.peekStart;
+          if (sampleHitAlpha(sidePeekBitmap, (altIdx % sdCols) * sdFw, Math.floor(altIdx / sdCols) * sdFh, sdFw, sdFh, `side_peek:${altIdx}`, cnx, cny, true)) return true;
+          return false;
+        }
         // During click/clip crossfades or moving limbs on pointerdown, also check rest silhouette so quick click->drag never drops
         if (forgiving && key !== "rest" && restSrc) {
           const rw = restSrc.width || restSrc.naturalWidth;
@@ -13225,8 +13502,12 @@
       let nx = cx / W;
       if (facingLeft) nx = 1 - nx;
       const ny = cy / H;
-      const onUpperHair = ny >= 0.19 && ny <= 0.48 && nx >= 0.34 && nx <= 0.66;
-      const onSideHair = ny > 0.48 && ny <= 0.69 && nx >= 0.31 && nx <= 0.69 && (nx <= 0.45 || nx >= 0.55 || nowPerf < strokeBlissUntil);
+      const onUpperHair = mode === "sidedock"
+        ? (ny >= 0.16 && ny <= 0.56 && nx >= 0.24 && nx <= 0.62)
+        : (ny >= 0.19 && ny <= 0.48 && nx >= 0.34 && nx <= 0.66);
+      const onSideHair = mode === "sidedock"
+        ? (ny > 0.56 && ny <= 0.76 && nx >= 0.24 && nx <= 0.62)
+        : (ny > 0.48 && ny <= 0.69 && nx >= 0.31 && nx <= 0.69 && (nx <= 0.45 || nx >= 0.55 || nowPerf < strokeBlissUntil));
       if (!onUpperHair && !onSideHair) {
         resetStrokeTracker();
         return;
@@ -13344,7 +13625,9 @@
       if (onCat) {
         const nxNorm = (cx / W - 0.5) * 2;
         if (nowPerf >= strokeBlissUntil) {
-          targetTilt = Math.max(-3.6, Math.min(3.6, nxNorm * 9.5));
+          targetTilt = mode === "sidedock"
+            ? Math.max(-1.6, Math.min(1.6, nxNorm * 2.2))
+            : Math.max(-3.6, Math.min(3.6, nxNorm * 9.5));
         }
         processHairStroke(cx, cy, W, H, true, nowPerf);
       } else {
@@ -13520,15 +13803,28 @@
       const curLift = Math.max(0.50, dragLiftBlend);
       const dropDur = vy < -2 ? 195 : vy > 4 ? 130 : 162;
 
-      // Switch immediately to rest state WITHOUT frozen prevFrameCanvas snapshot —
+      // Switch immediately to rest or sidedock state WITHOUT frozen prevFrameCanvas snapshot —
       // drawRest crossfades drag->rest inside drawTransformed so both share the exact live spring physics!
       cancelPendingTransition();
       clipXfade.active = false;
-      mode = "rest";
       activeClip = null;
       prevClip = null;
       lastAmbientAt = performance.now();
+      dragLiftBlend = 0;
 
+      // When snapped directly onto a side edge, skip floor-drop landAnim so she clings smoothly to the wall right away!
+      if (suppressLandBubble) {
+        landAnim.active = false;
+        if (sideDockState.edge) {
+          enterSideDockMode(95);
+        } else {
+          mode = "rest";
+        }
+        impulseJelly(-0.08, 0.09, -0.65, 0.72);
+        return;
+      }
+
+      mode = "rest";
       landAnim = {
         active: true,
         start: performance.now(),
@@ -13543,10 +13839,9 @@
         fromFrame: capturedDragFrame,
         blinkUntil: 0,
       };
-      dragLiftBlend = 0;
       // Gentle elastic release elongation before gravity touchdown
       impulseJelly(-0.05, 0.06, -0.45, 0.55);
-      if (!dizzyTriggeredInDrag && !suppressLandBubble && (performance.now() - sideDockSnapSuppressLandAt > 450)) {
+      if (!dizzyTriggeredInDrag && (performance.now() - sideDockSnapSuppressLandAt > 450)) {
         showBubble(DB ? DB.pickAction("land") : tt("toast.safeLand"), "", 2200);
       }
     };

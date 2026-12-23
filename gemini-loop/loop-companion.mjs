@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.8";
+const VERSION = "11.33-dev.9";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -2499,6 +2499,7 @@ function buildDynamicSheetsManifest() {
   }
   const installedCount = Object.keys(availableClips).length;
   const totalCatalogCount = catalogClips.length;
+  const sidePeekFile = typeof raw?.sidePeekFile === "string" && ALLOWED_WEBP_RE.test(raw.sidePeekFile) ? raw.sidePeekFile : "";
   const value = {
     ...raw,
     clips: availableClips,
@@ -2506,6 +2507,7 @@ function buildDynamicSheetsManifest() {
     installedCount,
     totalCatalogCount,
     pack106Installed: totalCatalogCount >= 106 && installedCount >= totalCatalogCount,
+    sidePeekAvailable: Boolean(sidePeekFile && present.has(sidePeekFile)),
   };
   sheetsCache = { stamp, expires: now + 2000, value };
   return value;
