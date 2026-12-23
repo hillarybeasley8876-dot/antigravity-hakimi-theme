@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.6";
+const VERSION = "11.33-dev.7";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -12468,13 +12468,6 @@ function buildInjectionScript(
       justify-content: space-between;
       gap: 6px;
     }
-    #\${SIDEBAR_STYLE_POP_ID} .gh-sp-row.gh-sp-row-div {
-      padding-top: 5px;
-      border-top: 1px solid rgba(204, 216, 255, 0.14);
-    }
-    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${SIDEBAR_STYLE_POP_ID} .gh-sp-row.gh-sp-row-div {
-      border-top-color: rgba(124, 148, 218, 0.22);
-    }
     #\${SIDEBAR_STYLE_POP_ID} .gh-sp-lbl {
       display: inline-flex;
       align-items: center;
@@ -12490,9 +12483,6 @@ function buildInjectionScript(
       gap: 3px;
       flex: 1;
       min-width: 0;
-    }
-    #\${SIDEBAR_STYLE_POP_ID} .gh-sp-seg.gh-sp-seg-2 {
-      grid-template-columns: repeat(2, 1fr);
     }
     #\${SIDEBAR_STYLE_POP_ID} .gh-sp-chip {
       padding: 2.5px 2px;
@@ -16290,43 +16280,7 @@ function buildInjectionScript(
             '<button type="button" class="gh-sp-chip' + (Math.abs(curDim - v) < 0.02 ? " active" : "") + '" data-sp-dim="' + v + '">' + (dNames[String(v)] || Math.round(v * 100) + "%") + '</button>'
           ).join("") +
         '</div>' +
-      '</div>' +
-      '<div class="gh-sp-row gh-sp-row-div">' +
-        '<span class="gh-sp-lbl">' +
-          '<svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="3" y1="14" x2="21" y2="14"/></svg>' +
-          '<span>' + (L.styleBarLabel || "栏位") + '</span>' +
-        '</span>' +
-        '<div class="gh-sp-seg gh-sp-seg-2">' +
-          '<button type="button" class="gh-sp-chip' + (codexEffortSliderEnabled ? " active" : "") + '" data-sp-toggle="codexEffortSlider" title="' + (L.styleBarEffortTip || "显示 / 隐藏 输入框思考强度快捷滑块").replace(/"/g, "&quot;") + '">' + (L.styleBarEffort || "思考滑块") + '</button>' +
-          '<button type="button" class="gh-sp-chip' + (contextMeterDockEnabled ? " active" : "") + '" data-sp-toggle="contextMeterDock" title="' + (L.styleBarCtxTip || "显示 / 隐藏 输入框上下文占用与一键压缩栏").replace(/"/g, "&quot;") + '">' + (L.styleBarCtx || "上下文压缩") + '</button>' +
-        '</div>' +
       '</div>';
-
-    pop.querySelectorAll("[data-sp-toggle]").forEach((b) => {
-      b.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const key = b.dataset.spToggle;
-        let nextVal = true;
-        if (key === "codexEffortSlider") {
-          codexEffortSliderEnabled = !codexEffortSliderEnabled;
-          nextVal = codexEffortSliderEnabled;
-          if (typeof syncCodexEffortSlider === "function") syncCodexEffortSlider();
-          if (typeof syncContextMeterDock === "function") syncContextMeterDock(false);
-        } else if (key === "contextMeterDock") {
-          contextMeterDockEnabled = !contextMeterDockEnabled;
-          nextVal = contextMeterDockEnabled;
-          if (typeof syncContextMeterDock === "function") syncContextMeterDock(contextMeterDockEnabled);
-        } else {
-          return;
-        }
-        renderSidebarStylePop();
-        fetch("http://127.0.0.1:${PORT}/api/pet-prefs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ [key]: nextVal }),
-        }).catch(() => {});
-      });
-    });
 
     pop.querySelectorAll("[data-sp-preset]").forEach((b) => {
       b.addEventListener("click", (ev) => {
@@ -18959,12 +18913,10 @@ function buildInjectionScript(
             codexEffortSliderEnabled = p.codexEffortSlider;
             if (typeof syncCodexEffortSlider === "function") syncCodexEffortSlider();
             if (typeof syncContextMeterDock === "function") syncContextMeterDock(false);
-            if (sidebarStylePopOpen) renderSidebarStylePop();
           }
           if (typeof p?.contextMeterDock === "boolean") {
             contextMeterDockEnabled = p.contextMeterDock;
             if (typeof syncContextMeterDock === "function") syncContextMeterDock(p.contextMeterDock);
-            if (sidebarStylePopOpen) renderSidebarStylePop();
           }
           if (typeof p?.petShadow === "boolean") {
             document.documentElement.dataset.ghPetShadow = p.petShadow ? "1" : "0";

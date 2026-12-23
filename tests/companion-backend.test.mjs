@@ -1511,13 +1511,13 @@ test("composer status bar widgets (effort slider & context/compact dock) default
   assert.equal(p3.codexEffortSlider, true);
   assert.equal(p3.contextMeterDock, true);
 
-  // Verify injected script guards, sidebar quick toggles, pet-window switches, and inline JS syntax
+  // Verify injected script guards, sidebar quick popover stays decluttered, pet-window Settings switches, and inline JS syntax
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   assert.match(lcSrc, /let contextMeterDockEnabled = \$\{currentPrefs\.contextMeterDock !== false \? "true" : "false"\};/);
   assert.match(lcSrc, /const needsMeter = contextMeterDockEnabled && !document\.getElementById\(CTX_DOCK_ID\);/);
   assert.match(lcSrc, /if \(!contextMeterDockEnabled\) \{[\s\S]{0,240}cleanupContextMeterDock\(\);/);
-  assert.match(lcSrc, /data-sp-toggle="codexEffortSlider"/);
-  assert.match(lcSrc, /data-sp-toggle="contextMeterDock"/);
+  assert.doesNotMatch(lcSrc, /data-sp-toggle="codexEffortSlider"/);
+  assert.doesNotMatch(lcSrc, /data-sp-toggle="contextMeterDock"/);
   assert.match(lcSrc, /if \(typeof p\?\.contextMeterDock === "boolean"\)/);
 
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
@@ -1539,11 +1539,6 @@ test("composer status bar widgets (effort slider & context/compact dock) default
     "toast.codexSliderOff",
     "toast.contextDockOn",
     "toast.contextDockOff",
-    "sidebar.styleBarLabel",
-    "sidebar.styleBarEffort",
-    "sidebar.styleBarCtx",
-    "sidebar.styleBarEffortTip",
-    "sidebar.styleBarCtxTip",
   ];
   for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
     for (const key of keys) {
