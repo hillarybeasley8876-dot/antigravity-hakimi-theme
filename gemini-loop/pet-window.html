@@ -1773,6 +1773,72 @@
       opacity: 0 !important;
       pointer-events: none !important;
     }
+    /* Keep speech bubble, quota/pomodoro pills & update dialog strictly inside the visible on-screen half when side-docked */
+    body.side-docked #pet-update-dialog {
+      min-width: 0;
+    }
+    body.side-dock-right #pet-bubble,
+    body.side-dock-right #quota-pill,
+    body.side-dock-right #pet-update-dialog {
+      left: auto;
+      right: calc(47% + 8px);
+      max-width: calc(53% - 16px);
+      transform: translateY(-4px);
+    }
+    body.side-dock-right #pomo-pill {
+      left: auto;
+      right: calc(47% + 8px);
+      max-width: calc(53% - 16px);
+      transform: none;
+    }
+    body.side-dock-right #pet-bubble.show,
+    body.side-dock-right #quota-pill.show,
+    body.side-dock-right #pet-update-dialog.show {
+      transform: translateY(0);
+    }
+    body.side-dock-right.side-dock-peeking #pet-bubble,
+    body.side-dock-right.side-dock-peeking #quota-pill,
+    body.side-dock-right.side-dock-peeking #pomo-pill,
+    body.side-dock-right.side-dock-peeking #pet-update-dialog {
+      right: calc(27% + 8px);
+      max-width: calc(73% - 16px);
+    }
+    body.side-dock-right.side-dock-peeking #pet-controls {
+      left: auto;
+      right: calc(27% + 10px);
+      transform: none;
+    }
+    body.side-dock-left #pet-bubble,
+    body.side-dock-left #quota-pill,
+    body.side-dock-left #pet-update-dialog {
+      left: calc(47% + 8px);
+      right: auto;
+      max-width: calc(53% - 16px);
+      transform: translateY(-4px);
+    }
+    body.side-dock-left #pomo-pill {
+      left: calc(47% + 8px);
+      right: auto;
+      max-width: calc(53% - 16px);
+      transform: none;
+    }
+    body.side-dock-left #pet-bubble.show,
+    body.side-dock-left #quota-pill.show,
+    body.side-dock-left #pet-update-dialog.show {
+      transform: translateY(0);
+    }
+    body.side-dock-left.side-dock-peeking #pet-bubble,
+    body.side-dock-left.side-dock-peeking #quota-pill,
+    body.side-dock-left.side-dock-peeking #pomo-pill,
+    body.side-dock-left.side-dock-peeking #pet-update-dialog {
+      left: calc(27% + 8px);
+      max-width: calc(73% - 16px);
+    }
+    body.side-dock-left.side-dock-peeking #pet-controls {
+      left: calc(27% + 10px);
+      right: auto;
+      transform: none;
+    }
 
     #pet-ctrl-tip {
       position: fixed;
@@ -13128,12 +13194,16 @@
       if (quotaPill?.classList.contains("show") && rectContains(quotaPill.getBoundingClientRect(), winX, winY, 3)) return true;
       if (relaunchBtn?.classList.contains("show") && rectContains(rects.relaunch = relaunchBtn.getBoundingClientRect(), winX, winY, 3)) return true;
 
+      const controlsHiddenByDock =
+        document.body.classList.contains("side-docked") && !document.body.classList.contains("side-dock-peeking");
       const dockShown =
-        stageEl.classList.contains("cat-hovered") ||
-        (controlsEl && controlsEl.matches(":hover")) ||
-        document.body.classList.contains("panel-open") ||
-        stageEl.classList.contains("wand-active") ||
-        nowPerf < hoverBridgeGraceUntil;
+        !controlsHiddenByDock && (
+          stageEl.classList.contains("cat-hovered") ||
+          (controlsEl && controlsEl.matches(":hover")) ||
+          document.body.classList.contains("panel-open") ||
+          stageEl.classList.contains("wand-active") ||
+          nowPerf < hoverBridgeGraceUntil
+        );
 
       const cRect = dockShown && controlsEl && controlsEl.getBoundingClientRect();
       if (cRect) rects.controls = cRect;

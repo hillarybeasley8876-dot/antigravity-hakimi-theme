@@ -812,11 +812,15 @@ namespace HakimiFloatingPetWin
         private string _sideDockEdge = ""; // "" | "left" | "right"
         private string _sideDockSurface = "desktop"; // "desktop" | "ide"
         private bool _sideDockPeeking = false;
+        private bool _sideDockWaitCursorLeave = false;
         private long _sideDockLastHoverMs = 0;
         private double _sideDockAnimX = 0;
         private bool _sideDockAnimActive = false;
         private long _sideDockLastTickMs = 0;
         private string _dragMagnetEdge = ""; // "" | "left" | "right"
+        private string _dragStartSideEdge = ""; // "" | "left" | "right"
+        private int _dragStartSideX = 0;
+        private bool _dragBrokeOutFromSide = false;
         private string _lastNotifiedSideEdge = "";
         private bool _lastNotifiedSidePeek = false;
         private string _lastNotifiedSideSurface = "";
@@ -2480,6 +2484,7 @@ namespace HakimiFloatingPetWin
             bool hadDock = !string.IsNullOrEmpty(_sideDockEdge);
             _sideDockEdge = "";
             _sideDockPeeking = false;
+            _sideDockWaitCursorLeave = false;
             _sideDockAnimActive = false;
             _dragMagnetEdge = "";
             if (hadDock) NotifySideDockState();
@@ -2531,7 +2536,9 @@ namespace HakimiFloatingPetWin
             {
                 string prevEdge = _sideDockEdge;
                 ClearSideDock();
-                int releaseX = prevEdge == "left" ? (minX + ScalePx(24, scale)) : (maxX - ScalePx(24, scale));
+                int stepIn = Math.Max(ScalePx(72, scale), (int)Math.Round(cur.Width * 0.22));
+                int releaseX = prevEdge == "left" ? (minX + stepIn) : (maxX - stepIn);
+                releaseX = Math.Max(minX, Math.Min(maxX, releaseX));
                 int releaseY = Math.Max(minY, Math.Min(maxY, cur.Top));
                 MovePetWindowOrigin(releaseX, releaseY);
                 _savedFullX = releaseX;
@@ -2550,6 +2557,7 @@ namespace HakimiFloatingPetWin
             _sideDockEdge = targetEdge;
             _sideDockSurface = useIde ? "ide" : "desktop";
             _sideDockPeeking = false;
+            _sideDockWaitCursorLeave = true;
             _sideDockLastHoverMs = 0;
             int clampedY = Math.Max(minY, Math.Min(maxY, cur.Top));
             int startX = targetEdge == "left" ? minX : maxX;
@@ -2593,7 +2601,11 @@ namespace HakimiFloatingPetWin
                 Log("Drag started with GetAsyncKeyState=0 (UIPI/elevated foreground or virtual input); using DOM pointer release fallback");
             }
             _sideDockAnimActive = false;
+            _sideDockWaitCursorLeave = false;
             _dragMagnetEdge = _sideDockEdge;
+            _dragStartSideEdge = _sideDockEdge;
+            _dragStartSideX = df.Left;
+            _dragBrokeOutFromSide = false;
             _landCoastActive = false;
             _landCoastVx = 0;
             _hasLandCoastWa = false;
@@ -2670,14 +2682,18 @@ namespace HakimiFloatingPetWin
             // until the cursor hovers to peek or drags her back off.
             bool snappedSide = false;
             string latchedEdge = _dragMagnetEdge;
+            bool brokeOutSide = _dragBrokeOutFromSide;
             _dragMagnetEdge = "";
+            _dragStartSideEdge = "";
+            _dragBrokeOutFromSide = false;
             RECT petRectEnd;
             bool canSideDock = !_isOrbMode && (!_boundToAgy || _hasLastAgyRect);
             if (canSideDock && Native.GetWindowRect(_petWin.Handle, out petRectEnd))
             {
                 double scaleEnd = Native.GetDpiScale(_petWin.Handle);
                 bool useIdeEnd = _boundToAgy && _hasLastAgyRect;
-                int magnetReleasePx = useIdeEnd ? ScalePx(96, scaleEnd) : ScalePx(72, scaleEnd);
+                // Release threshold stays strictly <= snapInPx (< breakOutPx) so breaking out never sucks back in
+                int magnetReleasePx = useIdeEnd ? ScalePx(40, scaleEnd) : ScalePx(34, scaleEnd);
                 int leftTarget, rightTarget, minYEnd, maxYEnd;
                 if (useIdeEnd)
                 {
@@ -2698,7 +2714,7 @@ namespace HakimiFloatingPetWin
                 {
                     chosenEdge = latchedEdge;
                 }
-                else
+                else if (!brokeOutSide)
                 {
                     bool hitLeft = allowLeftEnd && distLeft <= magnetReleasePx;
                     bool hitRight = allowRightEnd && distRight <= magnetReleasePx;
@@ -2711,6 +2727,7 @@ namespace HakimiFloatingPetWin
                     _sideDockEdge = chosenEdge;
                     _sideDockSurface = useIdeEnd ? "ide" : "desktop";
                     _sideDockPeeking = false;
+                    _sideDockWaitCursorLeave = true;
                     _sideDockLastHoverMs = 0;
                     _sideDockAnimX = petRectEnd.Left;
                     _sideDockAnimActive = true;
@@ -2925,7 +2942,7 @@ namespace HakimiFloatingPetWin
                     }
                     if (nowIdleMs - _lastIdleHitCheckMs < 18) return;
                     _lastIdleHitCheckMs = nowIdleMs;
-                    if (!_lastIgnoresMouse && IsLeftButtonDown()) return;
+                    if (!_lastIgnoresMouse && (string.IsNullOrEmpty(_sideDockEdge) || _sideDockPeeking) && IsLeftButtonDown()) return;
                 }
 
                 if (_nativeDragging)
@@ -2993,28 +3010,51 @@ namespace HakimiFloatingPetWin
                             minY = snapMinY;
                             maxY = snapMaxY;
                         }
-                        rawNx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
+                        int desiredX = _dragWinStartX + (m.X - _dragMouseStartX);
+                        int minAllowX = _dragStartSideEdge == "left" ? Math.Min(minX, _dragStartSideX) : minX;
+                        int maxAllowX = _dragStartSideEdge == "right" ? Math.Max(maxX, _dragStartSideX) : maxX;
+                        rawNx = Math.Max(minAllowX, Math.Min(maxAllowX, desiredX));
                         rawNy = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
+                        if (_dragStartSideEdge == "left" && rawNx >= snapMinX) _dragStartSideX = snapMinX;
+                        if (_dragStartSideEdge == "right" && rawNx <= snapMaxX) _dragStartSideX = snapMaxX;
                         bool allowLeftSnap = useIdeDrag || !HasAdjacentMonitorOnSide(curWa, "left", m.Y);
                         bool allowRightSnap = useIdeDrag || !HasAdjacentMonitorOnSide(curWa, "right", m.Y);
-                        int snapInPx = ScalePx(useIdeDrag ? 44 : 38, scale);
-                        int breakOutPx = ScalePx(useIdeDrag ? 64 : 56, scale);
+                        int snapInPx = ScalePx(useIdeDrag ? 40 : 34, scale);
+                        int breakOutPx = ScalePx(useIdeDrag ? 54 : 46, scale);
                         int dLeft = Math.Abs(rawNx - snapMinX);
                         int dRight = Math.Abs(rawNx - snapMaxX);
                         if (_dragMagnetEdge == "left")
                         {
-                            if (!allowLeftSnap || dLeft > breakOutPx) _dragMagnetEdge = "";
-                            else rawNx = snapMinX;
+                            int pullFromLeft = m.X - _dragMouseStartX;
+                            bool brokeLeft = !allowLeftSnap || (_dragStartSideEdge == "left" ? (pullFromLeft >= breakOutPx || rawNx > snapMinX + breakOutPx) : dLeft > breakOutPx);
+                            if (brokeLeft)
+                            {
+                                _dragMagnetEdge = "";
+                                _dragBrokeOutFromSide = true;
+                                if (_sideDockEdge == "left") ClearSideDock();
+                                if (rawNx >= snapMinX) _dragStartSideEdge = "";
+                            }
+                            else if (_dragStartSideEdge != "left") rawNx = snapMinX;
                         }
                         else if (_dragMagnetEdge == "right")
                         {
-                            if (!allowRightSnap || dRight > breakOutPx) _dragMagnetEdge = "";
-                            else rawNx = snapMaxX;
+                            int pullFromRight = _dragMouseStartX - m.X;
+                            bool brokeRight = !allowRightSnap || (_dragStartSideEdge == "right" ? (pullFromRight >= breakOutPx || rawNx < snapMaxX - breakOutPx) : dRight > breakOutPx);
+                            if (brokeRight)
+                            {
+                                _dragMagnetEdge = "";
+                                _dragBrokeOutFromSide = true;
+                                if (_sideDockEdge == "right") ClearSideDock();
+                                if (rawNx <= snapMaxX) _dragStartSideEdge = "";
+                            }
+                            else if (_dragStartSideEdge != "right") rawNx = snapMaxX;
                         }
                         else
                         {
-                            if (allowLeftSnap && dLeft <= snapInPx && (!allowRightSnap || dLeft <= dRight)) { _dragMagnetEdge = "left"; rawNx = snapMinX; }
-                            else if (allowRightSnap && dRight <= snapInPx) { _dragMagnetEdge = "right"; rawNx = snapMaxX; }
+                            if (_dragStartSideEdge == "left" && rawNx >= snapMinX) _dragStartSideEdge = "";
+                            if (_dragStartSideEdge == "right" && rawNx <= snapMaxX) _dragStartSideEdge = "";
+                            if (allowLeftSnap && dLeft <= snapInPx && (!allowRightSnap || dLeft <= dRight)) { _dragMagnetEdge = "left"; _dragBrokeOutFromSide = false; rawNx = snapMinX; }
+                            else if (allowRightSnap && dRight <= snapInPx) { _dragMagnetEdge = "right"; _dragBrokeOutFromSide = false; rawNx = snapMaxX; }
                         }
                     }
                     int nx = rawNx;
@@ -3172,13 +3212,19 @@ namespace HakimiFloatingPetWin
                     }
                     int bodyTop = f.Top + ScalePx(36, scale);
                     int bodyBot = f.Bottom - ScalePx(18, scale);
-                    int edgePad = ScalePx(22, scale);
-                    int visibleInset = (int)Math.Round(f.Width * 0.22);
+                    int edgePad = ScalePx(12, scale);
+                    int visibleInset = (int)Math.Round(f.Width * (_sideDockPeeking ? 0.31 : 0.34));
                     bool hoverOnPeek = m.Y >= bodyTop && m.Y <= bodyBot && (
                         (_sideDockEdge == "left" && m.X >= edgeOuterLeft - edgePad && m.X <= f.Right - visibleInset) ||
                         (_sideDockEdge == "right" && m.X <= edgeOuterRight + edgePad && m.X >= f.Left + visibleInset)
                     );
-                    bool wantPeek = hoverOnPeek || (_sideDockPeeking && _wasInsideWin && !_lastIgnoresMouse) || _isPanelOpen || _wandActive || (!_lastIgnoresMouse && IsLeftButtonDown());
+                    if (_sideDockWaitCursorLeave && !hoverOnPeek && (!_wasInsideWin || _lastIgnoresMouse))
+                    {
+                        _sideDockWaitCursorLeave = false;
+                    }
+                    bool intentionalWake = _isPanelOpen || _wandActive || (!_lastIgnoresMouse && IsLeftButtonDown());
+                    if (intentionalWake) _sideDockWaitCursorLeave = false;
+                    bool wantPeek = intentionalWake || (!_sideDockWaitCursorLeave && (hoverOnPeek || (_sideDockPeeking && _wasInsideWin && !_lastIgnoresMouse)));
                     long nowDock = NowMs();
                     if (wantPeek)
                     {
@@ -3638,7 +3684,21 @@ namespace HakimiFloatingPetWin
             _lastStrollTickMs = _isPanelOpen ? 0 : NowMs();
             EvalPetJs("window.__petPanelOpenChanged && window.__petPanelOpenChanged(" + (_isPanelOpen ? "true" : "false") + ");");
             PostCompanion("/api/panel-state", "{\"open\":" + (next ? "true" : "false") + "}");
-            if (_isPanelOpen) ShowPanelWindow();
+            if (_isPanelOpen)
+            {
+                if (!string.IsNullOrEmpty(_sideDockEdge) && !_sideDockPeeking)
+                {
+                    RECT cfPanel;
+                    if (Native.GetWindowRect(_petWin.Handle, out cfPanel)) _sideDockAnimX = cfPanel.Left;
+                    _sideDockPeeking = true;
+                    _sideDockWaitCursorLeave = false;
+                    _sideDockAnimActive = true;
+                    _sideDockLastTickMs = NowMs();
+                    UpdateFastTimerPace(true);
+                    NotifySideDockState();
+                }
+                ShowPanelWindow();
+            }
             else HidePanelWindow();
         }
 
@@ -3871,6 +3931,7 @@ namespace HakimiFloatingPetWin
                     {
                         _lastPopOutTs = popTs;
                         _composerSnapCooldownUntil = NowMs() + 1400;
+                        ClearSideDock();
                         object atCurObj;
                         if (pop.TryGetValue("atCursor", out atCurObj) && atCurObj is bool && (bool)atCurObj && _petWin != null)
                         {
@@ -3924,6 +3985,7 @@ namespace HakimiFloatingPetWin
             }
             else
             {
+                ClearSideDock();
                 _dragArmed = false;
                 _dragArmSawNativeBtnDown = false;
                 _nativeDragging = false;
@@ -4423,6 +4485,7 @@ namespace HakimiFloatingPetWin
                                 GetIdePetBounds(agyRect, waSync, cur.Width, cur.Height, scSync, out sMinX, out sMaxX, out sMinY, out sMaxY);
                                 nx = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, sMinX, sMaxX, cur.Width);
                                 ny = Math.Max(sMinY, Math.Min(sMaxY, cur.Top + dBottom));
+                                _sideDockAnimX = nx;
                             }
                             if (nx != cur.Left || ny != cur.Top) MovePetWindowOrigin(nx, ny);
                             _savedFullX = nx;
@@ -4566,6 +4629,17 @@ namespace HakimiFloatingPetWin
                     _dragArmSawNativeBtnDown = false;
                     _nativeDragging = false;
                     _dragSawNativeBtnDown = false;
+                    _dragMagnetEdge = "";
+                    _dragStartSideEdge = "";
+                    _dragBrokeOutFromSide = false;
+                    if (!string.IsNullOrEmpty(_sideDockEdge))
+                    {
+                        RECT cfCancel;
+                        if (Native.GetWindowRect(_petWin.Handle, out cfCancel)) _sideDockAnimX = cfCancel.Left;
+                        _sideDockAnimActive = true;
+                        _sideDockLastTickMs = NowMs();
+                        UpdateFastTimerPace(true);
+                    }
                     _dragVelX = 0;
                     _dragVelY = 0;
                     _hasDragActiveWa = false;
@@ -4614,7 +4688,20 @@ namespace HakimiFloatingPetWin
                 else if (type == "setWand")
                 {
                     _wandActive = GetBool(body, "active", false);
-                    if (_wandActive) UpdateFastTimerPace(true);
+                    if (_wandActive)
+                    {
+                        if (!string.IsNullOrEmpty(_sideDockEdge) && !_sideDockPeeking)
+                        {
+                            RECT cfWand;
+                            if (Native.GetWindowRect(_petWin.Handle, out cfWand)) _sideDockAnimX = cfWand.Left;
+                            _sideDockPeeking = true;
+                            _sideDockWaitCursorLeave = false;
+                            _sideDockAnimActive = true;
+                            _sideDockLastTickMs = NowMs();
+                            NotifySideDockState();
+                        }
+                        UpdateFastTimerPace(true);
+                    }
                     _lastWandTickMs = 0;
                     if (!_wandActive)
                     {

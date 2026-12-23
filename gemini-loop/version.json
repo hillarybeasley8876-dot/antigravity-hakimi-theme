@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.7",
+  "version": "11.33-dev.8",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-23T21:05:00+08:00",
+  "updatedAt": "2026-12-24T00:30:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v11.33-dev.7] 精简侧边栏 ◇ 外观快捷弹层：移除其中的「栏位（思考滑块 / 上下文压缩）」行，恢复纯粹的质感 / 模糊 / 亮度三行快捷调节；「思考强度快捷滑块」与「上下文占用与一键压缩栏」双独立开关统一收敛至控制面板 ⚙「设置 → 输入框状态栏组件」中管理（均默认开启）。",
-    "zh-TW": "[Dev 分支更新 v11.33-dev.7] 精簡側邊欄 ◇ 外觀快捷彈層：移除其中的「欄位（思考滑桿 / 上下文壓縮）」列，恢復純粹的質感 / 模糊 / 亮度三列快捷調節；「思考強度快捷滑桿」與「上下文占用與一鍵壓縮欄」雙獨立開關統一收斂至控制面板 ⚙「設定 → 輸入框狀態欄組件」中管理（皆預設開啟）。",
-    "en": "[Dev v11.33-dev.7] Decluttered the sidebar ◇ quick appearance popover by removing the extra Bar row so it stays focused on Glass / Blur / Dim; both independent composer toggles (Thinking Effort Quick Slider & Context Usage /compact Bar, default ON) now live exclusively in the Settings panel (⚙ → Settings → Composer Status Bar Widgets).",
-    "ja": "[Dev v11.33-dev.7] サイドバー ◇ クイック外観ポップアップから「部品（思考強度 / 圧縮バー）」行を削除し、質感・ぼかし・明るさの3行へ整理。両トグル（既定オン）はコントロールパネル ⚙「設定 → 入力欄ステータスバー部品」に一元化しました。",
-    "ko": "[Dev v11.33-dev.7] 사이드바 ◇ 빠른 외관 팝업에서 '위젯(사고 강도 / 압축 바)' 행을 제거해 질감·흐림·밝기 3행으로 간결하게 정리했습니다. 두 개별 토글(기본 켜짐)은 제어 패널 ⚙ '설정 → 입력창 상태바 위젯'에서 통합 관리합니다."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.8] 全面修复桌面/IDE 侧边边缘吸附与探头交互（Win/Mac 双端同步）：1) 修复拖拽贴边松手后立刻被残留鼠标弹回、不收边且双响的 Bug（新增离场等待机制，松手立刻丝滑收边，点击/开面板/逗猫仍即时探头）；2) 修复从侧边拖出时因释放阈值高于脱离阈值导致的回吸死循环与收边位 ~150px 拖拽死区/瞬移（脱离即实时解除 sideDock 状态、1:1 跟手拉出，松手不再回吸）；3) 修复侧边吸附时对话气泡、额度胶囊与更新提示被屏幕边缘裁切掉一半的问题；4) 收窄边缘悬停探头热区至角色实体范围，避免划过 Antigravity 左侧边栏或右侧滚动条空白处时误触发探头；5) 修复吸边状态切趴输入框/弹窗后残留、取消吸边退回距离过近、开逗猫棒不探头及移动 IDE 窗口时动画跳变等问题。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.8] 全面修復桌面／IDE 側邊邊緣吸附與探頭互動（Win/Mac 雙端同步）：1) 修復拖曳貼邊放手後立刻被殘留滑鼠彈回、不收邊且雙響的 Bug（放手立刻絲滑收邊，點擊／開面板／逗貓仍即時探頭）；2) 修復從側邊拖出時因釋放閾值高於脫離閾值導致的回吸死循環與收邊位拖曳死區／瞬移（脫離即即時解除吸邊、1:1 跟手拉出）；3) 修復側邊吸附時對話氣泡、額度膠囊與更新提示被螢幕邊緣裁切一半的問題；4) 收窄邊緣懸停探頭熱區至角色實體範圍，避免滑過 Antigravity 左側邊欄或右側捲軸空白處時誤觸發探頭；5) 修復吸邊狀態切趴輸入框後殘留、取消吸邊退回過近、開逗貓棒不探頭與移動 IDE 視窗時動畫跳變等問題。",
+    "en": "[Dev v11.33-dev.8] Comprehensive side-edge docking & peek fixes (Win/Mac parity): 1) Fixed immediate bounce-out and double chime right after dropping at a screen edge (waits for cursor to leave before passive hover-peek while keeping click/panel/wand wake instant); 2) Fixed magnet hysteresis inversion (release threshold > breakout threshold) and the ~150px dead-zone/jump when dragging a tucked pet back out (1:1 inward pull with immediate live side-dock release and zero snap-back); 3) Fixed speech bubbles, quota/pomodoro pills & update dialogs getting clipped half off-screen when docked left or right; 4) Tightened edge hover-peek hitbox to the pet's visible silhouette so hovering over Antigravity's left sidebar or right scrollbar no longer triggers ghost peeks; 5) Cleared stale side-dock state on hide/composer pop-out, increased undock step-in clearance, woke peek immediately on wand/panel open, and synced animation X during IDE moves.",
+    "ja": "[Dev v11.33-dev.8] 画面端マグネット吸着＆ひょっこり覗き見の不具合を全面修正（Win/Mac 共通）：1) 端へドロップ直後に残留カーソルで即飛び出し＆二重効果音になる不具合を修正；2) 端から引き戻す際の再吸着ループと引き始めのデッドゾーン／ワープを解消（1:1追従で滑らかに解除）；3) 左右端に吸着した際に吹き出し・残量ピル・更新通知が画面外に半分見切れる問題を修正；4) ホバー反応範囲をキャラ実体に絞り、Antigravity サイドバー操作時の誤反応を防止；5) 入力欄移動時の吸着残留・解除距離不足・猫じゃらし時の未展開などを修正。",
+    "ko": "[Dev v11.33-dev.8] 화면 가장자리 자석 흡착 및 빼꼼 상호작용 버그 전면 수정(Win/Mac 동시 반영): 1) 가장자리에 놓자마자 커서가 남아 있어 바로 튀어나오고 효과음이 두 번 울리는 문제 해결; 2) 가장자리에서 끌어낼 때 다시 빨려 들어가는 현상과 초기 드래그 데드존/순간이동 제거(1:1 부드러운 이탈); 3) 좌우 흡착 시 말풍선·잔여량 배지·업데이트 알림이 화면 밖으로 절반 잘리는 문제 수정; 4) 호버 감지 영역을 캐릭터 실루엣에 맞게 좁혀 Antigravity 사이드바 오작동 방지; 5) 입력창 이동 시 흡착 잔류, 해제 거리 부족, 낚싯대/패널 미전개 등 수정."
   }
 }

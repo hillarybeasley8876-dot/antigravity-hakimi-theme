@@ -1960,3 +1960,54 @@ test("Codex audit behavioral regressions: rapid preset reversal, sparse accent m
     });
   });
 });
+
+test("side-edge docking polish: no drop bounce-out, no hysteresis snap-back, 1:1 tucked drag-out, unclipped bubbles, tight hover hitbox & clean lifecycle (Win/Mac)", () => {
+  const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Wait-for-cursor-leave suppresses immediate post-drop bounce-out while keeping click/panel/wand wake instant
+  assert.match(macJs, /var sideDockWaitCursorLeave = false;/);
+  assert.match(macJs, /if \(sideDockWaitCursorLeave && !hoverOnPeek && \(!wasInsideWin \|\| lastIgnoresMouse\)\)/);
+  assert.match(macJs, /var intentionalWake =[\s\S]{0,160}isPanelOpen \|\|[\s\S]{0,80}wandActive/);
+  assert.match(winCs, /private bool _sideDockWaitCursorLeave = false;/);
+  assert.match(winCs, /if \(_sideDockWaitCursorLeave && !hoverOnPeek && \(!_wasInsideWin \|\| _lastIgnoresMouse\)\)/);
+  assert.match(winCs, /bool intentionalWake = _isPanelOpen \|\| _wandActive/);
+
+  // 2) Hysteresis invariant: release threshold strictly <= snapInPx (< breakOutPx) + dragBrokeOutFromSide prevents snap-back
+  assert.match(macJs, /var magnetReleasePx = useIdeEnd \? 40 : 34;/);
+  assert.match(macJs, /var snapInPx = useIdeDrag \? 40 : 34;\s*var breakOutPx = useIdeDrag \? 54 : 46;/);
+  assert.match(macJs, /else if \(!brokeOutSide\)/);
+  assert.match(macJs, /if \(sideDockEdge === "left"\) clearSideDock\(\);/);
+  assert.match(macJs, /if \(sideDockEdge === "right"\) clearSideDock\(\);/);
+  assert.match(winCs, /int magnetReleasePx = useIdeEnd \? ScalePx\(40, scaleEnd\) : ScalePx\(34, scaleEnd\);/);
+  assert.match(winCs, /int snapInPx = ScalePx\(useIdeDrag \? 40 : 34, scale\);\s*int breakOutPx = ScalePx\(useIdeDrag \? 54 : 46, scale\);/);
+  assert.match(winCs, /else if \(!brokeOutSide\)/);
+  assert.match(winCs, /if \(_sideDockEdge == "left"\) ClearSideDock\(\);/);
+  assert.match(winCs, /if \(_sideDockEdge == "right"\) ClearSideDock\(\);/);
+
+  // 3) Tightened silhouette hover hitbox (0.31/0.34 inset, 12px edgePad) & generous undock step-in (>=72px / 22%)
+  assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.31 : 0\.34\)\);/);
+  assert.match(macJs, /var stepIn = Math\.max\(72, Math\.round\(cur\.size\.width \* 0\.22\)\);/);
+  assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.31 : 0\.34\)\);/);
+  assert.match(winCs, /int stepIn = Math\.Max\(ScalePx\(72, scale\), \(int\)Math\.Round\(cur\.Width \* 0\.22\)\);/);
+
+  // 4) Stale side-dock cleared on hide & composer pop-out, and sideDockAnimX synced on IDE move
+  assert.match(macJs, /if \(isFreshPop\) \{\s*lastPopOutTs = pop\.ts;\s*composerSnapCooldownUntil = Date\.now\(\) \+ 1400;\s*clearSideDock\(\);/);
+  assert.match(macJs, /sideDockAnimX = Math\.round\(nx\);/);
+  assert.match(winCs, /_lastPopOutTs = popTs;\s*_composerSnapCooldownUntil = NowMs\(\) \+ 1400;\s*ClearSideDock\(\);/);
+  assert.match(winCs, /_sideDockAnimX = nx;/);
+
+  // 5) Speech bubbles, pills & controls stay strictly inside the visible on-screen half when side-docked,
+  //    and tucked controls do not capture ghost pointer hits
+  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(47% \+ 8px\);\s*max-width: calc\(53% - 16px\);/);
+  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(47% \+ 8px\);\s*right: auto;\s*max-width: calc\(53% - 16px\);/);
+  assert.match(petHtml, /const controlsHiddenByDock =/);
+
+  // 6) Inline scripts in pet-window.html and floating-pet.js compile cleanly
+  assert.doesNotThrow(() => new vm.Script(macJs, { filename: "floating-pet.js" }));
+  const scriptBlocks = [...petHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const [, code] of scriptBlocks) {
+    assert.doesNotThrow(() => new vm.Script(code, { filename: "pet-window-inline.js" }));
+  }
+});

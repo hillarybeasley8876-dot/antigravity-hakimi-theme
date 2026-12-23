@@ -249,11 +249,15 @@ function run() {
   var sideDockEdge = ""; // "" | "left" | "right"
   var sideDockSurface = "desktop"; // "desktop" | "ide"
   var sideDockPeeking = false;
+  var sideDockWaitCursorLeave = false;
   var sideDockLastHoverMs = 0;
   var sideDockAnimX = 0;
   var sideDockAnimActive = false;
   var sideDockLastTickMs = 0;
   var dragMagnetEdge = ""; // "" | "left" | "right"
+  var dragStartSideEdge = ""; // "" | "left" | "right"
+  var dragStartSideX = 0;
+  var dragBrokeOutFromSide = false;
   var lastNotifiedSideEdge = "";
   var lastNotifiedSidePeek = false;
   var lastNotifiedSideSurface = "";
@@ -782,6 +786,7 @@ function run() {
     var hadDock = Boolean(sideDockEdge);
     sideDockEdge = "";
     sideDockPeeking = false;
+    sideDockWaitCursorLeave = false;
     sideDockAnimActive = false;
     dragMagnetEdge = "";
     if (hadDock) notifySideDockState(false);
@@ -816,11 +821,13 @@ function run() {
     if (targetEdge !== "left" && targetEdge !== "right") {
       var prevEdge = sideDockEdge;
       clearSideDock();
-      var releaseX = prevEdge === "left" ? (b.minX + 24) : (b.maxX - 24);
+      var stepIn = Math.max(72, Math.round(cur.size.width * 0.22));
+      var releaseX = prevEdge === "left" ? (b.minX + stepIn) : (b.maxX - stepIn);
+      releaseX = Math.max(b.minX, Math.min(b.maxX, Math.round(releaseX)));
       var releaseY = Math.max(b.minY, Math.min(b.maxY, Math.round(cur.origin.y)));
-      win.setFrameOrigin($.NSMakePoint(Math.round(releaseX), releaseY));
-      savedFullOrigin = { x: Math.round(releaseX), y: releaseY };
-      strollSubX = Math.round(releaseX);
+      win.setFrameOrigin($.NSMakePoint(releaseX, releaseY));
+      savedFullOrigin = { x: releaseX, y: releaseY };
+      strollSubX = releaseX;
       strollSubY = releaseY;
       if (isPanelOpen) positionPanelNearPet();
       return;
@@ -833,6 +840,7 @@ function run() {
     sideDockEdge = targetEdge;
     sideDockSurface = useIde ? "ide" : "desktop";
     sideDockPeeking = false;
+    sideDockWaitCursorLeave = true;
     sideDockLastHoverMs = 0;
     var clampedY = Math.max(b.minY, Math.min(b.maxY, Math.round(cur.origin.y)));
     var startX = targetEdge === "left" ? b.minX : b.maxX;
@@ -861,7 +869,11 @@ function run() {
     var df = win.frame;
     nativeDragging = true;
     sideDockAnimActive = false;
+    sideDockWaitCursorLeave = false;
     dragMagnetEdge = sideDockEdge;
+    dragStartSideEdge = sideDockEdge;
+    dragStartSideX = df.origin.x;
+    dragBrokeOutFromSide = false;
     landCoastActive = false;
     landCoastVx = 0;
     landCoastVf = null;
@@ -933,12 +945,16 @@ function run() {
     // Side magnet + smooth edge tuck in BOTH Desktop free mode and IDE-bound mode
     var snappedSide = false;
     var latchedEdge = dragMagnetEdge;
+    var brokeOutSide = dragBrokeOutFromSide;
     dragMagnetEdge = "";
+    dragStartSideEdge = "";
+    dragBrokeOutFromSide = false;
     var canSideDock = !isOrbMode && (!boundToAgy || Boolean(lastAgyRect));
     if (canSideDock) {
       var petFEnd = win.frame;
       var useIdeEnd = Boolean(boundToAgy && lastAgyRect);
-      var magnetReleasePx = useIdeEnd ? 96 : 72;
+      // Release threshold stays strictly <= snapInPx (< breakOutPx) so breaking out never sucks back in
+      var magnetReleasePx = useIdeEnd ? 40 : 34;
       var eb = useIdeEnd
         ? getIdePetBoundsAppKit(lastAgyRect, lockVf, petFEnd.size.width, petFEnd.size.height)
         : getDesktopPetBoundsAppKit(lockVf, petFEnd.size.width, petFEnd.size.height);
@@ -951,7 +967,7 @@ function run() {
       var chosenEdge = "";
       if (latchedEdge && ((latchedEdge === "left" && allowLeftEnd) || (latchedEdge === "right" && allowRightEnd))) {
         chosenEdge = latchedEdge;
-      } else {
+      } else if (!brokeOutSide) {
         var hitLeft = allowLeftEnd && distLeft <= magnetReleasePx;
         var hitRight = allowRightEnd && distRight <= magnetReleasePx;
         if (hitLeft && hitRight) chosenEdge = distLeft <= distRight ? "left" : "right";
@@ -962,6 +978,7 @@ function run() {
         sideDockEdge = chosenEdge;
         sideDockSurface = useIdeEnd ? "ide" : "desktop";
         sideDockPeeking = false;
+        sideDockWaitCursorLeave = true;
         sideDockLastHoverMs = 0;
         sideDockAnimX = petFEnd.origin.x;
         sideDockAnimActive = true;
@@ -1080,7 +1097,7 @@ function run() {
         }
         lastIdleHitCheckMs = nowIdleMs;
         // Never cut off mouse capture mid-press before the 5px drag threshold arrives
-        if (!lastIgnoresMouse && ((Number($.NSEvent.pressedMouseButtons) || 0) & 1) !== 0) {
+        if (!lastIgnoresMouse && (!sideDockEdge || sideDockPeeking) && ((Number($.NSEvent.pressedMouseButtons) || 0) & 1) !== 0) {
           return;
         }
       }
@@ -1130,24 +1147,49 @@ function run() {
           if (useIdeDrag || allowRightSnap) clamped.maxX = db.maxX;
           clamped.minY = db.minY;
           clamped.maxY = db.maxY;
-          rawNx = Math.max(clamped.minX, Math.min(clamped.maxX, Math.round(dragWinStartX + (m.x - dragMouseStartX))));
+          var desiredX = Math.round(dragWinStartX + (m.x - dragMouseStartX));
+          var minAllowX = dragStartSideEdge === "left" ? Math.min(clamped.minX, Math.round(dragStartSideX)) : clamped.minX;
+          var maxAllowX = dragStartSideEdge === "right" ? Math.max(clamped.maxX, Math.round(dragStartSideX)) : clamped.maxX;
+          rawNx = Math.max(minAllowX, Math.min(maxAllowX, desiredX));
           rawNy = Math.max(clamped.minY, Math.min(clamped.maxY, Math.round(dragWinStartY + (m.y - dragMouseStartY))));
-          var snapInPx = useIdeDrag ? 44 : 38;
-          var breakOutPx = useIdeDrag ? 64 : 56;
+          if (dragStartSideEdge === "left" && rawNx >= db.minX) dragStartSideX = db.minX;
+          if (dragStartSideEdge === "right" && rawNx <= db.maxX) dragStartSideX = db.maxX;
+          var snapInPx = useIdeDrag ? 40 : 34;
+          var breakOutPx = useIdeDrag ? 54 : 46;
           var dLeftM = Math.abs(rawNx - db.minX);
           var dRightM = Math.abs(rawNx - db.maxX);
           if (dragMagnetEdge === "left") {
-            if (!allowLeftSnap || dLeftM > breakOutPx) dragMagnetEdge = "";
-            else rawNx = db.minX;
+            var pullFromLeft = m.x - dragMouseStartX;
+            var brokeLeft = !allowLeftSnap || (dragStartSideEdge === "left" ? (pullFromLeft >= breakOutPx || rawNx > db.minX + breakOutPx) : dLeftM > breakOutPx);
+            if (brokeLeft) {
+              dragMagnetEdge = "";
+              dragBrokeOutFromSide = true;
+              if (sideDockEdge === "left") clearSideDock();
+              if (rawNx >= db.minX) dragStartSideEdge = "";
+            } else if (dragStartSideEdge !== "left") {
+              rawNx = db.minX;
+            }
           } else if (dragMagnetEdge === "right") {
-            if (!allowRightSnap || dRightM > breakOutPx) dragMagnetEdge = "";
-            else rawNx = db.maxX;
+            var pullFromRight = dragMouseStartX - m.x;
+            var brokeRight = !allowRightSnap || (dragStartSideEdge === "right" ? (pullFromRight >= breakOutPx || rawNx < db.maxX - breakOutPx) : dRightM > breakOutPx);
+            if (brokeRight) {
+              dragMagnetEdge = "";
+              dragBrokeOutFromSide = true;
+              if (sideDockEdge === "right") clearSideDock();
+              if (rawNx <= db.maxX) dragStartSideEdge = "";
+            } else if (dragStartSideEdge !== "right") {
+              rawNx = db.maxX;
+            }
           } else {
+            if (dragStartSideEdge === "left" && rawNx >= db.minX) dragStartSideEdge = "";
+            if (dragStartSideEdge === "right" && rawNx <= db.maxX) dragStartSideEdge = "";
             if (allowLeftSnap && dLeftM <= snapInPx && (!allowRightSnap || dLeftM <= dRightM)) {
               dragMagnetEdge = "left";
+              dragBrokeOutFromSide = false;
               rawNx = db.minX;
             } else if (allowRightSnap && dRightM <= snapInPx) {
               dragMagnetEdge = "right";
+              dragBrokeOutFromSide = false;
               rawNx = db.maxX;
             }
           }
@@ -1280,19 +1322,24 @@ function run() {
         sideDockSurface = useIdeDock ? "ide" : "desktop";
         var bodyBot = f.origin.y + 18;
         var bodyTop = f.origin.y + f.size.height - 36;
-        var edgePad = 22;
-        var visibleInset = Math.round(f.size.width * 0.22);
+        var edgePad = 12;
+        var visibleInset = Math.round(f.size.width * (sideDockPeeking ? 0.31 : 0.34));
         var hoverOnPeek =
           m.y >= bodyBot &&
           m.y <= bodyTop &&
           ((sideDockEdge === "left" && m.x >= edgeOuterLeft - edgePad && m.x <= f.origin.x + f.size.width - visibleInset) ||
             (sideDockEdge === "right" && m.x <= edgeOuterRight + edgePad && m.x >= f.origin.x + visibleInset));
-        var wantPeek =
-          hoverOnPeek ||
-          (sideDockPeeking && wasInsideWin && !lastIgnoresMouse) ||
+        if (sideDockWaitCursorLeave && !hoverOnPeek && (!wasInsideWin || lastIgnoresMouse)) {
+          sideDockWaitCursorLeave = false;
+        }
+        var intentionalWake =
           isPanelOpen ||
           wandActive ||
           (!lastIgnoresMouse && ((Number($.NSEvent.pressedMouseButtons) || 0) & 1) !== 0);
+        if (intentionalWake) sideDockWaitCursorLeave = false;
+        var wantPeek =
+          intentionalWake ||
+          (!sideDockWaitCursorLeave && (hoverOnPeek || (sideDockPeeking && wasInsideWin && !lastIgnoresMouse)));
         var nowDock = Date.now();
         if (wantPeek) {
           sideDockLastHoverMs = nowDock;
@@ -1588,6 +1635,14 @@ function run() {
     evalPetJs("window.__petPanelOpenChanged && window.__petPanelOpenChanged(" + (isPanelOpen ? "true" : "false") + ");");
     postCompanion("/api/panel-state", { open: isPanelOpen });
     if (isPanelOpen) {
+      if (sideDockEdge && !sideDockPeeking) {
+        sideDockPeeking = true;
+        sideDockWaitCursorLeave = false;
+        sideDockAnimX = win.frame.origin.x;
+        sideDockAnimActive = true;
+        sideDockLastTickMs = Date.now();
+        notifySideDockState(false);
+      }
       setPanelIgnoresMouse(false);
       positionPanelNearPet();
       panelWin.orderFrontRegardless;
@@ -1698,6 +1753,7 @@ function run() {
     } else if (useOrb) {
       enterOrbMode();
     } else {
+      clearSideDock();
       nativeDragging = false;
       nativeStrolling = false;
       nativeStrollVx = 0;
@@ -1761,6 +1817,7 @@ function run() {
       if (isFreshPop) {
         lastPopOutTs = pop.ts;
         composerSnapCooldownUntil = Date.now() + 1400;
+        clearSideDock();
         if (shouldFloat && pop.atCursor) {
           var ml = $.NSEvent.mouseLocation;
           var cf = win.frame;
@@ -1857,6 +1914,7 @@ function run() {
               var sbSync = getIdePetBoundsAppKit(agyRect, curVfSync, cur.size.width, cur.size.height);
               nx = getSideDockTargetX(sideDockEdge, sideDockPeeking, sbSync.minX, sbSync.maxX, cur.size.width);
               ny = Math.max(sbSync.minY, Math.min(sbSync.maxY, cur.origin.y + dBottom));
+              sideDockAnimX = Math.round(nx);
             }
             win.setFrameOrigin($.NSMakePoint(Math.round(nx), Math.round(ny)));
             savedFullOrigin = { x: Math.round(nx), y: Math.round(ny) };
@@ -1945,6 +2003,14 @@ function run() {
             } else if (type === "dragCancel") {
               dragArmed = false;
               nativeDragging = false;
+              dragMagnetEdge = "";
+              dragStartSideEdge = "";
+              dragBrokeOutFromSide = false;
+              if (sideDockEdge) {
+                sideDockAnimX = win.frame.origin.x;
+                sideDockAnimActive = true;
+                sideDockLastTickMs = Date.now();
+              }
               dragVelX = 0;
               dragVelY = 0;
               dragActiveVf = null;
@@ -2001,6 +2067,14 @@ function run() {
             } else if (type === "setWand") {
               wandActive = Boolean(ObjC.unwrap(body.objectForKey("active")));
               lastWandTickMs = 0;
+              if (wandActive && sideDockEdge && !sideDockPeeking) {
+                sideDockPeeking = true;
+                sideDockWaitCursorLeave = false;
+                sideDockAnimX = win.frame.origin.x;
+                sideDockAnimActive = true;
+                sideDockLastTickMs = Date.now();
+                notifySideDockState(false);
+              }
               if (!wandActive) {
                 lastWandSentInside = false;
                 lastWandSentNear = false;
