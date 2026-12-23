@@ -186,8 +186,6 @@
     #pet-canvas {
       z-index: 2;
       filter: none;
-      transform: translateZ(0);
-      backface-visibility: hidden;
     }
     html[data-gh-pet-shadow="0"] #pet-canvas,
     html[data-gh-win-wv2="1"] #pet-canvas {
@@ -1781,14 +1779,14 @@
     body.side-dock-right #quota-pill,
     body.side-dock-right #pet-update-dialog {
       left: auto;
-      right: calc(38% + 8px);
-      max-width: calc(62% - 16px);
+      right: calc(48% + 8px);
+      max-width: calc(52% - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-right #pomo-pill {
       left: auto;
-      right: calc(38% + 8px);
-      max-width: calc(62% - 16px);
+      right: calc(48% + 8px);
+      max-width: calc(52% - 16px);
       transform: none;
     }
     body.side-dock-right #pet-bubble.show,
@@ -1811,15 +1809,15 @@
     body.side-dock-left #pet-bubble,
     body.side-dock-left #quota-pill,
     body.side-dock-left #pet-update-dialog {
-      left: calc(38% + 8px);
+      left: calc(48% + 8px);
       right: auto;
-      max-width: calc(62% - 16px);
+      max-width: calc(52% - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-left #pomo-pill {
-      left: calc(38% + 8px);
+      left: calc(48% + 8px);
       right: auto;
-      max-width: calc(62% - 16px);
+      max-width: calc(52% - 16px);
       transform: none;
     }
     body.side-dock-left #pet-bubble.show,
@@ -2916,7 +2914,7 @@
     const restLayer = document.createElement("div");
     restLayer.style.cssText = "position:absolute;inset:0;overflow:hidden;z-index:2;pointer-events:none";
     restLayer.setAttribute("aria-hidden", "true");
-    let shownRest = null, restShadow = false;
+    let shownRest = null, restShadow = false, canvasHasSpritePaint = false;
     let viewW = 360;
     let viewH = 240;
     const HAS_PLUS_LIGHTER = (() => {
@@ -3616,7 +3614,7 @@
           else if (d.call === "__petOnBoundary" && typeof window.__petOnBoundary === "function") window.__petOnBoundary(d.arg);
           else if (d.call === "__petOnDock" && typeof window.__petOnDock === "function") window.__petOnDock(d.arg);
           else if (d.call === "__petOnSideDock" && typeof window.__petOnSideDock === "function" && d.arg) {
-            window.__petOnSideDock(d.arg.edge, d.arg.peeking, d.arg.surface);
+            window.__petOnSideDock(d.arg.edge, d.arg.peeking, d.arg.surface, Boolean(d.arg.detached));
           } else if (d.call === "__petOnFocusAgyResult" && typeof window.__petOnFocusAgyResult === "function" && d.arg) {
             window.__petOnFocusAgyResult(d.arg.ok, d.arg.status, d.arg.reqId);
           }
@@ -6759,12 +6757,13 @@
       } catch {}
     }
 
-    // Dedicated Side-Edge Cling & Peek Animation Sheet (48 frames, 8x6 @ 600x400: 0..23 tucked cling, 24..47 hover peek wave)
+    // Dedicated Uncut 64-Frame Side-Edge Peek & Detach Animation Sheet (8x8 @ 600x400: 0..23 tucked peek + blink, 24..47 greeting wave, 48..63 detach pop-hop)
     const SIDE_PEEK_META = {
       file: "side_peek.webp",
+      ver: "v3-uncut64",
       cols: 8,
-      rows: 6,
-      frames: 48,
+      rows: 8,
+      frames: 64,
       frameW: 600,
       frameH: 400,
       fps: 12,
@@ -6772,6 +6771,8 @@
       tuckedEnd: 23,
       peekStart: 24,
       peekEnd: 47,
+      detachStart: 48,
+      detachEnd: 63,
     };
     let sidePeekBitmap = null;
     let sidePeekBlob = null;
@@ -6780,6 +6781,8 @@
     let sidePeekPrevFrameIdx = 0;
     let sidePeekLastTick = 0;
     let sidePeekAlphaEdge = "";
+    let sideDetachForDrag = false;
+    let sideDetachEdge = "";
 
     function publishSideDockAlphaMask(bmp, edge) {
       if (IS_PANEL_VIEW || !bmp || (edge !== "left" && edge !== "right")) return;
@@ -6830,7 +6833,7 @@
       if (sidePeekBitmap) return Promise.resolve(sidePeekBitmap);
       if (sidePeekInflight) return sidePeekInflight;
       const file = (manifest && typeof manifest.sidePeekFile === "string" && manifest.sidePeekFile) || SIDE_PEEK_META.file;
-      const ver = encodeURIComponent(String(manifest?.layoutVersion || STATIC_SHEET_VER));
+      const ver = encodeURIComponent(String((manifest && manifest.sidePeekVer) || SIDE_PEEK_META.ver || manifest?.layoutVersion || STATIC_SHEET_VER));
       sidePeekInflight = (async () => {
         try {
           let blob = sidePeekBlob;
@@ -6875,7 +6878,7 @@
     // keeps compressed drag:0 Blob (~1.1MB) warm for instant hover pre-decode while freeing 46MB uncompressed GPU ImageBitmaps in rest mode!
     const PINNED_SHEETS = new Set();
     const PINNED_BLOBS = new Set(["drag:0"]);
-    const MAX_LRU_SHEETS = 1;
+    const MAX_LRU_SHEETS = 2;
     const MAX_CACHED_BLOBS = 4;
     const sheetBitmaps = new Map(); // key "clip:sheetIdx" -> { bitmap, lastUsed, pinned }
     const sheetInflight = new Map(); // key -> Promise<ImageBitmap|null>
@@ -6953,7 +6956,7 @@
           if (!PINNED_BLOBS.has(k)) sheetBlobs.delete(k);
         }
         releaseSidePeekBitmap(true);
-      } else if (!sideDockState.edge) {
+      } else if (!sideDockState.edge && mode !== "sidedetach") {
         releaseSidePeekBitmap(false);
       }
     }
@@ -6972,15 +6975,18 @@
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
+      resetCompositeMotion();
       paintedBitmap = hitCacheSource = null;
       hitPixels = null;
       hoverBoxRect = null;
       cancelPendingTransition();
       clipXfade.active = false;
-      if (mode === "oneshot") {
+      if (mode === "oneshot" || mode === "sidedetach") {
         mode = "rest";
         activeClip = null;
         prevClip = null;
+        sideDetachForDrag = false;
+        sideDetachEdge = "";
         restEnteredAt = performance.now();
       }
       purgeIdleSheetBitmaps(true);
@@ -7025,6 +7031,9 @@
 
     function isSheetProtected(key) {
       if (PINNED_SHEETS.has(key)) return true;
+      if (key === "drag:0" && (catHovered || dragging || nativeDragActive || sideDockState.edge || mode === "sidedock" || mode === "sidedetach")) {
+        return true;
+      }
       const sep = key.lastIndexOf(":");
       const clipName = sep >= 0 ? key.slice(0, sep) : key;
       const sIdx = sep >= 0 ? Number(key.slice(sep + 1)) : 0;
@@ -7192,11 +7201,15 @@
         return;
       }
       cancelPendingTransition();
+      resetCompositeMotion();
+      sideDetachForDrag = false;
+      sideDetachEdge = "";
       facingLeft = sideDockState.edge === "right";
       const wantFrame = sideDockState.peeking ? SIDE_PEEK_META.peekStart : SIDE_PEEK_META.tuckedStart;
       if (sidePeekBitmap) {
         if (mode !== "sidedock") {
-          snapshotCurrentCanvas(xfadeMs);
+          // Never crossfade restLayer onto mirrored side_peek (prevents ghosting); crisp elastic pop-in!
+          clipXfade.active = false;
           mode = "sidedock";
           activeClip = null;
           prevClip = null;
@@ -7222,7 +7235,8 @@
         if (!bmp || sideDockState.edge !== reqEdge) return;
         if (dragging || nativeDragActive || mode === "drag" || wandMode || strollActive || Date.now() < napUntil) return;
         if (mode !== "rest" && mode !== "sidedock") return;
-        snapshotCurrentCanvas(95);
+        resetCompositeMotion();
+        clipXfade.active = false;
         facingLeft = sideDockState.edge === "right";
         mode = "sidedock";
         activeClip = null;
@@ -7236,7 +7250,35 @@
       });
     }
 
+    function enterSideDetachMode(prevEdge = "", forDrag = false) {
+      if (IS_PANEL_VIEW || !sidePeekBitmap) return false;
+      cancelPendingTransition();
+      resetCompositeMotion();
+      clipXfade.active = false;
+      sideDetachForDrag = Boolean(forDrag);
+      sideDetachEdge = prevEdge === "left" || prevEdge === "right" ? prevEdge : (facingLeft ? "right" : "left");
+      facingLeft = sideDetachEdge === "right";
+      mode = "sidedetach";
+      activeClip = null;
+      prevClip = null;
+      sidePeekFrameIdx = SIDE_PEEK_META.detachStart;
+      sidePeekPrevFrameIdx = SIDE_PEEK_META.detachStart;
+      sidePeekLastTick = performance.now();
+      const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
+      const H = canvasBox.clientHeight || prefs.sizePx;
+      spawnBurst(W * (sideDetachEdge === "right" ? 0.56 : 0.44), H * 0.48, forDrag ? 8 : 12, ["#93c5fd", "#f9a8d4", "#fde68a"], "star4");
+      impulseJelly(-0.09, 0.12, -0.95, 1.15);
+      if (forDrag && manifest?.clips?.drag) {
+        requestSheetBitmap("drag", 0);
+      } else {
+        synthPlay("starChime");
+      }
+      wakeLoopNow();
+      return true;
+    }
+
     function commitClipState(nextMode, clipName, opts = {}) {
+      resetCompositeMotion();
       const flippingDir = typeof opts.facingLeft === "boolean" && opts.facingLeft !== facingLeft;
       const rawXfade = typeof opts.xfadeMs === "number" ? opts.xfadeMs : 90;
       if (flippingDir) {
@@ -7249,6 +7291,8 @@
       mode = nextMode;
       activeClip = clipName;
       prevClip = clipName;
+      sideDetachForDrag = false;
+      sideDetachEdge = "";
       frameIdx = 0;
       prevFrameIdx = 0;
       lastTick = performance.now();
@@ -7562,7 +7606,7 @@
       }
     };
 
-    window.__petOnSideDock = function (edge, peeking, surface) {
+    window.__petOnSideDock = function (edge, peeking, surface, detached = false) {
       if (IS_PANEL_VIEW) return;
       const nextEdge = edge === "left" || edge === "right" ? edge : "";
       const nextPeeking = Boolean(nextEdge && peeking);
@@ -7580,6 +7624,7 @@
       document.body.classList.toggle("side-dock-peeking", nextPeeking);
       if (edgeChanged) broadcastPetUiState();
       if (nextEdge) {
+        resetCompositeMotion();
         if (strollActive) stopStroll(true);
         facingLeft = nextEdge === "right";
         if (edgeChanged) {
@@ -7602,6 +7647,9 @@
         } else if (peekChanged && nextPeeking) {
           impulseJelly(0.065, -0.06, 0.58, -0.58);
           nextBlinkAt = performance.now() + 80;
+          if (manifest?.clips?.drag && !getReadySheetBitmap("drag", 0)) {
+            requestSheetBitmap("drag", 0);
+          }
           if (mode === "sidedock" && sidePeekBitmap) {
             snapshotCurrentCanvas(80);
             sidePeekPrevFrameIdx = sidePeekFrameIdx;
@@ -7627,16 +7675,29 @@
             enterSideDockMode(95);
           }
         }
-      } else if (edgeChanged && prevEdge) {
+      } else {
         sidePeekAlphaEdge = "";
         publishRestAlphaMask(restImg, true);
-        if (!dragging && !nativeDragActive) {
-          impulseJelly(0.08, -0.07, 0.68, -0.68);
-          if (!resumeActiveWorkStateIfNeeded() && mode === "sidedock") {
-            facingLeft = false;
-            transitionToRest(115);
+        if (dragging || nativeDragActive) {
+          // Pulled out by mouse: launch crisp detach pop-out -> drag sequence if not already running it!
+          if ((edgeChanged || detached) && mode === "sidedock") {
+            if (!enterSideDetachMode(prevEdge || (facingLeft ? "right" : "left"), true)) {
+              if (manifest?.clips?.drag) transitionToClip("drag", "drag", { xfadeMs: 80, facingLeft: false });
+            }
           }
-          showBubble(tt("toast.sideUndock"), "", 2200);
+        } else if (edgeChanged || detached || mode === "sidedock") {
+          const fromEdge = prevEdge || (facingLeft ? "right" : "left");
+          const playedDetach = Boolean((edgeChanged || detached) && sidePeekBitmap && enterSideDetachMode(fromEdge, false));
+          if (!playedDetach) {
+            impulseJelly(0.08, -0.07, 0.68, -0.68);
+            if (!resumeActiveWorkStateIfNeeded() && (mode === "sidedock" || mode === "sidedetach")) {
+              facingLeft = false;
+              transitionToRest(115);
+            }
+          }
+          if (edgeChanged || detached) {
+            showBubble(tt("toast.sideUndock"), "", 2200);
+          }
         }
       }
     };
@@ -8808,14 +8869,19 @@
     // so WebKit.GPU / CoreAnimation never re-runs CIFilter drop-shadow 24 times/sec.
     function compositeRestPose(img, W, H) {
       const shadow = prefs.petShadow !== false;
+      const hadSprite = typeof canvasHasSpritePaint !== "undefined" && canvasHasSpritePaint;
       if (!shownRest) resetCompositeMotion();
-      if (!shownRest || shadow !== restShadow) {
-        ctx.clearRect(0, 0, W, H);
+      if (!shownRest || hadSprite || shadow !== restShadow) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
         if (shadow) drawContactShadow(ctx, W, H, 0);
         if (restLayer.style) {
           restLayer.style.filter = "none";
         }
         restShadow = shadow;
+        if (typeof canvasHasSpritePaint !== "undefined") canvasHasSpritePaint = false;
       }
       if (shownRest !== img) {
         if (!restLayer.isConnected) canvas.after(restLayer);
@@ -8835,6 +8901,9 @@
 
       const dtTotal = Math.min(0.033, Math.max(0.001, (now - physLastNow) / 1000));
       physLastNow = now;
+      if (landAnim.active && now - landAnim.start >= landAnim.totalDur) {
+        landAnim.active = false;
+      }
 
       const isDraggingPose = (mode === "drag" || nativeDragActive) && !landAnim.active;
       if (isDraggingPose) {
@@ -8900,7 +8969,7 @@
       let extraRotDeg = 0, extraY = 0, extraX = 0, wantFloatY = 0;
 
       // Smoothly ramped 120Hz continuous micro-float (zero step jump on mode switch!)
-      const wantMicroFloat = mode !== "rest" && mode !== "sidedock" && !landAnim.active && !entranceAnim.active ? 1 : 0;
+      const wantMicroFloat = mode !== "rest" && mode !== "sidedock" && mode !== "sidedetach" && !landAnim.active && !entranceAnim.active ? 1 : 0;
       microFloatBlend += (wantMicroFloat - microFloatBlend) * (1 - Math.exp(-dtTotal * 9.5));
       if (microFloatBlend > 0.005) {
         extraY += Math.sin(now / 640) * 1.1 * microFloatBlend;
@@ -9098,7 +9167,8 @@
         Math.fround(Math.abs(scaleXDraw)) === 1 && Math.fround(scaleYDraw) === 1 &&
         Math.abs(totalRot) <= 0.04 && Math.abs(offXDraw) < 1e-7 &&
         Math.abs(bodyOffY) < 1e-7 && Math.abs(offYDraw) <= 1.11;
-      if (settled && still && !facingLeft && Math.abs(offYDraw) < 1e-7 && still.naturalWidth && still.naturalHeight) {
+      const isSideDockedNow = typeof sideDockState !== "undefined" && Boolean(sideDockState && sideDockState.edge);
+      if (settled && still && mode === "rest" && !isSideDockedNow && !facingLeft && Math.abs(offYDraw) < 1e-7 && still.naturalWidth && still.naturalHeight) {
         compositeRestPose(still, W, H);
         return;
       }
@@ -9115,18 +9185,21 @@
       const targetCtx = clipXfade.active ? curFrameCtx : ctx;
       targetCtx.clearRect(0, 0, W, H);
       targetCtx.save();
-      targetCtx.globalAlpha = entAlpha;
-      targetCtx.translate(pivotX + offXDraw, pivotY + (composite ? 0 : offYDraw));
-      if (Math.abs(totalRot) > 0.04) targetCtx.rotate(lastRenderRotRad);
-      targetCtx.scale(scaleXDraw, scaleYDraw);
-      targetCtx.translate(-pivotX, -pivotY);
-      if (!composite && prefs.petShadow !== false && !isDraggingPose && mode !== "sidedock") {
-        drawContactShadow(targetCtx, W, H, extraY);
+      try {
+        targetCtx.globalAlpha = entAlpha;
+        targetCtx.translate(pivotX + offXDraw, pivotY + (composite ? 0 : offYDraw));
+        if (Math.abs(totalRot) > 0.04) targetCtx.rotate(lastRenderRotRad);
+        targetCtx.scale(scaleXDraw, scaleYDraw);
+        targetCtx.translate(-pivotX, -pivotY);
+        if (!composite && prefs.petShadow !== false && !isDraggingPose && mode !== "sidedock" && mode !== "sidedetach") {
+          drawContactShadow(targetCtx, W, H, extraY);
+        }
+        if (mode !== "sidedock" && mode !== "sidedetach") drawAccessoryBehind(targetCtx, W, H, now);
+        drawFn(targetCtx, W, H, entAlpha);
+        if (mode !== "sidedock" && mode !== "sidedetach") drawAccessoryFront(targetCtx, W, H, now);
+      } finally {
+        targetCtx.restore();
       }
-      if (mode !== "sidedock") drawAccessoryBehind(targetCtx, W, H, now);
-      drawFn(targetCtx, W, H, entAlpha);
-      if (mode !== "sidedock") drawAccessoryFront(targetCtx, W, H, now);
-      targetCtx.restore();
 
       if (clipXfade.active) {
         ctx.clearRect(0, 0, W, H);
@@ -9139,6 +9212,7 @@
         ctx.drawImage(curFrameCanvas, 0, 0);
         ctx.restore();
       }
+      if (typeof canvasHasSpritePaint !== "undefined") canvasHasSpritePaint = true;
       if (composite) {
         paintedClip = activeClip;
         paintedFrame = frameIdx;
@@ -9411,7 +9485,7 @@
         }
       }
       const isSleepy = isNapping || ((prefs.care?.energy ?? 88) < 28 && isNightSleepHours());
-      if (isSleepy && prefs.perfAuraParticles !== "off" && now - lastZzzAt > (isNapping ? 850 : 2400)) {
+      if (isSleepy && mode !== "sidedock" && mode !== "sidedetach" && !sideDockState.edge && prefs.perfAuraParticles !== "off" && now - lastZzzAt > (isNapping ? 850 : 2400)) {
         lastZzzAt = now;
         pushFxParticle({
           x: W * (0.55 + Math.random() * 0.06),
@@ -9568,9 +9642,81 @@
         }
       }
 
+      if (mode === "sidedetach") {
+        if (!sidePeekBitmap) {
+          sideDetachForDrag = false;
+          sideDetachEdge = "";
+          facingLeft = false;
+          if ((dragging || nativeDragActive) && manifest?.clips?.drag) {
+            transitionToClip("drag", "drag", { xfadeMs: 70, facingLeft: false });
+          } else if (!resumeActiveWorkStateIfNeeded()) {
+            transitionToRest(95);
+          }
+          drawRest(now);
+          return;
+        }
+        const detStart = SIDE_PEEK_META.detachStart;
+        const detEnd = sideDetachForDrag ? Math.min(SIDE_PEEK_META.detachEnd, detStart + 9) : SIDE_PEEK_META.detachEnd;
+        const detFps = sideDetachForDrag ? 24 : 16;
+        const detInterval = 1000 / detFps;
+        if (sidePeekFrameIdx < detStart || sidePeekFrameIdx > SIDE_PEEK_META.detachEnd) {
+          sidePeekPrevFrameIdx = sidePeekFrameIdx;
+          sidePeekFrameIdx = detStart;
+          sidePeekLastTick = now;
+        } else if (now - sidePeekLastTick >= detInterval) {
+          if (sidePeekFrameIdx >= detEnd) {
+            const wantDragAfter = sideDetachForDrag && (dragging || nativeDragActive);
+            if (wantDragAfter && manifest?.clips?.drag) {
+              const dragReady = getReadySheetBitmap("drag", 0);
+              if (dragReady) {
+                sideDetachForDrag = false;
+                sideDetachEdge = "";
+                commitClipState("drag", "drag", { xfadeMs: 80, facingLeft: false });
+                return;
+              }
+              requestSheetBitmap("drag", 0);
+              sidePeekLastTick = now;
+            } else {
+              sideDetachForDrag = false;
+              sideDetachEdge = "";
+              facingLeft = false;
+              if (!resumeActiveWorkStateIfNeeded()) {
+                transitionToRest(105);
+              }
+              drawRest(now);
+              return;
+            }
+          } else {
+            sidePeekPrevFrameIdx = sidePeekFrameIdx;
+            sidePeekFrameIdx += 1;
+            sidePeekLastTick = now - sidePeekLastTick > detInterval * 2.5 ? now : sidePeekLastTick + detInterval;
+          }
+        }
+        const sdCols = SIDE_PEEK_META.cols;
+        const sdFw = SIDE_PEEK_META.frameW;
+        const sdFh = SIDE_PEEK_META.frameH;
+        const sdCol = sidePeekFrameIdx % sdCols;
+        const sdRow = Math.floor(sidePeekFrameIdx / sdCols);
+        drawTransformed(now, (targetCtx, W, H) => {
+          targetCtx.drawImage(sidePeekBitmap, sdCol * sdFw, sdRow * sdFh, sdFw, sdFh, 0, 0, W, H);
+        });
+        return;
+      }
+
       if (mode === "sidedock") {
         if (!sideDockState.edge || !sidePeekBitmap) {
           if (!sideDockState.edge) {
+            // CRITICAL: never call transitionToRest() mid-drag (it cancels in-flight pendingTransition for drag!)
+            if (dragging || nativeDragActive || pendingTransition?.mode === "drag") {
+              if (sidePeekBitmap && enterSideDetachMode(facingLeft ? "right" : "left", true)) {
+                return;
+              }
+              if (manifest?.clips?.drag && !pendingTransition) {
+                transitionToClip("drag", "drag", { xfadeMs: 75, facingLeft: false });
+              }
+              drawRest(now);
+              return;
+            }
             facingLeft = false;
             transitionToRest(100);
           } else {
@@ -13353,7 +13499,7 @@
       const cny = Math.max(0, Math.min(1, ny));
 
       let srcImg = null, sx = 0, sy = 0, sw = 0, sh = 0, key = "rest";
-      if (mode === "sidedock" && sidePeekBitmap) {
+      if ((mode === "sidedock" || mode === "sidedetach") && sidePeekBitmap) {
         const sdCols = SIDE_PEEK_META.cols;
         const sdFw = SIDE_PEEK_META.frameW;
         const sdFh = SIDE_PEEK_META.frameH;
@@ -13503,10 +13649,10 @@
       if (facingLeft) nx = 1 - nx;
       const ny = cy / H;
       const onUpperHair = mode === "sidedock"
-        ? (ny >= 0.16 && ny <= 0.56 && nx >= 0.24 && nx <= 0.62)
+        ? (ny >= 0.16 && ny <= 0.54 && nx >= 0.30 && nx <= 0.70)
         : (ny >= 0.19 && ny <= 0.48 && nx >= 0.34 && nx <= 0.66);
       const onSideHair = mode === "sidedock"
-        ? (ny > 0.56 && ny <= 0.76 && nx >= 0.24 && nx <= 0.62)
+        ? (ny > 0.54 && ny <= 0.74 && nx >= 0.30 && nx <= 0.70)
         : (ny > 0.48 && ny <= 0.69 && nx >= 0.31 && nx <= 0.69 && (nx <= 0.45 || nx >= 0.55 || nowPerf < strokeBlissUntil));
       if (!onUpperHair && !onSideHair) {
         resetStrokeTracker();
@@ -13755,7 +13901,11 @@
       // Juicy mochi lift-up stretch when picked up!
       impulseJelly(-0.10, 0.13, -1.25, 1.65);
       bodyVy -= 64;
-      if (manifest?.clips?.drag) {
+      if ((sideDockState.edge || mode === "sidedock") && sidePeekBitmap) {
+        // Play the crisp uncut detach pop-out burst (Frames 48..57) while drag:0 pre-warms -> 0ms stall & seamless pull-out!
+        enterSideDetachMode(sideDockState.edge || (facingLeft ? "right" : "left"), true);
+        showBubble(pickLine("drag"), "", 2200);
+      } else if (manifest?.clips?.drag) {
         transitionToClip("drag", "drag", {
           xfadeMs: 95,
           facingLeft: false,
@@ -13788,7 +13938,7 @@
         stageEl.classList.remove("cat-dragging");
         return;
       }
-      const wasDrag = nativeDragActive || moved || mode === "drag" || pendingTransition?.mode === "drag";
+      const wasDrag = nativeDragActive || moved || mode === "drag" || mode === "sidedetach" || pendingTransition?.mode === "drag";
       const capturedDragFrame = mode === "drag" && activeClip === "drag" ? frameIdx : 0;
       dragging = false;
       moved = false;
@@ -13796,7 +13946,24 @@
       downOnPill = null;
       dragFeedVx = 0;
       dragFeedVy = 0;
+      sideDetachForDrag = false;
+      sideDetachEdge = "";
       stageEl.classList.remove("cat-dragging");
+
+      // Unconditional reconciliation on non-docked drop: host & WebView can NEVER stay desynced in side_peek!
+      if (!suppressLandBubble && (sideDockState.edge || document.body.classList.contains("side-docked"))) {
+        sideDockState.edge = "";
+        sideDockState.peeking = false;
+        sidePeekAlphaEdge = "";
+        document.body.classList.remove("side-docked", "side-dock-left", "side-dock-right", "side-dock-peeking");
+        publishRestAlphaMask(restImg, true);
+        broadcastPetUiState();
+        if (!wasDrag && (mode === "sidedock" || mode === "sidedetach")) {
+          resetCompositeMotion();
+          facingLeft = false;
+          mode = "rest";
+        }
+      }
       if (!wasDrag) return;
       const vx = Math.max(-22, Math.min(22, Number(releaseVx) || 0));
       const vy = Math.max(-22, Math.min(22, Number(releaseVy) || 0));
@@ -13806,6 +13973,7 @@
       // Switch immediately to rest or sidedock state WITHOUT frozen prevFrameCanvas snapshot —
       // drawRest crossfades drag->rest inside drawTransformed so both share the exact live spring physics!
       cancelPendingTransition();
+      resetCompositeMotion();
       clipXfade.active = false;
       activeClip = null;
       prevClip = null;
@@ -13824,6 +13992,7 @@
         return;
       }
 
+      facingLeft = false;
       mode = "rest";
       landAnim = {
         active: true,

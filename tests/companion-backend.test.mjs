@@ -1961,21 +1961,29 @@ test("Codex audit behavioral regressions: rapid preset reversal, sparse accent m
   });
 });
 
-test("side-edge docking polish & dedicated side_peek animation: no drop bounce-out, no ping-pong re-latch, mid-slide grab freeze, 48-frame cling/peek sheet & clean lifecycle (Win/Mac)", () => {
+test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek + detach hop & double-Hakimi immunity (Win/Mac)", () => {
   const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
   const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const manifestJson = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
   const sidePeekPath = path.join(source, "sheets", "side_peek.webp");
 
-  // 0) Dedicated 48-frame side_peek.webp exists, is valid RIFF/WEBP, and preserves exact 106-clip catalog invariant
+  // 0) Dedicated uncut 64-frame (8x8) side_peek.webp exists, is valid RIFF/WEBP, and preserves exact 106-clip catalog invariant
   assert.equal(Object.keys(manifestJson.clips).length, 106, "manifest.clips must preserve exact 106-clip catalog count");
   assert.equal(manifestJson.sidePeekFile, "side_peek.webp");
+  assert.equal(manifestJson.sidePeekVer, "v3-uncut64");
   assert.ok(fs.existsSync(sidePeekPath), "sheets/side_peek.webp must exist");
-  const spHead = fs.readFileSync(sidePeekPath).subarray(0, 12);
+  const spBuf = fs.readFileSync(sidePeekPath);
+  const spHead = spBuf.subarray(0, 12);
   assert.equal(spHead.subarray(0, 4).toString("ascii"), "RIFF");
   assert.equal(spHead.subarray(8, 12).toString("ascii"), "WEBP");
-  assert.ok(fs.statSync(sidePeekPath).size > 100 * 1024, "side_peek.webp must be a full-resolution sprite sheet");
+  assert.ok(spBuf.length > 200 * 1024, "side_peek.webp v2 must be a full-resolution 64-frame sprite sheet");
+  if (spBuf.subarray(12, 16).toString("ascii") === "VP8X") {
+    const spW = 1 + (spBuf[24] | (spBuf[25] << 8) | (spBuf[26] << 16));
+    const spH = 1 + (spBuf[27] | (spBuf[28] << 8) | (spBuf[29] << 16));
+    assert.equal(spW, 4800, "side_peek.webp v2 must be 8x600=4800px wide");
+    assert.equal(spH, 3200, "side_peek.webp v2 must be 8x400=3200px tall (64 frames)");
+  }
 
   // 1) Wait-for-cursor-leave suppresses immediate post-drop bounce-out while keeping click/panel/wand wake instant
   assert.match(macJs, /var sideDockWaitCursorLeave = false;/);
@@ -1985,50 +1993,69 @@ test("side-edge docking polish & dedicated side_peek animation: no drop bounce-o
   assert.match(winCs, /if \(_sideDockWaitCursorLeave && !hoverOnPeek && \(!_wasInsideWin \|\| _lastIgnoresMouse\)\)/);
   assert.match(winCs, /bool intentionalWake = _isPanelOpen \|\| _wandActive/);
 
-  // 2) Directional dragBrokeOutEdge prevents ping-pong re-latch when pulling out from a tucked edge + freezes slide on dragArm
+  // 2) macOS zero-stall drag parity: 0ms in-memory snap zone (no sync HTTP), trackpad/3-finger dragSawNativeBtnDown guard, 125Hz instant boost
+  const macSnapFnMatch = macJs.match(/function computeAppKitComposerSnapZone\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(macSnapFnMatch, "computeAppKitComposerSnapZone must exist");
+  assert.doesNotMatch(macSnapFnMatch[0], /fetchComposerRectSync|fetchAgyWindowRectSync|isComposerOccludedByOtherApp|sendSynchronousRequest/, "beginNativeDrag snap-zone must never block on sync HTTP");
+  assert.match(macJs, /var dragSawNativeBtnDown = false;/);
+  assert.match(macJs, /var dragArmSawNativeBtnDown = false;/);
+  assert.match(macJs, /if \(nativeBtnDown\) \{\s*dragSawNativeBtnDown = true;\s*\} else if \(dragSawNativeBtnDown\) \{\s*finishNativeDrag\(\);/);
+  assert.match(macJs, /var next = active \? 0\.008 : 0\.033;/);
+  assert.match(macJs, /if \(type === "dragArm"\)[\s\S]{0,1100}updateMotionTimer\(\);/);
+
+  // 3) Directional dragBrokeOutEdge, snappy 14/16px pull-out with detached=true, forced state sync before __petDragEnd
   assert.match(macJs, /var dragBrokeOutEdge = "";/);
   assert.match(macJs, /var magnetReleasePx = useIdeEnd \? 30 : 26;/);
-  assert.match(macJs, /var snapInPx = useIdeDrag \? 30 : 26;\s*var breakOutPx = useIdeDrag \? 40 : 34;\s*var undockPullPx = useIdeDrag \? 26 : 22;/);
+  assert.match(macJs, /var snapInPx = useIdeDrag \? 30 : 26;\s*var breakOutPx = useIdeDrag \? 40 : 34;\s*var undockPullPx = useIdeDrag \? 16 : 14;/);
   assert.match(macJs, /if \(dragBrokeOutEdge === "right" && rawNx < db\.maxX - rearmClearPx\) dragBrokeOutEdge = "";/);
   assert.match(macJs, /dragBrokeOutEdge !== "right" && dRightM <= snapInPx/);
   assert.match(macJs, /if \(type === "dragArm"\)[\s\S]{0,420}sideDockAnimActive = false;/);
-  assert.match(macJs, /if \(sideDockEdge === "left"\) clearSideDock\(\);/);
-  assert.match(macJs, /if \(sideDockEdge === "right"\) clearSideDock\(\);/);
+  assert.match(macJs, /dragDetachedFromEdge = "left";\s*clearSideDock\(true, true\);/);
+  assert.match(macJs, /dragDetachedFromEdge = "right";\s*clearSideDock\(true, true\);/);
+  assert.match(macJs, /if \(snappedSide\) notifySideDockState\(true, false\);\s*evalPetJs\("window\.__petDragEnd/);
 
   assert.match(winCs, /private string _dragBrokeOutEdge = "";/);
   assert.match(winCs, /int magnetReleasePx = useIdeEnd \? ScalePx\(30, scaleEnd\) : ScalePx\(26, scaleEnd\);/);
-  assert.match(winCs, /int snapInPx = ScalePx\(useIdeDrag \? 30 : 26, scale\);\s*int breakOutPx = ScalePx\(useIdeDrag \? 40 : 34, scale\);\s*int undockPullPx = ScalePx\(useIdeDrag \? 26 : 22, scale\);/);
+  assert.match(winCs, /int snapInPx = ScalePx\(useIdeDrag \? 30 : 26, scale\);\s*int breakOutPx = ScalePx\(useIdeDrag \? 40 : 34, scale\);\s*int undockPullPx = ScalePx\(useIdeDrag \? 16 : 14, scale\);/);
   assert.match(winCs, /if \(_dragBrokeOutEdge == "right" && rawNx < snapMaxX - rearmClearPx\) _dragBrokeOutEdge = "";/);
   assert.match(winCs, /_dragBrokeOutEdge != "right" && dRight <= snapInPx/);
   assert.match(winCs, /if \(type == "dragArm"\)[\s\S]{0,360}_sideDockAnimActive = false;/);
-  assert.match(winCs, /if \(_sideDockEdge == "left"\) ClearSideDock\(\);/);
-  assert.match(winCs, /if \(_sideDockEdge == "right"\) ClearSideDock\(\);/);
+  assert.match(winCs, /_dragDetachedFromEdge = "left";\s*ClearSideDock\(true, true\);/);
+  assert.match(winCs, /_dragDetachedFromEdge = "right";\s*ClearSideDock\(true, true\);/);
+  assert.match(winCs, /if \(snappedSide\) NotifySideDockState\(true, false\);\s*EvalPetJs\(\s*"window\.__petDragEnd/);
 
-  // 3) Tuned 11% tuck offset, tight silhouette hover hitbox (0.36/0.40 inset, 12px edgePad) & generous undock step-in (>=72px / 22%)
-  assert.match(macJs, /var tuckOffset = Math\.round\(winW \* 0\.11\);/);
-  assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.36 : 0\.40\)\);/);
+  // 4) Centered uncut v2 21% tuck offset, matched 0.30/0.34 hover hitbox & generous undock step-in (>=72px / 22%)
+  assert.match(macJs, /var tuckOffset = Math\.round\(winW \* 0\.21\);/);
+  assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.30 : 0\.34\)\);/);
   assert.match(macJs, /var stepIn = Math\.max\(72, Math\.round\(cur\.size\.width \* 0\.22\)\);/);
-  assert.match(winCs, /int tuckOffset = \(int\)Math\.Round\(winW \* 0\.11\);/);
-  assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.36 : 0\.40\)\);/);
+  assert.match(winCs, /int tuckOffset = \(int\)Math\.Round\(winW \* 0\.21\);/);
+  assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.30 : 0\.34\)\);/);
   assert.match(winCs, /int stepIn = Math\.Max\(ScalePx\(72, scale\), \(int\)Math\.Round\(cur\.Width \* 0\.22\)\);/);
 
-  // 4) Stale side-dock cleared on hide & composer pop-out, and sideDockAnimX synced on IDE move
+  // 5) Stale side-dock cleared on hide & composer pop-out, and sideDockAnimX synced on IDE move
   assert.match(macJs, /if \(isFreshPop\) \{\s*lastPopOutTs = pop\.ts;\s*composerSnapCooldownUntil = Date\.now\(\) \+ 1400;\s*clearSideDock\(\);/);
   assert.match(macJs, /sideDockAnimX = Math\.round\(nx\);/);
   assert.match(winCs, /_lastPopOutTs = popTs;\s*_composerSnapCooldownUntil = NowMs\(\) \+ 1400;\s*ClearSideDock\(\);/);
   assert.match(winCs, /_sideDockAnimX = nx;/);
 
-  // 5) Dedicated mode==="sidedock" animation loop, dynamic alpha mask, floor-drop landAnim skip & unclipped bubbles
-  assert.match(petHtml, /const SIDE_PEEK_META = \{[\s\S]{0,200}file: "side_peek\.webp"/);
+  // 6) Dedicated 64-frame mode==="sidedock" + smooth mode==="sidedetach" pop-out, double-Hakimi immunity & unclipped bubbles
+  assert.match(petHtml, /const SIDE_PEEK_META = \{[\s\S]{0,260}file: "side_peek\.webp"[\s\S]{0,220}rows: 8,\s*frames: 64,[\s\S]{0,180}detachStart: 48,\s*detachEnd: 63,/);
   assert.match(petHtml, /function publishSideDockAlphaMask\(/);
   assert.match(petHtml, /function enterSideDockMode\(/);
+  assert.match(petHtml, /function enterSideDetachMode\(/);
+  assert.match(petHtml, /if \(mode === "sidedetach"\) \{/);
   assert.match(petHtml, /if \(mode === "sidedock"\) \{/);
+  assert.match(petHtml, /if \(dragging \|\| nativeDragActive \|\| pendingTransition\?\.mode === "drag"\)/);
+  assert.match(petHtml, /if \(!shownRest \|\| hadSprite \|\| shadow !== restShadow\) \{\s*ctx\.save\(\);\s*ctx\.setTransform\(1, 0, 0, 1, 0, 0\);\s*ctx\.clearRect\(0, 0, canvas\.width, canvas\.height\);/);
+  assert.match(petHtml, /if \(settled && still && mode === "rest" && !isSideDockedNow && !facingLeft/);
+  assert.match(petHtml, /if \(isSleepy && mode !== "sidedock" && mode !== "sidedetach" && !sideDockState\.edge/);
+  assert.match(petHtml, /if \(!suppressLandBubble && \(sideDockState\.edge \|\| document\.body\.classList\.contains\("side-docked"\)\)\)/);
   assert.match(petHtml, /if \(suppressLandBubble\) \{\s*landAnim\.active = false;/);
-  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(38% \+ 8px\);\s*max-width: calc\(62% - 16px\);/);
-  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(38% \+ 8px\);\s*right: auto;\s*max-width: calc\(62% - 16px\);/);
+  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(48% \+ 8px\);\s*max-width: calc\(52% - 16px\);/);
+  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(48% \+ 8px\);\s*right: auto;\s*max-width: calc\(52% - 16px\);/);
   assert.match(petHtml, /const controlsHiddenByDock =/);
 
-  // 6) Inline scripts in pet-window.html and floating-pet.js compile cleanly
+  // 7) Inline scripts in pet-window.html and floating-pet.js compile cleanly
   assert.doesNotThrow(() => new vm.Script(macJs, { filename: "floating-pet.js" }));
   const scriptBlocks = [...petHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
   for (const [, code] of scriptBlocks) {

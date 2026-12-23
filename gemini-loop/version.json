@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.10",
+  "version": "11.33-dev.11",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-24T02:00:00+08:00",
+  "updatedAt": "2026-12-24T02:35:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v11.33-dev.10] 彻底修复 Windows 重启开机后主题与桌宠未自动加载的问题：1) 升级 Windows 开机自启为三层冗余架构（用户级计划任务 AtLogOn + HKCU\\...\\Run 直接隐藏调用 PowerShell + 原有 Startup 目录快捷方式），绕过 Win11 24H2+/安全软件跳过启动目录与 VBS 拦截导致的开机漏启；2) 老用户升级后自动静默自愈（仅对已启用开机自启的用户补齐 HKCU Run 与计划任务，绝不干扰按需启动用户）；3) start-windows.ps1 增加开机 WMI 未就绪自动 4.5s 回退 Start-Process 重试与全链路错误日志；4) 卸载脚本与面板内置卸载同步清理三层自启项，零残留。",
-    "zh-TW": "[Dev 分支更新 v11.33-dev.10] 徹底修復 Windows 重開機後主題與桌寵未自動載入的問題：1) 升級 Windows 開機自啟為三層冗餘架構（使用者級工作排程 AtLogOn + HKCU\\...\\Run 隱藏呼叫 PowerShell + 原啟動資料夾捷徑），繞過 Win11 24H2+/安全軟體略過啟動資料夾與 VBS 攔截；2) 既有開啟自啟的使用者升級後自動靜默補齊，不干擾按需啟動使用者；3) start-windows.ps1 新增開機 WMI 未就緒 4.5s 自動回退重試與錯誤日誌；4) 解除安裝同步清理三層自啟項目。",
-    "en": "[Dev v11.33-dev.10] Permanently fixed Windows reboot autostart misses where Antigravity launched without the theme: 1) Upgraded Windows autostart to a 3-layer resilient setup (per-user Task Scheduler AtLogOn + HKCU\\...\\Run direct hidden PowerShell + legacy Startup shortcut), bypassing Win11 24H2+ / security-suite Startup-folder skips and VBScript blocks; 2) Existing autostart users automatically self-heal on startup (respecting -ShortcutOnly opt-out users); 3) Hardened start-windows.ps1 with a 4.5s WMI-to-Start-Process early-boot retry and full error logging; 4) Both PowerShell & in-app uninstallers cleanly remove all 3 autostart layers.",
-    "ja": "[Dev v11.33-dev.10] Windows 再起動後にテーマとペットが自動起動しない問題を根本修正：1) Windows 自動起動を3層冗長構成へ強化（ユーザー単位のタスクスケジューラ AtLogOn + HKCU\\...\\Run からの直接 PowerShell 起動 + 従来のスタートアップショートカット）し、Win11 24H2+ やセキュリティソフトによるスタートアップスキップ・VBS 遮断を回避；2) 既存の自動起動ユーザーは起動時に自動で補完修復；3) start-windows.ps1 に WMI 遅延時の 4.5 秒自動フォールバック再試行とエラーログ記録を追加；4) アンインストーラーで全3層を完全削除。",
-    "ko": "[Dev v11.33-dev.10] Windows 재부팅 후 테마와 펫이 자동 로드되지 않던 문제 근본 해결: 1) Windows 자동 시작을 3중 안전 구조(사용자별 작업 스케줄러 AtLogOn + HKCU\\...\\Run 숨김 PowerShell 직접 실행 + 기존 시작프로그램 바로가기)로 강화해 Win11 24H2+·보안 프로그램의 시작폴더 건너뛰기 및 VBS 차단을 우회; 2) 기존 자동 시작 사용자는 실행 시 자동 복구(수동 실행 모드는 미간섭); 3) start-windows.ps1에 부팅 직후 WMI 지연 시 4.5초 폴백 재시도 및 오류 로깅 추가; 4) 제거 시 3중 자동 시작 항목 완전 정리."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.11] 彻底重构 macOS 侧边吸附/拖拽引擎并升级无裁切 64 帧探头与脱出过渡动画：1) 根除 macOS 拖拽起手同步 HTTP 阻塞（computeAppKitComposerSnapZone 改为 0ms 纯内存计算）、补齐触控板/三指拖拽 dragSawNativeBtnDown 保护与 125Hz 即时唤醒，拖拽手感与 Windows 一致丝滑；2) 彻底修复双击/拖出后侧边状态失步卡死在 side_peek 与深夜低精力下 drowsy.png + side_peek 双影叠画 bug（强制双向状态对账、清理 restLayer/canvas 同层残留、屏蔽侧边休眠 Zzz 错位）；3) 全新重绘 64 帧（8×8）完整无竖直裁切线 side_peek.webp（0-23 害羞探头+无抖动眨眼、24-47 挥手打招呼、48-63 专属丝滑脱出小跳衔接动画），鼠标拖离或点击取消吸附均自带星光脱出过渡无缝衔接至拎起/站立。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.11] 徹底重構 macOS 側邊吸附/拖拽引擎並升級無裁切 64 幀探頭與脫出過渡動畫：1) 根除 macOS 拖拽起手同步 HTTP 阻塞（純記憶體 0ms 計算）、補齊觸控板/三指拖拽防誤斷與 125Hz 即時喚醒；2) 徹底修復拖出後側邊狀態失步卡死於 side_peek 與深夜低精力雙影疊畫問題；3) 全新重繪 64 幀（8×8）無豎直裁切線完整全身 side_peek.webp（含 48-63 專屬脫出小跳銜接動畫），拖離與解除吸附均絲滑銜接。",
+    "en": "[Dev v11.33-dev.11] Overhauled macOS drag & side-edge docking engine and upgraded to an uncut 64-frame side-peek & detach transition sheet: 1) Eliminated blocking synchronous HTTP inside macOS beginNativeDrag (0ms pure in-memory snap zone), added trackpad/three-finger dragSawNativeBtnDown guard (matching Windows), and boosted active motion timer to 125Hz immediately on drag/dock; 2) Fixed side-dock desync lockout (stuck side_peek mid-screen) and late-night double-Hakimi ghosting (drowsy.png over side_peek.webp); 3) Replaced clipped v1 side_peek.webp with an unclipped full-body 64-frame (8x8) sheet featuring 0-23 shy peek + seamless blink, 24-47 wave, and 48-63 smooth pull-out/detach pop-hop transition.",
+    "ja": "[Dev v11.33-dev.11] macOS のドラッグ＆画面端ドック処理を抜本改修し、切り抜き線ゼロの64フレーム覗き見＋離脱遷移アニメーションへ刷新：1) macOS ドラッグ開始時の同期 HTTP ブロッキングを撤廃し、トラックパッド／3本指ドラッグ保護と 125Hz 即時昇格を実装；2) 離脱後の side_peek 固着と深夜の二重ハキミ重なりバグを根絶；3) 縦の切り抜き線をなくした全身 64 フレーム (8x8) の side_peek.webp（48-63 離脱ホップ遷移付き）へ更新。",
+    "ko": "[Dev v11.33-dev.11] macOS 드래그·화면 가장자리 도킹 엔진 전면 개편 및 잘림선 없는 64프레임 훔쳐보기+이탈 전환 애니메이션 적용: 1) macOS 드래그 시작 시 동기 HTTP 블로킹 제거(0ms 메모리 계산), 트랙패드/세 손가락 드래그 보호 및 125Hz 즉시 전환 추가; 2) 드래그 이탈 후 side_peek 고착 및 심야 이중 하키미 겹침 버그 완전 해결; 3) 세로 잘림선이 없는 전신 64프레임(8x8) side_peek.webp(48-63 매끄러운 이탈 점프 전환 포함)로 교체."
   }
 }
