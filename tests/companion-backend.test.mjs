@@ -2035,3 +2035,43 @@ test("side-edge docking polish & dedicated side_peek animation: no drop bounce-o
     assert.doesNotThrow(() => new vm.Script(code, { filename: "pet-window-inline.js" }));
   }
 });
+
+test("Windows autostart uses resilient 3-layer logon setup, early-boot retry, legacy self-heal, and full uninstall cleanup", () => {
+  const installPs1 = fs.readFileSync(path.join(source, "install-windows-autostart.ps1"), "utf8");
+  const uninstallPs1 = fs.readFileSync(path.join(source, "uninstall-windows-autostart.ps1"), "utf8");
+  const startPs1 = fs.readFileSync(path.join(source, "start-windows.ps1"), "utf8");
+  const uninstallMjs = fs.readFileSync(path.join(source, "uninstall.mjs"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1) install-windows-autostart.ps1 installs & cleans all 3 layers (HKCU Run + AtLogOn ScheduledTask + Startup .lnk)
+  assert.match(installPs1, /HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run/);
+  assert.match(installPs1, /Set-ItemProperty -Path \$RunRegPath -Name \$RunRegName -Value \$RunRegCmd/);
+  assert.match(installPs1, /New-ScheduledTaskTrigger -AtLogOn -User/);
+  assert.match(installPs1, /New-ScheduledTaskPrincipal -UserId .* -LogonType Interactive -RunLevel Limited/);
+  assert.match(installPs1, /New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries/);
+  assert.match(installPs1, /Register-ScheduledTask -TaskName \$TaskName/);
+  assert.match(installPs1, /if \(\$ShortcutOnly\)[\s\S]{0,1400}Remove-ItemProperty -Path \$RunRegPath -Name \$RunRegName[\s\S]{0,600}Unregister-ScheduledTask -TaskName \$TaskName/);
+  assert.match(installPs1, /\$installedCount -eq 0/);
+
+  // 2) Both PowerShell uninstaller & Node uninstall.mjs clean up HKCU Run and Scheduled Task
+  assert.match(uninstallPs1, /HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run/);
+  assert.match(uninstallPs1, /Remove-ItemProperty -Path \$RunRegPath -Name \$RunRegName/);
+  assert.match(uninstallPs1, /Unregister-ScheduledTask -TaskName \$TaskName/);
+  assert.match(uninstallMjs, /HKCU:\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run/);
+  assert.match(uninstallMjs, /Remove-ItemProperty -Path \$p -Name 'AntigravityHakimiTheme'/);
+  assert.match(uninstallMjs, /Unregister-ScheduledTask -TaskName 'AntigravityHakimiTheme'/);
+
+  // 3) start-windows.ps1 has timestamped error logging, top-level catch, and 4.5s WMI->Start-Process fallback retry
+  assert.match(startPs1, /function Write-StartErrorLog/);
+  assert.match(startPs1, /param\(\[switch\]\$ForceStartProcess\)/);
+  assert.match(startPs1, /Start-CompanionDetached -ForceStartProcess/);
+  assert.match(startPs1, /Unhandled startup error:/);
+
+  // 4) loop-companion.mjs self-heals legacy Windows Startup-only installs while respecting temp test dirs & opt-out users
+  assert.match(lcSrc, /function migrateLegacyWindowsAutostart\(\)/);
+  assert.match(lcSrc, /if \(!IS_WIN \|\| CHECK_INJECTION_ONLY \|\| USE_EMBEDDED_PET \|\| process\.env\.HAKIMI_DISABLE_AUTOSTART_HEAL === "1"\) return;/);
+  assert.match(lcSrc, /if \(resolvedBase\.startsWith\(resolvedTmp\)\) return;/);
+  assert.match(lcSrc, /if \(!fs\.existsSync\(startupLnk\) \|\| !fs\.existsSync\(startPs1\)\) return;/);
+  assert.match(lcSrc, /New-ScheduledTaskPrincipal -UserId \$u -LogonType Interactive -RunLevel Limited/);
+  assert.match(lcSrc, /setTimeout\(migrateLegacyWindowsAutostart, 3500\)\.unref\(\);/);
+});

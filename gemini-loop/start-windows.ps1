@@ -109,7 +109,15 @@ function Stop-HakimiCompanion {
   if ($LASTEXITCODE -ne 0) { throw "停止后台服务失败。" }
 }
 
+function Write-StartErrorLog([string]$message) {
+  try {
+    $ts = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+    Add-Content -LiteralPath $ErrLog -Value "[$ts] [start-windows] $message" -Encoding UTF8
+  } catch {}
+}
+
 function Start-CompanionDetached {
+  param([switch]$ForceStartProcess)
   # Only the companion that successfully binds the port may clear the shutdown marker.
   if ($env:HAKIMI_WIN_WATCHDOG -eq "1") {
     $markerPath = Join-Path $ScriptDir ".companion-shutdown"
@@ -141,71 +149,82 @@ function Start-CompanionDetached {
   $bootCode = "const fs=require('node:fs'),{spawn}=require('node:child_process');const open=p=>{try{return fs.openSync(p,'a')}catch{return 'ignore'}};const [js,out,err,cwd,b64]=process.argv.slice(1);const env={...process.env,...JSON.parse(Buffer.from(b64,'base64').toString('utf8'))};const c=spawn(process.execPath,[js],{cwd,env,detached:true,windowsHide:true,stdio:['ignore',open(out),open(err)]});c.once('error',e=>{try{fs.appendFileSync(err,String(e)+'\n')}catch{}process.exitCode=1});c.unref();"
   $bootArgs = '-e "' + $bootCode + '" "' + $CompanionJs + '" "' + $OutLog + '" "' + $ErrLog + '" "' + $ScriptDir + '" "' + $envB64 + '"'
   $cmdLine = '"' + $NodeBin + '" ' + $bootArgs
-  try {
-    $startup = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly
-    $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-      CommandLine = $cmdLine
-      CurrentDirectory = $ScriptDir
-      ProcessStartupInformation = $startup
-    } -ErrorAction Stop
-    if ($res -and $res.ReturnValue -eq 0) {
-      return
+  if (-not $ForceStartProcess) {
+    try {
+      $startup = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly
+      $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine = $cmdLine
+        CurrentDirectory = $ScriptDir
+        ProcessStartupInformation = $startup
+      } -ErrorAction Stop
+      if ($res -and $res.ReturnValue -eq 0) {
+        return
+      }
+      Write-StartErrorLog ("WMI Win32_Process.Create returned code=" + ($res.ReturnValue))
+    } catch {
+      Write-StartErrorLog ("WMI Win32_Process.Create failed, falling back to Start-Process: " + $_.Exception.Message)
     }
-    try {
-      Add-Content -LiteralPath $ErrLog -Value ("[start-windows] WMI Win32_Process.Create returned code=" + ($res.ReturnValue)) -Encoding UTF8
-    } catch {}
-  } catch {
-    try {
-      Add-Content -LiteralPath $ErrLog -Value ("[start-windows] WMI Win32_Process.Create failed, falling back to Start-Process: " + $_.Exception.Message) -Encoding UTF8
-    } catch {}
   }
 
-  # Reuse append-mode log handles when WMI is restricted.
+  # Reuse append-mode log handles when WMI is unavailable or still warming up right after Windows logon.
   Start-Process -FilePath $NodeBin `
     -ArgumentList $bootArgs `
     -WorkingDirectory $ScriptDir `
     -WindowStyle Hidden | Out-Null
 }
 
-if ($Restart) {
-  Write-Host "[Hakimi] 正在重启主题与桌宠后台服务..." -ForegroundColor Cyan
-  Stop-HakimiCompanion
-}
-
-# 2. Start loop-companion.mjs hidden in background if not running
-$Health = Get-CompanionHealth
-if (-not $Health) {
-  Write-Host "[Hakimi] 启动主题与桌宠后台服务 (Node $NodeVerRaw)..." -ForegroundColor Cyan
-  Start-CompanionDetached
-
-  $startupTimer = [Diagnostics.Stopwatch]::StartNew()
-  while ($startupTimer.ElapsedMilliseconds -lt 10000) {
-    Start-Sleep -Milliseconds 200
-    $Health = Get-CompanionHealth
-    if ($Health) { break }
+try {
+  if ($Restart) {
+    Write-Host "[Hakimi] 正在重启主题与桌宠后台服务..." -ForegroundColor Cyan
+    Stop-HakimiCompanion
   }
+
+  # 2. Start loop-companion.mjs hidden in background if not running
+  $Health = Get-CompanionHealth
   if (-not $Health) {
-    Write-Host "[ERROR] 后台服务启动超时，请查看日志: $ErrLog" -ForegroundColor Red
-    exit 1
+    Write-Host "[Hakimi] 启动主题与桌宠后台服务 (Node $NodeVerRaw)..." -ForegroundColor Cyan
+    Start-CompanionDetached
+
+    $retriedFallback = $false
+    $startupTimer = [Diagnostics.Stopwatch]::StartNew()
+    while ($startupTimer.ElapsedMilliseconds -lt 14000) {
+      Start-Sleep -Milliseconds 250
+      $Health = Get-CompanionHealth
+      if ($Health) { break }
+      if (-not $retriedFallback -and $startupTimer.ElapsedMilliseconds -ge 4500) {
+        $retriedFallback = $true
+        Write-StartErrorLog "Companion did not report healthy within 4.5s; retrying via Start-Process fallback."
+        Start-CompanionDetached -ForceStartProcess
+      }
+    }
+    if (-not $Health) {
+      Write-StartErrorLog "后台服务启动超时（14s 内未响应 $HealthUrl）"
+      Write-Host "[ERROR] 后台服务启动超时，请查看日志: $ErrLog" -ForegroundColor Red
+      exit 1
+    }
   }
-}
 
-Write-Host ("[Hakimi] 服务就绪 v{0} | 模式: {1} | CDP: {2}" -f $Health.version, $Health.petHostMode, $Health.cdpConnected) -ForegroundColor Green
+  Write-Host ("[Hakimi] 服务就绪 v{0} | 模式: {1} | CDP: {2}" -f $Health.version, $Health.petHostMode, $Health.cdpConnected) -ForegroundColor Green
 
-if ($CompanionOnly) {
-  exit 0
-}
+  if ($CompanionOnly) {
+    exit 0
+  }
 
-# 3. Smart-launch or force-relaunch Antigravity with live CDP check (never trust stale /health cdpConnected after a recent quit!)
-if ($ForceRelaunch) {
-  Write-Host "[Hakimi] 正在以主题模式重启 Antigravity..." -ForegroundColor Cyan
-  & $NodeBin $RelaunchJs
-} else {
-  Write-Host "[Hakimi] 正在以主题模式启动/聚焦 Antigravity..." -ForegroundColor Cyan
-  & $NodeBin $RelaunchJs --smart
+  # 3. Smart-launch or force-relaunch Antigravity with live CDP check (never trust stale /health cdpConnected after a recent quit!)
+  if ($ForceRelaunch) {
+    Write-Host "[Hakimi] 正在以主题模式重启 Antigravity..." -ForegroundColor Cyan
+    & $NodeBin $RelaunchJs
+  } else {
+    Write-Host "[Hakimi] 正在以主题模式启动/聚焦 Antigravity..." -ForegroundColor Cyan
+    & $NodeBin $RelaunchJs --smart
+  }
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "[WARN] 未自动找到 Antigravity.exe，可设置环境变量 ANTIGRAVITY_BIN 指向其路径后重试。" -ForegroundColor Yellow
+    exit $LASTEXITCODE
+  }
+  Write-Host "[Hakimi] 完成！主题壁纸与哈基米桌宠将在几秒内自动挂载。" -ForegroundColor Green
+} catch {
+  Write-StartErrorLog ("Unhandled startup error: " + $_.Exception.Message)
+  Write-Host ("[ERROR] " + $_.Exception.Message) -ForegroundColor Red
+  exit 1
 }
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "[WARN] 未自动找到 Antigravity.exe，可设置环境变量 ANTIGRAVITY_BIN 指向其路径后重试。" -ForegroundColor Yellow
-  exit $LASTEXITCODE
-}
-Write-Host "[Hakimi] 完成！主题壁纸与哈基米桌宠将在几秒内自动挂载。" -ForegroundColor Green

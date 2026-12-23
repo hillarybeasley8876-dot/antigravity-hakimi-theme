@@ -52,7 +52,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33-dev.9";
+const VERSION = "11.33-dev.10";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -24042,8 +24042,65 @@ function trimLogs() {
 }
 trimLogs();
 setInterval(trimLogs, 60000).unref();
+function migrateLegacyWindowsAutostart() {
+  if (!IS_WIN || CHECK_INJECTION_ONLY || USE_EMBEDDED_PET || process.env.HAKIMI_DISABLE_AUTOSTART_HEAL === "1") return;
+  try {
+    const resolvedBase = path.resolve(BASE_DIR).toLowerCase();
+    const resolvedTmp = path.resolve(os.tmpdir()).toLowerCase();
+    if (resolvedBase.startsWith(resolvedTmp)) return;
+    const appData = process.env.APPDATA || "";
+    if (!appData) return;
+    const startupLnk = path.join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Antigravity Hakimi Theme.lnk");
+    const startPs1 = path.join(BASE_DIR, "start-windows.ps1");
+    // Respect users who opted out (-ShortcutOnly or uninstalled): only harden if Startup shortcut exists!
+    if (!fs.existsSync(startupLnk) || !fs.existsSync(startPs1)) return;
+    const psCmd = [
+      "$ErrorActionPreference = 'SilentlyContinue'",
+      "$scriptDir = $env:HAKIMI_BASE_DIR",
+      "$startPs1 = Join-Path $scriptDir 'start-windows.ps1'",
+      "$psExe = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+      "if (-not (Test-Path -LiteralPath $psExe)) { $psExe = 'powershell.exe' }",
+      "$psArgs = \"-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `\"$startPs1`\" -CompanionOnly\"",
+      "$runCmd = \"`\"$psExe`\" $psArgs\"",
+      "$changed = @()",
+      "$runPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
+      "$curRun = (Get-ItemProperty -Path $runPath -Name 'AntigravityHakimiTheme' -ErrorAction SilentlyContinue).AntigravityHakimiTheme",
+      "if ($curRun -ne $runCmd) { try { if (-not (Test-Path -LiteralPath $runPath)) { New-Item -Path $runPath -Force -ErrorAction Stop | Out-Null }; Set-ItemProperty -Path $runPath -Name 'AntigravityHakimiTheme' -Value $runCmd -ErrorAction Stop; $changed += 'HKCU-Run' } catch {} }",
+      "if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {",
+      "  $existing = Get-ScheduledTask -TaskName 'AntigravityHakimiTheme' -ErrorAction SilentlyContinue",
+      "  $curAct = if ($existing -and $existing.Actions) { ($existing.Actions[0].Execute + ' ' + $existing.Actions[0].Arguments) } else { '' }",
+      "  if (-not $existing -or $curAct -notlike ('*' + $startPs1 + '*')) {",
+      "    try {",
+      "      $u = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name",
+      "      $a = New-ScheduledTaskAction -Execute $psExe -Argument $psArgs -WorkingDirectory $scriptDir",
+      "      $t = New-ScheduledTaskTrigger -AtLogOn -User $u",
+      "      $p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Limited",
+      "      $s = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew",
+      "      Register-ScheduledTask -TaskName 'AntigravityHakimiTheme' -Action $a -Trigger $t -Principal $p -Settings $s -Description 'Antigravity Hakimi Theme & Pet Companion' -Force -ErrorAction Stop | Out-Null",
+      "      $changed += 'ScheduledTask'",
+      "    } catch {}",
+      "  }",
+      "}",
+      "if ($changed.Count -gt 0) { Write-Output ($changed -join ',') }",
+    ].join("; ");
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psCmd],
+      { windowsHide: true, timeout: 10000, env: { ...process.env, HAKIMI_BASE_DIR: BASE_DIR } },
+      (err, stdout) => {
+        if (err) return;
+        const repaired = String(stdout || "").trim();
+        if (repaired) {
+          console.log(`[loop-companion] Hardened legacy Windows autostart (${repaired}).`);
+        }
+      }
+    );
+  } catch {}
+}
+
 console.log(`[loop-companion] HTTP asset server v${VERSION} listening on http://127.0.0.1:${PORT} (pid=${process.pid})`);
 migrateLegacyMacosLauncherFlags();
+setTimeout(migrateLegacyWindowsAutostart, 3500).unref();
 schedulePackRefresh();
 setupDevToolsPortWatchers();
 setImmediate(prewarmInjectionCache);

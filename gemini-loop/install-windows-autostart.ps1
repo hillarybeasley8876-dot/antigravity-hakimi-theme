@@ -53,14 +53,72 @@ try {
     New-Item -ItemType Directory -Path $StartupDir -Force | Out-Null
   }
   $StartupLnk = Join-Path $StartupDir "Antigravity Hakimi Theme.lnk"
+  $RunRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+  $RunRegName = "AntigravityHakimiTheme"
+  $TaskName = "AntigravityHakimiTheme"
+  $StartPs1 = Join-Path $ScriptDir "start-windows.ps1"
+  $PsExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+  if (-not (Test-Path -LiteralPath $PsExe -PathType Leaf)) {
+    $PsExe = "powershell.exe"
+  }
+  $PsCompanionArgs = "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$StartPs1`" -CompanionOnly"
+  $RunRegCmd = "`"$PsExe`" $PsCompanionArgs"
 
-  # 1. Windows Startup shortcut (skip or remove when -ShortcutOnly is specified for zero background autostart)
+  # 1. Windows Autostart (Triple-layer resilience: Per-User Logon Scheduled Task + HKCU Run + Startup .lnk)
+  #    On Windows 11 with security/startup managers or VBS restrictions, Startup folder .lnk alone may be skipped at boot.
+  #    loop-companion's single-instance port lock guarantees zero duplicate processes even when multiple triggers fire.
   if ($ShortcutOnly) {
     if (Test-Path -LiteralPath $StartupLnk) {
       Remove-Item -LiteralPath $StartupLnk -Force -ErrorAction SilentlyContinue
       Write-Host "[Hakimi] 已移除开机自启快捷方式（按需启动模式）" -ForegroundColor Yellow
     }
+    try {
+      if (Get-ItemProperty -Path $RunRegPath -Name $RunRegName -ErrorAction SilentlyContinue) {
+        Remove-ItemProperty -Path $RunRegPath -Name $RunRegName -ErrorAction SilentlyContinue
+        Write-Host "[Hakimi] 已移除 HKCU Run 注册表自启项" -ForegroundColor Yellow
+      }
+    } catch {}
+    try {
+      if (Get-Command Unregister-ScheduledTask -ErrorAction SilentlyContinue) {
+        if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+          Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+          Write-Host "[Hakimi] 已移除计划任务开机自启 ($TaskName)" -ForegroundColor Yellow
+        }
+      } else {
+        & schtasks.exe /Delete /TN $TaskName /F 2>$null | Out-Null
+      }
+    } catch {}
   } else {
+    $installedCount = 0
+    # Layer A: HKCU Run Registry (direct hidden PowerShell, immune to Startup folder skip & VBS deprecation)
+    try {
+      if (-not (Test-Path -LiteralPath $RunRegPath)) {
+        New-Item -Path $RunRegPath -Force | Out-Null
+      }
+      Set-ItemProperty -Path $RunRegPath -Name $RunRegName -Value $RunRegCmd
+      $installedCount++
+      Write-Host "[Hakimi] 已注册 HKCU Run 开机自启: $RunRegName" -ForegroundColor Green
+    } catch {
+      Write-Host ("[Hakimi] 提示: 注册 HKCU Run 自启失败: " + $_.Exception.Message) -ForegroundColor Yellow
+    }
+
+    # Layer B: Per-user Windows Task Scheduler AtLogOn task (most reliable on Win11 24H2+ / 360 / optimizer setups)
+    try {
+      if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {
+        $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $action = New-ScheduledTaskAction -Execute $PsExe -Argument $PsCompanionArgs -WorkingDirectory $ScriptDir
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
+        $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
+        $settings = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description "Antigravity Hakimi Theme & Pet Companion" -Force -ErrorAction Stop | Out-Null
+        $installedCount++
+        Write-Host "[Hakimi] 已注册计划任务开机自启 (AtLogOn): $TaskName" -ForegroundColor Green
+      }
+    } catch {
+      Write-Host ("[Hakimi] 提示: 注册计划任务自启跳过: " + $_.Exception.Message) -ForegroundColor Yellow
+    }
+
+    # Layer C: Legacy Startup folder shortcut (Task Manager visibility & fallback)
     try {
       $sc1 = $Wsh.CreateShortcut($StartupLnk)
       $sc1.TargetPath = $WscriptExe
@@ -68,12 +126,16 @@ try {
       $sc1.WorkingDirectory = $ScriptDir
       $sc1.Description = "Antigravity Hakimi Theme & Pet Companion"
       $sc1.Save()
-      if (-not (Test-Path -LiteralPath $StartupLnk -PathType Leaf)) {
-        throw "快捷方式未生成，可能被安全软件拦截。"
+      if (Test-Path -LiteralPath $StartupLnk -PathType Leaf) {
+        $installedCount++
+        Write-Host "[Hakimi] 已安装 Windows 启动目录快捷方式: $StartupLnk" -ForegroundColor Green
       }
-      Write-Host "[Hakimi] 已安装 Windows 开机静默自启: $StartupLnk" -ForegroundColor Green
     } catch {
-      throw "写入开机自启快捷方式失败 ($StartupLnk): $($_.Exception.Message)`n如安装了 360 / 火绒 / Windows Defender 受控文件夹保护，请放行后重试。"
+      Write-Host ("[Hakimi] 提示: 写入启动目录快捷方式失败 ($StartupLnk): " + $_.Exception.Message) -ForegroundColor Yellow
+    }
+
+    if ($installedCount -eq 0) {
+      throw "所有 Windows 开机自启方式均写入失败。如安装了 360 / 火绒 / Windows Defender 受控文件夹保护，请放行后重试。"
     }
   }
 

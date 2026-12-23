@@ -30,12 +30,27 @@ try {
   Write-Host "[Hakimi] 已即时还原运行中的 Antigravity 原生界面。" -ForegroundColor Cyan
 } catch {}
 
-# 2. Remove Startup & Desktop shortcuts
+# 2. Remove Startup shortcut, HKCU Run registry entry, Scheduled Task & Desktop shortcut
 $StartupLnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Antigravity Hakimi Theme.lnk"
 $DesktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Antigravity (哈基米主题).lnk"
+$RunRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$RunRegName = "AntigravityHakimiTheme"
+$TaskName = "AntigravityHakimiTheme"
 
 if (Test-Path -LiteralPath $StartupLnk) { Remove-Item -LiteralPath $StartupLnk -Force; Write-Host "Removed: $StartupLnk" }
 if (Test-Path -LiteralPath $DesktopLnk) { Remove-Item -LiteralPath $DesktopLnk -Force; Write-Host "Removed: $DesktopLnk" }
+if (Get-ItemProperty -Path $RunRegPath -Name $RunRegName -ErrorAction SilentlyContinue) {
+  Remove-ItemProperty -Path $RunRegPath -Name $RunRegName -ErrorAction SilentlyContinue
+  Write-Host "Removed HKCU Run: $RunRegName"
+}
+if (Get-Command Unregister-ScheduledTask -ErrorAction SilentlyContinue) {
+  if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Write-Host "Removed ScheduledTask: $TaskName"
+  }
+} else {
+  & schtasks.exe /Delete /TN $TaskName /F 2>$null | Out-Null
+}
 
 # 3. Stop floating-pet-win & loop-companion
 $stopScript = Join-Path $ScriptDir "stop-windows.ps1"
