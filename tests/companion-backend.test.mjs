@@ -1971,7 +1971,7 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   // 0) Dedicated uncut 64-frame (8x8) side_peek.webp exists, is valid RIFF/WEBP, and preserves exact 106-clip catalog invariant
   assert.equal(Object.keys(manifestJson.clips).length, 106, "manifest.clips must preserve exact 106-clip catalog count");
   assert.equal(manifestJson.sidePeekFile, "side_peek.webp");
-  assert.equal(manifestJson.sidePeekVer, "v3-uncut64");
+  assert.equal(manifestJson.sidePeekVer, "v4-hug64");
   assert.ok(fs.existsSync(sidePeekPath), "sheets/side_peek.webp must exist");
   const spBuf = fs.readFileSync(sidePeekPath);
   const spHead = spBuf.subarray(0, 12);
@@ -2024,12 +2024,12 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(winCs, /_dragDetachedFromEdge = "right";\s*ClearSideDock\(true, true\);/);
   assert.match(winCs, /if \(snappedSide\) NotifySideDockState\(true, false\);\s*EvalPetJs\(\s*"window\.__petDragEnd/);
 
-  // 4) Centered uncut v2 21% tuck offset, matched 0.30/0.34 hover hitbox & generous undock step-in (>=72px / 22%)
-  assert.match(macJs, /var tuckOffset = Math\.round\(winW \* 0\.21\);/);
-  assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.30 : 0\.34\)\);/);
+  // 4) Screen-hugging v4-hug64 2% flush bezel tuck offset, matched 0.36/0.38 hover hitbox & generous undock step-in (>=72px / 22%)
+  assert.match(macJs, /var tuckOffset = Math\.round\(winW \* 0\.02\);/);
+  assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.36 : 0\.38\)\);/);
   assert.match(macJs, /var stepIn = Math\.max\(72, Math\.round\(cur\.size\.width \* 0\.22\)\);/);
-  assert.match(winCs, /int tuckOffset = \(int\)Math\.Round\(winW \* 0\.21\);/);
-  assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.30 : 0\.34\)\);/);
+  assert.match(winCs, /int tuckOffset = \(int\)Math\.Round\(winW \* 0\.02\);/);
+  assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.36 : 0\.38\)\);/);
   assert.match(winCs, /int stepIn = Math\.Max\(ScalePx\(72, scale\), \(int\)Math\.Round\(cur\.Width \* 0\.22\)\);/);
 
   // 5) Stale side-dock cleared on hide & composer pop-out, and sideDockAnimX synced on IDE move
@@ -2039,7 +2039,7 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(winCs, /_sideDockAnimX = nx;/);
 
   // 6) Dedicated 64-frame mode==="sidedock" + smooth mode==="sidedetach" pop-out, double-Hakimi immunity & unclipped bubbles
-  assert.match(petHtml, /const SIDE_PEEK_META = \{[\s\S]{0,260}file: "side_peek\.webp"[\s\S]{0,220}rows: 8,\s*frames: 64,[\s\S]{0,180}detachStart: 48,\s*detachEnd: 63,/);
+  assert.match(petHtml, /const SIDE_PEEK_META = \{[\s\S]{0,260}file: "side_peek\.webp"[\s\S]{0,220}rows: 8,\s*frames: 64,[\s\S]{0,320}detachStart: 48,\s*detachEnd: 63,/);
   assert.match(petHtml, /function publishSideDockAlphaMask\(/);
   assert.match(petHtml, /function enterSideDockMode\(/);
   assert.match(petHtml, /function enterSideDetachMode\(/);
@@ -2057,8 +2057,13 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(macJs, /if \(hostPowerSuspended && isShowingOnScreen\)/);
   assert.match(macJs, /if \(isToggleReq && !hasAdjacentScreenOnSide\(curVf, altEdge, refY\)\)/);
   assert.match(winCs, /if \(isToggleReq && !HasAdjacentMonitorOnSide\(curWa, altEdge, refY\)\)/);
-  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(48% \+ 8px\);\s*max-width: calc\(52% - 16px\);/);
-  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(48% \+ 8px\);\s*right: auto;\s*max-width: calc\(52% - 16px\);/);
+  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(29% \+ 8px\);\s*max-width: calc\(71% - 16px\);/);
+  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(29% \+ 8px\);\s*right: auto;\s*max-width: calc\(71% - 16px\);/);
+  assert.match(petHtml, /function isSidePeekEyeKeyFrame\(idx\)/);
+  assert.match(petHtml, /function pickSideDockBlinkFrame\(now\)/);
+  assert.match(petHtml, /!isSidePeekEyeKeyFrame\(sidePeekPrevFrameIdx\) &&\s*!isSidePeekEyeKeyFrame\(sidePeekFrameIdx\)/);
+  assert.match(petHtml, /const isRestBlinking =/);
+  assert.match(petHtml, /img\.style\.transform = "translate3d\("[\s\S]{0,180}if \(shownRest !== img\)/);
   assert.match(petHtml, /const controlsHiddenByDock =/);
 
   // 7) Inline scripts in pet-window.html and floating-pet.js compile cleanly

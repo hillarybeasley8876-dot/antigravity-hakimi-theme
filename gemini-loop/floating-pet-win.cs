@@ -2459,8 +2459,8 @@ namespace HakimiFloatingPetWin
 
         private static int GetSideDockTargetX(string edge, bool peeking, int minX, int maxX, int winW)
         {
-            // Centered full-body uncut v2 side_peek.webp: tuck 21% past the edge so the monitor bezel naturally frames her peeking face
-            int tuckOffset = (int)Math.Round(winW * 0.21);
+            // Screen-hugging v4-hug64 side_peek.webp: paws hug bezel flush at 29% (tucked) and 27% (hover wave)
+            int tuckOffset = (int)Math.Round(winW * 0.02);
             if (edge == "left") return peeking ? minX : (minX - tuckOffset);
             if (edge == "right") return peeking ? maxX : (maxX + tuckOffset);
             return minX;
@@ -3260,7 +3260,7 @@ namespace HakimiFloatingPetWin
                     int bodyTop = f.Top + ScalePx(36, scale);
                     int bodyBot = f.Bottom - ScalePx(18, scale);
                     int edgePad = ScalePx(12, scale);
-                    int visibleInset = (int)Math.Round(f.Width * (_sideDockPeeking ? 0.30 : 0.34));
+                    int visibleInset = (int)Math.Round(f.Width * (_sideDockPeeking ? 0.36 : 0.38));
                     bool hoverOnPeek = m.Y >= bodyTop && m.Y <= bodyBot && (
                         (_sideDockEdge == "left" && m.X >= edgeOuterLeft - edgePad && m.X <= f.Right - visibleInset) ||
                         (_sideDockEdge == "right" && m.X <= edgeOuterRight + edgePad && m.X >= f.Left + visibleInset)

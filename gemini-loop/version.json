@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.12",
+  "version": "11.33-dev.13",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-24T16:08:00+08:00",
+  "updatedAt": "2026-12-24T17:28:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v11.33-dev.12] 彻底修复拖拽收纳到屏幕边缘时卡在镜像站姿 rest.png（未切入 64 帧 side_peek 探头动画）与双屏收纳/息屏消失问题：1) 修复 __petDragEnd(suppressLandBubble=true) 调用 enterSideDockMode() 时 mode 仍为 \"drag\" 导致直接被拦截并死锁在镜像站姿且持续高占 CPU 的致命状态机 bug，同时在 __petOnSideDock 阶段即提前预热 side_peek.webp；2) 休眠暂停 pauseLoopAndPurge 保留 restLayer 不再清空白屏，并新增 macOS 鼠标活动自动解除误挂起自愈；3) 双屏点“侧边收纳”优先贴靠当前屏幕外侧边缘，不再把哈基米瞬移到另一台显示器导致主屏“猫没了”。",
-    "zh-TW": "[Dev 分支更新 v11.33-dev.12] 徹底修復拖曳收納至螢幕邊緣時卡在鏡像站姿 rest.png（未切入 64 幀 side_peek 探頭動畫）與雙螢幕收納/休眠消失問題：1) 修復 __petDragEnd 呼叫 enterSideDockMode() 時 mode 仍為 \"drag\" 導致攔截並死鎖於站姿且高耗 CPU 的狀態機錯誤，並提前預熱 side_peek.webp；2) pauseLoopAndPurge 保留靜置圖層避免誤觸空白，並於 macOS 新增滑鼠活動自動喚醒自癒；3) 雙螢幕點擊側邊收納優先貼靠當前螢幕外側邊緣，不再瞬移到副螢幕。",
-    "en": "[Dev v11.33-dev.12] Fixed drag-to-edge docking getting trapped in mirrored standing rest.png (never entering 64-frame side_peek) plus dual-monitor teleport and sleep-blanking fixes: 1) Cleared mode==='drag'/'sidedetach' before calling enterSideDockMode() inside __petDragEnd(suppressLandBubble=true) (fixing the state-machine lockup & 15% idle GPU spin) and pre-warmed side_peek.webp inside __petOnSideDock; 2) Preserved mounted restLayer in pauseLoopAndPurge and added macOS mouse-movement wake self-heal against unpaired external-display sleep notifications; 3) Dual-monitor toggle-dock now prefers the active monitor's outer edge instead of teleporting Hakimi off-screen to another display.",
-    "ja": "[Dev v11.33-dev.12] 画面端へのドラッグ収納時にミラー立ち絵 rest.png で固着し side_peek アニメへ遷移しない不具合、およびデュアルモニター瞬移・スリープ透明化を修正：1) __petDragEnd 内で enterSideDockMode() 呼び出し前に mode==='drag' を解除し、__petOnSideDock 時点で side_peek.webp を先行プリウォーム；2) pauseLoopAndPurge で静置レイヤーを保持し、macOS の未対スリープ通知をマウス移動で自動復帰；3) デュアルモニターでのトグル収納時に現在ディスプレイの外側端を優先。",
-    "ko": "[Dev v11.33-dev.12] 화면 가장자리 드래그 수납 시 미러링된 rest.png에 고착되어 64프레임 side_peek 애니메이션이 재생되지 않던 문제와 듀얼 모니터 이동·절전 투명화 해결: 1) __petDragEnd에서 enterSideDockMode() 호출 전 mode==='drag' 상태를 해제해 상태 머신 교착과 유휴 CPU 점유를 제거하고 side_peek.webp 사전 예열 추가; 2) pauseLoopAndPurge에서 restLayer 유지 및 macOS 마우스 이동 자동 복귀 추가; 3) 듀얼 모니터 수납 토글 시 현재 모니터의 바깥쪽 가장자리를 우선 사용."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.13] 重绘双手抱屏幕边缘精灵图（v4-hug64）并重做零重影眨眼动画：1) 全新绘制双手紧抱屏幕左右边缘探头待机（0..17 呼吸摆尾）、悬停单手抱屏挥手（24..47）与清爽零重影弹出跃出（48..63），双手与身体边缘精准贴合显示器边框不再被硬切半身；2) 彻底根除侧边眨眼 F9/F13 透明叠影重眼，改用像素级锁定半睁/闭眼专用眨眼帧（18..21）+ 自然随机眨眼状态机并禁用跨眼态 plus-lighter 混叠；3) 修复常规静置眨眼在低帧率节流下跳帧以及换图前未预置 transform 引起的偶发闪烁，同时放宽贴边气泡可见宽度并避免顶部裁剪。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.13] 重繪雙手抱螢幕邊緣精靈圖（v4-hug64）並重做零重影眨眼動畫：1) 全新繪製雙手緊抱螢幕左右邊緣探頭待機、懸停單手抱屏揮手與清爽零重影彈出動作，雙手精準貼合螢幕邊框不再被硬切半身；2) 徹底根除側邊眨眼透明疊影重眼，改用像素級鎖定半睜/閉眼專用眨眼幀與自然隨機眨眼狀態機，並停用跨眼態 plus-lighter 混疊；3) 修復靜置眨眼低幀率跳幀與換圖前未預置 transform 的閃爍問題，同步改善貼邊氣泡寬度與頂部裁切。",
+    "en": "[Dev v11.33-dev.13] Rebuilt true screen-hugging side_peek.webp (v4-hug64) and zero-ghosting blink animation: 1) Redrew 64-frame side-dock artwork so Hakimi genuinely hugs the left/right monitor bezel with both paws when tucked (0..17), keeps one paw gripping the edge while waving on hover (24..47), and pops out cleanly without double-exposure (48..63); 2) Eliminated ghosted alpha-blended blink eyes by introducing pixel-locked anatomical half/closed blink frames (18..21), randomized natural side-dock blinking, and disabling plus-lighter crossfade across eye transitions; 3) Boosted idle rest-mode blink FPS to 60Hz and set img.style.transform before DOM replacement to prevent 1-frame blink flicker.",
+    "ja": "[Dev v11.33-dev.13] 画面端ハグ動作の side_peek.webp（v4-hug64）と残像ゼロまばたきアニメを全面刷新：1) 両手で画面端にぎゅっと抱きつく待機、片手で掴まりながら手を振るホバー、二重露光のない飛び出しアニメを新規描画；2) 半透明の二重目バグを廃止し、ピクセル固定の半目/閉じ目フレーム＋自然なランダムまばたき＆目切替時の plus-lighter 補間無効化を実装；3) 通常待機中のまばたき60fpsブーストとDOM切替前transform適用でチラつきを解消。",
+    "ko": "[Dev v11.33-dev.13] 화면 가장자리 포옹 동작(v4-hug64) 및 잔상 없는 눈 깜빡임 애니메이션 전면 재제작: 1) 양손으로 모니터 가장자리를 꼭 붙잡고 빼꼼 내미는 대기, 한 손으로 잡은 채 손 흔드는 호버, 잔상 없는 점프 이탈 64프레임 신규 제작; 2) 반투명 겹눈 버그를 제거하고 픽셀 고정 반감/감김 프레임(18..21)과 자연스러운 랜덤 깜빡임 상태머신 도입 및 눈 전환 시 plus-lighter 블렌딩 차단; 3) 기본 대기 깜빡임 60fps 부스트 및 DOM 교체 전 transform 선적용으로 깜빡임 튐 현상 해결."
   }
 }

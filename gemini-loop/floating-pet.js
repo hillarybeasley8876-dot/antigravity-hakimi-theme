@@ -785,8 +785,8 @@ function run() {
   }
 
   function getSideDockTargetX(edge, peeking, minX, maxX, winW) {
-    // Centered full-body uncut v2 side_peek.webp: tuck 21% past the edge so the monitor bezel naturally frames her peeking face
-    var tuckOffset = Math.round(winW * 0.21);
+    // Screen-hugging v4-hug64 side_peek.webp: paws hug bezel flush at 29% (tucked) and 27% (hover wave)
+    var tuckOffset = Math.round(winW * 0.02);
     if (edge === "left") return peeking ? minX : (minX - tuckOffset);
     if (edge === "right") return peeking ? maxX : (maxX + tuckOffset);
     return minX;
@@ -1403,7 +1403,7 @@ function run() {
         var bodyBot = f.origin.y + 18;
         var bodyTop = f.origin.y + f.size.height - 36;
         var edgePad = 12;
-        var visibleInset = Math.round(f.size.width * (sideDockPeeking ? 0.30 : 0.34));
+        var visibleInset = Math.round(f.size.width * (sideDockPeeking ? 0.36 : 0.38));
         var hoverOnPeek =
           m.y >= bodyBot &&
           m.y <= bodyTop &&

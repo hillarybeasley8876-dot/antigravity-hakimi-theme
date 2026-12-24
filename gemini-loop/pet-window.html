@@ -1771,7 +1771,10 @@
       opacity: 0 !important;
       pointer-events: none !important;
     }
-    /* Keep speech bubble, quota/pomodoro pills & update dialog strictly inside the visible on-screen half when side-docked */
+    /* Keep speech bubble, quota/pomodoro pills & update dialog strictly inside the visible on-screen area when hugging edge */
+    body.side-docked #pet-bubble {
+      top: 18px;
+    }
     body.side-docked #pet-update-dialog {
       min-width: 0;
     }
@@ -1779,14 +1782,14 @@
     body.side-dock-right #quota-pill,
     body.side-dock-right #pet-update-dialog {
       left: auto;
-      right: calc(48% + 8px);
-      max-width: calc(52% - 16px);
+      right: calc(29% + 8px);
+      max-width: calc(71% - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-right #pomo-pill {
       left: auto;
-      right: calc(48% + 8px);
-      max-width: calc(52% - 16px);
+      right: calc(29% + 8px);
+      max-width: calc(71% - 16px);
       transform: none;
     }
     body.side-dock-right #pet-bubble.show,
@@ -1809,15 +1812,15 @@
     body.side-dock-left #pet-bubble,
     body.side-dock-left #quota-pill,
     body.side-dock-left #pet-update-dialog {
-      left: calc(48% + 8px);
+      left: calc(29% + 8px);
       right: auto;
-      max-width: calc(52% - 16px);
+      max-width: calc(71% - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-left #pomo-pill {
-      left: calc(48% + 8px);
+      left: calc(29% + 8px);
       right: auto;
-      max-width: calc(52% - 16px);
+      max-width: calc(71% - 16px);
       transform: none;
     }
     body.side-dock-left #pet-bubble.show,
@@ -6757,10 +6760,10 @@
       } catch {}
     }
 
-    // Dedicated Uncut 64-Frame Side-Edge Peek & Detach Animation Sheet (8x8 @ 600x400: 0..23 tucked peek + blink, 24..47 greeting wave, 48..63 detach pop-hop)
+    // Dedicated 64-Frame Screen-Hugging Side-Edge Animation Sheet (8x8 @ 600x400: 0..17 two-handed hug sway, 18..21 pixel-locked blink strip, 24..47 one-handed hug + wave, 48..63 crisp detach pop-hop)
     const SIDE_PEEK_META = {
       file: "side_peek.webp",
-      ver: "v3-uncut64",
+      ver: "v4-hug64",
       cols: 8,
       rows: 8,
       frames: 64,
@@ -6768,6 +6771,9 @@
       frameH: 400,
       fps: 12,
       tuckedStart: 0,
+      tuckedIdleEnd: 17,
+      blinkStart: 18,
+      blinkEnd: 21,
       tuckedEnd: 23,
       peekStart: 24,
       peekEnd: 47,
@@ -6780,9 +6786,37 @@
     let sidePeekFrameIdx = 0;
     let sidePeekPrevFrameIdx = 0;
     let sidePeekLastTick = 0;
+    let sideDockBreathIdx = 0;
+    let sideDockNextBlinkAt = performance.now() + 3400;
+    let sideDockBlinkDouble = false;
     let sidePeekAlphaEdge = "";
     let sideDetachForDrag = false;
     let sideDetachEdge = "";
+
+    function isSidePeekEyeKeyFrame(idx) {
+      return (idx >= 18 && idx <= 22) || (idx >= 32 && idx <= 41);
+    }
+
+    function pickSideDockBlinkFrame(now) {
+      const dt = now - sideDockNextBlinkAt;
+      if (dt < 0) return -1;
+      const totalDur = sideDockBlinkDouble ? 420 : 208;
+      if (dt < 46) return 18;
+      if (dt < 104) return 19;
+      if (dt < 162) return 20;
+      if (dt < 208) return 21;
+      if (sideDockBlinkDouble) {
+        if (dt < 268) return -1;
+        if (dt < 310) return 18;
+        if (dt < 378) return 19;
+        if (dt < 420) return 21;
+      }
+      if (dt >= totalDur) {
+        sideDockNextBlinkAt = now + 3200 + Math.random() * 3200;
+        sideDockBlinkDouble = Math.random() < 0.22;
+      }
+      return -1;
+    }
 
     function publishSideDockAlphaMask(bmp, edge) {
       if (IS_PANEL_VIEW || !bmp || (edge !== "left" && edge !== "right")) return;
@@ -8889,14 +8923,14 @@
         restShadow = shadow;
         if (typeof canvasHasSpritePaint !== "undefined") canvasHasSpritePaint = false;
       }
+      const dh = H * curRestBreathScaleY;
+      img.style.transform = "translate3d(" + curRestSway + "px," + (H - dh + curRestBreathY) +
+        "px,0) scale(" + W / img.naturalWidth + "," + dh / img.naturalHeight + ")";
       if (shownRest !== img) {
         if (!restLayer.isConnected) canvas.after(restLayer);
         restLayer.replaceChildren(img);
         shownRest = img;
       }
-      const dh = H * curRestBreathScaleY;
-      img.style.transform = "translate3d(" + curRestSway + "px," + (H - dh + curRestBreathY) +
-        "px,0) scale(" + W / img.naturalWidth + "," + dh / img.naturalHeight + ")";
       paintedBitmap = null;
       hasDrawnFrame = true;
     }
@@ -9253,15 +9287,15 @@
       // Natural spontaneous anime blinking when awake!
       const dtBlink = now - nextBlinkAt;
       if (dtBlink >= 0) {
-        const totalDur = blinkDouble ? 340 : 150;
-        if (dtBlink < 38) return { src: halfSrc, sleeping: false };
-        if (dtBlink < 112) return { src: closedSrc, sleeping: false };
-        if (dtBlink < 150) return { src: halfSrc, sleeping: false };
+        const totalDur = blinkDouble ? 416 : 180;
+        if (dtBlink < 46) return { src: halfSrc, sleeping: false };
+        if (dtBlink < 134) return { src: closedSrc, sleeping: false };
+        if (dtBlink < 180) return { src: halfSrc, sleeping: false };
         if (blinkDouble) {
-          if (dtBlink < 195) return { src: openSrc, sleeping: false };
-          if (dtBlink < 230) return { src: halfSrc, sleeping: false };
-          if (dtBlink < 305) return { src: closedSrc, sleeping: false };
-          if (dtBlink < 340) return { src: halfSrc, sleeping: false };
+          if (dtBlink < 246) return { src: openSrc, sleeping: false };
+          if (dtBlink < 290) return { src: halfSrc, sleeping: false };
+          if (dtBlink < 372) return { src: closedSrc, sleeping: false };
+          if (dtBlink < 416) return { src: halfSrc, sleeping: false };
         }
         if (dtBlink >= totalDur) {
           nextBlinkAt = now + 3200 + Math.random() * 3000;
@@ -9444,7 +9478,11 @@
         Math.abs(tiltDeg) < 0.12 &&
         Math.abs(bodyOffX) < 0.12 &&
         Math.abs(bodyOffY) < 0.12;
+      const isRestBlinking =
+        (mode === "rest" && (now >= nextBlinkAt - 20 || (landAnim.active && now < landAnim.blinkUntil))) ||
+        (mode === "sidedock" && !sideDockState.peeking && now >= sideDockNextBlinkAt - 20);
       const needsHighFps =
+        isRestBlinking ||
         clipXfade.active ||
         landAnim.active ||
         entranceAnim.active ||
@@ -9732,17 +9770,33 @@
           return;
         }
         facingLeft = sideDockState.edge === "right";
-        const sdStart = sideDockState.peeking ? SIDE_PEEK_META.peekStart : SIDE_PEEK_META.tuckedStart;
-        const sdEnd = sideDockState.peeking ? SIDE_PEEK_META.peekEnd : SIDE_PEEK_META.tuckedEnd;
         const sdInterval = 1000 / SIDE_PEEK_META.fps;
-        if (sidePeekFrameIdx < sdStart || sidePeekFrameIdx > sdEnd) {
-          sidePeekPrevFrameIdx = sidePeekFrameIdx;
-          sidePeekFrameIdx = sdStart;
-          sidePeekLastTick = now;
-        } else if (now - sidePeekLastTick >= sdInterval) {
-          sidePeekPrevFrameIdx = sidePeekFrameIdx;
-          sidePeekFrameIdx = sidePeekFrameIdx >= sdEnd ? sdStart : sidePeekFrameIdx + 1;
-          sidePeekLastTick = now - sidePeekLastTick > sdInterval * 2.5 ? now : sidePeekLastTick + sdInterval;
+        if (sideDockState.peeking) {
+          const sdStart = SIDE_PEEK_META.peekStart;
+          const sdEnd = SIDE_PEEK_META.peekEnd;
+          if (sidePeekFrameIdx < sdStart || sidePeekFrameIdx > sdEnd) {
+            sidePeekPrevFrameIdx = sidePeekFrameIdx;
+            sidePeekFrameIdx = sdStart;
+            sidePeekLastTick = now;
+          } else if (now - sidePeekLastTick >= sdInterval) {
+            sidePeekPrevFrameIdx = sidePeekFrameIdx;
+            sidePeekFrameIdx = sidePeekFrameIdx >= sdEnd ? sdStart : sidePeekFrameIdx + 1;
+            sidePeekLastTick = now - sidePeekLastTick > sdInterval * 2.5 ? now : sidePeekLastTick + sdInterval;
+          }
+        } else {
+          // Tucked two-handed screen hug: loop smooth breathing (0..17) + natural randomized anatomical blink (18..21)
+          const idleStart = SIDE_PEEK_META.tuckedStart;
+          const idleEnd = SIDE_PEEK_META.tuckedIdleEnd;
+          if (now - sidePeekLastTick >= sdInterval) {
+            sideDockBreathIdx = sideDockBreathIdx < idleStart || sideDockBreathIdx >= idleEnd ? idleStart : sideDockBreathIdx + 1;
+            sidePeekLastTick = now - sidePeekLastTick > sdInterval * 2.5 ? now : sidePeekLastTick + sdInterval;
+          }
+          const blinkFrame = pickSideDockBlinkFrame(now);
+          const wantIdx = blinkFrame >= 0 ? blinkFrame : sideDockBreathIdx;
+          if (wantIdx !== sidePeekFrameIdx) {
+            sidePeekPrevFrameIdx = sidePeekFrameIdx;
+            sidePeekFrameIdx = wantIdx;
+          }
         }
         const sdCols = SIDE_PEEK_META.cols;
         const sdFw = SIDE_PEEK_META.frameW;
@@ -9751,9 +9805,12 @@
         const sdRow = Math.floor(sidePeekFrameIdx / sdCols);
         const sdBlendMs = 20;
         const sdBlendEl = now - sidePeekLastTick;
+        // CRITICAL: never plus-lighter crossfade across blink/eye keyframes (prevents double-exposed ghost eyes!)
         const canSdBlend =
           HAS_PLUS_LIGHTER &&
           sidePeekPrevFrameIdx !== sidePeekFrameIdx &&
+          !isSidePeekEyeKeyFrame(sidePeekPrevFrameIdx) &&
+          !isSidePeekEyeKeyFrame(sidePeekFrameIdx) &&
           sdBlendEl >= 0 &&
           sdBlendEl < sdBlendMs;
         drawTransformed(now, (targetCtx, W, H, baseAlpha) => {
