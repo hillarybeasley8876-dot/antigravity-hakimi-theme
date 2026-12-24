@@ -2152,3 +2152,81 @@ test("Issue #18 wide non-browser side panel stays transparent & PR #15 Linux emb
   assert.match(petHtml, /const bezelPivotX = facingLeft \? W \* 0\.72 : W \* 0\.28;/);
   assert.doesNotMatch(petHtml, /tiltVel \+= nextEdge === "right" \? -52 : 52;/);
 });
+
+test("Epoch-2 & release/v2.x updater migration bridge smoothly upgrades legacy v11.x without downgrades", async (t) => {
+  const upd = await import(new URL("../gemini-loop/updater.mjs", import.meta.url).href);
+
+  // 1) Epoch-aware SemVer comparison: Epoch 2 (v2.3) > Epoch 1 (v11.34) and never downgrades back
+  assert.equal(upd.compareVersionEpochs("2.3", 2, "11.34", 1), 1);
+  assert.equal(upd.compareVersionEpochs("11.34", 1, "2.3", 2), -1);
+  assert.equal(upd.compareVersionEpochs("2.4", 2, "2.3", 2), 1);
+  assert.equal(upd.compareVersionEpochs("2.3", 2, "2.3-dev.2", 2), 1);
+  assert.equal(upd.compareVersionEpochs("2.3", 2, "11.34-dev.5", 1), 1);
+
+  // 2) Stable branch recognition & slash-safe URL ref encoding
+  assert.equal(upd.isStableBranch("main"), true);
+  assert.equal(upd.isStableBranch("release/v2.1"), true);
+  assert.equal(upd.isStableBranch("release/v2.3"), true);
+  assert.equal(upd.isStableBranch("dev"), false);
+  assert.equal(upd.isValidStableBranchName("release/v2.1"), true);
+  assert.equal(upd.isValidStableBranchName("release/v2.3.1"), true);
+  assert.equal(upd.isValidStableBranchName("release/../../evil"), false);
+  assert.equal(upd.encodeBranchRefPath("release/v2.1"), "release/v2.1");
+
+  // 3) Live local HTTP checkRemoteVersion test: v11.34 (epoch 1) upgrades to v2.3 (epoch 2, release/v2.3),
+  //    while a client already on v2.3 (epoch 2) refuses to downgrade to v11.34 (epoch 1).
+  let servedPayload = {
+    version: "2.3",
+    versionEpoch: 2,
+    displayVersion: "2.3",
+    branch: "release/v2.3",
+    stableBranch: "release/v2.3",
+    zipUrl: "http://127.0.0.1:1/v2.3.zip",
+    notes: { "zh-CN": "Epoch-2 pure v2.3 release" },
+  };
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(servedPayload));
+  });
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+  t.after(() => srv.close());
+  const port = srv.address().port;
+  const mockUrl = `http://127.0.0.1:${port}/version.json`;
+
+  const migUp = await upd.checkRemoteVersion({
+    currentVersion: "11.34",
+    currentEpoch: 1,
+    repo: "test/repo",
+    branch: "main",
+    versionApiUrl: mockUrl,
+    versionJsonUrl: mockUrl,
+    companionRawUrl: mockUrl,
+    defaultZipUrl: `http://127.0.0.1:${port}/fallback.zip`,
+  });
+  assert.equal(migUp.hasUpdate, true);
+  assert.equal(migUp.remoteVersion, "2.3");
+  assert.equal(migUp.remoteEpoch, 2);
+  assert.equal(migUp.displayVersion, "2.3");
+  assert.equal(migUp.stableBranch, "release/v2.3");
+
+  servedPayload = {
+    version: "11.34",
+    versionEpoch: 1,
+    displayVersion: "2.2",
+    branch: "main",
+    stableBranch: "release/v2.2",
+    zipUrl: `http://127.0.0.1:${port}/v11.34.zip`,
+  };
+  const noDowngrade = await upd.checkRemoteVersion({
+    currentVersion: "2.3",
+    currentEpoch: 2,
+    repo: "test/repo",
+    branch: "release/v2.3",
+    versionApiUrl: mockUrl,
+    versionJsonUrl: mockUrl,
+    companionRawUrl: mockUrl,
+    defaultZipUrl: `http://127.0.0.1:${port}/fallback.zip`,
+  });
+  assert.equal(noDowngrade.hasUpdate, false);
+  assert.equal(noDowngrade.remoteEpoch, 1);
+});

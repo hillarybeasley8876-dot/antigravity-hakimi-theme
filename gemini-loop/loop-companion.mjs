@@ -17,6 +17,10 @@ import { createTranscriptReader } from "./companion-transcripts.mjs";
 import { VALID_BG_VIDEO_RES, createWallpaperTranscoder, normalizeScreenMetrics } from "./wallpaper-transcoder.mjs";
 import {
   compareVersions,
+  compareVersionEpochs,
+  normalizeVersionEpoch,
+  isValidStableBranchName,
+  encodeBranchRefPath,
   readLocalVersionMeta,
   checkRemoteVersion,
   applyUpdateFromUrl,
@@ -53,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.33";
+const VERSION = "11.34-dev.1";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -2327,16 +2331,21 @@ function resolveActiveUpdateChannel() {
 }
 
 function resolveActiveUpdateBranch() {
-  return resolveActiveUpdateChannel() === "dev" ? "dev" : "main";
+  if (resolveActiveUpdateChannel() === "dev") return "dev";
+  const prefStable = String(localVersionMeta.stableBranch || "").trim();
+  if (isValidStableBranchName(prefStable)) return prefStable;
+  return "main";
 }
 
 function resolveActiveBranchZipUrl(repoSlug, branchName) {
   const cleanRepo = (repoSlug || localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
   const cleanBranch = (branchName || resolveActiveUpdateBranch()).trim() || "main";
-  return `https://github.com/${cleanRepo}/archive/refs/heads/${encodeURIComponent(cleanBranch)}.zip`;
+  return `https://github.com/${cleanRepo}/archive/refs/heads/${encodeBranchRefPath(cleanBranch)}.zip`;
 }
 
 let updateChannelEpoch = 0;
+const localVersionEpoch = normalizeVersionEpoch(localVersionMeta.versionEpoch);
+const localDisplayVersion = String(localVersionMeta.displayVersion || "").trim().replace(/^[vV]/, "") || VERSION;
 const updateRuntime = {
   checking: false,
   installing: false,
@@ -2348,7 +2357,12 @@ const updateRuntime = {
   pendingRestart: false,
   restarting: false,
   currentVersion: VERSION,
+  currentEpoch: localVersionEpoch,
+  currentDisplayVersion: localDisplayVersion,
   remoteVersion: compareVersions(VERSION, localVersionMeta.version || "0") >= 0 ? VERSION : (localVersionMeta.version || VERSION),
+  remoteEpoch: localVersionEpoch,
+  remoteDisplayVersion: localDisplayVersion,
+  stableBranch: isValidStableBranchName(localVersionMeta.stableBranch) ? String(localVersionMeta.stableBranch).trim() : "",
   zipUrl: resolveActiveBranchZipUrl(localVersionMeta.repo, resolveActiveUpdateBranch()),
   releaseZipUrl: resolveActiveUpdateChannel() === "dev" ? "" : (localVersionMeta.releaseZipUrl || ""),
   codeZipUrl: resolveActiveUpdateChannel() === "dev" ? "" : (localVersionMeta.codeZipUrl || ""),
@@ -2369,6 +2383,7 @@ function publicUpdateStatus() {
   return {
     channel: resolveActiveUpdateChannel(),
     branch: resolveActiveUpdateBranch(),
+    stableBranch: updateRuntime.stableBranch || "",
     checking: updateRuntime.checking,
     installing: updateRuntime.installing,
     hasUpdate: updateRuntime.hasUpdate,
@@ -2379,7 +2394,11 @@ function publicUpdateStatus() {
     pendingRestart: updateRuntime.pendingRestart,
     restarting: updateRuntime.restarting,
     currentVersion: updateRuntime.currentVersion,
+    currentEpoch: updateRuntime.currentEpoch,
+    currentDisplayVersion: updateRuntime.currentDisplayVersion,
     remoteVersion: updateRuntime.remoteVersion,
+    remoteEpoch: updateRuntime.remoteEpoch,
+    remoteDisplayVersion: updateRuntime.remoteDisplayVersion,
     notes: updateRuntime.notes,
     stage: updateRuntime.stage,
     progressPct: updateRuntime.progressPct,
@@ -2411,10 +2430,12 @@ async function checkForUpdates({ manual = false, forceChannelRefresh = false } =
   try {
     const wasPendingRestart = Boolean(updateRuntime.pendingRestart);
     const activeRepo = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
+    const isDevChannel = resolveActiveUpdateChannel() === "dev";
     const activeBranch = resolveActiveUpdateBranch();
     const res = await checkRemoteVersion({
       currentVersion: wasPendingRestart ? (updateRuntime.installedVersion || VERSION) : VERSION,
-      currentCommitSha: activeBranch !== "main" ? (currentPrefs.devSyncedSha || "") : "",
+      currentEpoch: wasPendingRestart ? (updateRuntime.remoteEpoch || localVersionEpoch) : localVersionEpoch,
+      currentCommitSha: isDevChannel ? (currentPrefs.devSyncedSha || "") : "",
       repo: activeRepo,
       branch: activeBranch,
       defaultZipUrl: resolveActiveBranchZipUrl(activeRepo, activeBranch),
@@ -2434,12 +2455,17 @@ async function checkForUpdates({ manual = false, forceChannelRefresh = false } =
       return publicUpdateStatus();
     }
     updateRuntime.remoteVersion = res.remoteVersion;
+    updateRuntime.remoteEpoch = normalizeVersionEpoch(res.remoteEpoch);
+    updateRuntime.remoteDisplayVersion = res.displayVersion || res.remoteVersion;
+    if (!isDevChannel && isValidStableBranchName(res.stableBranch)) {
+      updateRuntime.stableBranch = res.stableBranch;
+    }
     updateRuntime.channelSwitch = Boolean(res.channelSwitch);
     updateRuntime.devCommitUpdated = Boolean(res.devCommitUpdated);
     updateRuntime.hashVerified = Boolean(res.hashVerified);
     updateRuntime.changedFiles = res.hashVerified ? Number(res.changedFiles || 0) : 0;
     updateRuntime.remoteCommitSha = res.commitSha || "";
-    if (activeBranch !== "main" && res.commitSha && res.hashVerified && Number(res.changedFiles || 0) === 0) {
+    if (isDevChannel && res.commitSha && res.hashVerified && Number(res.changedFiles || 0) === 0) {
       const nextSha = res.commitSha.toLowerCase();
       if (currentPrefs.devSyncedSha !== nextSha) {
         currentPrefs.devSyncedSha = nextSha;
@@ -2781,17 +2807,19 @@ async function applyGitHubUpdate() {
   emitUpdateStatus();
 
   const activeRepo = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
+  const isDevBranch = resolveActiveUpdateChannel() === "dev";
   const activeBranch = resolveActiveUpdateBranch();
-  const isDevBranch = activeBranch !== "main";
+  let targetBranch = activeBranch;
   const defaultBranchZip = resolveActiveBranchZipUrl(activeRepo, activeBranch);
   let checkedCommitSha = "";
   let prefetchedTreeDiff = null;
   try {
     // Always check remote metadata and verify local file SHA-1 hashes before pulling any update.
-    // Never force-pull blindly on either `main` or `dev`.
+    // Never force-pull blindly on either stable (`main` / `release/v2.x`) or `dev`.
     try {
       const checkRes = await checkRemoteVersion({
         currentVersion: effectiveCurrentVersion,
+        currentEpoch: prevPendingRestart ? (updateRuntime.remoteEpoch || localVersionEpoch) : localVersionEpoch,
         currentCommitSha: isDevBranch ? (currentPrefs.devSyncedSha || "") : "",
         repo: activeRepo,
         branch: activeBranch,
@@ -2804,7 +2832,15 @@ async function applyGitHubUpdate() {
       });
       checkedCommitSha = checkRes.commitSha || "";
       prefetchedTreeDiff = checkRes.treeDiff || null;
+      if (!isDevBranch && isValidStableBranchName(checkRes.branch)) {
+        targetBranch = checkRes.branch;
+      }
       updateRuntime.remoteVersion = checkRes.remoteVersion;
+      updateRuntime.remoteEpoch = normalizeVersionEpoch(checkRes.remoteEpoch);
+      updateRuntime.remoteDisplayVersion = checkRes.displayVersion || checkRes.remoteVersion;
+      if (!isDevBranch && isValidStableBranchName(checkRes.stableBranch)) {
+        updateRuntime.stableBranch = checkRes.stableBranch;
+      }
       updateRuntime.channelSwitch = Boolean(checkRes.channelSwitch);
       updateRuntime.devCommitUpdated = Boolean(checkRes.devCommitUpdated);
       updateRuntime.hashVerified = Boolean(checkRes.hashVerified);
@@ -2858,7 +2894,7 @@ async function applyGitHubUpdate() {
       zipUrl: targetZip,
       fallbackZipUrl: branchZip,
       repo: activeRepo,
-      branch: activeBranch,
+      branch: targetBranch,
       targetRoot: THEME_ROOT,
       preserveCustomWallpaper: Boolean(currentPrefs.customWallpaper),
       prefetchedTreeDiff,
