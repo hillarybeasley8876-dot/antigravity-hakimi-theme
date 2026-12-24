@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.34-dev.1";
+const VERSION = "11.34-dev.2";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1332,6 +1332,8 @@ function loadPrefs() {
     petDblClickAction: "focusAgy",
     autoAttachTheme: true,
     autoExitWithAgy: false,
+    winCloseToTray: true,
+    winCloseAsk: true,
     splashMode: "full",
     splashEnabled: true,
     codexEffortSlider: true,
@@ -1424,6 +1426,8 @@ function loadPrefs() {
       if (VALID_PET_DBLCLICK_ACTIONS.includes(j?.petDblClickAction)) defaults.petDblClickAction = j.petDblClickAction;
       if (typeof j?.autoAttachTheme === "boolean") defaults.autoAttachTheme = j.autoAttachTheme;
       if (typeof j?.autoExitWithAgy === "boolean") defaults.autoExitWithAgy = j.autoExitWithAgy;
+      if (typeof j?.winCloseToTray === "boolean") defaults.winCloseToTray = j.winCloseToTray;
+      if (typeof j?.winCloseAsk === "boolean") defaults.winCloseAsk = j.winCloseAsk;
       if (VALID_SPLASH_MODES.includes(j?.splashMode)) {
         defaults.splashMode = j.splashMode;
         defaults.splashEnabled = j.splashMode !== "off";
@@ -2165,6 +2169,8 @@ function buildBugDiagnosticBundle(opts = {}) {
       boundToAgy: Boolean(currentPrefs.boundToAgy),
       autoAttachTheme: currentPrefs.autoAttachTheme !== false,
       autoExitWithAgy: Boolean(currentPrefs.autoExitWithAgy),
+      winCloseToTray: currentPrefs.winCloseToTray !== false,
+      winCloseAsk: currentPrefs.winCloseAsk !== false,
       splashEnabled: currentPrefs.splashEnabled !== false,
       petShadow: currentPrefs.petShadow !== false,
       gpuAcceleration: currentPrefs.gpuAcceleration !== false,
@@ -4665,6 +4671,9 @@ function recordEasterEggUnlock(eggId) {
   };
 }
 
+let pendingAgyTrayCmd = null;
+let agyTrayCmdSeq = 0;
+
 function createHttpServer() {
   const server = http.createServer(async (req, res) => {
    try {
@@ -4703,6 +4712,9 @@ function createHttpServer() {
           petVisible: currentPrefs.petVisible,
           autoAttachTheme: currentPrefs.autoAttachTheme !== false,
           autoExitWithAgy: Boolean(currentPrefs.autoExitWithAgy),
+          winCloseToTray: currentPrefs.winCloseToTray !== false,
+          winCloseAsk: currentPrefs.winCloseAsk !== false,
+          agyTrayCmd: pendingAgyTrayCmd && Date.now() - pendingAgyTrayCmd.ts < 15000 ? pendingAgyTrayCmd : null,
           splashMode: VALID_SPLASH_MODES.includes(currentPrefs.splashMode) ? currentPrefs.splashMode : (currentPrefs.splashEnabled === false ? "off" : "full"),
           splashEnabled: currentPrefs.splashMode ? currentPrefs.splashMode !== "off" : currentPrefs.splashEnabled !== false,
           codexEffortSlider: currentPrefs.codexEffortSlider !== false,
@@ -5559,6 +5571,32 @@ function createHttpServer() {
       return;
     }
 
+    if (reqUrl.pathname === "/api/agy-hide-to-tray" || reqUrl.pathname === "/api/agy-restore-from-tray") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const action = reqUrl.pathname === "/api/agy-restore-from-tray" ? "restore" : "hide";
+        const cmdPayload = {
+          action,
+          title: typeof body?.title === "string" ? body.title.slice(0, 260) : "",
+          notify: body?.notify !== false,
+          seq: ++agyTrayCmdSeq,
+          ts: Date.now(),
+        };
+        pendingAgyTrayCmd = cmdPayload;
+        broadcastEvent("pet-cmd", {
+          cmd: action === "restore" ? "restoreAgyFromTray" : "hideAgyToTray",
+          arg: cmdPayload,
+          ts: cmdPayload.ts,
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, seq: cmdPayload.seq, action }));
+        return;
+      }
+      res.writeHead(405, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "Method Not Allowed" }));
+      return;
+    }
+
     if (reqUrl.pathname === "/api/pet-cmd") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
@@ -5653,6 +5691,12 @@ function createHttpServer() {
           if (body.autoExitWithAgy && cdpConnected) {
             autoExitSawAgyRunning = true;
           }
+        }
+        if (typeof body.winCloseToTray === "boolean") {
+          currentPrefs.winCloseToTray = body.winCloseToTray;
+        }
+        if (typeof body.winCloseAsk === "boolean") {
+          currentPrefs.winCloseAsk = body.winCloseAsk;
         }
         if (body.splashMode === "cycle") {
           const curM = VALID_SPLASH_MODES.includes(currentPrefs.splashMode) ? currentPrefs.splashMode : "full";
@@ -7399,9 +7443,12 @@ function buildInjectionScript(
   const SIDEBAR_CTRL_ID = "gemini-hakimi-sidebar-ctrl";
   const SIDEBAR_STYLE_POP_ID = "gemini-hakimi-sidebar-style-pop";
   const MAC_UPD_TOAST_ID = "gh-mac-agy-update-toast";
+  const WIN_CLOSE_MODAL_ID = "gh-win-close-tray-modal";
   let splashMode = ${JSON.stringify(VALID_SPLASH_MODES.includes(currentPrefs.splashMode) ? currentPrefs.splashMode : (currentPrefs.splashEnabled === false ? "off" : "full"))};
   let codexEffortSliderEnabled = ${currentPrefs.codexEffortSlider !== false ? "true" : "false"};
   let contextMeterDockEnabled = ${currentPrefs.contextMeterDock !== false ? "true" : "false"};
+  let winCloseToTrayEnabled = ${currentPrefs.winCloseToTray !== false ? "true" : "false"};
+  let winCloseAskEnabled = ${currentPrefs.winCloseAsk !== false ? "true" : "false"};
 
   if (
     window.__geminiHakimiLoopVersion === TARGET_VERSION &&
@@ -12627,6 +12674,130 @@ function buildInjectionScript(
       background: linear-gradient(135deg, rgba(246, 249, 255, 0.96), rgba(255, 242, 251, 0.95)) !important;
       color: #211f48 !important;
       box-shadow: 0 8px 22px rgba(84, 96, 172, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+    }
+    #\${WIN_CLOSE_MODAL_ID} {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(6, 9, 22, 0.56);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      -webkit-app-region: no-drag;
+      app-region: no-drag;
+      animation: ghWinCloseFade 150ms ease-out;
+    }
+    @keyframes ghWinCloseFade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-card {
+      width: 404px;
+      max-width: calc(100vw - 32px);
+      border-radius: 16px;
+      padding: 20px 22px 18px;
+      background: linear-gradient(155deg, rgba(18, 22, 46, 0.94), rgba(14, 15, 34, 0.96));
+      border: 1px solid rgba(176, 206, 255, 0.34);
+      box-shadow: 0 22px 54px rgba(2, 4, 14, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      color: #eef2ff;
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-title {
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-desc {
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: rgba(218, 228, 255, 0.84);
+      margin-bottom: 14px;
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: rgba(206, 218, 252, 0.88);
+      margin-bottom: 16px;
+      cursor: pointer;
+      user-select: none;
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-check input {
+      width: 14px;
+      height: 14px;
+      accent-color: #a78bfa;
+      cursor: pointer;
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn {
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 550;
+      cursor: pointer;
+      border: 1px solid rgba(196, 212, 255, 0.24);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease;
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(210, 224, 255, 0.44);
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn:active { transform: scale(0.97); }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn.danger {
+      border-color: rgba(248, 113, 113, 0.36);
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.12);
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn.danger:hover {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: rgba(248, 113, 113, 0.62);
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn.primary {
+      border-color: rgba(165, 206, 255, 0.62);
+      background: linear-gradient(135deg, rgba(108, 148, 255, 0.92), rgba(196, 128, 246, 0.90));
+      color: #ffffff;
+      box-shadow: 0 6px 18px rgba(124, 148, 255, 0.34);
+    }
+    #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn.primary:hover {
+      filter: brightness(1.07);
+    }
+    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${WIN_CLOSE_MODAL_ID} {
+      background: rgba(30, 36, 68, 0.30);
+    }
+    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${WIN_CLOSE_MODAL_ID} .gh-wc-card {
+      background: linear-gradient(155deg, rgba(248, 250, 255, 0.97), rgba(255, 245, 252, 0.96)) !important;
+      border-color: rgba(132, 150, 232, 0.42) !important;
+      color: #1e2046 !important;
+      box-shadow: 0 20px 48px rgba(64, 78, 148, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+    }
+    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${WIN_CLOSE_MODAL_ID} .gh-wc-desc,
+    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${WIN_CLOSE_MODAL_ID} .gh-wc-check {
+      color: #464c78 !important;
+    }
+    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn {
+      background: rgba(84, 102, 178, 0.08);
+      border-color: rgba(114, 132, 206, 0.34);
+      color: #262b58;
+    }
+    html[data-gh-bg="1"][data-gh-preset="daylight"] #\${WIN_CLOSE_MODAL_ID} .gh-wc-btn.danger {
+      background: rgba(225, 29, 72, 0.09);
+      border-color: rgba(225, 29, 72, 0.34);
+      color: #be123c;
     }
     html[data-gh-bg="1"][data-gh-preset="daylight"] #gemini-hakimi-composer-peek .gh-peek-bubble[data-tone="egg"],
     html[data-gh-bg="1"][data-gh-preset="daylight"] #\${PEEK_TOAST_ID}[data-tone="egg"] {
@@ -18952,6 +19123,12 @@ function buildInjectionScript(
             contextMeterDockEnabled = p.contextMeterDock;
             if (typeof syncContextMeterDock === "function") syncContextMeterDock(p.contextMeterDock);
           }
+          if (typeof p?.winCloseToTray === "boolean") {
+            winCloseToTrayEnabled = p.winCloseToTray;
+          }
+          if (typeof p?.winCloseAsk === "boolean") {
+            winCloseAskEnabled = p.winCloseAsk;
+          }
           if (typeof p?.petShadow === "boolean") {
             document.documentElement.dataset.ghPetShadow = p.petShadow ? "1" : "0";
           }
@@ -22658,6 +22835,184 @@ ${getSplashScriptSource()}
     macUpdateHintInterval = setInterval(syncMacStuckUpdateBtnHint, 30000);
   }
 
+  // --- Windows Antigravity Minimize-to-Tray on Close Interceptor + Confirmation Modal ---
+  const IS_WIN_CLIENT = HOST_PLATFORM === "win32";
+  let allowRealCloseUntil = 0;
+  let winClosePendingBtn = null;
+
+  function pickWinCloseStrings() {
+    const l = String(sidebarLang || "zh-CN").toLowerCase();
+    if (l.startsWith("zh-tw") || l.startsWith("zh-hk")) {
+      return {
+        title: "✦ 關閉 Antigravity 視窗",
+        desc: "是否將 Antigravity 最小化到 Windows 系統匣繼續背景執行？隨時點擊右下角哈基米星標或雙擊桌寵即可一鍵恢復。",
+        dontAsk: "下次不再提醒（記住本次選擇，可隨時在桌寵「設定」中修改）",
+        cancel: "取消",
+        close: "直接關閉",
+        tray: "📥 最小化到系統匣",
+      };
+    }
+    if (l.startsWith("zh")) {
+      return {
+        title: "✦ 关闭 Antigravity 窗口",
+        desc: "是否将 Antigravity 最小化到 Windows 系统托盘继续后台运行？随时点击右下角哈基米星标或双击桌宠即可一键恢复。",
+        dontAsk: "下次不再提醒（记住本次选择，可随时在桌宠「设置」中修改）",
+        cancel: "取消",
+        close: "直接关闭",
+        tray: "📥 最小化到托盘",
+      };
+    }
+    if (l.startsWith("ja")) {
+      return {
+        title: "✦ Antigravity ウィンドウを閉じる",
+        desc: "Antigravity を Windows システムトレイへ最小化してバックグラウンドで実行を続けますか？トレイのハキミ星アイコンやペットのダブルクリックでいつでも復帰できます。",
+        dontAsk: "次回から表示しない（今回の選択を記憶・ペット設定でいつでも変更可）",
+        cancel: "キャンセル",
+        close: "そのまま閉じる",
+        tray: "📥 トレイへ最小化",
+      };
+    }
+    if (l.startsWith("ko")) {
+      return {
+        title: "✦ Antigravity 창 닫기",
+        desc: "Antigravity를 Windows 시스템 트레이로 최소화하여 백그라운드에서 계속 실행할까요? 트레이 별 아이콘 클릭이나 펫 더블클릭으로 언제든 복원할 수 있습니다.",
+        dontAsk: "다시 묻지 않기 (선택 저장 · 펫 설정에서 언제든 변경 가능)",
+        cancel: "취소",
+        close: "바로 닫기",
+        tray: "📥 트레이로 최소화",
+      };
+    }
+    return {
+      title: "✦ Close Antigravity Window",
+      desc: "Minimize Antigravity to the Windows system tray to keep running in the background? Click the Hakimi tray icon or double-click the pet anytime to restore.",
+      dontAsk: "Don't ask again (remember choice — changeable anytime in Pet Settings)",
+      cancel: "Cancel",
+      close: "Close Window",
+      tray: "📥 Minimize to Tray",
+    };
+  }
+
+  function closeWinCloseModal() {
+    document.getElementById(WIN_CLOSE_MODAL_ID)?.remove();
+    winClosePendingBtn = null;
+  }
+
+  function triggerHideAgyToTray(showBalloon) {
+    fetch("http://127.0.0.1:${PORT}/api/agy-hide-to-tray", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: document.title || "", notify: showBalloon !== false }),
+    }).catch(() => {
+      try { window.electronNative?.minimize?.(); } catch {}
+    });
+  }
+
+  function triggerRealAgyClose() {
+    const btn = winClosePendingBtn;
+    closeWinCloseModal();
+    allowRealCloseUntil = Date.now() + 1200;
+    try {
+      if (window.electronNative && typeof window.electronNative.close === "function") {
+        window.electronNative.close();
+        return;
+      }
+    } catch {}
+    try { btn?.click?.(); } catch {}
+  }
+
+  function showWinCloseModal(btn) {
+    closeWinCloseModal();
+    winClosePendingBtn = btn || null;
+    const s = pickWinCloseStrings();
+    const overlay = document.createElement("div");
+    overlay.id = WIN_CLOSE_MODAL_ID;
+    overlay.innerHTML =
+      '<div class="gh-wc-card" role="dialog" aria-modal="true">' +
+        '<div class="gh-wc-title"></div>' +
+        '<div class="gh-wc-desc"></div>' +
+        '<label class="gh-wc-check"><input type="checkbox" class="gh-wc-dontask" /><span></span></label>' +
+        '<div class="gh-wc-actions">' +
+          '<button type="button" class="gh-wc-btn" data-wc-act="cancel"></button>' +
+          '<button type="button" class="gh-wc-btn danger" data-wc-act="close"></button>' +
+          '<button type="button" class="gh-wc-btn primary" data-wc-act="tray"></button>' +
+        '</div>' +
+      '</div>';
+    overlay.querySelector(".gh-wc-title").textContent = s.title;
+    overlay.querySelector(".gh-wc-desc").textContent = s.desc;
+    overlay.querySelector(".gh-wc-check span").textContent = s.dontAsk;
+    overlay.querySelector('[data-wc-act="cancel"]').textContent = s.cancel;
+    overlay.querySelector('[data-wc-act="close"]').textContent = s.close;
+    overlay.querySelector('[data-wc-act="tray"]').textContent = s.tray;
+    const chk = overlay.querySelector(".gh-wc-dontask");
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) {
+        closeWinCloseModal();
+        return;
+      }
+      const actBtn = ev.target && ev.target.closest ? ev.target.closest("[data-wc-act]") : null;
+      if (!actBtn) return;
+      const act = actBtn.getAttribute("data-wc-act");
+      const remember = Boolean(chk && chk.checked);
+      if (act === "cancel") {
+        closeWinCloseModal();
+      } else if (act === "tray") {
+        if (remember) {
+          winCloseToTrayEnabled = true;
+          winCloseAskEnabled = false;
+          fetch("http://127.0.0.1:${PORT}/api/pet-prefs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ winCloseToTray: true, winCloseAsk: false }),
+          }).catch(() => {});
+        }
+        closeWinCloseModal();
+        triggerHideAgyToTray(true);
+      } else if (act === "close") {
+        if (remember) {
+          winCloseToTrayEnabled = false;
+          winCloseAskEnabled = false;
+          fetch("http://127.0.0.1:${PORT}/api/pet-prefs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ winCloseToTray: false, winCloseAsk: false }),
+          }).catch(() => {});
+        }
+        triggerRealAgyClose();
+      }
+    });
+    document.body.appendChild(overlay);
+    try { overlay.querySelector('[data-wc-act="tray"]')?.focus?.(); } catch {}
+  }
+
+  const onWinCloseBtnClick = (ev) => {
+    if (!IS_WIN_CLIENT) return;
+    if (Date.now() < allowRealCloseUntil) return;
+    if (!winCloseToTrayEnabled && !winCloseAskEnabled) return;
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-testid="window-control-close"]') : null;
+    if (!target) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+    if (!winCloseAskEnabled && winCloseToTrayEnabled) {
+      triggerHideAgyToTray(true);
+      return;
+    }
+    showWinCloseModal(target);
+  };
+
+  const onWinCloseModalKey = (ev) => {
+    if (ev.key === "Escape" && document.getElementById(WIN_CLOSE_MODAL_ID)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeWinCloseModal();
+    }
+  };
+
+  if (IS_WIN_CLIENT) {
+    document.addEventListener("click", onWinCloseBtnClick, true);
+    document.addEventListener("keydown", onWinCloseModalKey, true);
+  }
+
   window.__geminiHakimiLoopVersion = TARGET_VERSION;
   window.__geminiHakimiLoopCleanup = () => {
     instanceDisposed = true;
@@ -22709,6 +23064,11 @@ ${getSplashScriptSource()}
     if (macUpdateHintInterval) clearInterval(macUpdateHintInterval);
     if (IS_MAC_CLIENT) document.removeEventListener("click", onMacUpdateBtnClick, false);
     document.getElementById(MAC_UPD_TOAST_ID)?.remove();
+    if (IS_WIN_CLIENT) {
+      document.removeEventListener("click", onWinCloseBtnClick, true);
+      document.removeEventListener("keydown", onWinCloseModalKey, true);
+    }
+    closeWinCloseModal();
     document.removeEventListener("pointerdown", onAgyPointerDown, true);
     document.removeEventListener("pointerdown", onCancelBtnInteract, true);
     document.removeEventListener("keydown", onCancelKeyInteract, true);
@@ -23219,6 +23579,8 @@ function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb) {
     currentPrefs.splashMode || "full",
     currentPrefs.codexEffortSlider !== false ? 1 : 0,
     currentPrefs.contextMeterDock !== false ? 1 : 0,
+    currentPrefs.winCloseToTray !== false ? 1 : 0,
+    currentPrefs.winCloseAsk !== false ? 1 : 0,
     currentPrefs.soundEnabled !== false ? 1 : 0,
     currentPrefs.language || "zh-CN",
     currentPrefs.petDockMode || "desktop",

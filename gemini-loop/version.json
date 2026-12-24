@@ -1,7 +1,7 @@
 {
-  "version": "11.34-dev.1",
+  "version": "11.34-dev.2",
   "versionEpoch": 1,
-  "displayVersion": "2.2-dev.1",
+  "displayVersion": "2.2-dev.2",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.1",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-24T18:25:00+08:00",
+  "updatedAt": "2026-12-24T18:40:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.2-dev.1 (v11.34-dev.1)] 为老用户平滑迁移至 release/v2.x 规范版本体系内置 Epoch-2 更新器迁移桥：1) 新增 compareVersionEpochs 与 isStableBranch / stableBranch 分支跟踪机制，使老版本 v11.x 升级到桥接版后即可自动跨纪元平滑迁移至纯 v2.3+ 与 release/v2.x 分支且永不误降级；2) 修复带斜杠分支名（如 release/v2.1）的 GitHub Raw / Archive / Trees 路径编码；3) 状态接口透出 displayVersion / versionEpoch / stableBranch。",
-    "zh-TW": "[Dev 分支更新 v2.2-dev.1 (v11.34-dev.1)] 內建 Epoch-2 更新器遷移橋以協助舊版 v11.x 用戶無縫遷移至 release/v2.x 規範版本體系：1) 新增 compareVersionEpochs 與 stableBranch 穩定分支追蹤，後續純 v2.3+ 可跨紀元自動升級不降級；2) 修復含斜線分支（release/v2.x）的 GitHub 路徑編碼；3) 更新狀態介面同步回傳 displayVersion / versionEpoch / stableBranch。",
-    "en": "[Dev v2.2-dev.1 (v11.34-dev.1)] Built Epoch-2 & release/v2.x smooth migration bridge into updater.mjs & loop-companion.mjs: 1) Added compareVersionEpochs, isStableBranch & stableBranch discovery so legacy v11.x users seamlessly migrate onto pure v2.x releases & release/v2.x branches without ever downgrading; 2) Fixed slash-safe branch ref path encoding (encodeBranchRefPath) for release/v2.x GitHub Raw/Archive/Tree URLs; 3) Exposed displayVersion, versionEpoch, and stableBranch in update status.",
-    "ja": "[Dev v2.2-dev.1 (v11.34-dev.1)] 旧 v11.x ユーザーを release/v2.x 正規バージョン体系へ無停止移行する Epoch-2 マイグレーション橋渡しを実装：1) compareVersionEpochs / stableBranch 追跡により今後の純粋な v2.3+ へダウングレード誤判定なく自動移行可能；2) スラッシュ入りブランチ（release/v2.x）の GitHub パスエンコードを修正；3) update 状態に displayVersion / versionEpoch / stableBranch を追加。",
-    "ko": "[Dev v2.2-dev.1 (v11.34-dev.1)] 기존 v11.x 사용자를 release/v2.x 정규 버전 체계로 무중단 마이그레이션하기 위한 Epoch-2 업데이터 브리지 구현: 1) compareVersionEpochs 및 stableBranch 추적을 추가해 향후 순수 v2.3+ 릴리스로 다운그레이드 오류 없이 자동 전환 가능; 2) 슬래시 포함 브랜치(release/v2.x) GitHub 경로 인코딩 수정; 3) 상태 응답에 displayVersion / versionEpoch / stableBranch 노출."
+    "zh-CN": "[Dev 分支更新 v2.2-dev.2 (v11.34-dev.2)] Windows Antigravity 新增「关闭窗口最小化到系统托盘」整合功能：1) 点击 Antigravity 右上角 × 时弹出与当前主题（含星昼浅色）融为一体的光学毛玻璃确认框，支持选择「最小化到托盘」或「直接关闭」并勾选「下次不再提醒」；2) 最小化到托盘后窗口在后台继续运行并弹出系统托盘提示，左键点击右下角哈基米星标托盘图标、点击通知气泡或双击桌宠即可随时一键恢复，退出桌宠时自动还原隐藏窗口防迷失；3) 桌宠「设置」面板及托盘右键菜单均支持随时开关「关闭反重力时最小化到托盘」与「关闭前弹窗提醒」（5 语本地化）。",
+    "zh-TW": "[Dev 分支更新 v2.2-dev.2 (v11.34-dev.2)] Windows Antigravity 新增「關閉視窗最小化到系統匣」整合功能：1) 點擊 Antigravity 右上角 × 彈出與目前主題融合的確認視窗，可選擇「最小化到系統匣」或「直接關閉」並勾選「下次不再提醒」；2) 最小化後持續於背景執行，左鍵點擊右下角哈基米星標或雙擊桌寵即可一鍵恢復，退出桌寵時自動還原隱藏視窗；3) 桌寵「設定」面板與系統匣右鍵選單皆可隨時開關。",
+    "en": "[Dev v2.2-dev.2 (v11.34-dev.2)] Integrated Windows Antigravity 'Minimize to System Tray on Close' into the theme: 1) Clicking Antigravity's × button shows a theme-matched optical-glass confirmation modal (Minimize to Tray / Close Window / Cancel + 'Don't ask again' checkbox); 2) Minimized Antigravity continues running cleanly in the background with a native tray balloon toast; left-clicking the Hakimi tray icon, clicking the toast, or double-clicking the pet restores the window instantly (and quitting Hakimi automatically unhides any tray-minimized windows); 3) Independent 'Minimize to Tray on Close' and 'Ask Before Closing' switches added to Pet Settings and tray context menu (all 5 languages).",
+    "ja": "[Dev v2.2-dev.2 (v11.34-dev.2)] Windows 版 Antigravity「閉じる時にシステムトレイへ最小化」機能をテーマへ統合：1) 右上 × クリック時にテーマ連動の確認ダイアログ（トレイへ最小化／直接閉じる＋「次回から表示しない」）を表示；2) バックグラウンド継続実行＆トレイ通知に対応し、トレイの星アイコンクリックやペットのダブルクリックで即復帰（終了時は自動復元で迷子防止）；3) 設定パネルとトレイメニューからいつでもオン/オフ切替可能。",
+    "ko": "[Dev v2.2-dev.2 (v11.34-dev.2)] Windows Antigravity '창 닫기 시 시스템 트레이로 최소화' 기능을 테마에 통합: 1) 우측 상단 × 클릭 시 테마 맞춤 확인 창(트레이로 최소화 / 바로 닫기 + '다시 묻지 않기') 표시; 2) 백그라운드 실행 유지 및 트레이 알림 지원, 트레이 별 아이콘 클릭 또는 펫 더블클릭으로 즉시 복원(종료 시 숨겨진 창 자동 복원); 3) 펫 설정 패널과 트레이 메뉴에서 언제든 스위치 전환 가능."
   }
 }

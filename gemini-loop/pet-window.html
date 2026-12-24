@@ -3929,6 +3929,8 @@
       petDblClickAction: "focusAgy",
       autoAttachTheme: true,
       autoExitWithAgy: false,
+      winCloseToTray: true,
+      winCloseAsk: true,
       splashMode: "full",
       splashEnabled: true,
       codexEffortSlider: true,
@@ -12195,6 +12197,15 @@
           </div>
           <div class="qp-row"><span>${tt("set.autoAttachLabel")}</span>${switchHtml('data-opt="autoAttachTheme"', prefs.autoAttachTheme !== false)}</div>
           <div class="qp-row"><span>${tt("set.autoExitLabel")}</span>${switchHtml('data-opt="autoExitWithAgy"', Boolean(prefs.autoExitWithAgy))}</div>
+          ${IS_WIN_WEBVIEW ? `
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
+              <span style="font-weight:550;">📥 ${tt("set.winCloseTitle")}</span>
+            </div>
+            <div class="qp-row" style="padding:1px 0;"><span>${tt("set.winCloseToTrayLabel")}</span>${switchHtml('data-opt="winCloseToTray"', prefs.winCloseToTray !== false)}</div>
+            <div class="qp-row" style="padding:1px 0;"><span>${tt("set.winCloseAskLabel")}</span>${switchHtml('data-opt="winCloseAsk"', prefs.winCloseAsk !== false)}</div>
+            <div style="font-size:9.6px;color:var(--ink-muted);line-height:1.35;">${tt("set.winCloseHint")}</div>
+          </div>` : ""}
           <div class="qp-row">
             <span>${tt("set.splashLabel")}</span>
             <div style="display:inline-flex;align-items:center;gap:5px;">
@@ -12386,6 +12397,22 @@
               body: JSON.stringify({ dockMode: nextDock }),
             }).catch(() => {});
             showBubble(tt(val ? "toast.composerPetOn" : "toast.composerPetOff"), "", 2600);
+            renderQuickPanel();
+            return;
+          }
+          if (key === "winCloseToTray") {
+            const patch = val ? { winCloseToTray: true } : { winCloseToTray: false, winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseToTrayOn" : "toast.winCloseToTrayOff"), "", 3000);
+            renderQuickPanel();
+            return;
+          }
+          if (key === "winCloseAsk") {
+            const patch = val ? { winCloseAsk: true, winCloseToTray: true } : { winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseAskOn" : "toast.winCloseAskOff"), "", 2800);
             renderQuickPanel();
             return;
           }
@@ -12909,6 +12936,22 @@
           prefs[key] = val;
           prefs.perfPreset = inferClientPerfPreset(prefs);
           applyMaterialAttrs(prefs);
+          if (key === "winCloseToTray") {
+            const patch = val ? { winCloseToTray: true } : { winCloseToTray: false, winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseToTrayOn" : "toast.winCloseToTrayOff"), "", 3000);
+            renderQuickPanel();
+            return;
+          }
+          if (key === "winCloseAsk") {
+            const patch = val ? { winCloseAsk: true, winCloseToTray: true } : { winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseAskOn" : "toast.winCloseAskOff"), "", 2800);
+            renderQuickPanel();
+            return;
+          }
           savePrefsPatch({ [key]: val });
           if (key === "petShadow") showBubble(tt(val ? "toast.petShadowOn" : "toast.petShadowOff"), "", 2200);
           else if (key === "textureEnabled") showBubble(tt(val ? "toast.texOn" : "toast.texOff"), "", 1800);
@@ -13494,6 +13537,15 @@
       es.addEventListener("pet-cmd", (ev) => {
         try {
           const d = JSON.parse(ev.data);
+          if (!IS_PANEL_VIEW && (d?.cmd === "hideAgyToTray" || d?.cmd === "restoreAgyFromTray")) {
+            postNative({
+              type: d.cmd,
+              title: String(d?.arg?.title || ""),
+              notify: d?.arg?.notify !== false,
+              seq: Number(d?.arg?.seq) || 0,
+            });
+            return;
+          }
           if (IS_PANEL_VIEW) {
             if (d?.cmd === "uiState" || d?.cmd === "openTab") execPetCmd(d.cmd, d.arg);
             return;

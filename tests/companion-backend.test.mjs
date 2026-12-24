@@ -2230,3 +2230,69 @@ test("Epoch-2 & release/v2.x updater migration bridge smoothly upgrades legacy v
   assert.equal(noDowngrade.hasUpdate, false);
   assert.equal(noDowngrade.remoteEpoch, 1);
 });
+
+test("Windows Antigravity minimize-to-tray on close persists prefs, exposes tray API, renders modal/settings & compiles in all 5 languages", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const i18nSrc = fs.readFileSync(path.join(source, "i18n.js"), "utf8");
+
+  // 1) Injected Windows close-button interceptor + confirmation dialog + cleanup
+  assert.match(lcSrc, /const WIN_CLOSE_MODAL_ID = "gh-win-close-tray-modal";/);
+  assert.match(lcSrc, /closest\('\[data-testid="window-control-close"\]'\)/);
+  assert.match(lcSrc, /function showWinCloseModal\(btn\)/);
+  assert.match(lcSrc, /document\.removeEventListener\("click", onWinCloseBtnClick, true\);/);
+  assert.match(lcSrc, /closeWinCloseModal\(\);/);
+
+  // 2) Win32 native tray hide/restore, anti-orphan restore on quit, tray toggle & health fallback
+  assert.match(winCs, /private bool HideAntigravityWindowToTray\(/);
+  assert.match(winCs, /private void RestoreAllTrayHiddenAntigravityWindows\(\)/);
+  assert.match(winCs, /private bool HasTrayHiddenAntigravityWindow\(\)/);
+  assert.match(winCs, /if \(HasTrayHiddenAntigravityWindow\(\)\)\s*\{\s*FocusAntigravityMainWindow\(\);/);
+  assert.match(winCs, /else if \(type == "hideAgyToTray"\)/);
+  assert.match(winCs, /_lastTrayBalloonKind == "tray_minimized"/);
+
+  // 3) Pet Settings toggles + instant SSE bridge even when pet is hidden/perched
+  assert.match(petHtml, /data-opt="winCloseToTray"/);
+  assert.match(petHtml, /data-opt="winCloseAsk"/);
+  assert.match(petHtml, /d\?\.cmd === "hideAgyToTray" \|\| d\?\.cmd === "restoreAgyFromTray"/);
+
+  // 4) All languages include winClose strings
+  for (const key of ["winCloseTitle", "winCloseToTrayLabel", "winCloseAskLabel", "winCloseHint", "winCloseToTrayOn", "winCloseAskOn"]) {
+    const matches = i18nSrc.match(new RegExp(`\\b${key}:`, "g")) || [];
+    assert.ok(matches.length >= 4, `i18n.js should localize ${key} across all base language packs (found ${matches.length})`);
+  }
+
+  // 5) Live isolated companion HTTP persistence & /api/agy-hide-to-tray endpoint
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const h0 = await (await fetch(base + "/health")).json();
+  assert.equal(h0.winCloseToTray, true);
+  assert.equal(h0.winCloseAsk, true);
+
+  const pRes = await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ winCloseToTray: true, winCloseAsk: false }),
+  });
+  assert.equal(pRes.status, 200);
+  const h1 = await (await fetch(base + "/health")).json();
+  assert.equal(h1.winCloseToTray, true);
+  assert.equal(h1.winCloseAsk, false);
+
+  const hideRes = await fetch(base + "/api/agy-hide-to-tray", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Antigravity Test Window", notify: true }),
+  });
+  assert.equal(hideRes.status, 200);
+  const hideJson = await hideRes.json();
+  assert.equal(hideJson.ok, true);
+  assert.equal(hideJson.action, "hide");
+  assert.ok(hideJson.seq >= 1);
+
+  const h2 = await (await fetch(base + "/health")).json();
+  assert.equal(h2.agyTrayCmd?.action, "hide");
+  assert.equal(h2.agyTrayCmd?.title, "Antigravity Test Window");
+  assert.equal(h2.agyTrayCmd?.seq, hideJson.seq);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
