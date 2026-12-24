@@ -3138,7 +3138,12 @@
         // Antigravity runs with --disable-features=CalculateNativeWinOcclusion, so document.hidden stays false
         // even when relaunched behind another app (e.g. after auto-update!). Wait briefly (1.2s) for foreground focus;
         // if still unfocused, release the dark veil so dual-monitor isn't blocked and ignite cleanly when user focuses!
-        if (typeof document.hasFocus === "function" && !document.hasFocus()) {
+        // On Linux/Wayland, document.hasFocus() can stay false during initial compositor focus handoff, which caused
+        // the splash to defer and pop up late after the user was already inside Antigravity; play immediately on Linux only.
+        const isLinuxHost =
+          !/Mac|Win/i.test(navigator.platform || "") &&
+          (/Linux|X11/i.test(navigator.platform || "") || /Linux/i.test(navigator.userAgent || ""));
+        if (!isLinuxHost && typeof document.hasFocus === "function" && !document.hasFocus()) {
           if (!unfocusedSincePerf) unfocusedSincePerf = nowPerf;
           if (nowPerf - unfocusedSincePerf < 1200) {
             settleBasePerf = nowPerf;
@@ -3164,7 +3169,7 @@
         const dtPre = lastBootProbePerf > 0 ? nowPerf - lastBootProbePerf : 999;
         lastBootProbePerf = nowPerf;
         const shellReady =
-          waitedMs >= 900 ||
+          waitedMs >= (isLinuxHost ? 300 : 900) ||
           (document.readyState === "complete" &&
             Boolean(
               document.querySelector(
@@ -3174,7 +3179,7 @@
         if (shellReady) {
           if (dtPre >= 4 && dtPre <= 38) cleanVsyncStreak++;
           else cleanVsyncStreak = 0;
-          if (cleanVsyncStreak >= 2 || waitedMs >= 1250) {
+          if (cleanVsyncStreak >= (isLinuxHost ? 1 : 2) || waitedMs >= (isLinuxHost ? 450 : 1250)) {
             bootSettled = true;
             measureRailGeometry();
             reportVisibleStart();

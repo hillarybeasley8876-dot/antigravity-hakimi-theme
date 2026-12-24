@@ -338,6 +338,9 @@ namespace HakimiFloatingPetWin
         [DllImport("kernel32.dll")]
         public static extern IntPtr GetCurrentProcess();
 
+        [DllImport("kernel32.dll")]
+        public static extern uint GetCurrentThreadId();
+
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
 
@@ -406,6 +409,21 @@ namespace HakimiFloatingPetWin
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool AllowSetForegroundWindow(int dwProcessId);
+
+        [DllImport("user32.dll")]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
@@ -790,14 +808,24 @@ namespace HakimiFloatingPetWin
         private double _strollSubX;
         private double _strollSubY;
 
-        // IDE side-edge magnet: live tactile snap while dragging + edge tuck & hover peek
+        // Desktop & IDE side-edge magnet: live tactile snap while dragging + edge tuck & hover peek
         private string _sideDockEdge = ""; // "" | "left" | "right"
+        private string _sideDockSurface = "desktop"; // "desktop" | "ide"
         private bool _sideDockPeeking = false;
+        private bool _sideDockWaitCursorLeave = false;
         private long _sideDockLastHoverMs = 0;
         private double _sideDockAnimX = 0;
         private bool _sideDockAnimActive = false;
         private long _sideDockLastTickMs = 0;
         private string _dragMagnetEdge = ""; // "" | "left" | "right"
+        private string _lastNotifiedDragMagnetEdge = "";
+        private string _dragStartSideEdge = ""; // "" | "left" | "right"
+        private int _dragStartSideX = 0;
+        private string _dragBrokeOutEdge = ""; // "" | "left" | "right" (blocks re-latching broken-out edge until cleared inward)
+        private string _dragDetachedFromEdge = ""; // "" | "left" | "right"
+        private string _lastNotifiedSideEdge = "";
+        private bool _lastNotifiedSidePeek = false;
+        private string _lastNotifiedSideSurface = "";
 
         // Drag, stroll, wand, click-through state
         private bool _nativeDragging = false;
@@ -892,6 +920,7 @@ namespace HakimiFloatingPetWin
         private ToolStripMenuItem _traySplashItem = null;
         private ToolStripMenuItem _traySplashModeItem = null;
         private ToolStripMenuItem _trayPanelItem = null;
+        private ToolStripMenuItem _trayFocusAgyItem = null;
         private ToolStripMenuItem _trayDockItem = null;
         private ToolStripMenuItem _trayQuitItem = null;
         private string _lang = "zh-CN";
@@ -1117,6 +1146,10 @@ namespace HakimiFloatingPetWin
                 {
                     _trayPanelItem.Text = PickLang("打开 / 收起快捷面板", "開啟 / 收起快捷面板", "Toggle Quick Panel", "クイックパネルを開く / 閉じる", "빠른 패널 열기 / 닫기");
                 }
+                if (_trayFocusAgyItem != null)
+                {
+                    _trayFocusAgyItem.Text = PickLang("⚡ 唤出 Antigravity 窗口", "⚡ 喚出 Antigravity 視窗", "⚡ Focus Antigravity Window", "⚡ Antigravity を前面へ呼出", "⚡ Antigravity 창 맨 앞으로");
+                }
                 if (_trayDockItem != null)
                 {
                     _trayDockItem.Text = PickLang("一键归位停靠", "一鍵歸位停靠", "Dock Pet to Corner", "所定位置へドック", "기본 위치로 도킹");
@@ -1254,6 +1287,10 @@ namespace HakimiFloatingPetWin
                     }
                     SetPanelOpenState(!_isPanelOpen);
                 });
+                _trayFocusAgyItem = new ToolStripMenuItem("⚡ 唤出 Antigravity 窗口", null, delegate
+                {
+                    FocusAntigravityMainWindow();
+                });
                 _trayDockItem = new ToolStripMenuItem("一键归位停靠", null, delegate
                 {
                     _petEnabledOverall = true;
@@ -1279,6 +1316,7 @@ namespace HakimiFloatingPetWin
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add(_trayDockModeItem);
                 menu.Items.Add(_trayPanelItem);
+                menu.Items.Add(_trayFocusAgyItem);
                 menu.Items.Add(_trayDockItem);
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add(_trayQuitItem);
@@ -1410,7 +1448,12 @@ namespace HakimiFloatingPetWin
                 }
                 if (obj.TryGetValue("boundToAgy", out v) && v is bool)
                 {
-                    _boundToAgy = (bool)v;
+                    bool nextBound = (bool)v;
+                    if (nextBound != _boundToAgy)
+                    {
+                        _boundToAgy = nextBound;
+                        ClearSideDock();
+                    }
                 }
                 if (obj.TryGetValue("autoExitWithAgy", out v) && v is bool)
                 {
@@ -2331,20 +2374,235 @@ namespace HakimiFloatingPetWin
             if (maxY < minY) maxY = minY;
         }
 
-        private static int GetSideDockTargetX(string edge, bool peeking, int minX, int maxX, int winW)
+        private static void GetDesktopPetBounds(RECT workArea, int winW, int winH, double scale, out int minX, out int maxX, out int minY, out int maxY)
         {
-            int tuckOffset = (int)Math.Round(winW * 0.20);
-            if (edge == "left") return peeking ? minX : (minX - tuckOffset);
-            if (edge == "right") return peeking ? maxX : (maxX + tuckOffset);
+            int insetX = (int)Math.Round(winW * 0.27);
+            int topAllow = ScalePx(6, scale);
+            int bottomAllow = ScalePx(36, scale);
+            minX = workArea.Left - insetX;
+            maxX = workArea.Right - winW + insetX;
+            if (maxX < minX) maxX = minX;
+            minY = workArea.Top - topAllow;
+            maxY = workArea.Bottom - winH + bottomAllow;
+            if (maxY < minY) maxY = minY;
+        }
+
+        private static Screen FindScreenForWorkArea(RECT wa)
+        {
+            try
+            {
+                Screen[] screens = Screen.AllScreens;
+                if (screens != null)
+                {
+                    for (int i = 0; i < screens.Length; i++)
+                    {
+                        Rectangle b = screens[i].WorkingArea;
+                        if (b.Left == wa.Left && b.Top == wa.Top && b.Right == wa.Right && b.Bottom == wa.Bottom)
+                        {
+                            return screens[i];
+                        }
+                    }
+                }
+                return Screen.FromPoint(new Point((wa.Left + wa.Right) / 2, (wa.Top + wa.Bottom) / 2));
+            }
+            catch { return Screen.PrimaryScreen; }
+        }
+
+        private static bool HasAdjacentMonitorOnSide(RECT curWa, string side, int refY)
+        {
+            try
+            {
+                Screen[] screens = Screen.AllScreens;
+                if (screens == null || screens.Length <= 1) return false;
+                Screen curSc = FindScreenForWorkArea(curWa);
+                Rectangle curPhys = curSc != null ? curSc.Bounds : new Rectangle(curWa.Left, curWa.Top, curWa.Width, curWa.Height);
+                for (int i = 0; i < screens.Length; i++)
+                {
+                    Rectangle otherPhys = screens[i].Bounds;
+                    if (otherPhys.Equals(curPhys)) continue;
+                    if (refY < otherPhys.Top - 80 || refY > otherPhys.Bottom + 80) continue;
+                    if (side == "left" && Math.Abs(otherPhys.Right - curPhys.Left) <= 8) return true;
+                    if (side == "right" && Math.Abs(otherPhys.Left - curPhys.Right) <= 8) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static RECT GetOutermostWorkAreaForSide(RECT curWa, string side, int refY)
+        {
+            try
+            {
+                Screen[] screens = Screen.AllScreens;
+                if (screens == null || screens.Length <= 1) return curWa;
+                Screen best = FindScreenForWorkArea(curWa);
+                if (best == null) return curWa;
+                for (int step = 0; step < screens.Length; step++)
+                {
+                    Rectangle curPhys = best.Bounds;
+                    Screen next = null;
+                    for (int i = 0; i < screens.Length; i++)
+                    {
+                        Rectangle otherPhys = screens[i].Bounds;
+                        if (otherPhys.Equals(curPhys)) continue;
+                        if (refY < otherPhys.Top - 80 || refY > otherPhys.Bottom + 80) continue;
+                        if (side == "left" && Math.Abs(otherPhys.Right - curPhys.Left) <= 8) { next = screens[i]; break; }
+                        if (side == "right" && Math.Abs(otherPhys.Left - curPhys.Right) <= 8) { next = screens[i]; break; }
+                    }
+                    if (next == null) break;
+                    best = next;
+                }
+                Rectangle bw = best.WorkingArea;
+                return new RECT { Left = bw.Left, Top = bw.Top, Right = bw.Right, Bottom = bw.Bottom };
+            }
+            catch { return curWa; }
+        }
+
+        private static int GetSideDockTargetX(string edge, bool peeking, int minX, int maxX, int winW, int winH, double scale)
+        {
+            // Koala pole-hug v5-hug64 side_peek.webp: vertical bezel contact line (hands + clamped boots) sits at exact 28.0% of the 600px sprite.
+            // Compensate for #canvas-box horizontal padding catX0 = (winW - catW) / 2 so Hakimi hugs flush at EVERY pet size (180..340px) and DPI scale.
+            double catH = Math.Max(60.0, winH - ScalePx(EXTRA_H, scale));
+            double catW = catH * ASPECT;
+            double catX0 = Math.Max(0.0, (winW - catW) * 0.5);
+            int baseInset = (int)Math.Round(winW * 0.27);
+            int edgeLeft = minX + baseInset;
+            int edgeRight = maxX + winW - baseInset;
+            double bezelFrac = peeking ? 0.281 : 0.286;
+            int dockInset = (int)Math.Round(catX0 + catW * bezelFrac);
+            if (edge == "left") return edgeLeft - dockInset;
+            if (edge == "right") return edgeRight - winW + dockInset;
             return minX;
         }
 
-        private void ClearSideDock()
+        private void NotifySideDockState(bool force = false, bool detached = false)
         {
+            string edge = _sideDockEdge ?? "";
+            bool peek = !string.IsNullOrEmpty(edge) && _sideDockPeeking;
+            string surface = string.IsNullOrEmpty(_sideDockSurface) ? "desktop" : _sideDockSurface;
+            bool detFlag = string.IsNullOrEmpty(edge) && detached;
+            if (!force && !detFlag && edge == _lastNotifiedSideEdge && peek == _lastNotifiedSidePeek && surface == _lastNotifiedSideSurface) return;
+            _lastNotifiedSideEdge = edge;
+            _lastNotifiedSidePeek = peek;
+            _lastNotifiedSideSurface = surface;
+            EvalPetJs(
+                "window.__petOnSideDock && window.__petOnSideDock('" + edge + "'," +
+                (peek ? "true" : "false") + ",'" + surface + "'," + (detFlag ? "true" : "false") + ");"
+            );
+        }
+
+        private void ClearSideDock(bool forceNotify = false, bool detached = false)
+        {
+            bool hadDock = !string.IsNullOrEmpty(_sideDockEdge);
             _sideDockEdge = "";
             _sideDockPeeking = false;
+            _sideDockWaitCursorLeave = false;
             _sideDockAnimActive = false;
             _dragMagnetEdge = "";
+            if (hadDock || forceNotify) NotifySideDockState(forceNotify, detached && hadDock);
+        }
+
+        private void DockToSideEdge(string rawEdge)
+        {
+            if (_isOrbMode) return;
+            RECT cur;
+            if (!Native.GetWindowRect(_petWin.Handle, out cur)) return;
+            double scale = Native.GetDpiScale(_petWin.Handle);
+            RECT curWa = Native.GetWorkAreaForWindow(_petWin.Handle);
+            bool useIde = _boundToAgy && _hasLastAgyRect;
+
+            string targetEdge = rawEdge ?? "";
+            bool isToggleReq = targetEdge == "toggle-right" || targetEdge == "toggle-left";
+            if (targetEdge == "clear")
+            {
+                targetEdge = "";
+            }
+            else if (targetEdge == "toggle-right")
+            {
+                targetEdge = !string.IsNullOrEmpty(_sideDockEdge) ? "" : "right";
+            }
+            else if (targetEdge == "toggle-left")
+            {
+                targetEdge = !string.IsNullOrEmpty(_sideDockEdge) ? "" : "left";
+            }
+
+            bool movedMonitor = false;
+            if (!useIde && (targetEdge == "left" || targetEdge == "right"))
+            {
+                int refY = cur.Top + cur.Height / 2;
+                if (HasAdjacentMonitorOnSide(curWa, targetEdge, refY))
+                {
+                    string altEdge = targetEdge == "right" ? "left" : "right";
+                    if (isToggleReq && !HasAdjacentMonitorOnSide(curWa, altEdge, refY))
+                    {
+                        targetEdge = altEdge;
+                    }
+                    else
+                    {
+                        RECT outerWa = GetOutermostWorkAreaForSide(curWa, targetEdge, refY);
+                        if (outerWa.Left != curWa.Left || outerWa.Top != curWa.Top || outerWa.Right != curWa.Right || outerWa.Bottom != curWa.Bottom)
+                        {
+                            curWa = outerWa;
+                            movedMonitor = true;
+                        }
+                    }
+                }
+            }
+
+            int minX, maxX, minY, maxY;
+            if (useIde) GetIdePetBounds(_lastAgyRect, curWa, cur.Width, cur.Height, scale, out minX, out maxX, out minY, out maxY);
+            else GetDesktopPetBounds(curWa, cur.Width, cur.Height, scale, out minX, out maxX, out minY, out maxY);
+
+            if (targetEdge != "left" && targetEdge != "right")
+            {
+                string prevEdge = _sideDockEdge;
+                ClearSideDock(true, !string.IsNullOrEmpty(prevEdge));
+                if (prevEdge == "left" || prevEdge == "right" || cur.Left < minX || cur.Left > maxX)
+                {
+                    int stepIn = Math.Max(ScalePx(72, scale), (int)Math.Round(cur.Width * 0.22));
+                    int releaseX = (prevEdge == "left" || cur.Left < minX) ? (minX + stepIn) : (maxX - stepIn);
+                    releaseX = Math.Max(minX, Math.Min(maxX, releaseX));
+                    int releaseY = Math.Max(minY, Math.Min(maxY, cur.Top));
+                    MovePetWindowOrigin(releaseX, releaseY);
+                    _savedFullX = releaseX;
+                    _savedFullY = releaseY;
+                    _strollSubX = releaseX;
+                    _strollSubY = releaseY;
+                    _hasStrollSub = true;
+                    if (_isPanelOpen) PositionPanelNearPet();
+                }
+                return;
+            }
+
+            _nativeStrolling = false;
+            _nativeStrollVx = 0;
+            _nativeStrollVy = 0;
+            _landCoastActive = false;
+            _sideDockEdge = targetEdge;
+            _sideDockSurface = useIde ? "ide" : "desktop";
+            _sideDockPeeking = false;
+            _sideDockWaitCursorLeave = true;
+            _sideDockLastHoverMs = 0;
+            int clampedY = Math.Max(minY, Math.Min(maxY, cur.Top));
+            int startX = targetEdge == "left" ? minX : maxX;
+            if (movedMonitor || Math.Abs(cur.Left - startX) > cur.Width * 2 || clampedY != cur.Top)
+            {
+                MovePetWindowOrigin(startX, clampedY);
+                _sideDockAnimX = startX;
+            }
+            else
+            {
+                _sideDockAnimX = cur.Left;
+            }
+            _sideDockAnimActive = true;
+            _sideDockLastTickMs = NowMs();
+            _savedFullX = GetSideDockTargetX(targetEdge, false, minX, maxX, cur.Width, cur.Height, scale);
+            _savedFullY = clampedY;
+            _strollSubX = _sideDockAnimX;
+            _strollSubY = clampedY;
+            _hasStrollSub = true;
+            UpdateFastTimerPace(true);
+            NotifySideDockState(true);
         }
 
         private void BeginNativeDrag(POINT dm, double scale, bool hasGrab, double rawGrabX, double rawGrabY, bool hasGrabTop, double rawGrabTop, bool fromArm)
@@ -2367,7 +2625,12 @@ namespace HakimiFloatingPetWin
                 Log("Drag started with GetAsyncKeyState=0 (UIPI/elevated foreground or virtual input); using DOM pointer release fallback");
             }
             _sideDockAnimActive = false;
+            _sideDockWaitCursorLeave = false;
             _dragMagnetEdge = _sideDockEdge;
+            _dragStartSideEdge = _sideDockEdge;
+            _dragStartSideX = df.Left;
+            _dragBrokeOutEdge = "";
+            _dragDetachedFromEdge = "";
             _landCoastActive = false;
             _landCoastVx = 0;
             _hasLandCoastWa = false;
@@ -2379,8 +2642,11 @@ namespace HakimiFloatingPetWin
             _hasDragActiveWa = true;
             _dragMouseStartX = dm.X;
             _dragMouseStartY = dm.Y;
-            _dragWinStartX = (hasGrab || hasGrabTop) ? (dm.X - ScalePx(rawGrabX, scale)) : df.Left;
-            _dragWinStartY = (hasGrab || hasGrabTop) ? (dm.Y - ScalePx(grabTopCss, scale)) : df.Top;
+            int candWinX = (hasGrab || hasGrabTop) ? (dm.X - ScalePx(rawGrabX, scale)) : df.Left;
+            int candWinY = (hasGrab || hasGrabTop) ? (dm.Y - ScalePx(grabTopCss, scale)) : df.Top;
+            int driftTol = ScalePx(12, scale);
+            _dragWinStartX = Math.Abs(candWinX - df.Left) <= driftTol ? candWinX : df.Left;
+            _dragWinStartY = Math.Abs(candWinY - df.Top) <= driftTol ? candWinY : df.Top;
             _dragLastMX = dm.X;
             _dragLastMY = dm.Y;
             _dragLastTickMs = NowMs();
@@ -2420,6 +2686,11 @@ namespace HakimiFloatingPetWin
                 _landCoastVx = 0;
                 _hasLandCoastWa = false;
                 EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+                if (!string.IsNullOrEmpty(_lastNotifiedDragMagnetEdge))
+                {
+                    _lastNotifiedDragMagnetEdge = "";
+                    EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+                }
                 EvalPetJs("window.__petDragEnd && window.__petDragEnd(0,0);");
                 PostCompanion("/api/composer-snap-hover", "{\"active\":false}");
                 _petDockMode = "composer";
@@ -2431,6 +2702,11 @@ namespace HakimiFloatingPetWin
                 return;
             }
             EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+            if (!string.IsNullOrEmpty(_lastNotifiedDragMagnetEdge))
+            {
+                _lastNotifiedDragMagnetEdge = "";
+                EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+            }
             PostCompanion("/api/composer-snap-hover", "{\"active\":false}");
             double rvx = Math.Max(-18.0, Math.Min(18.0, _dragVelX));
             double rvy = Math.Max(-18.0, Math.Min(18.0, _dragVelY));
@@ -2439,35 +2715,60 @@ namespace HakimiFloatingPetWin
             _dragTiltZeroSent = true;
             RECT lockWa = _hasDragActiveWa ? _dragActiveWa : Native.GetWorkAreaForWindow(_petWin.Handle);
             _hasDragActiveWa = false;
-            // Side magnet + edge tuck: releasing the pet within 96px of the IDE's visible left/right edge
-            // (or while magnetically latched) docks her to that edge and smoothly tucks her partway in
+            // Side magnet + edge tuck: works in BOTH Desktop free mode (against monitor work-area edge)
+            // and IDE-bound mode (against Antigravity window edge), smoothly tucking Hakimi partway in
             // until the cursor hovers to peek or drags her back off.
             bool snappedSide = false;
             string latchedEdge = _dragMagnetEdge;
+            string startedDockedEdge = _dragStartSideEdge;
+            string brokeOutEdge = _dragBrokeOutEdge;
+            bool alreadyDetached = !string.IsNullOrEmpty(_dragDetachedFromEdge);
             _dragMagnetEdge = "";
+            _dragStartSideEdge = "";
+            _dragBrokeOutEdge = "";
+            _dragDetachedFromEdge = "";
             RECT petRectEnd;
-            if (!_isOrbMode && _boundToAgy && _hasLastAgyRect && Native.GetWindowRect(_petWin.Handle, out petRectEnd))
+            bool canSideDock = !_isOrbMode && (!_boundToAgy || _hasLastAgyRect);
+            if (canSideDock && Native.GetWindowRect(_petWin.Handle, out petRectEnd))
             {
                 double scaleEnd = Native.GetDpiScale(_petWin.Handle);
-                int magnetReleasePx = ScalePx(96, scaleEnd);
+                bool useIdeEnd = _boundToAgy && _hasLastAgyRect;
+                // Release threshold stays strictly <= snapInPx (< breakOutPx) so breaking out never sucks back in
+                int magnetReleasePx = useIdeEnd ? ScalePx(30, scaleEnd) : ScalePx(26, scaleEnd);
                 int leftTarget, rightTarget, minYEnd, maxYEnd;
-                GetIdePetBounds(_lastAgyRect, lockWa, petRectEnd.Width, petRectEnd.Height, scaleEnd, out leftTarget, out rightTarget, out minYEnd, out maxYEnd);
+                if (useIdeEnd)
+                {
+                    GetIdePetBounds(_lastAgyRect, lockWa, petRectEnd.Width, petRectEnd.Height, scaleEnd, out leftTarget, out rightTarget, out minYEnd, out maxYEnd);
+                }
+                else
+                {
+                    GetDesktopPetBounds(lockWa, petRectEnd.Width, petRectEnd.Height, scaleEnd, out leftTarget, out rightTarget, out minYEnd, out maxYEnd);
+                }
+                int centerYEnd = petRectEnd.Top + petRectEnd.Height / 2;
+                bool allowLeftEnd = useIdeEnd || !HasAdjacentMonitorOnSide(lockWa, "left", centerYEnd);
+                bool allowRightEnd = useIdeEnd || !HasAdjacentMonitorOnSide(lockWa, "right", centerYEnd);
                 int distLeft = Math.Abs(petRectEnd.Left - leftTarget);
                 int distRight = Math.Abs(petRectEnd.Left - rightTarget);
                 int clampedY = Math.Max(minYEnd, Math.Min(maxYEnd, petRectEnd.Top));
                 string chosenEdge = "";
-                if (!string.IsNullOrEmpty(latchedEdge))
+                if (!string.IsNullOrEmpty(latchedEdge) && latchedEdge != brokeOutEdge && ((latchedEdge == "left" && allowLeftEnd) || (latchedEdge == "right" && allowRightEnd)))
                 {
                     chosenEdge = latchedEdge;
                 }
-                else if (distLeft <= magnetReleasePx || distRight <= magnetReleasePx)
+                else
                 {
-                    chosenEdge = distLeft <= distRight ? "left" : "right";
+                    bool hitLeft = allowLeftEnd && brokeOutEdge != "left" && distLeft <= magnetReleasePx;
+                    bool hitRight = allowRightEnd && brokeOutEdge != "right" && distRight <= magnetReleasePx;
+                    if (hitLeft && hitRight) chosenEdge = distLeft <= distRight ? "left" : "right";
+                    else if (hitLeft) chosenEdge = "left";
+                    else if (hitRight) chosenEdge = "right";
                 }
                 if (!string.IsNullOrEmpty(chosenEdge))
                 {
                     _sideDockEdge = chosenEdge;
+                    _sideDockSurface = useIdeEnd ? "ide" : "desktop";
                     _sideDockPeeking = false;
+                    _sideDockWaitCursorLeave = true;
                     _sideDockLastHoverMs = 0;
                     _sideDockAnimX = petRectEnd.Left;
                     _sideDockAnimActive = true;
@@ -2479,7 +2780,7 @@ namespace HakimiFloatingPetWin
                     {
                         MovePetWindowOrigin(petRectEnd.Left, clampedY);
                     }
-                    _savedFullX = GetSideDockTargetX(chosenEdge, false, leftTarget, rightTarget, petRectEnd.Width);
+                    _savedFullX = GetSideDockTargetX(chosenEdge, false, leftTarget, rightTarget, petRectEnd.Width, petRectEnd.Height, scaleEnd);
                     _savedFullY = clampedY;
                     _strollSubX = petRectEnd.Left;
                     _strollSubY = clampedY;
@@ -2489,12 +2790,23 @@ namespace HakimiFloatingPetWin
                 }
                 else
                 {
-                    ClearSideDock();
+                    ClearSideDock(true, !string.IsNullOrEmpty(startedDockedEdge) && !alreadyDetached);
+                    int safeX = Math.Max(leftTarget, Math.Min(rightTarget, petRectEnd.Left));
+                    if (safeX != petRectEnd.Left || clampedY != petRectEnd.Top)
+                    {
+                        MovePetWindowOrigin(safeX, clampedY);
+                        _savedFullX = safeX;
+                        _savedFullY = clampedY;
+                        _strollSubX = safeX;
+                        _strollSubY = clampedY;
+                        _hasStrollSub = true;
+                        if (_isPanelOpen) PositionPanelNearPet();
+                    }
                 }
             }
             else
             {
-                ClearSideDock();
+                ClearSideDock(true, false);
             }
             if (!snappedSide && Math.Abs(rvx) >= 1.6 && !_isOrbMode)
             {
@@ -2523,10 +2835,12 @@ namespace HakimiFloatingPetWin
                     "{\"orbPosWin\":{\"x\":" + _savedOrbX.ToString(CultureInfo.InvariantCulture) + ",\"y\":" + _savedOrbY.ToString(CultureInfo.InvariantCulture) + "}}"
                 );
             }
+            if (snappedSide) NotifySideDockState(true, false);
             EvalPetJs(
                 "window.__petDragEnd && window.__petDragEnd(" +
                 rvx.ToString("F1", CultureInfo.InvariantCulture) + "," +
-                rvy.ToString("F1", CultureInfo.InvariantCulture) + ");"
+                rvy.ToString("F1", CultureInfo.InvariantCulture) + "," +
+                (snappedSide ? "true" : "false") + ");"
             );
         }
 
@@ -2680,7 +2994,7 @@ namespace HakimiFloatingPetWin
                     }
                     if (nowIdleMs - _lastIdleHitCheckMs < 18) return;
                     _lastIdleHitCheckMs = nowIdleMs;
-                    if (!_lastIgnoresMouse && IsLeftButtonDown()) return;
+                    if (!_lastIgnoresMouse && (string.IsNullOrEmpty(_sideDockEdge) || _sideDockPeeking) && IsLeftButtonDown()) return;
                 }
 
                 if (_nativeDragging)
@@ -2726,33 +3040,92 @@ namespace HakimiFloatingPetWin
                     int maxX = curWa.Right - f.Width + padX;
                     int minY = _isOrbMode ? (curWa.Top - orbPad) : (curWa.Top - ScalePx(10, scale));
                     int maxY = _isOrbMode ? (curWa.Bottom - f.Height + orbPad) : (curWa.Bottom - f.Height + ScalePx(10, scale));
-                    // Confine the full-size pet to the Antigravity window while it is IDE-bound, compensated for
-                    // transparent stage margins, with live magnetic detent when dragging near the left/right edge.
+                    // Live magnetic detent when dragging near the left/right edge in BOTH IDE-bound and Desktop modes.
                     int rawNx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
                     int rawNy = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
-                    if (!_isOrbMode && _boundToAgy && _hasLastAgyRect)
+                    if (!_isOrbMode && (!_boundToAgy || _hasLastAgyRect))
                     {
-                        GetIdePetBounds(_lastAgyRect, curWa, f.Width, f.Height, scale, out minX, out maxX, out minY, out maxY);
-                        rawNx = Math.Max(minX, Math.Min(maxX, _dragWinStartX + (m.X - _dragMouseStartX)));
-                        rawNy = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
-                        int snapInPx = ScalePx(44, scale);
-                        int breakOutPx = ScalePx(64, scale);
-                        int dLeft = Math.Abs(rawNx - minX);
-                        int dRight = Math.Abs(rawNx - maxX);
-                        if (_dragMagnetEdge == "left")
+                        bool useIdeDrag = _boundToAgy && _hasLastAgyRect;
+                        int snapMinX, snapMaxX, snapMinY, snapMaxY;
+                        if (useIdeDrag)
                         {
-                            if (dLeft > breakOutPx) _dragMagnetEdge = "";
-                            else rawNx = minX;
-                        }
-                        else if (_dragMagnetEdge == "right")
-                        {
-                            if (dRight > breakOutPx) _dragMagnetEdge = "";
-                            else rawNx = maxX;
+                            GetIdePetBounds(_lastAgyRect, curWa, f.Width, f.Height, scale, out snapMinX, out snapMaxX, out snapMinY, out snapMaxY);
+                            minX = snapMinX; maxX = snapMaxX; minY = snapMinY; maxY = snapMaxY;
                         }
                         else
                         {
-                            if (dLeft <= snapInPx && dLeft <= dRight) { _dragMagnetEdge = "left"; rawNx = minX; }
-                            else if (dRight <= snapInPx) { _dragMagnetEdge = "right"; rawNx = maxX; }
+                            GetDesktopPetBounds(curWa, f.Width, f.Height, scale, out snapMinX, out snapMaxX, out snapMinY, out snapMaxY);
+                            bool allowLeftDrag = !HasAdjacentMonitorOnSide(curWa, "left", m.Y);
+                            bool allowRightDrag = !HasAdjacentMonitorOnSide(curWa, "right", m.Y);
+                            if (allowLeftDrag) minX = snapMinX;
+                            if (allowRightDrag) maxX = snapMaxX;
+                            minY = snapMinY;
+                            maxY = snapMaxY;
+                        }
+                        int desiredX = _dragWinStartX + (m.X - _dragMouseStartX);
+                        int minAllowX = _dragStartSideEdge == "left" ? Math.Min(minX, _dragStartSideX) : minX;
+                        int maxAllowX = _dragStartSideEdge == "right" ? Math.Max(maxX, _dragStartSideX) : maxX;
+                        rawNx = Math.Max(minAllowX, Math.Min(maxAllowX, desiredX));
+                        rawNy = Math.Max(minY, Math.Min(maxY, _dragWinStartY + (m.Y - _dragMouseStartY)));
+                        if (_dragStartSideEdge == "left" && rawNx > _dragStartSideX) _dragStartSideX = Math.Min(snapMinX, rawNx);
+                        if (_dragStartSideEdge == "right" && rawNx < _dragStartSideX) _dragStartSideX = Math.Max(snapMaxX, rawNx);
+                        if (_dragStartSideEdge == "left" && rawNx >= snapMinX) _dragStartSideX = snapMinX;
+                        if (_dragStartSideEdge == "right" && rawNx <= snapMaxX) _dragStartSideX = snapMaxX;
+                        bool allowLeftSnap = useIdeDrag || !HasAdjacentMonitorOnSide(curWa, "left", m.Y);
+                        bool allowRightSnap = useIdeDrag || !HasAdjacentMonitorOnSide(curWa, "right", m.Y);
+                        int snapInPx = ScalePx(useIdeDrag ? 30 : 26, scale);
+                        int breakOutPx = ScalePx(useIdeDrag ? 40 : 34, scale);
+                        int undockPullPx = ScalePx(useIdeDrag ? 16 : 14, scale);
+                        int rearmClearPx = breakOutPx + ScalePx(36, scale);
+                        int dLeft = Math.Abs(rawNx - snapMinX);
+                        int dRight = Math.Abs(rawNx - snapMaxX);
+                        if (_dragBrokeOutEdge == "left" && rawNx > snapMinX + rearmClearPx) _dragBrokeOutEdge = "";
+                        if (_dragBrokeOutEdge == "right" && rawNx < snapMaxX - rearmClearPx) _dragBrokeOutEdge = "";
+                        if (_dragMagnetEdge == "left")
+                        {
+                            int pullFromLeft = m.X - _dragMouseStartX;
+                            bool brokeLeft = !allowLeftSnap || (_dragStartSideEdge == "left" ? (pullFromLeft >= undockPullPx || rawNx > snapMinX + breakOutPx) : dLeft > breakOutPx);
+                            if (brokeLeft)
+                            {
+                                _dragMagnetEdge = "";
+                                _dragBrokeOutEdge = "left";
+                                if (_sideDockEdge == "left")
+                                {
+                                    _dragDetachedFromEdge = "left";
+                                    ClearSideDock(true, true);
+                                }
+                                if (rawNx >= snapMinX) _dragStartSideEdge = "";
+                            }
+                            else if (_dragStartSideEdge != "left") rawNx = snapMinX;
+                        }
+                        else if (_dragMagnetEdge == "right")
+                        {
+                            int pullFromRight = _dragMouseStartX - m.X;
+                            bool brokeRight = !allowRightSnap || (_dragStartSideEdge == "right" ? (pullFromRight >= undockPullPx || rawNx < snapMaxX - breakOutPx) : dRight > breakOutPx);
+                            if (brokeRight)
+                            {
+                                _dragMagnetEdge = "";
+                                _dragBrokeOutEdge = "right";
+                                if (_sideDockEdge == "right")
+                                {
+                                    _dragDetachedFromEdge = "right";
+                                    ClearSideDock(true, true);
+                                }
+                                if (rawNx <= snapMaxX) _dragStartSideEdge = "";
+                            }
+                            else if (_dragStartSideEdge != "right") rawNx = snapMaxX;
+                        }
+                        else
+                        {
+                            if (_dragStartSideEdge == "left" && rawNx >= snapMinX) _dragStartSideEdge = "";
+                            if (_dragStartSideEdge == "right" && rawNx <= snapMaxX) _dragStartSideEdge = "";
+                            if (allowLeftSnap && _dragBrokeOutEdge != "left" && dLeft <= snapInPx && (!allowRightSnap || dLeft <= dRight)) { _dragMagnetEdge = "left"; rawNx = snapMinX; }
+                            else if (allowRightSnap && _dragBrokeOutEdge != "right" && dRight <= snapInPx) { _dragMagnetEdge = "right"; rawNx = snapMaxX; }
+                        }
+                        if (_dragMagnetEdge != _lastNotifiedDragMagnetEdge)
+                        {
+                            _lastNotifiedDragMagnetEdge = _dragMagnetEdge;
+                            EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('" + _dragMagnetEdge + "');");
                         }
                     }
                     int nx = rawNx;
@@ -2794,7 +3167,7 @@ namespace HakimiFloatingPetWin
                             PostCompanion("/api/composer-snap-hover", "{\"active\":true,\"relPct\":" + nextPct.ToString(CultureInfo.InvariantCulture) + "}");
                         }
                     }
-                    bool movingTilt = Math.Abs(_dragVelX) >= 0.14 || Math.Abs(_dragVelY) >= 0.14;
+                    bool movingTilt = string.IsNullOrEmpty(_dragMagnetEdge) && (Math.Abs(_dragVelX) >= 0.14 || Math.Abs(_dragVelY) >= 0.14);
                     if (movingTilt && nowMs - _dragLastTiltSentAt >= 16)
                     {
                         _dragLastTiltSentAt = nowMs;
@@ -2887,21 +3260,42 @@ namespace HakimiFloatingPetWin
                     }
                 }
 
-                // Smooth IDE side-edge tuck & hover peek animation when side-docked
-                if (!_nativeDragging && !_isOrbMode && _boundToAgy && _hasLastAgyRect && !string.IsNullOrEmpty(_sideDockEdge))
+                // Smooth Desktop & IDE side-edge tuck & hover peek animation when side-docked
+                if (!_nativeDragging && !_isOrbMode && !string.IsNullOrEmpty(_sideDockEdge) && (!_boundToAgy || _hasLastAgyRect))
                 {
                     RECT curWaD = Native.GetWorkAreaForWindow(_petWin.Handle);
+                    bool useIdeDock = _boundToAgy && _hasLastAgyRect;
                     int dMinX, dMaxX, dMinY, dMaxY;
-                    GetIdePetBounds(_lastAgyRect, curWaD, f.Width, f.Height, scale, out dMinX, out dMaxX, out dMinY, out dMaxY);
+                    int edgeOuterLeft, edgeOuterRight;
+                    if (useIdeDock)
+                    {
+                        GetIdePetBounds(_lastAgyRect, curWaD, f.Width, f.Height, scale, out dMinX, out dMaxX, out dMinY, out dMaxY);
+                        edgeOuterLeft = _lastAgyRect.Left;
+                        edgeOuterRight = _lastAgyRect.Right;
+                        _sideDockSurface = "ide";
+                    }
+                    else
+                    {
+                        GetDesktopPetBounds(curWaD, f.Width, f.Height, scale, out dMinX, out dMaxX, out dMinY, out dMaxY);
+                        edgeOuterLeft = curWaD.Left;
+                        edgeOuterRight = curWaD.Right;
+                        _sideDockSurface = "desktop";
+                    }
                     int bodyTop = f.Top + ScalePx(36, scale);
                     int bodyBot = f.Bottom - ScalePx(18, scale);
-                    int edgePad = ScalePx(22, scale);
-                    int visibleInset = (int)Math.Round(f.Width * 0.22);
+                    int edgePad = ScalePx(12, scale);
+                    int visibleInset = (int)Math.Round(f.Width * (_sideDockPeeking ? 0.36 : 0.38));
                     bool hoverOnPeek = m.Y >= bodyTop && m.Y <= bodyBot && (
-                        (_sideDockEdge == "left" && m.X >= _lastAgyRect.Left - edgePad && m.X <= f.Right - visibleInset) ||
-                        (_sideDockEdge == "right" && m.X <= _lastAgyRect.Right + edgePad && m.X >= f.Left + visibleInset)
+                        (_sideDockEdge == "left" && m.X >= edgeOuterLeft - edgePad && m.X <= f.Right - visibleInset) ||
+                        (_sideDockEdge == "right" && m.X <= edgeOuterRight + edgePad && m.X >= f.Left + visibleInset)
                     );
-                    bool wantPeek = hoverOnPeek || (_sideDockPeeking && _wasInsideWin && !_lastIgnoresMouse) || _isPanelOpen || _wandActive || (!_lastIgnoresMouse && IsLeftButtonDown());
+                    if (_sideDockWaitCursorLeave && !hoverOnPeek && (!_wasInsideWin || _lastIgnoresMouse))
+                    {
+                        _sideDockWaitCursorLeave = false;
+                    }
+                    bool intentionalWake = _isPanelOpen || _wandActive || (!_lastIgnoresMouse && IsLeftButtonDown());
+                    if (intentionalWake) _sideDockWaitCursorLeave = false;
+                    bool wantPeek = intentionalWake || (!_sideDockWaitCursorLeave && (hoverOnPeek || (_sideDockPeeking && _wasInsideWin && !_lastIgnoresMouse)));
                     long nowDock = NowMs();
                     if (wantPeek)
                     {
@@ -2912,6 +3306,7 @@ namespace HakimiFloatingPetWin
                             _sideDockAnimX = f.Left;
                             _sideDockAnimActive = true;
                             _sideDockLastTickMs = nowDock;
+                            NotifySideDockState();
                         }
                     }
                     else if (_sideDockPeeking && (nowDock - _sideDockLastHoverMs) >= 420)
@@ -2920,9 +3315,10 @@ namespace HakimiFloatingPetWin
                         _sideDockAnimX = f.Left;
                         _sideDockAnimActive = true;
                         _sideDockLastTickMs = nowDock;
+                        NotifySideDockState();
                     }
 
-                    int targetDockX = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, dMinX, dMaxX, f.Width);
+                    int targetDockX = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, dMinX, dMaxX, f.Width, f.Height, scale);
                     int clampedDockY = Math.Max(dMinY, Math.Min(dMaxY, f.Top));
                     if (_sideDockAnimActive || Math.Abs(f.Left - targetDockX) >= 1 || clampedDockY != f.Top)
                     {
@@ -3177,6 +3573,151 @@ namespace HakimiFloatingPetWin
             return foundHwnd != IntPtr.Zero;
         }
 
+        private bool FindAntigravityWindowForFocus(out IntPtr targetHwnd, out uint targetPid, out bool isMinimized)
+        {
+            targetHwnd = IntPtr.Zero;
+            targetPid = 0;
+            isMinimized = false;
+            var pids = new HashSet<uint>();
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("Antigravity"))
+                {
+                    try { pids.Add((uint)p.Id); } catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
+            if (pids.Count == 0) return false;
+
+            IntPtr visibleBest = IntPtr.Zero;
+            uint visiblePid = 0;
+            long visibleArea = 0;
+            IntPtr iconicBest = IntPtr.Zero;
+            uint iconicPid = 0;
+            int iconicTitleLen = -1;
+
+            Native.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+            {
+                try
+                {
+                    if (!Native.IsWindowVisible(hWnd)) return true;
+                    if (Native.GetWindow(hWnd, Native.GW_OWNER) != IntPtr.Zero) return true;
+                    uint pid;
+                    Native.GetWindowThreadProcessId(hWnd, out pid);
+                    if (!pids.Contains(pid)) return true;
+
+                    if (Native.IsIconic(hWnd))
+                    {
+                        int tlen = Native.GetWindowTextLength(hWnd);
+                        if (tlen > iconicTitleLen)
+                        {
+                            iconicTitleLen = tlen;
+                            iconicBest = hWnd;
+                            iconicPid = pid;
+                        }
+                        return true;
+                    }
+
+                    RECT r;
+                    if (Native.DwmGetWindowAttribute(hWnd, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0)
+                    {
+                        if (!Native.GetWindowRect(hWnd, out r)) return true;
+                    }
+                    if (r.Width < 360 || r.Height < 260) return true;
+                    long area = (long)r.Width * r.Height;
+                    if (area > visibleArea)
+                    {
+                        visibleArea = area;
+                        visibleBest = hWnd;
+                        visiblePid = pid;
+                    }
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+
+            if (visibleBest != IntPtr.Zero)
+            {
+                targetHwnd = visibleBest;
+                targetPid = visiblePid;
+                isMinimized = false;
+                return true;
+            }
+            if (iconicBest != IntPtr.Zero)
+            {
+                targetHwnd = iconicBest;
+                targetPid = iconicPid;
+                isMinimized = true;
+                return true;
+            }
+            return false;
+        }
+
+        private string FocusAntigravityMainWindow()
+        {
+            IntPtr agyHwnd;
+            uint agyPid;
+            bool wasIconic;
+            if (!FindAntigravityWindowForFocus(out agyHwnd, out agyPid, out wasIconic) || agyHwnd == IntPtr.Zero)
+            {
+                return "not_found";
+            }
+            try
+            {
+                Native.AllowSetForegroundWindow((int)agyPid);
+            }
+            catch { }
+
+            if (wasIconic)
+            {
+                Native.ShowWindow(agyHwnd, Native.SW_RESTORE);
+            }
+            else
+            {
+                Native.ShowWindow(agyHwnd, Native.SW_SHOW);
+            }
+
+            uint myTid = Native.GetCurrentThreadId();
+            IntPtr fgHwnd = Native.GetForegroundWindow();
+            uint dummyPid;
+            uint fgTid = fgHwnd != IntPtr.Zero ? Native.GetWindowThreadProcessId(fgHwnd, out dummyPid) : 0;
+            uint targetTid = Native.GetWindowThreadProcessId(agyHwnd, out dummyPid);
+            bool attachedFg = false;
+            bool attachedTarget = false;
+            bool fgCallOk = false;
+            try
+            {
+                if (fgTid != 0 && fgTid != myTid) attachedFg = Native.AttachThreadInput(myTid, fgTid, true);
+                if (targetTid != 0 && targetTid != myTid && targetTid != fgTid) attachedTarget = Native.AttachThreadInput(myTid, targetTid, true);
+                Native.BringWindowToTop(agyHwnd);
+                fgCallOk = Native.SetForegroundWindow(agyHwnd);
+            }
+            catch { }
+            finally
+            {
+                try { if (attachedTarget) Native.AttachThreadInput(myTid, targetTid, false); } catch { }
+                try { if (attachedFg) Native.AttachThreadInput(myTid, fgTid, false); } catch { }
+            }
+
+            bool stillIconic = Native.IsIconic(agyHwnd);
+            IntPtr nowFg = Native.GetForegroundWindow();
+            uint nowFgPid = 0;
+            if (nowFg != IntPtr.Zero) Native.GetWindowThreadProcessId(nowFg, out nowFgPid);
+            bool verifiedFg = !stillIconic && (nowFg == agyHwnd || (nowFgPid != 0 && nowFgPid == agyPid));
+
+            if (_isShowingOnScreen && _petWin != null && _petWin.IsHandleCreated)
+            {
+                Native.SetWindowPos(_petWin.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            }
+            if (!verifiedFg)
+            {
+                Log("FocusAntigravityMainWindow unverified: fgCallOk=" + fgCallOk + ", stillIconic=" + stillIconic);
+                return "denied";
+            }
+            return wasIconic ? "restored" : "focused";
+        }
+
         private void PositionPanelNearPet()
         {
             if (!_petWin.IsHandleCreated || !_panelWin.IsHandleCreated) return;
@@ -3214,12 +3755,27 @@ namespace HakimiFloatingPetWin
             _lastStrollTickMs = _isPanelOpen ? 0 : NowMs();
             EvalPetJs("window.__petPanelOpenChanged && window.__petPanelOpenChanged(" + (_isPanelOpen ? "true" : "false") + ");");
             PostCompanion("/api/panel-state", "{\"open\":" + (next ? "true" : "false") + "}");
-            if (_isPanelOpen) ShowPanelWindow();
+            if (_isPanelOpen)
+            {
+                if (!string.IsNullOrEmpty(_sideDockEdge) && !_sideDockPeeking)
+                {
+                    RECT cfPanel;
+                    if (Native.GetWindowRect(_petWin.Handle, out cfPanel)) _sideDockAnimX = cfPanel.Left;
+                    _sideDockPeeking = true;
+                    _sideDockWaitCursorLeave = false;
+                    _sideDockAnimActive = true;
+                    _sideDockLastTickMs = NowMs();
+                    UpdateFastTimerPace(true);
+                    NotifySideDockState();
+                }
+                ShowPanelWindow();
+            }
             else HidePanelWindow();
         }
 
         private void DockToAntigravity()
         {
+            ClearSideDock();
             IntPtr agyHwnd = IntPtr.Zero;
             RECT agyRect = new RECT();
             HashSet<uint> agyPids = null;
@@ -3395,7 +3951,12 @@ namespace HakimiFloatingPetWin
                 }
                 if (obj.TryGetValue("boundToAgy", out v) && v is bool)
                 {
-                    _boundToAgy = (bool)v;
+                    bool nextBound = (bool)v;
+                    if (nextBound != _boundToAgy)
+                    {
+                        _boundToAgy = nextBound;
+                        ClearSideDock();
+                    }
                 }
                 if (obj.TryGetValue("autoExitWithAgy", out v) && v is bool)
                 {
@@ -3441,6 +4002,7 @@ namespace HakimiFloatingPetWin
                     {
                         _lastPopOutTs = popTs;
                         _composerSnapCooldownUntil = NowMs() + 1400;
+                        ClearSideDock();
                         object atCurObj;
                         if (pop.TryGetValue("atCursor", out atCurObj) && atCurObj is bool && (bool)atCurObj && _petWin != null)
                         {
@@ -3494,6 +4056,7 @@ namespace HakimiFloatingPetWin
             }
             else
             {
+                ClearSideDock();
                 _dragArmed = false;
                 _dragArmSawNativeBtnDown = false;
                 _nativeDragging = false;
@@ -3991,8 +4554,9 @@ namespace HakimiFloatingPetWin
                                 RECT waSync = Native.GetWorkAreaForWindow(_petWin.Handle);
                                 int sMinX, sMaxX, sMinY, sMaxY;
                                 GetIdePetBounds(agyRect, waSync, cur.Width, cur.Height, scSync, out sMinX, out sMaxX, out sMinY, out sMaxY);
-                                nx = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, sMinX, sMaxX, cur.Width);
+                                nx = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, sMinX, sMaxX, cur.Width, cur.Height, scSync);
                                 ny = Math.Max(sMinY, Math.Min(sMaxY, cur.Top + dBottom));
+                                _sideDockAnimX = nx;
                             }
                             if (nx != cur.Left || ny != cur.Top) MovePetWindowOrigin(nx, ny);
                             _savedFullX = nx;
@@ -4087,6 +4651,9 @@ namespace HakimiFloatingPetWin
                 if (type == "dragArm")
                 {
                     if (_nativeDragging) return;
+                    // Freeze any in-flight side-dock peek/tuck slide immediately so grab offset never drifts under the cursor
+                    _sideDockAnimActive = false;
+                    _sideDockWaitCursorLeave = false;
                     POINT dm;
                     Native.GetCursorPos(out dm);
                     double rawGrabX = 0, rawGrabY = 0, rawGrabTop = 0;
@@ -4136,6 +4703,23 @@ namespace HakimiFloatingPetWin
                     _dragArmSawNativeBtnDown = false;
                     _nativeDragging = false;
                     _dragSawNativeBtnDown = false;
+                    _dragMagnetEdge = "";
+                    if (!string.IsNullOrEmpty(_lastNotifiedDragMagnetEdge))
+                    {
+                        _lastNotifiedDragMagnetEdge = "";
+                        EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+                    }
+                    _dragStartSideEdge = "";
+                    _dragBrokeOutEdge = "";
+                    _dragDetachedFromEdge = "";
+                    if (!string.IsNullOrEmpty(_sideDockEdge))
+                    {
+                        RECT cfCancel;
+                        if (Native.GetWindowRect(_petWin.Handle, out cfCancel)) _sideDockAnimX = cfCancel.Left;
+                        _sideDockAnimActive = true;
+                        _sideDockLastTickMs = NowMs();
+                        UpdateFastTimerPace(true);
+                    }
                     _dragVelX = 0;
                     _dragVelY = 0;
                     _hasDragActiveWa = false;
@@ -4184,7 +4768,20 @@ namespace HakimiFloatingPetWin
                 else if (type == "setWand")
                 {
                     _wandActive = GetBool(body, "active", false);
-                    if (_wandActive) UpdateFastTimerPace(true);
+                    if (_wandActive)
+                    {
+                        if (!string.IsNullOrEmpty(_sideDockEdge) && !_sideDockPeeking)
+                        {
+                            RECT cfWand;
+                            if (Native.GetWindowRect(_petWin.Handle, out cfWand)) _sideDockAnimX = cfWand.Left;
+                            _sideDockPeeking = true;
+                            _sideDockWaitCursorLeave = false;
+                            _sideDockAnimActive = true;
+                            _sideDockLastTickMs = NowMs();
+                            NotifySideDockState();
+                        }
+                        UpdateFastTimerPace(true);
+                    }
                     _lastWandTickMs = 0;
                     if (!_wandActive)
                     {
@@ -4308,12 +4905,17 @@ namespace HakimiFloatingPetWin
                 }
                 else if (type == "setBound")
                 {
-                    _boundToAgy = GetBool(body, "bound", false);
-                    if (!_boundToAgy)
+                    bool nextBound = GetBool(body, "bound", false);
+                    if (nextBound != _boundToAgy)
                     {
+                        _boundToAgy = nextBound;
                         ClearSideDock();
                     }
                     SyncBindingTick();
+                }
+                else if (type == "dockSideEdge")
+                {
+                    DockToSideEdge(GetString(body, "edge"));
                 }
                 else if (type == "dock")
                 {
@@ -4334,14 +4936,14 @@ namespace HakimiFloatingPetWin
                 }
                 else if (type == "focusAgy")
                 {
-                    IntPtr agyHwnd;
-                    RECT agyRect;
-                    HashSet<uint> agyPids;
-                    if (FindAntigravityMainWindow(out agyHwnd, out agyRect, out agyPids) && agyHwnd != IntPtr.Zero)
-                    {
-                        if (Native.IsIconic(agyHwnd)) Native.ShowWindow(agyHwnd, Native.SW_RESTORE);
-                        Native.SetForegroundWindow(agyHwnd);
-                    }
+                    int reqId = (int)Math.Round(GetDouble(body, "reqId", 0));
+                    string focusStatus = FocusAntigravityMainWindow();
+                    bool okFocus = focusStatus == "focused" || focusStatus == "restored";
+                    EvalPetJs(
+                        "window.__petOnFocusAgyResult && window.__petOnFocusAgyResult(" +
+                        (okFocus ? "true" : "false") + ",'" + focusStatus + "'," +
+                        reqId.ToString(CultureInfo.InvariantCulture) + ");"
+                    );
                 }
                 else if (type == "cdpStatus")
                 {

@@ -187,6 +187,23 @@ function removeAutostartArtifacts() {
         log(`Removed Windows shortcut: ${lnk}`);
       } catch {}
     }
+    if (DRY_RUN) {
+      log("[dry-run] Would remove Windows HKCU Run entry & Scheduled Task: AntigravityHakimiTheme");
+    } else {
+      try {
+        execFileSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$p='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; if (Get-ItemProperty -Path $p -Name 'AntigravityHakimiTheme' -ErrorAction SilentlyContinue) { Remove-ItemProperty -Path $p -Name 'AntigravityHakimiTheme' -ErrorAction SilentlyContinue }; if (Get-Command Unregister-ScheduledTask -ErrorAction SilentlyContinue) { if (Get-ScheduledTask -TaskName 'AntigravityHakimiTheme' -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName 'AntigravityHakimiTheme' -Confirm:$false -ErrorAction SilentlyContinue } } else { & schtasks.exe /Delete /TN 'AntigravityHakimiTheme' /F 2>$null | Out-Null }",
+          ],
+          { windowsHide: true, timeout: 6000, stdio: "ignore" }
+        );
+        log("Removed Windows HKCU Run entry & Scheduled Task: AntigravityHakimiTheme");
+      } catch {}
+    }
     return;
   }
 
