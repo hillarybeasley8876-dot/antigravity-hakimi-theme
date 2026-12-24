@@ -9,7 +9,7 @@
   "aspect": 1.5,
   "restFile": "rest.png",
   "sidePeekFile": "side_peek.webp",
-  "sidePeekVer": "v4-hug64",
+  "sidePeekVer": "v5-hug64",
   "clips": {
     "idle": {
       "files": [

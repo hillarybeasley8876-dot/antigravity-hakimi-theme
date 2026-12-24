@@ -1771,7 +1771,11 @@
       opacity: 0 !important;
       pointer-events: none !important;
     }
-    /* Keep speech bubble, quota/pomodoro pills & update dialog strictly inside the visible on-screen area when hugging edge */
+    /* Keep speech bubble, quota/pomodoro pills & update dialog strictly inside the visible on-screen area across all pet sizes (180..340px) */
+    body.side-docked {
+      --side-bezel-tuck: calc((100% - var(--pet-w)) / 2 + var(--pet-w) * 0.286);
+      --side-bezel-peek: calc((100% - var(--pet-w)) / 2 + var(--pet-w) * 0.281);
+    }
     body.side-docked #pet-bubble {
       top: 18px;
     }
@@ -1782,14 +1786,14 @@
     body.side-dock-right #quota-pill,
     body.side-dock-right #pet-update-dialog {
       left: auto;
-      right: calc(29% + 8px);
-      max-width: calc(71% - 16px);
+      right: calc(var(--side-bezel-tuck) + 8px);
+      max-width: calc(100% - var(--side-bezel-tuck) - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-right #pomo-pill {
       left: auto;
-      right: calc(29% + 8px);
-      max-width: calc(71% - 16px);
+      right: calc(var(--side-bezel-tuck) + 8px);
+      max-width: calc(100% - var(--side-bezel-tuck) - 16px);
       transform: none;
     }
     body.side-dock-right #pet-bubble.show,
@@ -1801,26 +1805,26 @@
     body.side-dock-right.side-dock-peeking #quota-pill,
     body.side-dock-right.side-dock-peeking #pomo-pill,
     body.side-dock-right.side-dock-peeking #pet-update-dialog {
-      right: calc(27% + 8px);
-      max-width: calc(73% - 16px);
+      right: calc(var(--side-bezel-peek) + 8px);
+      max-width: calc(100% - var(--side-bezel-peek) - 16px);
     }
     body.side-dock-right.side-dock-peeking #pet-controls {
       left: auto;
-      right: calc(27% + 10px);
+      right: calc(var(--side-bezel-peek) + 10px);
       transform: none;
     }
     body.side-dock-left #pet-bubble,
     body.side-dock-left #quota-pill,
     body.side-dock-left #pet-update-dialog {
-      left: calc(29% + 8px);
+      left: calc(var(--side-bezel-tuck) + 8px);
       right: auto;
-      max-width: calc(71% - 16px);
+      max-width: calc(100% - var(--side-bezel-tuck) - 16px);
       transform: translateY(-4px);
     }
     body.side-dock-left #pomo-pill {
-      left: calc(29% + 8px);
+      left: calc(var(--side-bezel-tuck) + 8px);
       right: auto;
-      max-width: calc(71% - 16px);
+      max-width: calc(100% - var(--side-bezel-tuck) - 16px);
       transform: none;
     }
     body.side-dock-left #pet-bubble.show,
@@ -1832,11 +1836,11 @@
     body.side-dock-left.side-dock-peeking #quota-pill,
     body.side-dock-left.side-dock-peeking #pomo-pill,
     body.side-dock-left.side-dock-peeking #pet-update-dialog {
-      left: calc(27% + 8px);
-      max-width: calc(73% - 16px);
+      left: calc(var(--side-bezel-peek) + 8px);
+      max-width: calc(100% - var(--side-bezel-peek) - 16px);
     }
     body.side-dock-left.side-dock-peeking #pet-controls {
-      left: calc(27% + 10px);
+      left: calc(var(--side-bezel-peek) + 10px);
       right: auto;
       transform: none;
     }
@@ -6760,10 +6764,10 @@
       } catch {}
     }
 
-    // Dedicated 64-Frame Screen-Hugging Side-Edge Animation Sheet (8x8 @ 600x400: 0..17 two-handed hug sway, 18..21 pixel-locked blink strip, 24..47 one-handed hug + wave, 48..63 crisp detach pop-hop)
+    // Dedicated 64-Frame Koala Pole-Hugging Side-Edge Animation Sheet (8x8 @ 600x400: 0..17 koala pole-hug sway, 18..21 pixel-locked blink strip, 24..47 one-handed pole-hug + wave, 48..63 crisp detach pop-hop)
     const SIDE_PEEK_META = {
       file: "side_peek.webp",
-      ver: "v4-hug64",
+      ver: "v5-hug64",
       cols: 8,
       rows: 8,
       frames: 64,

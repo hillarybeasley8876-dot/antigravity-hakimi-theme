@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.13",
+  "version": "11.33-dev.14",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-24T17:28:00+08:00",
+  "updatedAt": "2026-12-24T17:45:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v11.33-dev.13] 重绘双手抱屏幕边缘精灵图（v4-hug64）并重做零重影眨眼动画：1) 全新绘制双手紧抱屏幕左右边缘探头待机（0..17 呼吸摆尾）、悬停单手抱屏挥手（24..47）与清爽零重影弹出跃出（48..63），双手与身体边缘精准贴合显示器边框不再被硬切半身；2) 彻底根除侧边眨眼 F9/F13 透明叠影重眼，改用像素级锁定半睁/闭眼专用眨眼帧（18..21）+ 自然随机眨眼状态机并禁用跨眼态 plus-lighter 混叠；3) 修复常规静置眨眼在低帧率节流下跳帧以及换图前未预置 transform 引起的偶发闪烁，同时放宽贴边气泡可见宽度并避免顶部裁剪。",
-    "zh-TW": "[Dev 分支更新 v11.33-dev.13] 重繪雙手抱螢幕邊緣精靈圖（v4-hug64）並重做零重影眨眼動畫：1) 全新繪製雙手緊抱螢幕左右邊緣探頭待機、懸停單手抱屏揮手與清爽零重影彈出動作，雙手精準貼合螢幕邊框不再被硬切半身；2) 徹底根除側邊眨眼透明疊影重眼，改用像素級鎖定半睜/閉眼專用眨眼幀與自然隨機眨眼狀態機，並停用跨眼態 plus-lighter 混疊；3) 修復靜置眨眼低幀率跳幀與換圖前未預置 transform 的閃爍問題，同步改善貼邊氣泡寬度與頂部裁切。",
-    "en": "[Dev v11.33-dev.13] Rebuilt true screen-hugging side_peek.webp (v4-hug64) and zero-ghosting blink animation: 1) Redrew 64-frame side-dock artwork so Hakimi genuinely hugs the left/right monitor bezel with both paws when tucked (0..17), keeps one paw gripping the edge while waving on hover (24..47), and pops out cleanly without double-exposure (48..63); 2) Eliminated ghosted alpha-blended blink eyes by introducing pixel-locked anatomical half/closed blink frames (18..21), randomized natural side-dock blinking, and disabling plus-lighter crossfade across eye transitions; 3) Boosted idle rest-mode blink FPS to 60Hz and set img.style.transform before DOM replacement to prevent 1-frame blink flicker.",
-    "ja": "[Dev v11.33-dev.13] 画面端ハグ動作の side_peek.webp（v4-hug64）と残像ゼロまばたきアニメを全面刷新：1) 両手で画面端にぎゅっと抱きつく待機、片手で掴まりながら手を振るホバー、二重露光のない飛び出しアニメを新規描画；2) 半透明の二重目バグを廃止し、ピクセル固定の半目/閉じ目フレーム＋自然なランダムまばたき＆目切替時の plus-lighter 補間無効化を実装；3) 通常待機中のまばたき60fpsブーストとDOM切替前transform適用でチラつきを解消。",
-    "ko": "[Dev v11.33-dev.13] 화면 가장자리 포옹 동작(v4-hug64) 및 잔상 없는 눈 깜빡임 애니메이션 전면 재제작: 1) 양손으로 모니터 가장자리를 꼭 붙잡고 빼꼼 내미는 대기, 한 손으로 잡은 채 손 흔드는 호버, 잔상 없는 점프 이탈 64프레임 신규 제작; 2) 반투명 겹눈 버그를 제거하고 픽셀 고정 반감/감김 프레임(18..21)과 자연스러운 랜덤 깜빡임 상태머신 도입 및 눈 전환 시 plus-lighter 블렌딩 차단; 3) 기본 대기 깜빡임 60fps 부스트 및 DOM 교체 전 transform 선적용으로 깜빡임 튐 현상 해결."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.14] 重绘「考拉抱柱子」贴屏动作（v5-hug64）并修复全尺寸贴边悬空偏移：1) 彻底重构侧边抱屏下半身姿态——双腿屈膝内收、小白袜与小紫靴像抱柱子一样牢牢夹住屏幕竖边，告别站立悬空脚，悬停挥手时双腿与左手继续像素级锁紧边框不跳动；2) 修复不同桌宠尺寸（180~340px）与高分屏 DPI 下因舞台左右透明留白导致的贴边外漂，改为按真实画布宽度 catX0 + catW * bezelFrac 精确贴齐屏幕边框（Win/Mac 双端一致）；3) 侧边气泡与控件改用响应式 CSS 变量精准贴齐真实屏幕内边，任意尺寸均不裁切。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.14] 重繪「無尾熊抱柱子」貼屏動作（v5-hug64）並修復全尺寸貼邊懸空偏移：1) 徹底重構側邊抱屏下半身姿態，雙腿屈膝內收、白襪與小靴牢牢夾緊螢幕豎邊不再浮空，懸停揮手時雙腿像素級鎖緊邊框；2) 修復不同桌寵尺寸（180~340px）與高 DPI 下因舞台透明留白引起的貼邊漂移，改依實際畫布寬度精準貼齊螢幕邊框（Win/Mac 一致）；3) 側邊氣泡與控制列改用響應式 CSS 變數貼齊可視內緣，任意尺寸皆不裁切。",
+    "en": "[Dev v11.33-dev.14] Rebuilt koala pole-hugging side_peek.webp (v5-hug64) and fixed size-dependent bezel gap: 1) Redrew lower body into a true pole-hugging koala cling where both bent knees, white socks, and dark-purple boots clamp directly onto the vertical monitor edge (zero dangling/floating feet), staying pixel-locked during hover waving; 2) Fixed bezel alignment drift across pet sizes (180..340px) and DPI scales by computing exact dockInset from #canvas-box offset catX0 + catW * bezelFrac on both Windows and macOS; 3) Switched side-docked bubbles/controls to responsive CSS custom properties (--side-bezel-tuck/peek) so text never clips at any size.",
+    "ja": "[Dev v11.33-dev.14] コアラ抱きつきポーズ版 side_peek.webp（v5-hug64）＆全サイズ画面端密着修正：1) 下半身を宙ぶらりんの立ち姿から、両膝と靴で画面縦枠をしっかり挟み込む「柱抱きつき」ポーズへ全面刷新（ホバーで手を振る間も両足は完全固定）；2) 180〜340pxの全サイズ・各DPI環境で余白ズレが起きないよう catX0 + catW * bezelFrac で厳密に画面枠へ密着（Win/Mac両対応）；3) 吹き出し・操作バーもレスポンシブCSS変数で画面内側に正確に配置。",
+    "ko": "[Dev v11.33-dev.14] 코알라 기둥 포옹 동작(v5-hug64) 재제작 및 전 사이즈 테두리 밀착 보정: 1) 허공에 떠 있던 다리를 무릎과 부츠로 모니터 세로 테두리를 꼭 감싸 쥐는 기둥 포옹 자세로 전면 수정(호버 손흔들기 중에도 다리 픽셀 고정); 2) 180~340px 모든 크기와 고DPI에서 스테이지 여백 때문에 뜨던 현상을 catX0 + catW * bezelFrac 정밀 계산으로 해결(Win/Mac 동일); 3) 말풍선과 컨트롤도 반응형 CSS 변수로 모든 크기에서 잘림 없이 표시."
   }
 }

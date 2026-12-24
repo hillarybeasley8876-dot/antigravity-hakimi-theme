@@ -2457,12 +2457,20 @@ namespace HakimiFloatingPetWin
             catch { return curWa; }
         }
 
-        private static int GetSideDockTargetX(string edge, bool peeking, int minX, int maxX, int winW)
+        private static int GetSideDockTargetX(string edge, bool peeking, int minX, int maxX, int winW, int winH, double scale)
         {
-            // Screen-hugging v4-hug64 side_peek.webp: paws hug bezel flush at 29% (tucked) and 27% (hover wave)
-            int tuckOffset = (int)Math.Round(winW * 0.02);
-            if (edge == "left") return peeking ? minX : (minX - tuckOffset);
-            if (edge == "right") return peeking ? maxX : (maxX + tuckOffset);
+            // Koala pole-hug v5-hug64 side_peek.webp: vertical bezel contact line (hands + clamped boots) sits at exact 28.0% of the 600px sprite.
+            // Compensate for #canvas-box horizontal padding catX0 = (winW - catW) / 2 so Hakimi hugs flush at EVERY pet size (180..340px) and DPI scale.
+            double catH = Math.Max(60.0, winH - ScalePx(EXTRA_H, scale));
+            double catW = catH * ASPECT;
+            double catX0 = Math.Max(0.0, (winW - catW) * 0.5);
+            int baseInset = (int)Math.Round(winW * 0.27);
+            int edgeLeft = minX + baseInset;
+            int edgeRight = maxX + winW - baseInset;
+            double bezelFrac = peeking ? 0.281 : 0.286;
+            int dockInset = (int)Math.Round(catX0 + catW * bezelFrac);
+            if (edge == "left") return edgeLeft - dockInset;
+            if (edge == "right") return edgeRight - winW + dockInset;
             return minX;
         }
 
@@ -2587,7 +2595,7 @@ namespace HakimiFloatingPetWin
             }
             _sideDockAnimActive = true;
             _sideDockLastTickMs = NowMs();
-            _savedFullX = GetSideDockTargetX(targetEdge, false, minX, maxX, cur.Width);
+            _savedFullX = GetSideDockTargetX(targetEdge, false, minX, maxX, cur.Width, cur.Height, scale);
             _savedFullY = clampedY;
             _strollSubX = _sideDockAnimX;
             _strollSubY = clampedY;
@@ -2761,7 +2769,7 @@ namespace HakimiFloatingPetWin
                     {
                         MovePetWindowOrigin(petRectEnd.Left, clampedY);
                     }
-                    _savedFullX = GetSideDockTargetX(chosenEdge, false, leftTarget, rightTarget, petRectEnd.Width);
+                    _savedFullX = GetSideDockTargetX(chosenEdge, false, leftTarget, rightTarget, petRectEnd.Width, petRectEnd.Height, scaleEnd);
                     _savedFullY = clampedY;
                     _strollSubX = petRectEnd.Left;
                     _strollSubY = clampedY;
@@ -3294,7 +3302,7 @@ namespace HakimiFloatingPetWin
                         NotifySideDockState();
                     }
 
-                    int targetDockX = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, dMinX, dMaxX, f.Width);
+                    int targetDockX = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, dMinX, dMaxX, f.Width, f.Height, scale);
                     int clampedDockY = Math.Max(dMinY, Math.Min(dMaxY, f.Top));
                     if (_sideDockAnimActive || Math.Abs(f.Left - targetDockX) >= 1 || clampedDockY != f.Top)
                     {
@@ -4530,7 +4538,7 @@ namespace HakimiFloatingPetWin
                                 RECT waSync = Native.GetWorkAreaForWindow(_petWin.Handle);
                                 int sMinX, sMaxX, sMinY, sMaxY;
                                 GetIdePetBounds(agyRect, waSync, cur.Width, cur.Height, scSync, out sMinX, out sMaxX, out sMinY, out sMaxY);
-                                nx = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, sMinX, sMaxX, cur.Width);
+                                nx = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, sMinX, sMaxX, cur.Width, cur.Height, scSync);
                                 ny = Math.Max(sMinY, Math.Min(sMaxY, cur.Top + dBottom));
                                 _sideDockAnimX = nx;
                             }

@@ -785,10 +785,17 @@ function run() {
   }
 
   function getSideDockTargetX(edge, peeking, minX, maxX, winW) {
-    // Screen-hugging v4-hug64 side_peek.webp: paws hug bezel flush at 29% (tucked) and 27% (hover wave)
-    var tuckOffset = Math.round(winW * 0.02);
-    if (edge === "left") return peeking ? minX : (minX - tuckOffset);
-    if (edge === "right") return peeking ? maxX : (maxX + tuckOffset);
+    // Koala pole-hug v5-hug64 side_peek.webp: vertical bezel contact line (hands + clamped boots) sits at exact 28.0% of the 600px sprite.
+    // Compensate for #canvas-box horizontal padding catX0 = (winW - catW) / 2 so Hakimi hugs flush at EVERY pet size (180..340px).
+    var catW = Math.round(savedSizeH * ASPECT);
+    var catX0 = Math.max(0, (winW - catW) * 0.5);
+    var baseInset = Math.round(winW * 0.27);
+    var edgeLeft = minX + baseInset;
+    var edgeRight = maxX + winW - baseInset;
+    var bezelFrac = peeking ? 0.281 : 0.286;
+    var dockInset = Math.round(catX0 + catW * bezelFrac);
+    if (edge === "left") return edgeLeft - dockInset;
+    if (edge === "right") return edgeRight - winW + dockInset;
     return minX;
   }
 

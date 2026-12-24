@@ -1971,7 +1971,7 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   // 0) Dedicated uncut 64-frame (8x8) side_peek.webp exists, is valid RIFF/WEBP, and preserves exact 106-clip catalog invariant
   assert.equal(Object.keys(manifestJson.clips).length, 106, "manifest.clips must preserve exact 106-clip catalog count");
   assert.equal(manifestJson.sidePeekFile, "side_peek.webp");
-  assert.equal(manifestJson.sidePeekVer, "v4-hug64");
+  assert.equal(manifestJson.sidePeekVer, "v5-hug64");
   assert.ok(fs.existsSync(sidePeekPath), "sheets/side_peek.webp must exist");
   const spBuf = fs.readFileSync(sidePeekPath);
   const spHead = spBuf.subarray(0, 12);
@@ -2024,11 +2024,11 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(winCs, /_dragDetachedFromEdge = "right";\s*ClearSideDock\(true, true\);/);
   assert.match(winCs, /if \(snappedSide\) NotifySideDockState\(true, false\);\s*EvalPetJs\(\s*"window\.__petDragEnd/);
 
-  // 4) Screen-hugging v4-hug64 2% flush bezel tuck offset, matched 0.36/0.38 hover hitbox & generous undock step-in (>=72px / 22%)
-  assert.match(macJs, /var tuckOffset = Math\.round\(winW \* 0\.02\);/);
+  // 4) Koala pole-hug v5-hug64 size-invariant bezel alignment (catX0 + catW * bezelFrac), matched 0.36/0.38 hover hitbox & generous undock step-in (>=72px / 22%)
+  assert.match(macJs, /var bezelFrac = peeking \? 0\.281 : 0\.286;\s*var dockInset = Math\.round\(catX0 \+ catW \* bezelFrac\);/);
   assert.match(macJs, /var edgePad = 12;\s*var visibleInset = Math\.round\(f\.size\.width \* \(sideDockPeeking \? 0\.36 : 0\.38\)\);/);
   assert.match(macJs, /var stepIn = Math\.max\(72, Math\.round\(cur\.size\.width \* 0\.22\)\);/);
-  assert.match(winCs, /int tuckOffset = \(int\)Math\.Round\(winW \* 0\.02\);/);
+  assert.match(winCs, /double bezelFrac = peeking \? 0\.281 : 0\.286;\s*int dockInset = \(int\)Math\.Round\(catX0 \+ catW \* bezelFrac\);/);
   assert.match(winCs, /int edgePad = ScalePx\(12, scale\);\s*int visibleInset = \(int\)Math\.Round\(f\.Width \* \(_sideDockPeeking \? 0\.36 : 0\.38\)\);/);
   assert.match(winCs, /int stepIn = Math\.Max\(ScalePx\(72, scale\), \(int\)Math\.Round\(cur\.Width \* 0\.22\)\);/);
 
@@ -2057,8 +2057,9 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(macJs, /if \(hostPowerSuspended && isShowingOnScreen\)/);
   assert.match(macJs, /if \(isToggleReq && !hasAdjacentScreenOnSide\(curVf, altEdge, refY\)\)/);
   assert.match(winCs, /if \(isToggleReq && !HasAdjacentMonitorOnSide\(curWa, altEdge, refY\)\)/);
-  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(29% \+ 8px\);\s*max-width: calc\(71% - 16px\);/);
-  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(29% \+ 8px\);\s*right: auto;\s*max-width: calc\(71% - 16px\);/);
+  assert.match(petHtml, /--side-bezel-tuck:\s*calc\(\(100% - var\(--pet-w\)\) \/ 2 \+ var\(--pet-w\) \* 0\.286\);/);
+  assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(var\(--side-bezel-tuck\) \+ 8px\);\s*max-width: calc\(100% - var\(--side-bezel-tuck\) - 16px\);/);
+  assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(var\(--side-bezel-tuck\) \+ 8px\);\s*right: auto;\s*max-width: calc\(100% - var\(--side-bezel-tuck\) - 16px\);/);
   assert.match(petHtml, /function isSidePeekEyeKeyFrame\(idx\)/);
   assert.match(petHtml, /function pickSideDockBlinkFrame\(now\)/);
   assert.match(petHtml, /!isSidePeekEyeKeyFrame\(sidePeekPrevFrameIdx\) &&\s*!isSidePeekEyeKeyFrame\(sidePeekFrameIdx\)/);
