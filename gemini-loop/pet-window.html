@@ -3624,6 +3624,8 @@
             window.__petOnSideDock(d.arg.edge, d.arg.peeking, d.arg.surface, Boolean(d.arg.detached));
           } else if (d.call === "__petOnFocusAgyResult" && typeof window.__petOnFocusAgyResult === "function" && d.arg) {
             window.__petOnFocusAgyResult(d.arg.ok, d.arg.status, d.arg.reqId);
+          } else if (d.call === "__petSetSnapPreview" && typeof window.__petSetSnapPreview === "function") {
+            window.__petSetSnapPreview(Boolean(d.arg));
           }
           else if (d.call === "__petWandMove" && typeof window.__petWandMove === "function" && d.arg) {
             window.__petWandMove(d.arg.x, d.arg.y, d.arg.inside, d.arg.near);
@@ -14193,6 +14195,10 @@
         // UIPI fallback release: if mouse button is already up during active drag, release immediately
         if (typeof e.buttons === "number" && (e.buttons & 1) === 0) {
           finishPointerPress(false);
+          return;
+        }
+        if (IS_EMBEDDED_HOST) {
+          postNative({ type: "dragMove", dx: e.screenX - downSX, dy: e.screenY - downSY });
         }
         return;
       }
@@ -14213,6 +14219,9 @@
       );
       if (moveDist < 5) return;
       enterNativeDragVisuals(true);
+      if (IS_EMBEDDED_HOST) {
+        postNative({ type: "dragMove", dx: e.screenX - downSX, dy: e.screenY - downSY });
+      }
     });
 
     function finishPointerPress(isCancel) {
@@ -14599,6 +14608,10 @@
         if (orbPointerId !== null && e.pointerId !== orbPointerId) return;
         if (typeof e.buttons === "number" && (e.buttons & 1) === 0) {
           finishOrbPress();
+          return;
+        }
+        if (IS_EMBEDDED_HOST) {
+          postNative({ type: "dragMove", dx: e.screenX - orbStartX, dy: e.screenY - orbStartY });
         }
         return;
       }
@@ -14616,6 +14629,9 @@
       );
       if (dist >= 5) {
         enterNativeDragVisuals(true);
+        if (IS_EMBEDDED_HOST) {
+          postNative({ type: "dragMove", dx: e.screenX - orbStartX, dy: e.screenY - orbStartY });
+        }
       }
     });
     const finishOrbPress = () => {

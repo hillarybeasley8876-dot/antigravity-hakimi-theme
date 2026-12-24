@@ -2114,3 +2114,27 @@ test("Windows autostart uses resilient 3-layer logon setup, early-boot retry, le
   assert.match(lcSrc, /New-ScheduledTaskPrincipal -UserId \$u -LogonType Interactive -RunLevel Limited/);
   assert.match(lcSrc, /setTimeout\(migrateLegacyWindowsAutostart, 3500\)\.unref\(\);/);
 });
+
+test("Issue #18 wide non-browser side panel stays transparent & PR #15 Linux embedded drag + Wayland splash fixes stay intact", () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const splashJs = fs.readFileSync(path.join(source, "splash-choreography.js"), "utf8");
+
+  // Issue #18: updateBgFraming must NOT fall back to [data-side-panel-body] width > 420
+  const framingMatch = lcSrc.match(/function updateBgFraming\(\) \{[\s\S]*?const nextBgW =/);
+  assert.ok(framingMatch, "updateBgFraming must exist");
+  assert.doesNotMatch(framingMatch[0], /\[data-side-panel-body\]/, "updateBgFraming must not truncate wallpaper for wide non-browser side panels");
+  assert.doesNotMatch(framingMatch[0], /sr\.width > 420/, "legacy 420px side-panel fallback must stay removed");
+  assert.match(lcSrc, /document\.querySelectorAll\('\[data-browser-hole\]:not\(\[data-browser-hole="false"\]\)'\)/, "real browser hole detection must remain intact");
+
+  // PR #15: Linux embedded OOPIF dragMove relay, no-drag CSS, __petSetSnapPreview bridge & Wayland focus-deferral guard
+  assert.match(lcSrc, /const applyEmbDragClientPos = \(clientX, clientY\) => \{/);
+  assert.match(lcSrc, /else if \(type === "dragMove"\) \{[\s\S]{0,180}applyEmbDragClientPos\(dragStartClientX \+ Number\(msg\.dx\), dragStartClientY \+ Number\(msg\.dy\)\);/);
+  assert.match(lcSrc, /dragGrabTopY = Number\.isFinite\(Number\(msg\.grabTop\)\) \? Number\(msg\.grabTop\) : \(curH - rawGrabY\);/);
+  assert.match(lcSrc, /-webkit-app-region:no-drag;app-region:no-drag;/);
+  assert.match(petHtml, /d\.call === "__petSetSnapPreview" && typeof window\.__petSetSnapPreview === "function"/);
+  assert.match(petHtml, /if \(IS_EMBEDDED_HOST\) \{\s*postNative\(\{ type: "dragMove", dx: e\.screenX - downSX, dy: e\.screenY - downSY \}\);/);
+  assert.match(petHtml, /if \(IS_EMBEDDED_HOST\) \{\s*postNative\(\{ type: "dragMove", dx: e\.screenX - orbStartX, dy: e\.screenY - orbStartY \}\);/);
+  assert.match(splashJs, /const isLinuxHost = !\/Mac\|Win\/i\.test\(navigator\.platform \|\| ""\);/);
+  assert.match(splashJs, /if \(!isLinuxHost && typeof document\.hasFocus === "function" && !document\.hasFocus\(\)\)/);
+});

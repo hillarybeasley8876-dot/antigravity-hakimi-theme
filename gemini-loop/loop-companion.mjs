@@ -4980,6 +4980,8 @@ function createHttpServer() {
     }
 
     if (reqUrl.pathname === "/api/nudge-tick") {
+      fastBootUntil = Date.now() + 8000;
+      prewarmInjectionCache();
       scheduleNextTick(5);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, cdpConnected }));
@@ -14409,15 +14411,8 @@ function buildInjectionScript(
         splitLeft = splitLeft > 0 ? Math.min(splitLeft, r.left) : r.left;
       }
     }
-    if (!splitLeft) {
-      const side = document.querySelector("[data-side-panel-body]");
-      if (side) {
-        const sr = side.getBoundingClientRect();
-        if (sr.width > 420 && sr.left > 300 && sr.left < vw - 100) {
-          splitLeft = sr.left;
-        }
-      }
-    }
+    // Issue #18: Only shrink wallpaper width for real native Electron browser holes ([data-browser-hole] / [data-has-browser-hole="true"]).
+    // Regular wide side panels (new tab, artifacts, files, terminal) sit transparently over the wallpaper and must never trigger a dark gap when >420px.
 
     const nextBgW = splitLeft > 300 ? Math.round(splitLeft) + "px" : "100vw";
     const nextBgPos = CUSTOM_WALLPAPER ? "center center" : (splitLeft > 300 ? "74% center" : "right center");
@@ -21732,6 +21727,8 @@ function buildInjectionScript(
     let embDragging = false;
     let dragGrabX = 0;
     let dragGrabTopY = 0;
+    let dragStartClientX = 0;
+    let dragStartClientY = 0;
     let dragLastX = 0;
     let dragLastY = 0;
     let dragLastMoveMs = 0;
@@ -21768,7 +21765,7 @@ function buildInjectionScript(
     const petHost = document.createElement("div");
     petHost.id = PET_HOST_ID;
     petHost.style.cssText =
-      "position:fixed;left:0;top:0;z-index:2147483644;pointer-events:none;will-change:transform;background:transparent;";
+      "position:fixed;left:0;top:0;z-index:2147483644;pointer-events:none;will-change:transform;background:transparent;-webkit-app-region:no-drag;app-region:no-drag;";
     const petFrame = document.createElement("iframe");
     petFrame.src = PET_ORIGIN + "/pet-window.html";
     petFrame.allow = "autoplay";
@@ -21780,7 +21777,7 @@ function buildInjectionScript(
     const panelHost = document.createElement("div");
     panelHost.id = PANEL_HOST_ID;
     panelHost.style.cssText =
-      "position:fixed;left:0;top:0;width:" + PANEL_W + "px;height:" + PANEL_H + "px;z-index:2147483645;display:none;pointer-events:auto;background:transparent;";
+      "position:fixed;left:0;top:0;width:" + PANEL_W + "px;height:" + PANEL_H + "px;z-index:2147483645;display:none;pointer-events:auto;background:transparent;-webkit-app-region:no-drag;app-region:no-drag;";
     const panelFrame = document.createElement("iframe");
     panelFrame.src = PET_ORIGIN + "/pet-window.html?view=panel";
     panelFrame.allow = "autoplay";
@@ -21792,7 +21789,7 @@ function buildInjectionScript(
     const dragShield = document.createElement("div");
     dragShield.id = DRAG_SHIELD_ID;
     dragShield.style.cssText =
-      "position:fixed;inset:0;z-index:2147483647;display:none;cursor:grabbing;background:transparent;";
+      "position:fixed;inset:0;z-index:2147483647;display:none;cursor:grabbing;background:transparent;-webkit-app-region:no-drag;app-region:no-drag;";
 
     document.body.appendChild(petHost);
     document.body.appendChild(panelHost);
@@ -22041,20 +22038,16 @@ function buildInjectionScript(
       }
     }
 
-    const onShieldMove = (ev) => {
+    const applyEmbDragClientPos = (clientX, clientY) => {
       if (!embDragging) return;
-      if ((ev.buttons & 1) === 0) {
-        endEmbDrag(true);
-        return;
-      }
       const nowPerf = performance.now();
       const dtMove = dragLastMoveMs > 0 ? Math.min(0.04, Math.max(0.006, (nowPerf - dragLastMoveMs) / 1000)) : 0.008;
       dragLastMoveMs = nowPerf;
       const normScale = 0.008 / dtMove;
-      const dx = Math.max(-26, Math.min(26, (ev.clientX - dragLastX) * normScale));
-      const dy = Math.max(-26, Math.min(26, (ev.clientY - dragLastY) * normScale));
-      dragLastX = ev.clientX;
-      dragLastY = ev.clientY;
+      const dx = Math.max(-26, Math.min(26, (clientX - dragLastX) * normScale));
+      const dy = Math.max(-26, Math.min(26, (clientY - dragLastY) * normScale));
+      dragLastX = clientX;
+      dragLastY = clientY;
       embDragVelX = embDragVelX * 0.60 + dx * 0.40;
       embDragVelY = embDragVelY * 0.60 + dy * 0.40;
       const curW = embOrb ? 76 : petW;
@@ -22064,8 +22057,8 @@ function buildInjectionScript(
       const maxX = embOrb ? Math.max(-14, window.innerWidth - curW + 14) : (window.innerWidth - curW + padX);
       const minY = embOrb ? -14 : -10;
       const maxY = embOrb ? Math.max(-14, window.innerHeight - curH + 14) : (window.innerHeight - curH + 10);
-      const nx = Math.max(minX, Math.min(maxX, Math.round(ev.clientX - dragGrabX)));
-      const ny = Math.max(minY, Math.min(maxY, Math.round(ev.clientY - dragGrabTopY)));
+      const nx = Math.max(minX, Math.min(maxX, Math.round(clientX - dragGrabX)));
+      const ny = Math.max(minY, Math.min(maxY, Math.round(clientY - dragGrabTopY)));
       if (nx !== petX || ny !== petY) {
         petX = nx;
         petY = ny;
@@ -22108,10 +22101,10 @@ function buildInjectionScript(
         const pcx = nx + petW * 0.5;
         const pcy = ny + petH * 0.62;
         const inZone =
-          ((ev.clientX >= sr.left - 36 && ev.clientX <= sr.right + 36 && ev.clientY >= sr.top - 115 && ev.clientY <= sr.bottom + 36) ||
+          ((clientX >= sr.left - 36 && clientX <= sr.right + 36 && clientY >= sr.top - 115 && clientY <= sr.bottom + 36) ||
             (pcx >= sr.left - 36 && pcx <= sr.right + 36 && pcy >= sr.top - 95 && pcy <= sr.bottom + 36));
         if (inZone) {
-          embDragSnapPct = Math.max(6, Math.min(94, Math.round(((ev.clientX - sr.left) / Math.max(80, sr.width)) * 100)));
+          embDragSnapPct = Math.max(6, Math.min(94, Math.round(((clientX - sr.left) / Math.max(80, sr.width)) * 100)));
           if (!embDragNearComposer) {
             embDragNearComposer = true;
             sendToPet("__petSetSnapPreview", true);
@@ -22124,10 +22117,22 @@ function buildInjectionScript(
         }
       }
     };
+    const onShieldMove = (ev) => {
+      if (!embDragging) return;
+      if ((ev.buttons & 1) === 0) {
+        endEmbDrag(true);
+        return;
+      }
+      applyEmbDragClientPos(ev.clientX, ev.clientY);
+    };
     const onShieldUp = () => endEmbDrag(true);
+    const onWinDragEnd = () => { if (embDragging) endEmbDrag(true); };
     dragShield.addEventListener("pointermove", onShieldMove);
     dragShield.addEventListener("pointerup", onShieldUp);
+    dragShield.addEventListener("pointercancel", onShieldUp);
     dragShield.addEventListener("mouseup", onShieldUp);
+    window.addEventListener("pointerup", onWinDragEnd, true);
+    window.addEventListener("pointercancel", onWinDragEnd, true);
 
     const onHostHoverMove = (ev) => {
       if (embDragging || (!embVisible && !embOrb)) return;
@@ -22200,13 +22205,15 @@ function buildInjectionScript(
         const curH = embOrb ? 76 : petH;
         dragGrabX = Number.isFinite(Number(msg.grabX)) ? Number(msg.grabX) : curW / 2;
         const rawGrabY = Number.isFinite(Number(msg.grabY)) ? Number(msg.grabY) : curH / 2;
-        dragGrabTopY = curH - rawGrabY;
+        dragGrabTopY = Number.isFinite(Number(msg.grabTop)) ? Number(msg.grabTop) : (curH - rawGrabY);
+        dragStartClientX = petX + dragGrabX;
+        dragStartClientY = petY + dragGrabTopY;
         dragTargetX = petX;
         dragTargetY = petY;
         dragCurX = petX;
         dragCurY = petY;
-        dragLastX = petX + dragGrabX;
-        dragLastY = petY + dragGrabTopY;
+        dragLastX = dragStartClientX;
+        dragLastY = dragStartClientY;
         dragLastMoveMs = performance.now();
         embDragLastFrameMs = dragLastMoveMs;
         dragShakeDir = 0;
@@ -22216,6 +22223,10 @@ function buildInjectionScript(
         dragShield.style.display = "block";
         if (embDragRaf) cancelAnimationFrame(embDragRaf);
         embDragRaf = requestAnimationFrame(stepEmbDragFollow);
+      } else if (type === "dragMove") {
+        if (embDragging && Number.isFinite(Number(msg.dx)) && Number.isFinite(Number(msg.dy))) {
+          applyEmbDragClientPos(dragStartClientX + Number(msg.dx), dragStartClientY + Number(msg.dy));
+        }
       } else if (type === "dragRelease") {
         endEmbDrag(true);
       } else if (type === "dragCancel") {
@@ -22340,8 +22351,11 @@ function buildInjectionScript(
       window.removeEventListener("mousemove", onHostHoverMove);
       window.removeEventListener("resize", onHostResize);
       window.removeEventListener("blur", onShieldUp);
+      window.removeEventListener("pointerup", onWinDragEnd, true);
+      window.removeEventListener("pointercancel", onWinDragEnd, true);
       dragShield.removeEventListener("pointermove", onShieldMove);
       dragShield.removeEventListener("pointerup", onShieldUp);
+      dragShield.removeEventListener("pointercancel", onShieldUp);
       dragShield.removeEventListener("mouseup", onShieldUp);
       petHost.remove();
       panelHost.remove();
@@ -22831,7 +22845,9 @@ function watchDevToolsPortDir(dir) {
     if (!fs.existsSync(dir)) return;
     const w = fs.watch(dir, { persistent: false }, (_eventType, filename) => {
       if (!filename || String(filename).includes("DevToolsActivePort")) {
-        scheduleNextTick(15);
+        fastBootUntil = Date.now() + 8000;
+        prewarmInjectionCache();
+        scheduleNextTick(10);
       }
     });
     watchedPortDirs.set(dir, w);
@@ -22870,7 +22886,7 @@ async function getCandidatePorts() {
   // Only spawn ps/lsof/powershell fallback when DevToolsActivePort wasn't found or CDP isn't already responding
   const now = Date.now();
   const procScanThrottleMs = !cdpConnected ? 2500 : 6000;
-  if ((ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs) {
+  if (now >= fastBootUntil && (ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs) {
     lastProcScanAt = now;
     if (IS_MAC) {
       const pids = [];
@@ -23239,6 +23255,7 @@ function prewarmInjectionCache() {
 let tickInFlight = false;
 let nextTickTimer = null;
 let pendingFastNudge = false;
+let fastBootUntil = 0;
 
 function scheduleNextTick(delayMs) {
   if (uninstallingPauseTick) return;
@@ -23344,7 +23361,7 @@ async function tick() {
             entry.hiddenStreak = 0;
           }
           const timedOut = now - entry.startedAt >= 8500;
-          const confirmedClear = curCover === "none" || (curCover === "hidden" && entry.hiddenStreak >= 2);
+          const confirmedClear = curCover === "none" || (curCover === "hidden" && entry.hiddenStreak >= 1);
           if (confirmedClear || timedOut) {
             splashHoldTargets.delete(heldWs);
             console.log(
@@ -23556,16 +23573,16 @@ async function tick() {
     tickInFlight = false;
     if (!uninstallingPauseTick) {
       const nextDelay = pendingFastNudge
-        ? 25
+        ? 20
         : splashHoldTargets.size > 0
-          ? 100
+          ? 35
           : cdpConnected
             ? 3000
-            : sawBootingTarget
-              ? 120
+            : (sawBootingTarget || Date.now() < fastBootUntil)
+              ? 35
               : cdpServerAlive
-                ? 900
-                : 380;
+                ? 500
+                : 300;
       scheduleNextTick(nextDelay);
     }
   }
