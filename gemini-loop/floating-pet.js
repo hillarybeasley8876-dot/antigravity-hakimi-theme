@@ -823,6 +823,7 @@ function run() {
     var curVf = getPetScreenVisibleFrame();
     var useIde = Boolean(boundToAgy && lastAgyRect);
     var targetEdge = String(rawEdge || "");
+    var isToggleReq = targetEdge === "toggle-right" || targetEdge === "toggle-left";
     if (targetEdge === "clear") targetEdge = "";
     else if (targetEdge === "toggle-right") targetEdge = sideDockEdge ? "" : "right";
     else if (targetEdge === "toggle-left") targetEdge = sideDockEdge ? "" : "left";
@@ -831,10 +832,16 @@ function run() {
     if (!useIde && (targetEdge === "left" || targetEdge === "right")) {
       var refY = cur.origin.y + cur.size.height * 0.5;
       if (hasAdjacentScreenOnSide(curVf, targetEdge, refY)) {
-        var outerVf = getOutermostScreenVisibleFrame(curVf, targetEdge, refY);
-        if (Math.abs(outerVf.origin.x - curVf.origin.x) >= 2 || Math.abs(outerVf.origin.y - curVf.origin.y) >= 2) {
-          curVf = outerVf;
-          movedScreen = true;
+        var altEdge = targetEdge === "right" ? "left" : "right";
+        // For toggle clicks on a 2-monitor setup, prefer the CURRENT monitor's outer edge instead of teleporting away to another screen!
+        if (isToggleReq && !hasAdjacentScreenOnSide(curVf, altEdge, refY)) {
+          targetEdge = altEdge;
+        } else {
+          var outerVf = getOutermostScreenVisibleFrame(curVf, targetEdge, refY);
+          if (Math.abs(outerVf.origin.x - curVf.origin.x) >= 2 || Math.abs(outerVf.origin.y - curVf.origin.y) >= 2) {
+            curVf = outerVf;
+            movedScreen = true;
+          }
         }
       }
     }
@@ -1922,6 +1929,16 @@ function run() {
 
   function syncBindingTick() {
     try {
+      // Self-heal if macOS emitted ScreensDidSleep (e.g. external display sleep) without a paired wake notification
+      if (hostPowerSuspended && isShowingOnScreen) {
+        var mWake = $.NSEvent.mouseLocation;
+        if (lastMotionMx > -90000 && (Math.abs(mWake.x - lastMotionMx) >= 2 || Math.abs(mWake.y - lastMotionMy) >= 2)) {
+          lastMotionMx = mWake.x;
+          lastMotionMy = mWake.y;
+          lastMotionMoveMs = Date.now();
+          setMacPowerSuspended(false);
+        }
+      }
       // Never run CGWindowListCopyWindowInfo / findAntigravityApp mid-drag (prevents 10-60ms native drag hitches!)
       if (nativeDragging) return;
       syncPrefsFileState();

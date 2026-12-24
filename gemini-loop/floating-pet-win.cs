@@ -2503,6 +2503,7 @@ namespace HakimiFloatingPetWin
             bool useIde = _boundToAgy && _hasLastAgyRect;
 
             string targetEdge = rawEdge ?? "";
+            bool isToggleReq = targetEdge == "toggle-right" || targetEdge == "toggle-left";
             if (targetEdge == "clear")
             {
                 targetEdge = "";
@@ -2522,11 +2523,19 @@ namespace HakimiFloatingPetWin
                 int refY = cur.Top + cur.Height / 2;
                 if (HasAdjacentMonitorOnSide(curWa, targetEdge, refY))
                 {
-                    RECT outerWa = GetOutermostWorkAreaForSide(curWa, targetEdge, refY);
-                    if (outerWa.Left != curWa.Left || outerWa.Top != curWa.Top || outerWa.Right != curWa.Right || outerWa.Bottom != curWa.Bottom)
+                    string altEdge = targetEdge == "right" ? "left" : "right";
+                    if (isToggleReq && !HasAdjacentMonitorOnSide(curWa, altEdge, refY))
                     {
-                        curWa = outerWa;
-                        movedMonitor = true;
+                        targetEdge = altEdge;
+                    }
+                    else
+                    {
+                        RECT outerWa = GetOutermostWorkAreaForSide(curWa, targetEdge, refY);
+                        if (outerWa.Left != curWa.Left || outerWa.Top != curWa.Top || outerWa.Right != curWa.Right || outerWa.Bottom != curWa.Bottom)
+                        {
+                            curWa = outerWa;
+                            movedMonitor = true;
+                        }
                     }
                 }
             }

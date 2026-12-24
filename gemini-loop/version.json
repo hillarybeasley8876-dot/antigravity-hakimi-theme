@@ -1,17 +1,17 @@
 {
-  "version": "11.33-dev.11",
+  "version": "11.33-dev.12",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-24T02:35:00+08:00",
+  "updatedAt": "2026-12-24T16:08:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v11.33-dev.11] 彻底重构 macOS 侧边吸附/拖拽引擎并升级无裁切 64 帧探头与脱出过渡动画：1) 根除 macOS 拖拽起手同步 HTTP 阻塞（computeAppKitComposerSnapZone 改为 0ms 纯内存计算）、补齐触控板/三指拖拽 dragSawNativeBtnDown 保护与 125Hz 即时唤醒，拖拽手感与 Windows 一致丝滑；2) 彻底修复双击/拖出后侧边状态失步卡死在 side_peek 与深夜低精力下 drowsy.png + side_peek 双影叠画 bug（强制双向状态对账、清理 restLayer/canvas 同层残留、屏蔽侧边休眠 Zzz 错位）；3) 全新重绘 64 帧（8×8）完整无竖直裁切线 side_peek.webp（0-23 害羞探头+无抖动眨眼、24-47 挥手打招呼、48-63 专属丝滑脱出小跳衔接动画），鼠标拖离或点击取消吸附均自带星光脱出过渡无缝衔接至拎起/站立。",
-    "zh-TW": "[Dev 分支更新 v11.33-dev.11] 徹底重構 macOS 側邊吸附/拖拽引擎並升級無裁切 64 幀探頭與脫出過渡動畫：1) 根除 macOS 拖拽起手同步 HTTP 阻塞（純記憶體 0ms 計算）、補齊觸控板/三指拖拽防誤斷與 125Hz 即時喚醒；2) 徹底修復拖出後側邊狀態失步卡死於 side_peek 與深夜低精力雙影疊畫問題；3) 全新重繪 64 幀（8×8）無豎直裁切線完整全身 side_peek.webp（含 48-63 專屬脫出小跳銜接動畫），拖離與解除吸附均絲滑銜接。",
-    "en": "[Dev v11.33-dev.11] Overhauled macOS drag & side-edge docking engine and upgraded to an uncut 64-frame side-peek & detach transition sheet: 1) Eliminated blocking synchronous HTTP inside macOS beginNativeDrag (0ms pure in-memory snap zone), added trackpad/three-finger dragSawNativeBtnDown guard (matching Windows), and boosted active motion timer to 125Hz immediately on drag/dock; 2) Fixed side-dock desync lockout (stuck side_peek mid-screen) and late-night double-Hakimi ghosting (drowsy.png over side_peek.webp); 3) Replaced clipped v1 side_peek.webp with an unclipped full-body 64-frame (8x8) sheet featuring 0-23 shy peek + seamless blink, 24-47 wave, and 48-63 smooth pull-out/detach pop-hop transition.",
-    "ja": "[Dev v11.33-dev.11] macOS のドラッグ＆画面端ドック処理を抜本改修し、切り抜き線ゼロの64フレーム覗き見＋離脱遷移アニメーションへ刷新：1) macOS ドラッグ開始時の同期 HTTP ブロッキングを撤廃し、トラックパッド／3本指ドラッグ保護と 125Hz 即時昇格を実装；2) 離脱後の side_peek 固着と深夜の二重ハキミ重なりバグを根絶；3) 縦の切り抜き線をなくした全身 64 フレーム (8x8) の side_peek.webp（48-63 離脱ホップ遷移付き）へ更新。",
-    "ko": "[Dev v11.33-dev.11] macOS 드래그·화면 가장자리 도킹 엔진 전면 개편 및 잘림선 없는 64프레임 훔쳐보기+이탈 전환 애니메이션 적용: 1) macOS 드래그 시작 시 동기 HTTP 블로킹 제거(0ms 메모리 계산), 트랙패드/세 손가락 드래그 보호 및 125Hz 즉시 전환 추가; 2) 드래그 이탈 후 side_peek 고착 및 심야 이중 하키미 겹침 버그 완전 해결; 3) 세로 잘림선이 없는 전신 64프레임(8x8) side_peek.webp(48-63 매끄러운 이탈 점프 전환 포함)로 교체."
+    "zh-CN": "[Dev 分支更新 v11.33-dev.12] 彻底修复拖拽收纳到屏幕边缘时卡在镜像站姿 rest.png（未切入 64 帧 side_peek 探头动画）与双屏收纳/息屏消失问题：1) 修复 __petDragEnd(suppressLandBubble=true) 调用 enterSideDockMode() 时 mode 仍为 \"drag\" 导致直接被拦截并死锁在镜像站姿且持续高占 CPU 的致命状态机 bug，同时在 __petOnSideDock 阶段即提前预热 side_peek.webp；2) 休眠暂停 pauseLoopAndPurge 保留 restLayer 不再清空白屏，并新增 macOS 鼠标活动自动解除误挂起自愈；3) 双屏点“侧边收纳”优先贴靠当前屏幕外侧边缘，不再把哈基米瞬移到另一台显示器导致主屏“猫没了”。",
+    "zh-TW": "[Dev 分支更新 v11.33-dev.12] 徹底修復拖曳收納至螢幕邊緣時卡在鏡像站姿 rest.png（未切入 64 幀 side_peek 探頭動畫）與雙螢幕收納/休眠消失問題：1) 修復 __petDragEnd 呼叫 enterSideDockMode() 時 mode 仍為 \"drag\" 導致攔截並死鎖於站姿且高耗 CPU 的狀態機錯誤，並提前預熱 side_peek.webp；2) pauseLoopAndPurge 保留靜置圖層避免誤觸空白，並於 macOS 新增滑鼠活動自動喚醒自癒；3) 雙螢幕點擊側邊收納優先貼靠當前螢幕外側邊緣，不再瞬移到副螢幕。",
+    "en": "[Dev v11.33-dev.12] Fixed drag-to-edge docking getting trapped in mirrored standing rest.png (never entering 64-frame side_peek) plus dual-monitor teleport and sleep-blanking fixes: 1) Cleared mode==='drag'/'sidedetach' before calling enterSideDockMode() inside __petDragEnd(suppressLandBubble=true) (fixing the state-machine lockup & 15% idle GPU spin) and pre-warmed side_peek.webp inside __petOnSideDock; 2) Preserved mounted restLayer in pauseLoopAndPurge and added macOS mouse-movement wake self-heal against unpaired external-display sleep notifications; 3) Dual-monitor toggle-dock now prefers the active monitor's outer edge instead of teleporting Hakimi off-screen to another display.",
+    "ja": "[Dev v11.33-dev.12] 画面端へのドラッグ収納時にミラー立ち絵 rest.png で固着し side_peek アニメへ遷移しない不具合、およびデュアルモニター瞬移・スリープ透明化を修正：1) __petDragEnd 内で enterSideDockMode() 呼び出し前に mode==='drag' を解除し、__petOnSideDock 時点で side_peek.webp を先行プリウォーム；2) pauseLoopAndPurge で静置レイヤーを保持し、macOS の未対スリープ通知をマウス移動で自動復帰；3) デュアルモニターでのトグル収納時に現在ディスプレイの外側端を優先。",
+    "ko": "[Dev v11.33-dev.12] 화면 가장자리 드래그 수납 시 미러링된 rest.png에 고착되어 64프레임 side_peek 애니메이션이 재생되지 않던 문제와 듀얼 모니터 이동·절전 투명화 해결: 1) __petDragEnd에서 enterSideDockMode() 호출 전 mode==='drag' 상태를 해제해 상태 머신 교착과 유휴 CPU 점유를 제거하고 side_peek.webp 사전 예열 추가; 2) pauseLoopAndPurge에서 restLayer 유지 및 macOS 마우스 이동 자동 복귀 추가; 3) 듀얼 모니터 수납 토글 시 현재 모니터의 바깥쪽 가장자리를 우선 사용."
   }
 }

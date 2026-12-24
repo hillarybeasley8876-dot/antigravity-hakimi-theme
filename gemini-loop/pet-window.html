@@ -6975,7 +6975,8 @@
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      resetCompositeMotion();
+      // Keep mounted restLayer visible while suspended so a missed wake event never leaves a blank transparent window
+      if (mode !== "rest") resetCompositeMotion();
       paintedBitmap = hitCacheSource = null;
       hitPixels = null;
       hoverBoxRect = null;
@@ -7181,6 +7182,9 @@
 
     function transitionToRest(xfadeMs = 120) {
       cancelPendingTransition();
+      if (mode === "drag" && !dragging && !nativeDragActive) {
+        mode = "rest";
+      }
       if (!IS_PANEL_VIEW && sideDockState.edge && !dragging && !nativeDragActive && !wandMode && !strollActive && Date.now() >= napUntil) {
         enterSideDockMode(xfadeMs);
         return;
@@ -7197,7 +7201,7 @@
     }
 
     function enterSideDockMode(xfadeMs = 100) {
-      if (IS_PANEL_VIEW || !sideDockState.edge || dragging || nativeDragActive || mode === "drag" || wandMode || Date.now() < napUntil) {
+      if (IS_PANEL_VIEW || !sideDockState.edge || dragging || nativeDragActive || (mode === "drag" && activeClip) || wandMode || Date.now() < napUntil) {
         return;
       }
       cancelPendingTransition();
@@ -7233,7 +7237,7 @@
       const reqEdge = sideDockState.edge;
       requestSidePeekBitmap().then((bmp) => {
         if (!bmp || sideDockState.edge !== reqEdge) return;
-        if (dragging || nativeDragActive || mode === "drag" || wandMode || strollActive || Date.now() < napUntil) return;
+        if (dragging || nativeDragActive || (mode === "drag" && activeClip) || wandMode || strollActive || Date.now() < napUntil) return;
         if (mode !== "rest" && mode !== "sidedock") return;
         resetCompositeMotion();
         clipXfade.active = false;
@@ -7627,6 +7631,8 @@
         resetCompositeMotion();
         if (strollActive) stopStroll(true);
         facingLeft = nextEdge === "right";
+        // Pre-warm side_peek.webp immediately even if drag is still finishing, so __petDragEnd enters sidedock with 0ms delay!
+        if (!sidePeekBitmap) requestSidePeekBitmap();
         if (edgeChanged) {
           const nowSd = performance.now();
           sideDockState.since = nowSd;
@@ -9770,7 +9776,12 @@
         return;
       }
 
-      if (!manifest || !activeClip) { transitionToRest(100); drawRest(now); return; }
+      if (!manifest || !activeClip) {
+        if (mode === "drag") mode = "rest";
+        transitionToRest(100);
+        drawRest(now);
+        return;
+      }
 
       let meta = manifest.clips[activeClip];
       let perSheet = meta?.framesPerSheet || manifest.framesPerSheet || 48;
@@ -13979,6 +13990,10 @@
       prevClip = null;
       lastAmbientAt = performance.now();
       dragLiftBlend = 0;
+      // CRITICAL: exit mode==="drag"/"sidedetach" BEFORE calling enterSideDockMode() so drag-to-edge snap never gets rejected!
+      if (mode === "drag" || mode === "sidedetach") {
+        mode = "rest";
+      }
 
       // When snapped directly onto a side edge, skip floor-drop landAnim so she clings smoothly to the wall right away!
       if (suppressLandBubble) {

@@ -2051,6 +2051,12 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(petHtml, /if \(isSleepy && mode !== "sidedock" && mode !== "sidedetach" && !sideDockState\.edge/);
   assert.match(petHtml, /if \(!suppressLandBubble && \(sideDockState\.edge \|\| document\.body\.classList\.contains\("side-docked"\)\)\)/);
   assert.match(petHtml, /if \(suppressLandBubble\) \{\s*landAnim\.active = false;/);
+  assert.match(petHtml, /if \(mode === "drag" \|\| mode === "sidedetach"\) \{\s*mode = "rest";\s*\}\s*\/\/ When snapped directly onto a side edge/);
+  assert.match(petHtml, /if \(!sidePeekBitmap\) requestSidePeekBitmap\(\);/);
+  assert.match(petHtml, /if \(mode !== "rest"\) resetCompositeMotion\(\);/);
+  assert.match(macJs, /if \(hostPowerSuspended && isShowingOnScreen\)/);
+  assert.match(macJs, /if \(isToggleReq && !hasAdjacentScreenOnSide\(curVf, altEdge, refY\)\)/);
+  assert.match(winCs, /if \(isToggleReq && !HasAdjacentMonitorOnSide\(curWa, altEdge, refY\)\)/);
   assert.match(petHtml, /body\.side-dock-right #pet-bubble,[\s\S]{0,180}right: calc\(48% \+ 8px\);\s*max-width: calc\(52% - 16px\);/);
   assert.match(petHtml, /body\.side-dock-left #pet-bubble,[\s\S]{0,180}left: calc\(48% \+ 8px\);\s*right: auto;\s*max-width: calc\(52% - 16px\);/);
   assert.match(petHtml, /const controlsHiddenByDock =/);
