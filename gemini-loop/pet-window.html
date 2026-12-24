@@ -1758,7 +1758,9 @@
     body.orb-mode #pet-stage, body.orb-mode #quick-panel { display: none !important; }
     body.orb-mode #restore-orb { display: flex; }
     #canvas-box { transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.16s ease; }
-    body.snap-magnet #canvas-box {
+    body.snap-magnet #canvas-box,
+    body.side-magnet-left #canvas-box,
+    body.side-magnet-right #canvas-box {
       filter: drop-shadow(0 0 18px rgba(176, 212, 255, 0.90)) drop-shadow(0 0 8px rgba(246, 174, 226, 0.74));
     }
     body.side-docked #canvas-box {
@@ -3626,6 +3628,8 @@
             window.__petOnFocusAgyResult(d.arg.ok, d.arg.status, d.arg.reqId);
           } else if (d.call === "__petSetSnapPreview" && typeof window.__petSetSnapPreview === "function") {
             window.__petSetSnapPreview(Boolean(d.arg));
+          } else if (d.call === "__petSetSideMagnet" && typeof window.__petSetSideMagnet === "function") {
+            window.__petSetSideMagnet(d.arg);
           }
           else if (d.call === "__petWandMove" && typeof window.__petWandMove === "function" && d.arg) {
             window.__petWandMove(d.arg.x, d.arg.y, d.arg.inside, d.arg.near);
@@ -5037,6 +5041,8 @@
     let tiltDeg = 0;
     let tiltVel = 0;
     let targetTilt = 0;
+    let sideMagnetPreviewEdge = ""; // "" | "left" | "right" while dragged inside side-edge magnetic detent
+    const sideDockSnapAnim = { active: false, start: 0, dur: 320, edge: "" };
 
     function impulseJelly(dx = 0, dy = 0, vx = 0, vy = 0) {
       squashX = Math.max(0.68, Math.min(1.40, squashX + dx));
@@ -5260,8 +5266,11 @@
         curAura === "dimension_grid" || curAura === "eternal_genesis"
       );
       const pomoRemain = pomoEndAt > 0 && pomoTotalMs > 0 ? pomoEndAt - Date.now() : 0;
+      const activeSideMagnet = typeof sideMagnetPreviewEdge === "string" ? sideMagnetPreviewEdge : "";
+      const activeSideSnap = typeof sideDockSnapAnim !== "undefined" && sideDockSnapAnim && sideDockSnapAnim.active ? sideDockSnapAnim : null;
+      const hasSideMagnetFx = Boolean(activeSideMagnet) || Boolean(activeSideSnap && now - activeSideSnap.start < activeSideSnap.dur + 40);
       const back = hasCanvasAura || hasEgg || pomoRemain > 0 || shockwaves.some(sw => sw.ground);
-      const front = back || Boolean(thrownTreat) || (wandMode && wandPos.inside) ||
+      const front = back || hasSideMagnetFx || Boolean(thrownTreat) || (wandMode && wandPos.inside) ||
         wandTrail.length > 0 || shockwaves.length > 0 || particles.length > 0 || floatingTexts.length > 0;
       const W = viewW || Math.round(prefs.sizePx * 1.5);
       const H = viewH || prefs.sizePx;
@@ -6223,6 +6232,83 @@
           fxCtx.stroke();
           fxCtx.restore();
         }
+      }
+
+      // 5b. Magnetic side-edge guide glow (during drag detent) & snap-in aura wave (on release)
+      if (activeSideMagnet) {
+        const edgeX = activeSideMagnet === "right" ? W * 0.72 : W * 0.28;
+        const dirIn = activeSideMagnet === "right" ? -1 : 1;
+        const pulse = 0.55 + 0.45 * Math.sin(now / 150);
+        fxCtx.save();
+        const barGrad = fxCtx.createLinearGradient(edgeX, H * 0.16, edgeX, H * 0.88);
+        barGrad.addColorStop(0, "rgba(147, 197, 253, 0)");
+        barGrad.addColorStop(0.28, `rgba(147, 197, 253, ${(0.52 + pulse * 0.28).toFixed(2)})`);
+        barGrad.addColorStop(0.55, `rgba(249, 168, 212, ${(0.58 + pulse * 0.26).toFixed(2)})`);
+        barGrad.addColorStop(0.80, `rgba(253, 230, 138, ${(0.46 + pulse * 0.24).toFixed(2)})`);
+        barGrad.addColorStop(1, "rgba(147, 197, 253, 0)");
+        fxCtx.strokeStyle = barGrad;
+        fxCtx.lineWidth = 3.2;
+        fxCtx.shadowColor = "rgba(165, 216, 255, 0.88)";
+        fxCtx.shadowBlur = 12;
+        fxCtx.beginPath();
+        fxCtx.moveTo(edgeX + dirIn * 2, H * 0.18);
+        fxCtx.lineTo(edgeX + dirIn * 2, H * 0.86);
+        fxCtx.stroke();
+        // Subtle inward magnetic pull chevrons
+        fxCtx.shadowBlur = 0;
+        fxCtx.strokeStyle = `rgba(224, 242, 254, ${(0.34 + pulse * 0.34).toFixed(2)})`;
+        fxCtx.lineWidth = 1.6;
+        const pullShift = ((now / 14) % 14);
+        for (let ci = 0; ci < 2; ci++) {
+          const cxBar = edgeX + dirIn * (24 - ((pullShift + ci * 7) % 14));
+          const cyBar = H * (0.44 + ci * 0.16);
+          fxCtx.beginPath();
+          fxCtx.moveTo(cxBar + dirIn * 5, cyBar - 5);
+          fxCtx.lineTo(cxBar, cyBar);
+          fxCtx.lineTo(cxBar + dirIn * 5, cyBar + 5);
+          fxCtx.stroke();
+        }
+        fxCtx.restore();
+      }
+      if (activeSideSnap) {
+        const sp = Math.max(0, Math.min(1, (now - activeSideSnap.start) / activeSideSnap.dur));
+        const edgeX = activeSideSnap.edge === "right" ? W * 0.72 : W * 0.28;
+        const dirIn = activeSideSnap.edge === "right" ? -1 : 1;
+        const fade = Math.pow(1 - sp, 1.45);
+        fxCtx.save();
+        // Crisp luminous magnetic seam flash along the monitor bezel
+        const seamGrad = fxCtx.createLinearGradient(edgeX, H * 0.14, edgeX, H * 0.90);
+        seamGrad.addColorStop(0, "rgba(147, 197, 253, 0)");
+        seamGrad.addColorStop(0.3, `rgba(186, 230, 253, ${(0.88 * fade).toFixed(2)})`);
+        seamGrad.addColorStop(0.55, `rgba(249, 168, 212, ${(0.84 * fade).toFixed(2)})`);
+        seamGrad.addColorStop(0.8, `rgba(254, 240, 138, ${(0.76 * fade).toFixed(2)})`);
+        seamGrad.addColorStop(1, "rgba(147, 197, 253, 0)");
+        fxCtx.strokeStyle = seamGrad;
+        fxCtx.lineWidth = 4.2 * (1 - sp * 0.55);
+        fxCtx.shadowColor = "rgba(186, 230, 253, 0.92)";
+        fxCtx.shadowBlur = 14 * fade;
+        fxCtx.beginPath();
+        fxCtx.moveTo(edgeX + dirIn * 1.5, H * 0.16);
+        fxCtx.lineTo(edgeX + dirIn * 1.5, H * 0.88);
+        fxCtx.stroke();
+        // Twin semi-circular magnetic ripples expanding inward from the bezel
+        fxCtx.shadowBlur = 0;
+        const arcStart = dirIn > 0 ? -Math.PI * 0.44 : Math.PI * 0.56;
+        const arcEnd = dirIn > 0 ? Math.PI * 0.44 : Math.PI * 1.44;
+        for (let ri = 0; ri < 2; ri++) {
+          const rp = Math.max(0, Math.min(1, (sp - ri * 0.14) / 0.86));
+          if (rp <= 0 || rp >= 1) continue;
+          const easeR = 1 - Math.pow(1 - rp, 2.4);
+          const rad = 14 + easeR * (W * 0.18 + ri * 14);
+          fxCtx.strokeStyle = ri === 0
+            ? `rgba(186, 230, 253, ${(0.68 * (1 - rp)).toFixed(2)})`
+            : `rgba(249, 168, 212, ${(0.56 * (1 - rp)).toFixed(2)})`;
+          fxCtx.lineWidth = 2.0 * (1 - rp * 0.65);
+          fxCtx.beginPath();
+          fxCtx.arc(edgeX + dirIn * 2, H * 0.52, rad, arcStart, arcEnd);
+          fxCtx.stroke();
+        }
+        fxCtx.restore();
       }
 
       // 6. Particles (hard cap protects long-running unattended sessions)
@@ -7679,19 +7765,30 @@
           sideDockSnapSuppressLandAt = nowSd;
           landAnim.active = false;
           dragLiftBlend = 0;
-          squashX = 0.86;
-          squashY = 1.13;
-          squashVx = -0.82;
-          squashVy = 0.82;
-          tiltVel += nextEdge === "right" ? -52 : 52;
+          // Zero all rocking/tilting immediately so pole-hug never clips the bezel; play crisp bezel-anchored magnetic snap-in!
+          sideMagnetPreviewEdge = "";
+          document.body.classList.remove("side-magnet-left", "side-magnet-right");
+          tiltDeg = 0;
+          tiltVel = 0;
+          targetTilt = 0;
+          bodyOffX = 0;
+          bodyVx = 0;
+          squashX = 1;
+          squashY = 1;
+          squashVx = 0;
+          squashVy = 0;
+          sideDockSnapAnim.active = true;
+          sideDockSnapAnim.start = nowSd;
+          sideDockSnapAnim.dur = 320;
+          sideDockSnapAnim.edge = nextEdge;
           const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
           const H = canvasBox.clientHeight || prefs.sizePx;
-          spawnBurst(W * (nextEdge === "right" ? 0.64 : 0.36), H * 0.46, 10, ["#93c5fd", "#f9a8d4", "#fde68a"], "star4");
+          spawnBurst(W * (nextEdge === "right" ? 0.70 : 0.30), H * 0.50, 12, ["#bae6fd", "#f9a8d4", "#fde68a", "#c4b5fd"], "star4");
           synthPlay("starChime");
           showBubble(tt(nextEdge === "right" ? "toast.sideDockRight" : "toast.sideDockLeft"), "", 3200);
           enterSideDockMode(95);
         } else if (peekChanged && nextPeeking) {
-          impulseJelly(0.065, -0.06, 0.58, -0.58);
+          impulseJelly(0.045, -0.035, 0.38, -0.32);
           nextBlinkAt = performance.now() + 80;
           if (manifest?.clips?.drag && !getReadySheetBitmap("drag", 0)) {
             requestSheetBitmap("drag", 0);
@@ -7710,7 +7807,7 @@
             synthPlay("starChime");
           }
         } else if (peekChanged && !nextPeeking) {
-          impulseJelly(-0.035, 0.035, -0.28, 0.28);
+          impulseJelly(-0.03, 0.025, -0.22, 0.22);
           if (mode === "sidedock" && sidePeekBitmap) {
             snapshotCurrentCanvas(95);
             sidePeekPrevFrameIdx = sidePeekFrameIdx;
@@ -8973,22 +9070,35 @@
 
       if (isDraggingPose) {
         wantPivotY = 0.24; // Hang naturally by scruff/head while lifted!
-        // Pulling UP (dragFeedVy < 0) stretches vertically; swooping DOWN (dragFeedVy > 0) fluffs wider
-        const vyStretch = Math.max(-0.11, Math.min(0.14, -dragFeedVy * 0.0085));
-        const vxStretch = Math.min(0.06, Math.abs(dragFeedVx) * 0.0028);
-        squashTargetY = 1.0 + vyStretch + vxStretch * 0.55;
-        squashTargetX = 1.0 / Math.max(0.84, Math.min(1.18, squashTargetY));
-        // Silky elastic pendulum + tight sprite micro-inertia (window stays 1:1 locked to cursor!)
-        targetTilt = Math.max(-22, Math.min(22, dragFeedVx * 1.15));
-        bodyTargetX = Math.max(-8, Math.min(8, -dragFeedVx * 0.45));
-        bodyTargetY = Math.max(-6, Math.min(6, -dragFeedVy * 0.35));
+        // When latched inside the side-edge magnetic detent, stop horizontal swinging immediately so she never clips the bezel!
+        if (sideMagnetPreviewEdge) {
+          squashTargetY = 1.0;
+          squashTargetX = 1.0;
+          targetTilt = 0;
+          bodyTargetX = 0;
+          bodyTargetY = 0;
+        } else {
+          // Pulling UP (dragFeedVy < 0) stretches vertically; swooping DOWN (dragFeedVy > 0) fluffs wider
+          const vyStretch = Math.max(-0.11, Math.min(0.14, -dragFeedVy * 0.0085));
+          const vxStretch = Math.min(0.06, Math.abs(dragFeedVx) * 0.0028);
+          squashTargetY = 1.0 + vyStretch + vxStretch * 0.55;
+          squashTargetX = 1.0 / Math.max(0.84, Math.min(1.18, squashTargetY));
+          // Silky elastic pendulum + tight sprite micro-inertia (window stays 1:1 locked to cursor!)
+          targetTilt = Math.max(-22, Math.min(22, dragFeedVx * 1.15));
+          bodyTargetX = Math.max(-8, Math.min(8, -dragFeedVx * 0.45));
+          bodyTargetY = Math.max(-6, Math.min(6, -dragFeedVy * 0.35));
+        }
       } else {
         if (typeof sideDockState !== "undefined" && sideDockState && sideDockState.edge && !wandMode && !landAnim.active) {
           const edgeDir = sideDockState.edge === "right" ? -1 : 1;
           facingLeft = sideDockState.edge === "right";
           if (mode === "sidedock" && sidePeekBitmap) {
-            // Dedicated side_peek.webp already has baked clinging lean & sway; keep bezel edge flush!
-            if (!catHovered) targetTilt *= Math.exp(-dtTotal * 12.0);
+            // Strict zero-rocking invariant for koala pole-hug: bezel contact line stays 100% vertical & flush!
+            targetTilt = 0;
+            tiltDeg = 0;
+            tiltVel = 0;
+            bodyOffX = 0;
+            bodyVx = 0;
           } else if (!sideDockState.peeking) {
             targetTilt = edgeDir * (7.2 + Math.sin(now / 1500) * 1.4);
           } else if (!catHovered) {
@@ -9190,13 +9300,45 @@
         }
       }
 
+      const isBezelAnchored = mode === "sidedock" && Boolean(sideDockState && sideDockState.edge);
+      let snapOffX = 0;
+      let snapScaleX = 1;
+      let snapScaleY = 1;
+      if (sideDockSnapAnim.active) {
+        const sp = (now - sideDockSnapAnim.start) / sideDockSnapAnim.dur;
+        if (!isBezelAnchored || sp >= 1) {
+          sideDockSnapAnim.active = false;
+        } else if (sp < 0.38) {
+          const q = sp / 0.38;
+          const ease = 1 - Math.pow(1 - q, 3);
+          const dirIn = sideDockSnapAnim.edge === "right" ? -1 : 1;
+          snapOffX = dirIn * W * 0.065 * (1 - ease);
+          const pullS = Math.sin(q * Math.PI);
+          snapScaleX = 1 + 0.055 * pullS;
+          snapScaleY = 1 - 0.03 * pullS;
+        } else {
+          const r = (sp - 0.38) / 0.62;
+          const wave = Math.exp(-r * 4.4) * Math.sin(r * Math.PI * 1.6);
+          snapScaleX = 1 - 0.095 * wave;
+          snapScaleY = 1 + 0.075 * wave;
+        }
+      }
+      if (isBezelAnchored) {
+        tiltDeg = 0;
+        tiltVel = 0;
+        targetTilt = 0;
+        extraRotDeg = 0;
+        bodyOffX = 0;
+        bodyVx = 0;
+      }
+
       const pivotX = W * 0.5;
       const pivotY = H * pivotNormY;
-      const offXDraw = extraX + bodyOffX;
+      const offXDraw = isBezelAnchored ? snapOffX : (extraX + bodyOffX);
       const offYDraw = entY + extraY + bodyOffY;
-      const totalRot = tiltDeg + extraRotDeg;
-      const scaleXDraw = squashX * entScale * (facingLeft ? -1 : 1);
-      const scaleYDraw = squashY * entScale;
+      const totalRot = isBezelAnchored ? 0 : (tiltDeg + extraRotDeg);
+      const scaleXDraw = squashX * entScale * snapScaleX * (facingLeft ? -1 : 1);
+      const scaleYDraw = squashY * entScale * snapScaleY;
       lastRenderOffX = offXDraw;
       lastRenderOffY = offYDraw;
       lastRenderPivotY = pivotNormY;
@@ -9207,7 +9349,7 @@
       // A held cel still floats every rAF. Composite just that translation when the
       // springs have settled to identity at canvas precision. All blends and animated
       // accessories take the original full drawing path and invalidate the held cel.
-      const settled = (prefs.gpuAcceleration !== false || !IS_WIN_WEBVIEW) && (workBitmap || still) && !clipXfade.active && !landAnim.active && !entranceAnim.active &&
+      const settled = (prefs.gpuAcceleration !== false || !IS_WIN_WEBVIEW) && (workBitmap || still) && !clipXfade.active && !landAnim.active && !entranceAnim.active && !sideDockSnapAnim.active &&
         !isDraggingPose && !activeEggFx.kind && !wandMode && !catHovered &&
         (prefs.care?.equippedAcc || "none") === "none" && entAlpha === 1 &&
         Math.fround(Math.abs(scaleXDraw)) === 1 && Math.fround(scaleYDraw) === 1 &&
@@ -9233,10 +9375,23 @@
       targetCtx.save();
       try {
         targetCtx.globalAlpha = entAlpha;
-        targetCtx.translate(pivotX + offXDraw, pivotY + (composite ? 0 : offYDraw));
-        if (Math.abs(totalRot) > 0.04) targetCtx.rotate(lastRenderRotRad);
-        targetCtx.scale(scaleXDraw, scaleYDraw);
-        targetCtx.translate(-pivotX, -pivotY);
+        if (isBezelAnchored) {
+          // Anchor elastic squash/stretch strictly at the monitor bezel (0.28*W left / 0.72*W right) so contact line has 0.00px drift!
+          const bezelPivotX = facingLeft ? W * 0.72 : W * 0.28;
+          const bezelPivotY = H * 0.52;
+          targetCtx.translate(bezelPivotX + snapOffX, bezelPivotY + (composite ? 0 : offYDraw));
+          targetCtx.scale(Math.abs(scaleXDraw), scaleYDraw);
+          targetCtx.translate(-bezelPivotX, -bezelPivotY);
+          if (facingLeft) {
+            targetCtx.translate(W, 0);
+            targetCtx.scale(-1, 1);
+          }
+        } else {
+          targetCtx.translate(pivotX + offXDraw, pivotY + (composite ? 0 : offYDraw));
+          if (Math.abs(totalRot) > 0.04) targetCtx.rotate(lastRenderRotRad);
+          targetCtx.scale(scaleXDraw, scaleYDraw);
+          targetCtx.translate(-pivotX, -pivotY);
+        }
         if (!composite && prefs.petShadow !== false && !isDraggingPose && mode !== "sidedock" && mode !== "sidedetach") {
           drawContactShadow(targetCtx, W, H, extraY);
         }
@@ -9489,6 +9644,8 @@
         (mode === "sidedock" && !sideDockState.peeking && now >= sideDockNextBlinkAt - 20);
       const needsHighFps =
         isRestBlinking ||
+        sideDockSnapAnim.active ||
+        Boolean(sideMagnetPreviewEdge) ||
         clipXfade.active ||
         landAnim.active ||
         entranceAnim.active ||
@@ -13464,6 +13621,18 @@
         window.__petSetSnapPreview = (active) => {
           document.body.classList.toggle("snap-magnet", Boolean(active));
         };
+        window.__petSetSideMagnet = (edge) => {
+          const next = edge === "left" || edge === "right" ? edge : "";
+          if (next === sideMagnetPreviewEdge) return;
+          sideMagnetPreviewEdge = next;
+          document.body.classList.toggle("side-magnet-left", next === "left");
+          document.body.classList.toggle("side-magnet-right", next === "right");
+          if (next) {
+            dragFeedVx = 0;
+            targetTilt = 0;
+            wakeLoopNow();
+          }
+        };
         es.addEventListener("visibility", (ev) => {
           try {
             const data = JSON.parse(ev.data);
@@ -13766,7 +13935,7 @@
           transitionToRest(160);
         }
         const nxTilt = (cx / W - 0.5) * 14 + Math.max(-5, Math.min(5, dx * 0.35));
-        targetTilt = Math.max(-7.5, Math.min(7.5, nxTilt));
+        targetTilt = mode === "sidedock" ? 0 : Math.max(-7.5, Math.min(7.5, nxTilt));
 
         if (nowPerf - strokeSoundAt >= 165) {
           strokeSoundAt = nowPerf;
@@ -13846,7 +14015,7 @@
         const nxNorm = (cx / W - 0.5) * 2;
         if (nowPerf >= strokeBlissUntil) {
           targetTilt = mode === "sidedock"
-            ? Math.max(-1.6, Math.min(1.6, nxNorm * 2.2))
+            ? 0
             : Math.max(-3.6, Math.min(3.6, nxNorm * 9.5));
         }
         processHairStroke(cx, cy, W, H, true, nowPerf);
@@ -14020,6 +14189,8 @@
       downOnPill = null;
       dragFeedVx = 0;
       dragFeedVy = 0;
+      sideMagnetPreviewEdge = "";
+      document.body.classList.remove("side-magnet-left", "side-magnet-right");
       sideDetachForDrag = false;
       sideDetachEdge = "";
       stageEl.classList.remove("cat-dragging");

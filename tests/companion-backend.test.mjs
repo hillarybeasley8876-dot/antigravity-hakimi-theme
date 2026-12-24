@@ -2135,6 +2135,20 @@ test("Issue #18 wide non-browser side panel stays transparent & PR #15 Linux emb
   assert.match(petHtml, /d\.call === "__petSetSnapPreview" && typeof window\.__petSetSnapPreview === "function"/);
   assert.match(petHtml, /if \(IS_EMBEDDED_HOST\) \{\s*postNative\(\{ type: "dragMove", dx: e\.screenX - downSX, dy: e\.screenY - downSY \}\);/);
   assert.match(petHtml, /if \(IS_EMBEDDED_HOST\) \{\s*postNative\(\{ type: "dragMove", dx: e\.screenX - orbStartX, dy: e\.screenY - orbStartY \}\);/);
-  assert.match(splashJs, /const isLinuxHost = !\/Mac\|Win\/i\.test\(navigator\.platform \|\| ""\);/);
+  assert.match(splashJs, /const isLinuxHost =\s*!\/Mac\|Win\/i\.test\(navigator\.platform \|\| ""\) &&\s*\(\/Linux\|X11\/i\.test\(navigator\.platform \|\| ""\) \|\| \/Linux\/i\.test\(navigator\.userAgent \|\| ""\)\);/);
   assert.match(splashJs, /if \(!isLinuxHost && typeof document\.hasFocus === "function" && !document\.hasFocus\(\)\)/);
+  // Codex P1/P2 hardening: Linux-only single-sample splash debounce & bounded fastBoot process scan deferral
+  assert.match(lcSrc, /const IS_LINUX = process\.platform === "linux";/);
+  assert.match(lcSrc, /entry\.hiddenStreak >= \(IS_LINUX \? 1 : 2\)/);
+  assert.match(lcSrc, /const skipProcForFastBoot = now < fastBootUntil && \(ports\.size > 0 \|\| fastBootUntil - now > 6500\);/);
+  // Side-edge zero-rocking bezel-anchored magnetic snap-in animation (Win + Mac + WebView parity)
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
+  assert.match(winCs, /window\.__petSetSideMagnet && window\.__petSetSideMagnet/);
+  assert.match(winCs, /bool movingTilt = string\.IsNullOrEmpty\(_dragMagnetEdge\)/);
+  assert.match(macJs, /window\.__petSetSideMagnet && window\.__petSetSideMagnet/);
+  assert.match(macJs, /var movingTilt = !dragMagnetEdge &&/);
+  assert.match(petHtml, /const sideDockSnapAnim = \{ active: false, start: 0, dur: 320, edge: "" \};/);
+  assert.match(petHtml, /const bezelPivotX = facingLeft \? W \* 0\.72 : W \* 0\.28;/);
+  assert.doesNotMatch(petHtml, /tiltVel \+= nextEdge === "right" \? -52 : 52;/);
 });

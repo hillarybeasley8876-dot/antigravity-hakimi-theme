@@ -818,6 +818,7 @@ namespace HakimiFloatingPetWin
         private bool _sideDockAnimActive = false;
         private long _sideDockLastTickMs = 0;
         private string _dragMagnetEdge = ""; // "" | "left" | "right"
+        private string _lastNotifiedDragMagnetEdge = "";
         private string _dragStartSideEdge = ""; // "" | "left" | "right"
         private int _dragStartSideX = 0;
         private string _dragBrokeOutEdge = ""; // "" | "left" | "right" (blocks re-latching broken-out edge until cleared inward)
@@ -2685,6 +2686,11 @@ namespace HakimiFloatingPetWin
                 _landCoastVx = 0;
                 _hasLandCoastWa = false;
                 EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+                if (!string.IsNullOrEmpty(_lastNotifiedDragMagnetEdge))
+                {
+                    _lastNotifiedDragMagnetEdge = "";
+                    EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+                }
                 EvalPetJs("window.__petDragEnd && window.__petDragEnd(0,0);");
                 PostCompanion("/api/composer-snap-hover", "{\"active\":false}");
                 _petDockMode = "composer";
@@ -2696,6 +2702,11 @@ namespace HakimiFloatingPetWin
                 return;
             }
             EvalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+            if (!string.IsNullOrEmpty(_lastNotifiedDragMagnetEdge))
+            {
+                _lastNotifiedDragMagnetEdge = "";
+                EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+            }
             PostCompanion("/api/composer-snap-hover", "{\"active\":false}");
             double rvx = Math.Max(-18.0, Math.Min(18.0, _dragVelX));
             double rvy = Math.Max(-18.0, Math.Min(18.0, _dragVelY));
@@ -3111,6 +3122,11 @@ namespace HakimiFloatingPetWin
                             if (allowLeftSnap && _dragBrokeOutEdge != "left" && dLeft <= snapInPx && (!allowRightSnap || dLeft <= dRight)) { _dragMagnetEdge = "left"; rawNx = snapMinX; }
                             else if (allowRightSnap && _dragBrokeOutEdge != "right" && dRight <= snapInPx) { _dragMagnetEdge = "right"; rawNx = snapMaxX; }
                         }
+                        if (_dragMagnetEdge != _lastNotifiedDragMagnetEdge)
+                        {
+                            _lastNotifiedDragMagnetEdge = _dragMagnetEdge;
+                            EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('" + _dragMagnetEdge + "');");
+                        }
                     }
                     int nx = rawNx;
                     int ny = rawNy;
@@ -3151,7 +3167,7 @@ namespace HakimiFloatingPetWin
                             PostCompanion("/api/composer-snap-hover", "{\"active\":true,\"relPct\":" + nextPct.ToString(CultureInfo.InvariantCulture) + "}");
                         }
                     }
-                    bool movingTilt = Math.Abs(_dragVelX) >= 0.14 || Math.Abs(_dragVelY) >= 0.14;
+                    bool movingTilt = string.IsNullOrEmpty(_dragMagnetEdge) && (Math.Abs(_dragVelX) >= 0.14 || Math.Abs(_dragVelY) >= 0.14);
                     if (movingTilt && nowMs - _dragLastTiltSentAt >= 16)
                     {
                         _dragLastTiltSentAt = nowMs;
@@ -4688,6 +4704,11 @@ namespace HakimiFloatingPetWin
                     _nativeDragging = false;
                     _dragSawNativeBtnDown = false;
                     _dragMagnetEdge = "";
+                    if (!string.IsNullOrEmpty(_lastNotifiedDragMagnetEdge))
+                    {
+                        _lastNotifiedDragMagnetEdge = "";
+                        EvalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+                    }
                     _dragStartSideEdge = "";
                     _dragBrokeOutEdge = "";
                     _dragDetachedFromEdge = "";

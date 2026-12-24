@@ -36,6 +36,7 @@ if (typeof globalThis.WebSocket !== "function" || typeof globalThis.fetch !== "f
 
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
+const IS_LINUX = process.platform === "linux";
 const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
 
 // Guarantee loopback CDP & local HTTP calls never route through external HTTP_PROXY / HTTPS_PROXY
@@ -22883,10 +22884,12 @@ async function getCandidatePorts() {
     } catch {}
   }
 
-  // Only spawn ps/lsof/powershell fallback when DevToolsActivePort wasn't found or CDP isn't already responding
+  // Only spawn ps/lsof/powershell fallback when DevToolsActivePort wasn't found or CDP isn't already responding.
+  // During fastBootUntil, defer the slow process scan only while a port file is already known or within the first 1.5s of boot.
   const now = Date.now();
   const procScanThrottleMs = !cdpConnected ? 2500 : 6000;
-  if (now >= fastBootUntil && (ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs) {
+  const skipProcForFastBoot = now < fastBootUntil && (ports.size > 0 || fastBootUntil - now > 6500);
+  if (!skipProcForFastBoot && (ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs) {
     lastProcScanAt = now;
     if (IS_MAC) {
       const pids = [];
@@ -23361,7 +23364,7 @@ async function tick() {
             entry.hiddenStreak = 0;
           }
           const timedOut = now - entry.startedAt >= 8500;
-          const confirmedClear = curCover === "none" || (curCover === "hidden" && entry.hiddenStreak >= 1);
+          const confirmedClear = curCover === "none" || (curCover === "hidden" && entry.hiddenStreak >= (IS_LINUX ? 1 : 2));
           if (confirmedClear || timedOut) {
             splashHoldTargets.delete(heldWs);
             console.log(

@@ -255,6 +255,7 @@ function run() {
   var sideDockAnimActive = false;
   var sideDockLastTickMs = 0;
   var dragMagnetEdge = ""; // "" | "left" | "right"
+  var lastNotifiedDragMagnetEdge = "";
   var dragStartSideEdge = ""; // "" | "left" | "right"
   var dragStartSideX = 0;
   var dragBrokeOutEdge = ""; // "" | "left" | "right" (blocks re-latching broken-out edge until cleared inward)
@@ -976,6 +977,10 @@ function run() {
       dragDetachedFromEdge = "";
       clearSideDock(true, false);
       evalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+      if (lastNotifiedDragMagnetEdge) {
+        lastNotifiedDragMagnetEdge = "";
+        evalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+      }
       evalPetJs("window.__petDragEnd && window.__petDragEnd(0,0);");
       postCompanion("/api/composer-snap-hover", { active: false });
       var dockResp = postCompanionJsonSync("/api/pet-dock", { dockMode: "composer", snapped: true, perchPct: snapPct }, 0.65);
@@ -988,6 +993,10 @@ function run() {
       return;
     }
     evalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+    if (lastNotifiedDragMagnetEdge) {
+      lastNotifiedDragMagnetEdge = "";
+      evalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+    }
     postCompanion("/api/composer-snap-hover", { active: false });
     var rvx = Math.max(-18, Math.min(18, dragVelX));
     var rvy = Math.max(-18, Math.min(18, dragVelY));
@@ -1280,6 +1289,10 @@ function run() {
               rawNx = db.maxX;
             }
           }
+          if (dragMagnetEdge !== lastNotifiedDragMagnetEdge) {
+            lastNotifiedDragMagnetEdge = dragMagnetEdge;
+            evalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('" + dragMagnetEdge + "');");
+          }
         }
         var nx = rawNx;
         var ny = rawNy;
@@ -1292,7 +1305,7 @@ function run() {
           if (isPanelOpen) positionPanelNearPet();
         }
         if (isOrbMode) return;
-        var movingTilt = Math.abs(dragVelX) >= 0.14 || Math.abs(dragVelY) >= 0.14;
+        var movingTilt = !dragMagnetEdge && (Math.abs(dragVelX) >= 0.14 || Math.abs(dragVelY) >= 0.14);
         if (movingTilt && nowMs - dragLastTiltSentAt >= 16) {
           dragLastTiltSentAt = nowMs;
           dragTiltZeroSent = false;
@@ -2111,6 +2124,10 @@ function run() {
               nativeDragging = false;
               dragSawNativeBtnDown = false;
               dragMagnetEdge = "";
+              if (lastNotifiedDragMagnetEdge) {
+                lastNotifiedDragMagnetEdge = "";
+                evalPetJs("window.__petSetSideMagnet && window.__petSetSideMagnet('');");
+              }
               dragStartSideEdge = "";
               dragBrokeOutEdge = "";
               dragDetachedFromEdge = "";

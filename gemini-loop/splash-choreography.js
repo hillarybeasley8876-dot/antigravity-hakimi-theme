@@ -3139,8 +3139,10 @@
         // even when relaunched behind another app (e.g. after auto-update!). Wait briefly (1.2s) for foreground focus;
         // if still unfocused, release the dark veil so dual-monitor isn't blocked and ignite cleanly when user focuses!
         // On Linux/Wayland, document.hasFocus() can stay false during initial compositor focus handoff, which caused
-        // the splash to defer and pop up late after the user was already inside Antigravity; play immediately instead.
-        const isLinuxHost = !/Mac|Win/i.test(navigator.platform || "");
+        // the splash to defer and pop up late after the user was already inside Antigravity; play immediately on Linux only.
+        const isLinuxHost =
+          !/Mac|Win/i.test(navigator.platform || "") &&
+          (/Linux|X11/i.test(navigator.platform || "") || /Linux/i.test(navigator.userAgent || ""));
         if (!isLinuxHost && typeof document.hasFocus === "function" && !document.hasFocus()) {
           if (!unfocusedSincePerf) unfocusedSincePerf = nowPerf;
           if (nowPerf - unfocusedSincePerf < 1200) {
