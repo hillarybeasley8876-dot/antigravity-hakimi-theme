@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.34-dev.2";
+const VERSION = "11.34-dev.3";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1722,6 +1722,7 @@ async function probeMacAgyWindowSubprocess(opts = {}) {
         if (cx >= b.X && cx <= b.X + b.Width && cy >= b.Y && cy <= b.Y + b.Height) occluded = true;
       }
     }
+    if (checkOcc && !sawAgyFront) occluded = true;
     JSON.stringify({ rect: best ? { x: best.X, y: best.Y, w: best.Width, h: best.Height, visible: true } : null, occluded: occluded });
   `;
   const runPromise = execFileAsync("/usr/bin/osascript", ["-l", "JavaScript", "-e", script], { timeout: 1800 })
@@ -5456,6 +5457,7 @@ function createHttpServer() {
         return;
       }
       const checkOcc = reqUrl.searchParams.get("checkOcclusion") === "1";
+      const wantFresh = reqUrl.searchParams.get("fresh") === "1";
       let occluded = false;
       if (checkOcc) {
         const sub = await probeMacAgyWindowSubprocess({
@@ -5465,6 +5467,10 @@ function createHttpServer() {
           cgY: Number(reqUrl.searchParams.get("y")) || 0,
         });
         occluded = sub.occluded;
+      } else if (process.platform === "darwin" && wantFresh) {
+        await probeMacAgyWindowSubprocess({
+          pid: Number(reqUrl.searchParams.get("pid")) || 0,
+        });
       } else if (
         process.platform === "darwin" &&
         (!cdpConnected || !latestAgyWindowRect || Date.now() - (latestAgyWindowRect.updatedAt || 0) > 15000)

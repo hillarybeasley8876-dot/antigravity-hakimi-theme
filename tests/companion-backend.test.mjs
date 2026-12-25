@@ -1993,10 +1993,18 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(winCs, /if \(_sideDockWaitCursorLeave && !hoverOnPeek && \(!_wasInsideWin \|\| _lastIgnoresMouse\)\)/);
   assert.match(winCs, /bool intentionalWake = _isPanelOpen \|\| _wandActive/);
 
-  // 2) macOS zero-stall drag parity: 0ms in-memory snap zone (no sync HTTP), trackpad/3-finger dragSawNativeBtnDown guard, 125Hz instant boost
-  const macSnapFnMatch = macJs.match(/function computeAppKitComposerSnapZone\(\) \{[\s\S]*?\n  \}/);
+  // 2) macOS zero-stall drag parity: 0ms in-memory snap zone (no sync HTTP, no 30s expiry cliff, async WKWebView occlusion probe for windowed mode), trackpad/3-finger dragSawNativeBtnDown guard, 125Hz instant boost
+  const macSnapFnMatch = macJs.match(/function computeAppKitComposerSnapZone\([^)]*\) \{[\s\S]*?\n  \}/);
   assert.ok(macSnapFnMatch, "computeAppKitComposerSnapZone must exist");
   assert.doesNotMatch(macSnapFnMatch[0], /fetchComposerRectSync|fetchAgyWindowRectSync|isComposerOccludedByOtherApp|sendSynchronousRequest/, "beginNativeDrag snap-zone must never block on sync HTTP");
+  assert.doesNotMatch(macSnapFnMatch[0], /composerRectReceivedAt\s*>\s*30000/, "windowed-mode composer snap must never expire after 30s of stillness");
+  assert.match(macSnapFnMatch[0], /if \(!allowUnfocused && !frontIsAgy\) return null;/, "windowed-mode unfocused Antigravity must allow async occlusion verification");
+  assert.match(macJs, /window\.__petRefreshSnapZone && window\.__petRefreshSnapZone\(/);
+  assert.match(macJs, /else if \(type === "snapZoneProbe"\)/);
+  assert.match(petHtml, /window\.__petRefreshSnapZone = \(seq, agyPid, cgX, cgY, checkOcc, needComposer\) =>/);
+  const lcSrcSnap = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrcSnap, /if \(checkOcc && !sawAgyFront\) occluded = true;/);
+  assert.match(lcSrcSnap, /const wantFresh = reqUrl\.searchParams\.get\("fresh"\) === "1";/);
   assert.match(macJs, /var dragSawNativeBtnDown = false;/);
   assert.match(macJs, /var dragArmSawNativeBtnDown = false;/);
   assert.match(macJs, /if \(nativeBtnDown\) \{\s*dragSawNativeBtnDown = true;\s*\} else if \(dragSawNativeBtnDown\) \{\s*finishNativeDrag\(\);/);

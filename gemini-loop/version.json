@@ -1,7 +1,7 @@
 {
-  "version": "11.34-dev.2",
+  "version": "11.34-dev.3",
   "versionEpoch": 1,
-  "displayVersion": "2.2-dev.2",
+  "displayVersion": "2.2-dev.3",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.1",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-24T18:40:00+08:00",
+  "updatedAt": "2026-12-25T16:15:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.2-dev.2 (v11.34-dev.2)] Windows Antigravity 新增「关闭窗口最小化到系统托盘」整合功能：1) 点击 Antigravity 右上角 × 时弹出与当前主题（含星昼浅色）融为一体的光学毛玻璃确认框，支持选择「最小化到托盘」或「直接关闭」并勾选「下次不再提醒」；2) 最小化到托盘后窗口在后台继续运行并弹出系统托盘提示，左键点击右下角哈基米星标托盘图标、点击通知气泡或双击桌宠即可随时一键恢复，退出桌宠时自动还原隐藏窗口防迷失；3) 桌宠「设置」面板及托盘右键菜单均支持随时开关「关闭反重力时最小化到托盘」与「关闭前弹窗提醒」（5 语本地化）。",
-    "zh-TW": "[Dev 分支更新 v2.2-dev.2 (v11.34-dev.2)] Windows Antigravity 新增「關閉視窗最小化到系統匣」整合功能：1) 點擊 Antigravity 右上角 × 彈出與目前主題融合的確認視窗，可選擇「最小化到系統匣」或「直接關閉」並勾選「下次不再提醒」；2) 最小化後持續於背景執行，左鍵點擊右下角哈基米星標或雙擊桌寵即可一鍵恢復，退出桌寵時自動還原隱藏視窗；3) 桌寵「設定」面板與系統匣右鍵選單皆可隨時開關。",
-    "en": "[Dev v2.2-dev.2 (v11.34-dev.2)] Integrated Windows Antigravity 'Minimize to System Tray on Close' into the theme: 1) Clicking Antigravity's × button shows a theme-matched optical-glass confirmation modal (Minimize to Tray / Close Window / Cancel + 'Don't ask again' checkbox); 2) Minimized Antigravity continues running cleanly in the background with a native tray balloon toast; left-clicking the Hakimi tray icon, clicking the toast, or double-clicking the pet restores the window instantly (and quitting Hakimi automatically unhides any tray-minimized windows); 3) Independent 'Minimize to Tray on Close' and 'Ask Before Closing' switches added to Pet Settings and tray context menu (all 5 languages).",
-    "ja": "[Dev v2.2-dev.2 (v11.34-dev.2)] Windows 版 Antigravity「閉じる時にシステムトレイへ最小化」機能をテーマへ統合：1) 右上 × クリック時にテーマ連動の確認ダイアログ（トレイへ最小化／直接閉じる＋「次回から表示しない」）を表示；2) バックグラウンド継続実行＆トレイ通知に対応し、トレイの星アイコンクリックやペットのダブルクリックで即復帰（終了時は自動復元で迷子防止）；3) 設定パネルとトレイメニューからいつでもオン/オフ切替可能。",
-    "ko": "[Dev v2.2-dev.2 (v11.34-dev.2)] Windows Antigravity '창 닫기 시 시스템 트레이로 최소화' 기능을 테마에 통합: 1) 우측 상단 × 클릭 시 테마 맞춤 확인 창(트레이로 최소화 / 바로 닫기 + '다시 묻지 않기') 표시; 2) 백그라운드 실행 유지 및 트레이 알림 지원, 트레이 별 아이콘 클릭 또는 펫 더블클릭으로 즉시 복원(종료 시 숨겨진 창 자동 복원); 3) 펫 설정 패널과 트레이 메뉴에서 언제든 스위치 전환 가능."
+    "zh-CN": "[Dev 分支更新 v2.2-dev.3 (v11.34-dev.3)] 彻底修复 macOS 窗口模式下拖拽哈基米无法吸附到聊天输入框的问题：1) 移除 computeAppKitComposerSnapZone 中 30 秒静置过期限制（此前窗口静止超 30 秒且未缩放时不会重推 composer-rect，导致直接失效；全屏切屏因触发尺寸变化才偶然恢复）；2) 解除窗口模式下非 Antigravity 前台（如桌面/Safari/访达聚焦）时一刀切禁用吸附的限制，改为通过 WKWebView 异步 0ms 无卡顿刷新真实 CGWindow 坐标与跨窗口/跨桌面遮挡检测（被遮挡或不在当前桌面绝不误吸，可见即可秒吸）；3) 窗口模式精确按内容区 innerH 底部对齐，彻底消除原生标题栏高度偏差。",
+    "zh-TW": "[Dev 分支更新 v2.2-dev.3 (v11.34-dev.3)] 徹底修復 macOS 視窗模式下拖曳哈基米無法吸附到聊天輸入框的問題：1) 移除 computeAppKitComposerSnapZone 的 30 秒靜置過期門檻；2) 解除非 Antigravity 前景視窗時一刀切停用吸附的限制，改由 WKWebView 非同步無卡頓查詢即時 CGWindow 邊界與遮擋檢測；3) 視窗模式依內容區 innerH 底部精準對齊，消除原生標題列偏差。",
+    "en": "[Dev v2.2-dev.3 (v11.34-dev.3)] Fixed macOS windowed-mode dragging failing to snap Hakimi onto the Antigravity chat composer: 1) Removed the 30-second stillness expiry cliff in computeAppKitComposerSnapZone (which broke snapping whenever windowed Antigravity wasn't resized for >30s, whereas fullscreen happened to refresh it); 2) Replaced the blanket unfocused-app rejection with a non-blocking WKWebView async CGWindow bounds + occlusion probe (0ms drag latency, snaps cleanly onto visible windowed Antigravity even when another app was focused, while blocking ghost-snaps onto covered or off-Space windows); 3) Aligned windowed composer Y-bounds to content innerH to eliminate titlebar offsets.",
+    "ja": "[Dev v2.2-dev.3 (v11.34-dev.3)] macOS ウィンドウモードでチャット入力欄へドラッグ吸着できない不具合を根本修正：1) computeAppKitComposerSnapZone の30秒静止タイムアウトを撤廃；2) 非フォーカス時の一律ブロックを廃止し、WKWebView 経由の非同期 0ms CGWindow 座標・遮蔽チェックへ刷新（ウィンドウ移動直後や他アプリ手前でも見える入力欄へ確実に吸着）；3) innerH 基準の精密な縦座標補正を追加。",
+    "ko": "[Dev v2.2-dev.3 (v11.34-dev.3)] macOS 창 모드에서 채팅 입력창으로 드래그 스냅이 작동하지 않던 문제 근본 해결: 1) computeAppKitComposerSnapZone의 30초 정지 만료 제한 제거; 2) 비활성 앱 포커스 시 일괄 차단 대신 WKWebView 비동기 0ms CGWindow 좌표·가림 검증으로 교체(보이는 창 모드 입력창에 즉시 스냅, 가려졌거나 다른 스페이스일 때는 오작동 차단); 3) innerH 기준 정밀 세로 정렬 적용."
   }
 }

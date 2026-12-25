@@ -13673,6 +13673,45 @@
         window.__petSetSnapPreview = (active) => {
           document.body.classList.toggle("snap-magnet", Boolean(active));
         };
+        window.__petRefreshSnapZone = (seq, agyPid, cgX, cgY, checkOcc, needComposer) => {
+          const reqSeq = Number(seq) || 0;
+          const pidNum = Math.round(Number(agyPid) || 0);
+          let qx = Number(cgX) || 0;
+          let qy = Number(cgY) || 0;
+          (async () => {
+            let freshComp = null;
+            if (needComposer || (checkOcc && qx === 0 && qy === 0)) {
+              try {
+                const rc = await fetch(`${BASE}/api/composer-rect`, { cache: "no-store" });
+                if (rc.ok) {
+                  const dc = await rc.json();
+                  if (dc?.rect && typeof dc.rect === "object") {
+                    freshComp = dc.rect;
+                    if (dc.rect.visible !== false && dc.rect.right > dc.rect.left) {
+                      qx = Math.round((Number(dc.rect.left) + Number(dc.rect.right)) * 0.5);
+                      qy = Math.round((Number(dc.rect.top) + Number(dc.rect.bottom)) * 0.5);
+                    }
+                  }
+                }
+              } catch {}
+            }
+            const qs = checkOcc
+              ? `checkOcclusion=1&pid=${encodeURIComponent(String(pidNum))}&x=${encodeURIComponent(String(Math.round(qx)))}&y=${encodeURIComponent(String(Math.round(qy)))}`
+              : `fresh=1&pid=${encodeURIComponent(String(pidNum))}`;
+            try {
+              const ra = await fetch(`${BASE}/api/agy-window-rect?${qs}`, { cache: "no-store" });
+              if (!ra.ok) return;
+              const da = await ra.json();
+              postNative({
+                type: "snapZoneProbe",
+                seq: reqSeq,
+                rect: da?.rect || null,
+                composerRect: freshComp,
+                occluded: Boolean(da?.occluded),
+              });
+            } catch {}
+          })();
+        };
         window.__petSetSideMagnet = (edge) => {
           const next = edge === "left" || edge === "right" ? edge : "";
           if (next === sideMagnetPreviewEdge) return;
