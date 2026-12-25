@@ -34,6 +34,38 @@
       }
     },
     {
+      "id": "christmas_belltower",
+      "builtin": true,
+      "bundledImage": false,
+      "bundledVideo": false,
+      "assetRev": 1,
+      "framing": "canvas-cover",
+      "focalX": 0.488,
+      "imageRelPath": "themes/gallery/christmas_belltower/bg.jpg",
+      "videoRelPath": "themes/gallery/christmas_belltower/bg.mp4",
+      "previewRelPath": "themes/gallery/christmas_belltower/preview.jpg",
+      "videoSpecs": "4K · 60fps · 30s",
+      "imageSpecs": "2K · 2560×1440",
+      "imageSizeKB": 1064,
+      "videoSizeMB": 86,
+      "imageDownloadUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/christmas_belltower_2k.jpg",
+      "videoDownloadUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/christmas_belltower_4k_60fps.mp4",
+      "names": {
+        "zh-CN": "圣夜钟楼 · 60fps",
+        "zh-TW": "聖夜鐘樓 · 60fps",
+        "en": "Silent Belltower · 60fps",
+        "ja": "聖夜の鐘楼 · 60fps",
+        "ko": "성야의 시계탑 · 60fps"
+      },
+      "descs": {
+        "zh-CN": "零点钟楼星环飞跃 · 2026 圣诞限定，按需下载 4K 60fps 动态 + 2K 静态配套包",
+        "zh-TW": "零點鐘樓星環飛躍 · 2026 聖誕限定，按需下載 4K 60fps 動態 + 2K 靜態配套包",
+        "en": "Midnight belltower star-ring leap · 2026 Christmas edition; download 4K 60fps live + 2K static pack on demand",
+        "ja": "零時の鐘楼・星環ダイブ · 2026 クリスマス限定、4K 60fps動画＋2K静止画セットを任意ダウンロード",
+        "ko": "자정 시계탑 성환 도약 · 2026 크리스마스 한정, 4K 60fps 영상+2K 이미지 세트 선택 다운로드"
+      }
+    },
+    {
       "id": "shattered_prism",
       "builtin": true,
       "bundledImage": false,
