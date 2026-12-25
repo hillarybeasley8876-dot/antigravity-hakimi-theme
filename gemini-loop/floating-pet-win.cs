@@ -422,6 +422,12 @@ namespace HakimiFloatingPetWin
         [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW", CharSet = CharSet.Unicode)]
         public static extern int GetWindowTextLength(IntPtr hWnd);
 
+        [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+        public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
         [DllImport("user32.dll")]
         public static extern bool IsWindow(IntPtr hWnd);
 
@@ -912,6 +918,11 @@ namespace HakimiFloatingPetWin
         private int _companionReviveConsecutiveFails;
         private readonly List<long> _companionReviveHistory = new List<long>();
         private volatile bool _autoExitWithAgy = false;
+        private volatile bool _winCloseToTray = true;
+        private volatile bool _winCloseAsk = true;
+        private readonly List<IntPtr> _trayHiddenAgyHwnds = new List<IntPtr>();
+        private long _lastHandledAgyTraySeq = 0;
+        private string _lastTrayBalloonKind = "relaunch";
         private DateTime _lastPrefsWriteUtc = DateTime.MinValue;
         private NotifyIcon _trayIcon = null;
         private IntPtr _trayIconHandle = IntPtr.Zero;
@@ -921,6 +932,7 @@ namespace HakimiFloatingPetWin
         private ToolStripMenuItem _traySplashModeItem = null;
         private ToolStripMenuItem _trayPanelItem = null;
         private ToolStripMenuItem _trayFocusAgyItem = null;
+        private ToolStripMenuItem _trayCloseToTrayItem = null;
         private ToolStripMenuItem _trayDockItem = null;
         private ToolStripMenuItem _trayQuitItem = null;
         private string _lang = "zh-CN";
@@ -1146,9 +1158,17 @@ namespace HakimiFloatingPetWin
                 {
                     _trayPanelItem.Text = PickLang("打开 / 收起快捷面板", "開啟 / 收起快捷面板", "Toggle Quick Panel", "クイックパネルを開く / 閉じる", "빠른 패널 열기 / 닫기");
                 }
+                bool hasHiddenAgy = HasTrayHiddenAntigravityWindow();
                 if (_trayFocusAgyItem != null)
                 {
-                    _trayFocusAgyItem.Text = PickLang("⚡ 唤出 Antigravity 窗口", "⚡ 喚出 Antigravity 視窗", "⚡ Focus Antigravity Window", "⚡ Antigravity を前面へ呼出", "⚡ Antigravity 창 맨 앞으로");
+                    _trayFocusAgyItem.Text = hasHiddenAgy
+                        ? PickLang("⚡ 恢复 Antigravity 窗口（托盘后台中）", "⚡ 恢復 Antigravity 視窗（系統匣背景中）", "⚡ Restore Antigravity (In System Tray)", "⚡ Antigravity を復帰（トレイ常駐中）", "⚡ Antigravity 창 복원 (트레이 대기 중)")
+                        : PickLang("⚡ 唤出 Antigravity 窗口", "⚡ 喚出 Antigravity 視窗", "⚡ Focus Antigravity Window", "⚡ Antigravity を前面へ呼出", "⚡ Antigravity 창 맨 앞으로");
+                }
+                if (_trayCloseToTrayItem != null)
+                {
+                    _trayCloseToTrayItem.Text = PickLang("关闭反重力时最小化到托盘", "關閉反重力時最小化到系統匣", "Minimize Antigravity to Tray on Close", "Antigravity終了時にトレイへ最小化", "Antigravity 닫기 시 트레이로 최소화");
+                    _trayCloseToTrayItem.Checked = _winCloseToTray;
                 }
                 if (_trayDockItem != null)
                 {
@@ -1160,11 +1180,13 @@ namespace HakimiFloatingPetWin
                 }
                 if (_trayIcon != null)
                 {
-                    string tip = !_cdpConnected
-                        ? PickLang("哈基米 · 主题未挂载（右键一键启用）", "哈基米 · 主題未掛載（右鍵一鍵啟用）", "Hakimi · Theme detached (Right-click)", "ハキミ · テーマ未接続（右クリック）", "하키미 · 테마 미연결 (우클릭 활성화)")
-                        : (_petEnabledOverall
-                            ? PickLang("哈基米桌宠（左键隐藏 / 右键菜单）", "哈基米桌寵（左鍵隱藏 / 右鍵選單）", "Hakimi Pet (Click: hide / Right-click)", "ハキミ（左:隠す / 右:メニュー）", "하키미 펫 (좌클릭:숨김 / 우클릭:메뉴)")
-                            : PickLang("哈基米桌宠（左键显示 / 右键菜单）", "哈基米桌寵（左鍵顯示 / 右鍵選單）", "Hakimi Pet (Click: show / Right-click)", "ハキミ（左:表示 / 右:メニュー）", "하키미 펫 (좌클릭:표시 / 우클릭:메뉴)"));
+                    string tip = hasHiddenAgy
+                        ? PickLang("Antigravity 已最小化到托盘（左键点击恢复）", "Antigravity 已最小化到系統匣（左鍵點擊恢復）", "Antigravity in tray (Click to restore)", "Antigravity トレイ常駐中（クリックで復帰）", "Antigravity 트레이 대기 중 (클릭하여 복원)")
+                        : (!_cdpConnected
+                            ? PickLang("哈基米 · 主题未挂载（右键一键启用）", "哈基米 · 主題未掛載（右鍵一鍵啟用）", "Hakimi · Theme detached (Right-click)", "ハキミ · テーマ未接続（右クリック）", "하키미 · 테마 미연결 (우클릭 활성화)")
+                            : (_petEnabledOverall
+                                ? PickLang("哈基米桌宠（左键隐藏 / 右键菜单）", "哈基米桌寵（左鍵隱藏 / 右鍵選單）", "Hakimi Pet (Click: hide / Right-click)", "ハキミ（左:隠す / 右:メニュー）", "하키미 펫 (좌클릭:숨김 / 우클릭:메뉴)")
+                                : PickLang("哈基米桌宠（左键显示 / 右键菜单）", "哈基米桌寵（左鍵顯示 / 右鍵選單）", "Hakimi Pet (Click: show / Right-click)", "ハキミ（左:表示 / 右:メニュー）", "하키미 펫 (좌클릭:표시 / 우클릭:메뉴)")));
                     if (tip.Length > 62) tip = tip.Substring(0, 62);
                     _trayIcon.Text = tip;
                 }
@@ -1291,6 +1313,17 @@ namespace HakimiFloatingPetWin
                 {
                     FocusAntigravityMainWindow();
                 });
+                _trayCloseToTrayItem = new ToolStripMenuItem("关闭反重力时最小化到托盘", null, delegate
+                {
+                    bool nextVal = !_winCloseToTray;
+                    _winCloseToTray = nextVal;
+                    if (!nextVal) _winCloseAsk = false;
+                    PostCompanion("/api/pet-prefs", nextVal
+                        ? "{\"winCloseToTray\":true}"
+                        : "{\"winCloseToTray\":false,\"winCloseAsk\":false}");
+                    UpdateTrayMenuText();
+                });
+                _trayCloseToTrayItem.Checked = _winCloseToTray;
                 _trayDockItem = new ToolStripMenuItem("一键归位停靠", null, delegate
                 {
                     _petEnabledOverall = true;
@@ -1317,6 +1350,7 @@ namespace HakimiFloatingPetWin
                 menu.Items.Add(_trayDockModeItem);
                 menu.Items.Add(_trayPanelItem);
                 menu.Items.Add(_trayFocusAgyItem);
+                menu.Items.Add(_trayCloseToTrayItem);
                 menu.Items.Add(_trayDockItem);
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add(_trayQuitItem);
@@ -1326,11 +1360,35 @@ namespace HakimiFloatingPetWin
                 _trayIcon.ContextMenuStrip = menu;
                 _trayIcon.MouseClick += delegate(object sender, MouseEventArgs e)
                 {
-                    if (e.Button == MouseButtons.Left) TogglePetFromTray();
+                    if (e.Button == MouseButtons.Left)
+                    {
+                        if (HasTrayHiddenAntigravityWindow())
+                        {
+                            FocusAntigravityMainWindow();
+                        }
+                        else
+                        {
+                            TogglePetFromTray();
+                        }
+                    }
+                };
+                _trayIcon.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
+                {
+                    if (e.Button == MouseButtons.Left && HasTrayHiddenAntigravityWindow())
+                    {
+                        FocusAntigravityMainWindow();
+                    }
                 };
                 _trayIcon.BalloonTipClicked += delegate
                 {
-                    TriggerThemedAntigravityRelaunch();
+                    if (_lastTrayBalloonKind == "tray_minimized")
+                    {
+                        FocusAntigravityMainWindow();
+                    }
+                    else
+                    {
+                        TriggerThemedAntigravityRelaunch();
+                    }
                 };
                 _trayIcon.Visible = true;
                 UpdateTrayMenuText();
@@ -1458,6 +1516,14 @@ namespace HakimiFloatingPetWin
                 if (obj.TryGetValue("autoExitWithAgy", out v) && v is bool)
                 {
                     _autoExitWithAgy = (bool)v;
+                }
+                if (obj.TryGetValue("winCloseToTray", out v) && v is bool)
+                {
+                    _winCloseToTray = (bool)v;
+                }
+                if (obj.TryGetValue("winCloseAsk", out v) && v is bool)
+                {
+                    _winCloseAsk = (bool)v;
                 }
                 if (obj.TryGetValue("petDockMode", out v) && v is string)
                 {
@@ -3573,11 +3639,32 @@ namespace HakimiFloatingPetWin
             return foundHwnd != IntPtr.Zero;
         }
 
-        private bool FindAntigravityWindowForFocus(out IntPtr targetHwnd, out uint targetPid, out bool isMinimized)
+        private static string GetWindowTitleSafe(IntPtr hWnd)
         {
-            targetHwnd = IntPtr.Zero;
-            targetPid = 0;
-            isMinimized = false;
+            try
+            {
+                int len = Native.GetWindowTextLength(hWnd);
+                if (len <= 0 || len > 512) return "";
+                var sb = new StringBuilder(len + 1);
+                Native.GetWindowText(hWnd, sb, sb.Capacity);
+                return sb.ToString();
+            }
+            catch { return ""; }
+        }
+
+        private static string GetWindowClassSafe(IntPtr hWnd)
+        {
+            try
+            {
+                var sb = new StringBuilder(128);
+                int n = Native.GetClassName(hWnd, sb, sb.Capacity);
+                return n > 0 ? sb.ToString() : "";
+            }
+            catch { return ""; }
+        }
+
+        private static HashSet<uint> GetAntigravityPids()
+        {
             var pids = new HashSet<uint>();
             try
             {
@@ -3588,14 +3675,69 @@ namespace HakimiFloatingPetWin
                 }
             }
             catch { }
+            return pids;
+        }
+
+        private void PruneTrayHiddenAgyHwnds()
+        {
+            for (int i = _trayHiddenAgyHwnds.Count - 1; i >= 0; i--)
+            {
+                IntPtr h = _trayHiddenAgyHwnds[i];
+                if (h == IntPtr.Zero || !Native.IsWindow(h) || Native.IsWindowVisible(h))
+                {
+                    _trayHiddenAgyHwnds.RemoveAt(i);
+                }
+            }
+        }
+
+        private bool HasTrayHiddenAntigravityWindow()
+        {
+            PruneTrayHiddenAgyHwnds();
+            if (_trayHiddenAgyHwnds.Count > 0) return true;
+            // Fallback discovery after host hot-restart: check if any hidden top-level Chrome_WidgetWin_1 Antigravity window exists
+            var pids = GetAntigravityPids();
+            if (pids.Count == 0) return false;
+            bool foundVisible = false;
+            bool foundHidden = false;
+            Native.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+            {
+                try
+                {
+                    if (Native.GetWindow(hWnd, Native.GW_OWNER) != IntPtr.Zero) return true;
+                    uint pid;
+                    Native.GetWindowThreadProcessId(hWnd, out pid);
+                    if (!pids.Contains(pid)) return true;
+                    if (Native.IsWindowVisible(hWnd))
+                    {
+                        if (Native.GetWindowTextLength(hWnd) > 0) foundVisible = true;
+                        return true;
+                    }
+                    if (!foundHidden && Native.GetWindowTextLength(hWnd) > 0 &&
+                        string.Equals(GetWindowClassSafe(hWnd), "Chrome_WidgetWin_1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundHidden = true;
+                    }
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+            return !foundVisible && foundHidden;
+        }
+
+        private bool HideAntigravityWindowToTray(string matchTitle, bool showBalloon, long seq)
+        {
+            if (seq > 0 && seq <= _lastHandledAgyTraySeq) return false;
+            if (seq > _lastHandledAgyTraySeq) _lastHandledAgyTraySeq = seq;
+
+            var pids = GetAntigravityPids();
             if (pids.Count == 0) return false;
 
-            IntPtr visibleBest = IntPtr.Zero;
-            uint visiblePid = 0;
-            long visibleArea = 0;
-            IntPtr iconicBest = IntPtr.Zero;
-            uint iconicPid = 0;
-            int iconicTitleLen = -1;
+            string wantTitle = (matchTitle ?? "").Trim();
+            IntPtr exactHwnd = IntPtr.Zero;
+            IntPtr fgHwnd = Native.GetForegroundWindow();
+            IntPtr fgMatchHwnd = IntPtr.Zero;
+            IntPtr largestHwnd = IntPtr.Zero;
+            long largestArea = 0;
 
             Native.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
             {
@@ -3606,6 +3748,137 @@ namespace HakimiFloatingPetWin
                     uint pid;
                     Native.GetWindowThreadProcessId(hWnd, out pid);
                     if (!pids.Contains(pid)) return true;
+                    string wt = GetWindowTitleSafe(hWnd);
+                    if (!string.IsNullOrEmpty(wantTitle) && string.Equals(wt, wantTitle, StringComparison.Ordinal))
+                    {
+                        exactHwnd = hWnd;
+                        return false;
+                    }
+                    if (hWnd == fgHwnd) fgMatchHwnd = hWnd;
+                    RECT r;
+                    if (Native.DwmGetWindowAttribute(hWnd, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0)
+                    {
+                        if (!Native.GetWindowRect(hWnd, out r)) return true;
+                    }
+                    if (r.Width < 360 || r.Height < 260) return true;
+                    long area = (long)r.Width * r.Height;
+                    if (area > largestArea)
+                    {
+                        largestArea = area;
+                        largestHwnd = hWnd;
+                    }
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+
+            IntPtr target = exactHwnd != IntPtr.Zero ? exactHwnd : (fgMatchHwnd != IntPtr.Zero ? fgMatchHwnd : largestHwnd);
+            if (target == IntPtr.Zero || !Native.IsWindow(target)) return false;
+
+            Native.ShowWindow(target, Native.SW_HIDE);
+            PruneTrayHiddenAgyHwnds();
+            if (!_trayHiddenAgyHwnds.Contains(target)) _trayHiddenAgyHwnds.Add(target);
+            Log("Minimized Antigravity window to Windows system tray (hwnd=" + target + ").");
+            UpdateTrayMenuText();
+
+            if (showBalloon && _trayIcon != null)
+            {
+                _lastTrayBalloonKind = "tray_minimized";
+                string bTitle = PickLang(
+                    "Antigravity 已最小化到系统托盘",
+                    "Antigravity 已最小化到系統匣",
+                    "Antigravity Minimized to System Tray",
+                    "Antigravity をシステムトレイへ最小化しました",
+                    "Antigravity가 시스템 트레이로 최소화되었습니다"
+                );
+                string bText = PickLang(
+                    "正在后台安静运行 · 点击右下角哈基米星标图标或双击桌宠即可随时恢复 ✨",
+                    "正在背景安靜執行 · 點擊右下角哈基米星標圖示或雙擊桌寵即可隨時恢復 ✨",
+                    "Running in background · Click the Hakimi tray icon or double-click the pet anytime to restore ✨",
+                    "バックグラウンドで実行中 · トレイのハキミ星アイコンをクリック、またはペットをダブルクリックで復帰 ✨",
+                    "백그라운드에서 실행 중 · 트레이의 하키미 아이콘 클릭 또는 펫 더블클릭으로 언제든 복원 ✨"
+                );
+                try { _trayIcon.ShowBalloonTip(5000, bTitle, bText, ToolTipIcon.Info); } catch { }
+            }
+            return true;
+        }
+
+        private void RestoreAllTrayHiddenAntigravityWindows()
+        {
+            try
+            {
+                PruneTrayHiddenAgyHwnds();
+                var list = new List<IntPtr>(_trayHiddenAgyHwnds);
+                _trayHiddenAgyHwnds.Clear();
+                foreach (IntPtr h in list)
+                {
+                    if (h != IntPtr.Zero && Native.IsWindow(h))
+                    {
+                        Native.ShowWindow(h, Native.SW_SHOW);
+                        if (Native.IsIconic(h)) Native.ShowWindow(h, Native.SW_RESTORE);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private bool FindAntigravityWindowForFocus(out IntPtr targetHwnd, out uint targetPid, out bool isMinimized, out bool wasHiddenInTray)
+        {
+            targetHwnd = IntPtr.Zero;
+            targetPid = 0;
+            isMinimized = false;
+            wasHiddenInTray = false;
+            var pids = GetAntigravityPids();
+            if (pids.Count == 0) return false;
+
+            // 1) First check windows explicitly minimized to system tray (most recent first)
+            PruneTrayHiddenAgyHwnds();
+            for (int i = _trayHiddenAgyHwnds.Count - 1; i >= 0; i--)
+            {
+                IntPtr hh = _trayHiddenAgyHwnds[i];
+                uint hPid;
+                Native.GetWindowThreadProcessId(hh, out hPid);
+                if (pids.Contains(hPid))
+                {
+                    targetHwnd = hh;
+                    targetPid = hPid;
+                    isMinimized = Native.IsIconic(hh);
+                    wasHiddenInTray = true;
+                    return true;
+                }
+            }
+
+            IntPtr visibleBest = IntPtr.Zero;
+            uint visiblePid = 0;
+            long visibleArea = 0;
+            IntPtr iconicBest = IntPtr.Zero;
+            uint iconicPid = 0;
+            int iconicTitleLen = -1;
+            IntPtr hiddenFallback = IntPtr.Zero;
+            uint hiddenPid = 0;
+            int hiddenTitleLen = -1;
+
+            Native.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+            {
+                try
+                {
+                    if (Native.GetWindow(hWnd, Native.GW_OWNER) != IntPtr.Zero) return true;
+                    uint pid;
+                    Native.GetWindowThreadProcessId(hWnd, out pid);
+                    if (!pids.Contains(pid)) return true;
+
+                    if (!Native.IsWindowVisible(hWnd))
+                    {
+                        int hLen = Native.GetWindowTextLength(hWnd);
+                        if (hLen > hiddenTitleLen && hLen > 0 &&
+                            string.Equals(GetWindowClassSafe(hWnd), "Chrome_WidgetWin_1", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hiddenTitleLen = hLen;
+                            hiddenFallback = hWnd;
+                            hiddenPid = pid;
+                        }
+                        return true;
+                    }
 
                     if (Native.IsIconic(hWnd))
                     {
@@ -3651,6 +3924,14 @@ namespace HakimiFloatingPetWin
                 isMinimized = true;
                 return true;
             }
+            if (hiddenFallback != IntPtr.Zero)
+            {
+                targetHwnd = hiddenFallback;
+                targetPid = hiddenPid;
+                isMinimized = Native.IsIconic(hiddenFallback);
+                wasHiddenInTray = true;
+                return true;
+            }
             return false;
         }
 
@@ -3659,7 +3940,8 @@ namespace HakimiFloatingPetWin
             IntPtr agyHwnd;
             uint agyPid;
             bool wasIconic;
-            if (!FindAntigravityWindowForFocus(out agyHwnd, out agyPid, out wasIconic) || agyHwnd == IntPtr.Zero)
+            bool wasHiddenInTray;
+            if (!FindAntigravityWindowForFocus(out agyHwnd, out agyPid, out wasIconic, out wasHiddenInTray) || agyHwnd == IntPtr.Zero)
             {
                 return "not_found";
             }
@@ -3669,7 +3951,14 @@ namespace HakimiFloatingPetWin
             }
             catch { }
 
-            if (wasIconic)
+            if (wasHiddenInTray)
+            {
+                Native.ShowWindow(agyHwnd, Native.SW_SHOW);
+                _trayHiddenAgyHwnds.Remove(agyHwnd);
+                if (wasIconic || Native.IsIconic(agyHwnd)) Native.ShowWindow(agyHwnd, Native.SW_RESTORE);
+                UpdateTrayMenuText();
+            }
+            else if (wasIconic)
             {
                 Native.ShowWindow(agyHwnd, Native.SW_RESTORE);
             }
@@ -3715,7 +4004,7 @@ namespace HakimiFloatingPetWin
                 Log("FocusAntigravityMainWindow unverified: fgCallOk=" + fgCallOk + ", stillIconic=" + stillIconic);
                 return "denied";
             }
-            return wasIconic ? "restored" : "focused";
+            return (wasHiddenInTray || wasIconic) ? "restored" : "focused";
         }
 
         private void PositionPanelNearPet()
@@ -3891,6 +4180,7 @@ namespace HakimiFloatingPetWin
             _isPetVisible = false;
             try
             {
+                RestoreAllTrayHiddenAntigravityWindows();
                 if (_isPanelOpen) SetPanelOpenState(false);
                 HidePanelWindow();
                 HidePetWindow();
@@ -3961,6 +4251,14 @@ namespace HakimiFloatingPetWin
                 if (obj.TryGetValue("autoExitWithAgy", out v) && v is bool)
                 {
                     _autoExitWithAgy = (bool)v;
+                }
+                if (obj.TryGetValue("winCloseToTray", out v) && v is bool)
+                {
+                    _winCloseToTray = (bool)v;
+                }
+                if (obj.TryGetValue("winCloseAsk", out v) && v is bool)
+                {
+                    _winCloseAsk = (bool)v;
                 }
                 if (obj.TryGetValue("petDockMode", out v) && v is string)
                 {
@@ -4139,6 +4437,15 @@ namespace HakimiFloatingPetWin
             object autoExit;
             if (health.TryGetValue("autoExitWithAgy", out autoExit) && autoExit is bool)
                 _autoExitWithAgy = (bool)autoExit;
+            object wCloseTray;
+            if (health.TryGetValue("winCloseToTray", out wCloseTray) && wCloseTray is bool)
+                _winCloseToTray = (bool)wCloseTray;
+            object wCloseAsk;
+            if (health.TryGetValue("winCloseAsk", out wCloseAsk) && wCloseAsk is bool)
+                _winCloseAsk = (bool)wCloseAsk;
+            object trayCmdObj = null;
+            health.TryGetValue("agyTrayCmd", out trayCmdObj);
+            var trayCmdDict = trayCmdObj as Dictionary<string, object>;
             _healthFailCount = 0;
             _companionReviveConsecutiveFails = 0;
             _companionReviveCooldownUntilMs = 0;
@@ -4149,7 +4456,26 @@ namespace HakimiFloatingPetWin
                     _petWin.BeginInvoke((Action)delegate
                     {
                         if (IsQuitting) return;
-                        try { CheckAntigravityCdpAndNotify(health); }
+                        try
+                        {
+                            CheckAntigravityCdpAndNotify(health);
+                            if (trayCmdDict != null)
+                            {
+                                long cmdSeq = (long)Math.Round(GetDouble(trayCmdDict, "seq", 0));
+                                string cmdAct = GetString(trayCmdDict, "action");
+                                string cmdTitle = GetString(trayCmdDict, "title");
+                                bool cmdNotify = GetBool(trayCmdDict, "notify", true);
+                                if (cmdSeq > _lastHandledAgyTraySeq)
+                                {
+                                    if (cmdAct == "hide") HideAntigravityWindowToTray(cmdTitle, cmdNotify, cmdSeq);
+                                    else if (cmdAct == "restore")
+                                    {
+                                        _lastHandledAgyTraySeq = cmdSeq;
+                                        FocusAntigravityMainWindow();
+                                    }
+                                }
+                            }
+                        }
                         catch (Exception ex) { Log("WARN: CDP status update failed: " + ex.Message); }
                     });
                 }
@@ -4457,6 +4783,7 @@ namespace HakimiFloatingPetWin
                     "この通知をクリックするとテーマモードで Antigravity を再起動し、4K壁紙とサイドバーボタンを復元します ✨",
                     "이 알림을 클릭하면 테마 모드로 Antigravity를 재시작하여 4K 배경과 사이드바 버튼을 복원합니다 ✨"
                 );
+                _lastTrayBalloonKind = "relaunch";
                 _trayIcon.ShowBalloonTip(10000, title, text, ToolTipIcon.Info);
                 Log("Shown no-CDP recovery balloon tip for Antigravity hwnd=" + agyHwnd);
             }
@@ -4945,6 +5272,19 @@ namespace HakimiFloatingPetWin
                         reqId.ToString(CultureInfo.InvariantCulture) + ");"
                     );
                 }
+                else if (type == "hideAgyToTray")
+                {
+                    long seq = (long)Math.Round(GetDouble(body, "seq", 0));
+                    string title = GetString(body, "title");
+                    bool notify = GetBool(body, "notify", true);
+                    HideAntigravityWindowToTray(title, notify, seq);
+                }
+                else if (type == "restoreAgyFromTray")
+                {
+                    long seq = (long)Math.Round(GetDouble(body, "seq", 0));
+                    if (seq > _lastHandledAgyTraySeq) _lastHandledAgyTraySeq = seq;
+                    FocusAntigravityMainWindow();
+                }
                 else if (type == "cdpStatus")
                 {
                     ApplyCdpConnectionState(GetBool(body, "connected", false));
@@ -4983,6 +5323,10 @@ namespace HakimiFloatingPetWin
         protected override void ExitThreadCore()
         {
             _internalDisposing = true;
+            if (_userQuitRequested || _companionShutdown)
+            {
+                RestoreAllTrayHiddenAntigravityWindows();
+            }
             Log("Exiting host (code=" + Environment.ExitCode + ", companion PID=" + _companionPid +
                 ", userQuit=" + _userQuitRequested + ", companionShutdown=" + _companionShutdown + ").");
             try { SystemEvents.SessionSwitch -= OnSystemSessionSwitch; } catch { }

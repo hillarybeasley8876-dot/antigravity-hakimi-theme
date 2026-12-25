@@ -1993,10 +1993,18 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   assert.match(winCs, /if \(_sideDockWaitCursorLeave && !hoverOnPeek && \(!_wasInsideWin \|\| _lastIgnoresMouse\)\)/);
   assert.match(winCs, /bool intentionalWake = _isPanelOpen \|\| _wandActive/);
 
-  // 2) macOS zero-stall drag parity: 0ms in-memory snap zone (no sync HTTP), trackpad/3-finger dragSawNativeBtnDown guard, 125Hz instant boost
-  const macSnapFnMatch = macJs.match(/function computeAppKitComposerSnapZone\(\) \{[\s\S]*?\n  \}/);
+  // 2) macOS zero-stall drag parity: 0ms in-memory snap zone (no sync HTTP, no 30s expiry cliff, async WKWebView occlusion probe for windowed mode), trackpad/3-finger dragSawNativeBtnDown guard, 125Hz instant boost
+  const macSnapFnMatch = macJs.match(/function computeAppKitComposerSnapZone\([^)]*\) \{[\s\S]*?\n  \}/);
   assert.ok(macSnapFnMatch, "computeAppKitComposerSnapZone must exist");
   assert.doesNotMatch(macSnapFnMatch[0], /fetchComposerRectSync|fetchAgyWindowRectSync|isComposerOccludedByOtherApp|sendSynchronousRequest/, "beginNativeDrag snap-zone must never block on sync HTTP");
+  assert.doesNotMatch(macSnapFnMatch[0], /composerRectReceivedAt\s*>\s*30000/, "windowed-mode composer snap must never expire after 30s of stillness");
+  assert.match(macSnapFnMatch[0], /if \(!allowUnfocused && !frontIsAgy\) return null;/, "windowed-mode unfocused Antigravity must allow async occlusion verification");
+  assert.match(macJs, /window\.__petRefreshSnapZone && window\.__petRefreshSnapZone\(/);
+  assert.match(macJs, /else if \(type === "snapZoneProbe"\)/);
+  assert.match(petHtml, /window\.__petRefreshSnapZone = \(seq, agyPid, cgX, cgY, checkOcc, needComposer\) =>/);
+  const lcSrcSnap = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrcSnap, /if \(checkOcc && !sawAgyFront\) occluded = true;/);
+  assert.match(lcSrcSnap, /const wantFresh = reqUrl\.searchParams\.get\("fresh"\) === "1";/);
   assert.match(macJs, /var dragSawNativeBtnDown = false;/);
   assert.match(macJs, /var dragArmSawNativeBtnDown = false;/);
   assert.match(macJs, /if \(nativeBtnDown\) \{\s*dragSawNativeBtnDown = true;\s*\} else if \(dragSawNativeBtnDown\) \{\s*finishNativeDrag\(\);/);
@@ -2151,4 +2159,160 @@ test("Issue #18 wide non-browser side panel stays transparent & PR #15 Linux emb
   assert.match(petHtml, /const sideDockSnapAnim = \{ active: false, start: 0, dur: 320, edge: "" \};/);
   assert.match(petHtml, /const bezelPivotX = facingLeft \? W \* 0\.72 : W \* 0\.28;/);
   assert.doesNotMatch(petHtml, /tiltVel \+= nextEdge === "right" \? -52 : 52;/);
+});
+
+test("Epoch-2 & release/v2.x updater migration bridge smoothly upgrades legacy v11.x without downgrades", async (t) => {
+  const upd = await import(new URL("../gemini-loop/updater.mjs", import.meta.url).href);
+
+  // 1) Epoch-aware SemVer comparison: Epoch 2 (v2.3) > Epoch 1 (v11.34) and never downgrades back
+  assert.equal(upd.compareVersionEpochs("2.3", 2, "11.34", 1), 1);
+  assert.equal(upd.compareVersionEpochs("11.34", 1, "2.3", 2), -1);
+  assert.equal(upd.compareVersionEpochs("2.4", 2, "2.3", 2), 1);
+  assert.equal(upd.compareVersionEpochs("2.3", 2, "2.3-dev.2", 2), 1);
+  assert.equal(upd.compareVersionEpochs("2.3", 2, "11.34-dev.5", 1), 1);
+
+  // 2) Stable branch recognition & slash-safe URL ref encoding
+  assert.equal(upd.isStableBranch("main"), true);
+  assert.equal(upd.isStableBranch("release/v2.1"), true);
+  assert.equal(upd.isStableBranch("release/v2.3"), true);
+  assert.equal(upd.isStableBranch("dev"), false);
+  assert.equal(upd.isValidStableBranchName("release/v2.1"), true);
+  assert.equal(upd.isValidStableBranchName("release/v2.3.1"), true);
+  assert.equal(upd.isValidStableBranchName("release/../../evil"), false);
+  assert.equal(upd.encodeBranchRefPath("release/v2.1"), "release/v2.1");
+
+  // 3) Live local HTTP checkRemoteVersion test: v11.34 (epoch 1) upgrades to v2.3 (epoch 2, release/v2.3),
+  //    while a client already on v2.3 (epoch 2) refuses to downgrade to v11.34 (epoch 1).
+  let servedPayload = {
+    version: "2.3",
+    versionEpoch: 2,
+    displayVersion: "2.3",
+    branch: "release/v2.3",
+    stableBranch: "release/v2.3",
+    zipUrl: "http://127.0.0.1:1/v2.3.zip",
+    notes: { "zh-CN": "Epoch-2 pure v2.3 release" },
+  };
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(servedPayload));
+  });
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+  t.after(() => srv.close());
+  const port = srv.address().port;
+  const mockUrl = `http://127.0.0.1:${port}/version.json`;
+
+  const migUp = await upd.checkRemoteVersion({
+    currentVersion: "11.34",
+    currentEpoch: 1,
+    repo: "test/repo",
+    branch: "main",
+    versionApiUrl: mockUrl,
+    versionJsonUrl: mockUrl,
+    companionRawUrl: mockUrl,
+    defaultZipUrl: `http://127.0.0.1:${port}/fallback.zip`,
+  });
+  assert.equal(migUp.hasUpdate, true);
+  assert.equal(migUp.remoteVersion, "2.3");
+  assert.equal(migUp.remoteEpoch, 2);
+  assert.equal(migUp.displayVersion, "2.3");
+  assert.equal(migUp.stableBranch, "release/v2.3");
+
+  servedPayload = {
+    version: "11.34",
+    versionEpoch: 1,
+    displayVersion: "2.2",
+    branch: "main",
+    stableBranch: "release/v2.2",
+    zipUrl: `http://127.0.0.1:${port}/v11.34.zip`,
+  };
+  const noDowngrade = await upd.checkRemoteVersion({
+    currentVersion: "2.3",
+    currentEpoch: 2,
+    repo: "test/repo",
+    branch: "release/v2.3",
+    versionApiUrl: mockUrl,
+    versionJsonUrl: mockUrl,
+    companionRawUrl: mockUrl,
+    defaultZipUrl: `http://127.0.0.1:${port}/fallback.zip`,
+  });
+  assert.equal(noDowngrade.hasUpdate, false);
+  assert.equal(noDowngrade.remoteEpoch, 1);
+});
+
+test("Windows Antigravity minimize-to-tray on close persists prefs, exposes tray API, renders modal/settings & compiles in all 5 languages", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const i18nSrc = fs.readFileSync(path.join(source, "i18n.js"), "utf8");
+
+  // 1) Injected Windows close-button interceptor + confirmation dialog + cleanup
+  assert.match(lcSrc, /const WIN_CLOSE_MODAL_ID = "gh-win-close-tray-modal";/);
+  assert.match(lcSrc, /closest\('\[data-testid="window-control-close"\]'\)/);
+  assert.match(lcSrc, /function showWinCloseModal\(btn\)/);
+  assert.match(lcSrc, /document\.removeEventListener\("click", onWinCloseBtnClick, true\);/);
+  assert.match(lcSrc, /closeWinCloseModal\(\);/);
+
+  // 2) Win32 native tray hide/restore, anti-orphan restore on quit, tray toggle & health fallback
+  assert.match(winCs, /private bool HideAntigravityWindowToTray\(/);
+  assert.match(winCs, /private void RestoreAllTrayHiddenAntigravityWindows\(\)/);
+  assert.match(winCs, /private bool HasTrayHiddenAntigravityWindow\(\)/);
+  assert.match(winCs, /if \(HasTrayHiddenAntigravityWindow\(\)\)\s*\{\s*FocusAntigravityMainWindow\(\);/);
+  assert.match(winCs, /else if \(type == "hideAgyToTray"\)/);
+  assert.match(winCs, /_lastTrayBalloonKind == "tray_minimized"/);
+
+  // 3) Pet Settings toggles + instant SSE bridge even when pet is hidden/perched
+  assert.match(petHtml, /data-opt="winCloseToTray"/);
+  assert.match(petHtml, /data-opt="winCloseAsk"/);
+  assert.match(petHtml, /d\?\.cmd === "hideAgyToTray" \|\| d\?\.cmd === "restoreAgyFromTray"/);
+
+  // 4) All languages include winClose strings
+  for (const key of ["winCloseTitle", "winCloseToTrayLabel", "winCloseAskLabel", "winCloseHint", "winCloseToTrayOn", "winCloseAskOn"]) {
+    const matches = i18nSrc.match(new RegExp(`\\b${key}:`, "g")) || [];
+    assert.ok(matches.length >= 4, `i18n.js should localize ${key} across all base language packs (found ${matches.length})`);
+  }
+
+  // 5) Live isolated companion HTTP persistence & /api/agy-hide-to-tray endpoint
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const h0 = await (await fetch(base + "/health")).json();
+  assert.equal(h0.winCloseToTray, true);
+  assert.equal(h0.winCloseAsk, true);
+
+  const pRes = await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ winCloseToTray: true, winCloseAsk: false }),
+  });
+  assert.equal(pRes.status, 200);
+  const h1 = await (await fetch(base + "/health")).json();
+  assert.equal(h1.winCloseToTray, true);
+  assert.equal(h1.winCloseAsk, false);
+
+  const hideRes = await fetch(base + "/api/agy-hide-to-tray", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Antigravity Test Window", notify: true }),
+  });
+  assert.equal(hideRes.status, 200);
+  const hideJson = await hideRes.json();
+  assert.equal(hideJson.ok, true);
+  assert.equal(hideJson.action, "hide");
+  assert.ok(hideJson.seq >= 1);
+
+  const h2 = await (await fetch(base + "/health")).json();
+  assert.equal(h2.agyTrayCmd?.action, "hide");
+  assert.equal(h2.agyTrayCmd?.title, "Antigravity Test Window");
+  assert.equal(h2.agyTrayCmd?.seq, hideJson.seq);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets without bumping layoutVersion", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan8");
+  assert.equal(manifest.clips.work_tool.ver, "v2");
+  assert.match(petHtml, /const reqVer = clipMeta\?\.ver \? `\$\{baseVer\}-\$\{clipMeta\.ver\}` : baseVer;/);
+  assert.match(lcSrc, /const clipVer = clipKey \? \(peekManifestCache\?\.clips\?\.?\[clipKey\]\?\.ver \|\| ""\) : "";/);
+  assert.match(lcSrc, /baseAssetVer \+ "-" \+ clipVer/);
 });

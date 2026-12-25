@@ -100,6 +100,7 @@
       "fps": 12.13
     },
     "work_tool": {
+      "ver": "v2",
       "files": [
         "work_tool_0.webp",
         "work_tool_1.webp"

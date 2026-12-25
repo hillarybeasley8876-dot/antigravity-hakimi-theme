@@ -431,6 +431,7 @@ function run() {
   var composerRectData = null;
   var composerRectReceivedAt = 0;
   var dragSnapZone = null;
+  var dragSnapSeq = 0;
   var dragNearComposer = false;
   var dragSnapRelPct = 16;
   var dragSnapLastSentPct = -1;
@@ -547,14 +548,12 @@ function run() {
   }
 
   // Pure in-memory 0ms snap-zone math (never issue blocking synchronous HTTP inside beginNativeDrag!)
-  function computeAppKitComposerSnapZone() {
+  // Windowed-mode safe: never expires composerRectData after 30s of stillness, never blindly rejects unfocused
+  // visible windows (async WKWebView snapZoneProbe verifies occlusion & live CGWindow bounds off the main thread).
+  function computeAppKitComposerSnapZone(allowUnfocused) {
     try {
       if (!cdpConnected || Date.now() < composerSnapCooldownUntil) return null;
-      if (
-        !composerRectData ||
-        composerRectData.visible === false ||
-        Date.now() - composerRectReceivedAt > 30000
-      ) {
+      if (!composerRectData || composerRectData.visible === false) {
         return null;
       }
       var agy = findAntigravityApp();
@@ -562,7 +561,9 @@ function run() {
       var agyPid = agy.processIdentifier;
       var frontApp = $.NSWorkspace.sharedWorkspace.frontmostApplication;
       var frontPid = frontApp ? frontApp.processIdentifier : -1;
-      if (frontPid !== agyPid && frontPid !== myPid) return null;
+      var frontIsAgy = frontPid === agyPid || frontPid === myPid;
+      if (!allowUnfocused && !frontIsAgy) return null;
+      var primaryH = getPrimaryScreenHeight();
       var agyRect =
         cachedAgyTopRect &&
         cachedAgyTopRect.visible !== false &&
@@ -570,25 +571,52 @@ function run() {
         cachedAgyTopRect.h >= 260
           ? {
               x: cachedAgyTopRect.x,
-              y: getPrimaryScreenHeight() - (cachedAgyTopRect.y + cachedAgyTopRect.h),
+              y: primaryH - (cachedAgyTopRect.y + cachedAgyTopRect.h),
               w: cachedAgyTopRect.w,
               h: cachedAgyTopRect.h
             }
           : null;
-      var primaryH = getPrimaryScreenHeight();
       if (agyRect && composerRectData.relRight > composerRectData.relLeft && composerRectData.relBottom > composerRectData.relTop) {
+        var contentH =
+          composerRectData.innerH > 120 &&
+          agyRect.h >= composerRectData.innerH &&
+          agyRect.h - composerRectData.innerH <= 64
+            ? composerRectData.innerH
+            : agyRect.h;
         var left = agyRect.x + agyRect.w * composerRectData.relLeft;
         var right = agyRect.x + agyRect.w * composerRectData.relRight;
-        var top = agyRect.y + agyRect.h * (1 - composerRectData.relTop);
-        var bottom = agyRect.y + agyRect.h * (1 - composerRectData.relBottom);
-        return { left: left, right: right, top: top, bottom: bottom, width: Math.max(80, right - left) };
+        var top = agyRect.y + contentH * (1 - composerRectData.relTop);
+        var bottom = agyRect.y + contentH * (1 - composerRectData.relBottom);
+        var cgCx = (left + right) * 0.5;
+        var cgCy = primaryH - ((top + bottom) * 0.5);
+        return {
+          left: left,
+          right: right,
+          top: top,
+          bottom: bottom,
+          width: Math.max(80, right - left),
+          agyPid: agyPid,
+          frontIsAgy: frontIsAgy,
+          cgCx: cgCx,
+          cgCy: cgCy
+        };
       }
       var l2 = Number(composerRectData.left) || 0;
       var r2 = Number(composerRectData.right) || 0;
       var t2 = primaryH - (Number(composerRectData.top) || 0);
       var b2 = primaryH - (Number(composerRectData.bottom) || 0);
       if (r2 - l2 < 80) return null;
-      return { left: l2, right: r2, top: t2, bottom: b2, width: Math.max(80, r2 - l2) };
+      return {
+        left: l2,
+        right: r2,
+        top: t2,
+        bottom: b2,
+        width: Math.max(80, r2 - l2),
+        agyPid: agyPid,
+        frontIsAgy: frontIsAgy,
+        cgCx: (l2 + r2) * 0.5,
+        cgCy: ((Number(composerRectData.top) || 0) + (Number(composerRectData.bottom) || 0)) * 0.5
+      };
     } catch (e) {
       return null;
     }
@@ -944,9 +972,28 @@ function run() {
     dragShakeFlips = 0;
     dragShakeAt = dragLastTickMs;
     dragDizzySent = false;
-    dragSnapZone = isOrbMode ? null : computeAppKitComposerSnapZone();
+    dragSnapSeq += 1;
+    var candSnapZone = isOrbMode ? null : computeAppKitComposerSnapZone(true);
+    dragSnapZone = candSnapZone && candSnapZone.frontIsAgy ? candSnapZone : null;
     dragNearComposer = false;
     dragSnapLastSentPct = -1;
+    if (!isOrbMode && cdpConnected && Date.now() >= composerSnapCooldownUntil) {
+      var snapAgyApp = candSnapZone ? null : findAntigravityApp();
+      var snapAgyPid = candSnapZone
+        ? candSnapZone.agyPid
+        : (snapAgyApp && !Boolean(snapAgyApp.isHidden) ? snapAgyApp.processIdentifier : 0);
+      if (snapAgyPid > 0) {
+        var needOcc = !(candSnapZone && candSnapZone.frontIsAgy);
+        var needComp = !candSnapZone;
+        var probeCx = candSnapZone ? Math.round(candSnapZone.cgCx) : 0;
+        var probeCy = candSnapZone ? Math.round(candSnapZone.cgCy) : 0;
+        evalPetJs(
+          "window.__petRefreshSnapZone && window.__petRefreshSnapZone(" +
+            dragSnapSeq + "," + snapAgyPid + "," + probeCx + "," + probeCy + "," +
+            (needOcc ? "true" : "false") + "," + (needComp ? "true" : "false") + ");"
+        );
+      }
+    }
     updateMotionTimer();
     if (fromArm) {
       evalPetJs("window.__petNativeDragPromote && window.__petNativeDragPromote();");
@@ -959,6 +1006,7 @@ function run() {
     if (!nativeDragging) return;
     nativeDragging = false;
     dragSawNativeBtnDown = false;
+    dragSnapSeq += 1;
     strollSubX = null;
     strollSubY = null;
     var didSnapComposer = Boolean(cdpConnected && dragNearComposer && dragSnapZone && !isOrbMode);
@@ -2139,6 +2187,7 @@ function run() {
               dragVelX = 0;
               dragVelY = 0;
               dragActiveVf = null;
+              dragSnapSeq += 1;
               dragSnapZone = null;
               if (dragNearComposer) {
                 dragNearComposer = false;
@@ -2182,6 +2231,42 @@ function run() {
                   if (boundToAgy && !nativeDragging) {
                     syncBindingTick();
                   }
+                }
+              } catch (e) {}
+            } else if (type === "snapZoneProbe") {
+              try {
+                var pSeq = Number(ObjC.unwrap(body.objectForKey("seq"))) || 0;
+                if (!nativeDragging || isOrbMode || pSeq !== dragSnapSeq) return;
+                var pOcc = Boolean(ObjC.unwrap(body.objectForKey("occluded")));
+                var pRect = null;
+                try { pRect = ObjC.deepUnwrap(body.objectForKey("rect")); } catch (_e1) {}
+                if (pRect && typeof pRect === "object" && Number(pRect.w) >= 360 && Number(pRect.h) >= 260) {
+                  cachedAgyTopRect = {
+                    x: Number(pRect.x) || 0,
+                    y: Number(pRect.y) || 0,
+                    w: Number(pRect.w) || 0,
+                    h: Number(pRect.h) || 0,
+                    visible: pRect.visible !== false,
+                    ts: Date.now()
+                  };
+                }
+                var pComp = null;
+                try { pComp = ObjC.deepUnwrap(body.objectForKey("composerRect")); } catch (_e2) {}
+                if (pComp && typeof pComp === "object") {
+                  composerRectData = pComp;
+                  composerRectReceivedAt = Date.now();
+                }
+                if (pOcc) {
+                  dragSnapZone = null;
+                  if (dragNearComposer) {
+                    dragNearComposer = false;
+                    dragSnapLastSentPct = -1;
+                    evalPetJs("window.__petSetSnapPreview && window.__petSetSnapPreview(false);");
+                    postCompanion("/api/composer-snap-hover", { active: false });
+                  }
+                } else {
+                  var updatedZone = computeAppKitComposerSnapZone(true);
+                  if (updatedZone) dragSnapZone = updatedZone;
                 }
               } catch (e) {}
             } else if (type === "alphaMask") {

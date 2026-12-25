@@ -3929,6 +3929,8 @@
       petDblClickAction: "focusAgy",
       autoAttachTheme: true,
       autoExitWithAgy: false,
+      winCloseToTray: true,
+      winCloseAsk: true,
       splashMode: "full",
       splashEnabled: true,
       codexEffortSlider: true,
@@ -7222,9 +7224,11 @@
     }
 
     function requestSheetBitmap(clipName, sheetIdx) {
-      const file = manifest?.clips?.[clipName]?.files?.[sheetIdx];
+      const clipMeta = manifest?.clips?.[clipName];
+      const file = clipMeta?.files?.[sheetIdx];
       if (!file) return Promise.resolve(null);
-      const reqVer = String(manifest?.layoutVersion || STATIC_SHEET_VER);
+      const baseVer = String(manifest?.layoutVersion || STATIC_SHEET_VER);
+      const reqVer = clipMeta?.ver ? `${baseVer}-${clipMeta.ver}` : baseVer;
       const key = sheetKey(clipName, sheetIdx);
       const existing = sheetBitmaps.get(key);
       if (existing && existing.bitmap && existing.ver === reqVer) {
@@ -7251,7 +7255,10 @@
           }
           const bmp = await decodeBlobOffThread(blob);
           if (!bmp) return null;
-          if (String(manifest?.layoutVersion || STATIC_SHEET_VER) !== reqVer) {
+          const curBaseVer = String(manifest?.layoutVersion || STATIC_SHEET_VER);
+          const curClipVer = manifest?.clips?.[clipName]?.ver;
+          const curReqVer = curClipVer ? `${curBaseVer}-${curClipVer}` : curBaseVer;
+          if (curReqVer !== reqVer) {
             if (typeof bmp.close === "function") { try { bmp.close(); } catch {} }
             return null;
           }
@@ -12195,6 +12202,15 @@
           </div>
           <div class="qp-row"><span>${tt("set.autoAttachLabel")}</span>${switchHtml('data-opt="autoAttachTheme"', prefs.autoAttachTheme !== false)}</div>
           <div class="qp-row"><span>${tt("set.autoExitLabel")}</span>${switchHtml('data-opt="autoExitWithAgy"', Boolean(prefs.autoExitWithAgy))}</div>
+          ${IS_WIN_WEBVIEW ? `
+          <div class="qp-glass-box" style="display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:6px;">
+              <span style="font-weight:550;">📥 ${tt("set.winCloseTitle")}</span>
+            </div>
+            <div class="qp-row" style="padding:1px 0;"><span>${tt("set.winCloseToTrayLabel")}</span>${switchHtml('data-opt="winCloseToTray"', prefs.winCloseToTray !== false)}</div>
+            <div class="qp-row" style="padding:1px 0;"><span>${tt("set.winCloseAskLabel")}</span>${switchHtml('data-opt="winCloseAsk"', prefs.winCloseAsk !== false)}</div>
+            <div style="font-size:9.6px;color:var(--ink-muted);line-height:1.35;">${tt("set.winCloseHint")}</div>
+          </div>` : ""}
           <div class="qp-row">
             <span>${tt("set.splashLabel")}</span>
             <div style="display:inline-flex;align-items:center;gap:5px;">
@@ -12386,6 +12402,22 @@
               body: JSON.stringify({ dockMode: nextDock }),
             }).catch(() => {});
             showBubble(tt(val ? "toast.composerPetOn" : "toast.composerPetOff"), "", 2600);
+            renderQuickPanel();
+            return;
+          }
+          if (key === "winCloseToTray") {
+            const patch = val ? { winCloseToTray: true } : { winCloseToTray: false, winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseToTrayOn" : "toast.winCloseToTrayOff"), "", 3000);
+            renderQuickPanel();
+            return;
+          }
+          if (key === "winCloseAsk") {
+            const patch = val ? { winCloseAsk: true, winCloseToTray: true } : { winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseAskOn" : "toast.winCloseAskOff"), "", 2800);
             renderQuickPanel();
             return;
           }
@@ -12909,6 +12941,22 @@
           prefs[key] = val;
           prefs.perfPreset = inferClientPerfPreset(prefs);
           applyMaterialAttrs(prefs);
+          if (key === "winCloseToTray") {
+            const patch = val ? { winCloseToTray: true } : { winCloseToTray: false, winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseToTrayOn" : "toast.winCloseToTrayOff"), "", 3000);
+            renderQuickPanel();
+            return;
+          }
+          if (key === "winCloseAsk") {
+            const patch = val ? { winCloseAsk: true, winCloseToTray: true } : { winCloseAsk: false };
+            Object.assign(prefs, patch);
+            savePrefsPatch(patch);
+            showBubble(tt(val ? "toast.winCloseAskOn" : "toast.winCloseAskOff"), "", 2800);
+            renderQuickPanel();
+            return;
+          }
           savePrefsPatch({ [key]: val });
           if (key === "petShadow") showBubble(tt(val ? "toast.petShadowOn" : "toast.petShadowOff"), "", 2200);
           else if (key === "textureEnabled") showBubble(tt(val ? "toast.texOn" : "toast.texOff"), "", 1800);
@@ -13494,6 +13542,15 @@
       es.addEventListener("pet-cmd", (ev) => {
         try {
           const d = JSON.parse(ev.data);
+          if (!IS_PANEL_VIEW && (d?.cmd === "hideAgyToTray" || d?.cmd === "restoreAgyFromTray")) {
+            postNative({
+              type: d.cmd,
+              title: String(d?.arg?.title || ""),
+              notify: d?.arg?.notify !== false,
+              seq: Number(d?.arg?.seq) || 0,
+            });
+            return;
+          }
           if (IS_PANEL_VIEW) {
             if (d?.cmd === "uiState" || d?.cmd === "openTab") execPetCmd(d.cmd, d.arg);
             return;
@@ -13620,6 +13677,45 @@
         });
         window.__petSetSnapPreview = (active) => {
           document.body.classList.toggle("snap-magnet", Boolean(active));
+        };
+        window.__petRefreshSnapZone = (seq, agyPid, cgX, cgY, checkOcc, needComposer) => {
+          const reqSeq = Number(seq) || 0;
+          const pidNum = Math.round(Number(agyPid) || 0);
+          let qx = Number(cgX) || 0;
+          let qy = Number(cgY) || 0;
+          (async () => {
+            let freshComp = null;
+            if (needComposer || (checkOcc && qx === 0 && qy === 0)) {
+              try {
+                const rc = await fetch(`${BASE}/api/composer-rect`, { cache: "no-store" });
+                if (rc.ok) {
+                  const dc = await rc.json();
+                  if (dc?.rect && typeof dc.rect === "object") {
+                    freshComp = dc.rect;
+                    if (dc.rect.visible !== false && dc.rect.right > dc.rect.left) {
+                      qx = Math.round((Number(dc.rect.left) + Number(dc.rect.right)) * 0.5);
+                      qy = Math.round((Number(dc.rect.top) + Number(dc.rect.bottom)) * 0.5);
+                    }
+                  }
+                }
+              } catch {}
+            }
+            const qs = checkOcc
+              ? `checkOcclusion=1&pid=${encodeURIComponent(String(pidNum))}&x=${encodeURIComponent(String(Math.round(qx)))}&y=${encodeURIComponent(String(Math.round(qy)))}`
+              : `fresh=1&pid=${encodeURIComponent(String(pidNum))}`;
+            try {
+              const ra = await fetch(`${BASE}/api/agy-window-rect?${qs}`, { cache: "no-store" });
+              if (!ra.ok) return;
+              const da = await ra.json();
+              postNative({
+                type: "snapZoneProbe",
+                seq: reqSeq,
+                rect: da?.rect || null,
+                composerRect: freshComp,
+                occluded: Boolean(da?.occluded),
+              });
+            } catch {}
+          })();
         };
         window.__petSetSideMagnet = (edge) => {
           const next = edge === "left" || edge === "right" ? edge : "";
