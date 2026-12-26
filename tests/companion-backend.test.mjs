@@ -2455,3 +2455,16 @@ test("sidebar crystal monolith feathers top/bottom container mask and mist canva
   assert.match(lcSrc, /function buildAkMist\([\s\S]{0,1800}edgeY \* edgeX/);
   assert.match(lcSrc, /mc\.globalCompositeOperation = "destination-in";[\s\S]{0,400}mGradY\.addColorStop\(0\.08, "rgba\(0,0,0,0\)"\)/);
 });
+
+test("resting sidebar sculpture is blitted from cached sprites and still drawn stroke by stroke when touched", () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /const atRest = hov === 0 && bloom === 0 && gl === 1 && !pointerInside && artParX === 0 && artParY === 0;/);
+  assert.match(lcSrc, /const stillKey = \[W, H, artDpr, S, akLight\]\.join\("\|"\);/);
+  assert.match(lcSrc, /if \(atRest && !useStill\) buildArtStill\(stillKey, akLight\);/);
+  // One painter for both paths, so the cached look cannot drift away from the live one
+  assert.equal((lcSrc.match(/\bpaintPlate\(/g) || []).length, 3);
+  assert.equal((lcSrc.match(/strokeStyle = geo\.hatchColor/g) || []).length, 1);
+  // The sheets are given back when the window is minimized, the art is switched off, or the theme is unmounted
+  assert.match(lcSrc, /dataset\.ghArt === "off"\) \{\s*cancelArtSchedule\(\);\s*dropArtStill\(\);/);
+  assert.match(lcSrc, /cancelArtSchedule\(\);\s*dropArtStill\(\);\s*artObserver\?\.disconnect\(\);/);
+});

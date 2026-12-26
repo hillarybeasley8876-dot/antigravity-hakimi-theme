@@ -15953,6 +15953,85 @@ function buildInjectionScript(
     };
   }
 
+  // Resting look of the sculpture, drawn once: every plate as a sprite (twice the resolution, so that sliding by
+  // fractions of a pixel stays crisp) and the still parts of the light traces as two transparent sheets.
+  const artStill = { key: "", atlas: null, back: null, front: null };
+  function paintPlate(c, P, geo, light) {
+    c.fillStyle = geo.gradient;
+    c.fill(geo.face);
+    if (P.hatchSegs) {
+      c.strokeStyle = geo.hatchColor;
+      c.lineWidth = 0.35;
+      c.stroke(geo.hatch);
+    }
+    c.lineWidth = P.isMicro ? 0.35 : (light ? 0.52 : 0.42);
+    c.strokeStyle = geo.rimColor;
+    c.stroke(geo.face);
+    if (!P.isMicro) {
+      c.lineWidth = light ? 0.90 : 0.68;
+      c.strokeStyle = geo.bevelColor;
+      c.stroke(geo.bevel);
+    }
+    if (geo.inset) {
+      c.lineWidth = 0.36;
+      c.strokeStyle = geo.insetColor;
+      c.stroke(geo.inset);
+    }
+  }
+  function newArtSheet(w, h) {
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const c = cv.getContext("2d", { alpha: true });
+    c.lineCap = "butt";
+    c.lineJoin = "miter";
+    return c;
+  }
+  function dropArtStill() {
+    for (const k of ["atlas", "back", "front"]) {
+      if (artStill[k]) { try { artStill[k].width = 0; artStill[k].height = 0; } catch {} }
+      artStill[k] = null;
+    }
+    artStill.key = "";
+  }
+  // Called with every plate and trace already prepared in its resting colours.
+  function buildArtStill(key, light) {
+    dropArtStill();
+    const q = artDpr * 2, pad = 2, sheetW = 2048;
+    let x = 0, y = 0, rowH = 0;
+    const order = AK_PLATES.map((P) => {
+      const g = P.geometry;
+      return { P, w: Math.ceil((g.maxX - g.minX + pad * 2) * q), h: Math.ceil((g.maxY - g.minY + pad * 2) * q) };
+    }).sort((a, b) => b.h - a.h);
+    for (const it of order) {
+      if (x + it.w > sheetW) { x = 0; y += rowH + 2; rowH = 0; }
+      it.P.sprite = { x, y, w: it.w, h: it.h, ox: it.P.geometry.minX - pad, oy: it.P.geometry.minY - pad };
+      x += it.w + 2;
+      rowH = Math.max(rowH, it.h);
+    }
+    const atlas = newArtSheet(sheetW, y + rowH);
+    for (const P of AK_PLATES) {
+      const sp = P.sprite;
+      atlas.setTransform(q, 0, 0, q, sp.x - sp.ox * q, sp.y - sp.oy * q);
+      paintPlate(atlas, P, P.geometry, light);
+    }
+    artStill.atlas = atlas.canvas;
+    for (const isBack of [true, false]) {
+      const sheet = newArtSheet(artCanvas.width, artCanvas.height);
+      sheet.setTransform(artDpr, 0, 0, artDpr, 0, 0);
+      for (const T of AK_TRACES) {
+        if (T.back !== isBack) continue;
+        for (const stroke of T.paint.strokes) {
+          sheet.strokeStyle = stroke.color;
+          sheet.lineWidth = stroke.width;
+          sheet.stroke(stroke.path);
+        }
+      }
+      artStill[isBack ? "back" : "front"] = sheet.canvas;
+    }
+    artStill.key = key;
+  }
+
   function renderSidebarArtFrame(now) {
     artRaf = 0;
     if (instanceDisposed || window.__ghMountGen !== MOUNT_GEN || !BG_ENABLED || document.documentElement.dataset.ghArt === "off") {
@@ -16025,6 +16104,9 @@ function buildInjectionScript(
 
     const c = artCtx;
     const akLight = isDaylightPreset();
+    const atRest = hov === 0 && bloom === 0 && gl === 1 && !pointerInside && artParX === 0 && artParY === 0;
+    const stillKey = [W, H, artDpr, S, akLight].join("|");
+    const useStill = atRest && artStill.key === stillKey;
     akPal = akLight ? AK_LIGHT : AK_DARK;
     c.clearRect(0, 0, W, H);
     c.lineCap = "butt";
@@ -16032,6 +16114,11 @@ function buildInjectionScript(
 
     // Helper: draw laser-fine twin-channel 45deg/90deg architectural traces with unified theme gradient
     function drawTraces(isBack) {
+      if (useStill) {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.drawImage(isBack ? artStill.back : artStill.front, 0, 0);
+        c.setTransform(artDpr, 0, 0, artDpr, 0, 0);
+      }
       for (let i = 0; i < AK_TRACES.length; i++) {
         const T = AK_TRACES[i];
         if (T.back !== isBack) continue;
@@ -16078,7 +16165,7 @@ function buildInjectionScript(
           T.paint = { x: origin.x, y: origin.y, scale: S, light: akLight, gl, strokes, scr };
         }
         const scr = T.paint.scr;
-        for (const stroke of T.paint.strokes) {
+        if (!useStill) for (const stroke of T.paint.strokes) {
           c.strokeStyle = stroke.color;
           c.lineWidth = stroke.width;
           c.stroke(stroke.path);
@@ -16197,6 +16284,11 @@ function buildInjectionScript(
           P.geometry = buildPlateGeometry(P, S, akLight);
         }
         const geo = P.geometry;
+        if (useStill) {
+          const sp = P.sprite;
+          c.drawImage(artStill.atlas, sp.x, sp.y, sp.w, sp.h, p0Ref.x + baseOffX + sp.ox, p0Ref.y + baseOffY + sp.oy, sp.w / (artDpr * 2), sp.h / (artDpr * 2));
+          continue;
+        }
         c.setTransform(artDpr, 0, 0, artDpr, (p0Ref.x + baseOffX) * artDpr, (p0Ref.y + baseOffY) * artDpr);
         if (geo.gl !== gl || geo.glow !== pGlow || geo.bloom !== bloom) {
           const hiCol = geo.highlight, tCol = geo.tint;
@@ -16220,32 +16312,14 @@ function buildInjectionScript(
           geo.bevelColor = rgbaStr(akLight ? [255, 255, 255] : akPal.pearl, Math.min(0.95, ((P.isLit ? 0.68 : 0.46) + pGlow * 0.38 + bloom * 0.20) * gl));
           geo.insetColor = rgbaStr(hiCol, (P.isLit ? 0.20 : 0.16) * gl + pGlow * 0.22);
         }
-        c.fillStyle = geo.gradient;
-        c.fill(geo.face);
-        if (P.hatchSegs) {
-          c.strokeStyle = geo.hatchColor;
-          c.lineWidth = 0.35;
-          c.stroke(geo.hatch);
-        }
-        c.lineWidth = P.isMicro ? 0.35 : (akLight ? 0.52 : 0.42);
-        c.strokeStyle = geo.rimColor;
-        c.stroke(geo.face);
-        if (!P.isMicro) {
-          c.lineWidth = akLight ? 0.90 : 0.68;
-          c.strokeStyle = geo.bevelColor;
-          c.stroke(geo.bevel);
-        }
-        if (geo.inset) {
-          c.lineWidth = 0.36;
-          c.strokeStyle = geo.insetColor;
-          c.stroke(geo.inset);
-        }
+        paintPlate(c, P, geo, akLight);
       }
       c.setTransform(artDpr, 0, 0, artDpr, 0, 0);
     }
 
     // 5. Foreground Laser-Fine Stepped 45deg/90deg Architectural Traces
     drawTraces(false);
+    if (atRest && !useStill) buildArtStill(stillKey, akLight); // every paint is ready by now
 
     // 6. Restrained Upward-Drifting Atmospheric Stardust (theme-unified periwinkle -> sakura)
     c.save();
@@ -16345,6 +16419,7 @@ function buildInjectionScript(
     const onArtVisibility = () => {
     if (isWorkbenchMinimized() || document.documentElement.dataset.ghArt === "off") {
       cancelArtSchedule();
+      dropArtStill();
       if (akMistCanvas) {
         try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
         akMistCanvas = null;
@@ -23167,6 +23242,7 @@ ${getSplashScriptSource()}
     if (fxVeilTimer) clearTimeout(fxVeilTimer);
     if (specRaf) cancelAnimationFrame(specRaf);
     cancelArtSchedule();
+    dropArtStill();
     artObserver?.disconnect();
     clearSpecEl();
     cancelPeekFrame();
