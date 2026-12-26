@@ -785,6 +785,28 @@ function getDevToolsPortFiles() {
 }
 const DEVTOOLS_ACTIVE_PORT_FILES = getDevToolsPortFiles();
 
+// Chromium keeps "lockfile" open in the profile folder for as long as the app runs, and Windows deletes it on exit, so
+// one failed open() answers "is Antigravity running?" in microseconds. The PowerShell/CIM scans below cost about 200 ms
+// of CPU each and used to start ~50 times a minute, around the clock, whenever Antigravity was closed.
+const UNGATED_SCAN_EVERY_MS = 180000; // rare full scan for installs that use a custom --user-data-dir
+const ungatedScanAt = new Map();
+function windowsAgyLockHeld() {
+  for (const portFile of DEVTOOLS_ACTIVE_PORT_FILES) {
+    try {
+      fs.closeSync(fs.openSync(path.join(path.dirname(portFile), "lockfile"), "r+"));
+    } catch (err) {
+      if (err?.code !== "ENOENT") return true;
+    }
+  }
+  return false;
+}
+function worthScanningProcesses(who, now = Date.now()) {
+  if (!IS_WIN || windowsAgyLockHeld()) return true;
+  if (now - (ungatedScanAt.get(who) || 0) < UNGATED_SCAN_EVERY_MS) return false;
+  ungatedScanAt.set(who, now);
+  return true;
+}
+
 const ALLOWED_WEBM_RE = /^[a-z0-9_]+\.webm$/;
 const ALLOWED_WEBP_RE = /^[a-z0-9_]+\.webp$/;
 const ALLOWED_WAV_RE = /^[a-z0-9_]+\.wav$/;
@@ -4254,6 +4276,7 @@ function escapeRegExp(s) {
 
 let petLaunchInFlight = null;
 let nativePetChild = null;
+let lastPetHostPingAt = 0; // the pet host's own /health polls prove it is alive without another process scan
 let quittingPetChild = null;
 let suppressNativePetExitSyncUntil = 0;
 let userExplicitlyQuitPetHost = false;
@@ -4272,6 +4295,7 @@ function petRecoveryPaused() {
 async function nativePetRunning() {
   // While we own a live ChildProcess handle its exit event is authoritative.
   if (nativePetChild?.pid && nativePetChild.exitCode === null && nativePetChild.signalCode === null) return true;
+  if (IS_WIN && Date.now() - lastPetHostPingAt < 12000) return true;
   try {
     if (IS_MAC) {
       const { stdout } = await execFileAsync("/usr/bin/pgrep", ["-f", macPetPattern()], { timeout: 2500 });
@@ -4675,6 +4699,18 @@ function recordEasterEggUnlock(eggId) {
 let pendingAgyTrayCmd = null;
 let agyTrayCmdSeq = 0;
 
+// Antigravity turns Chromium's own occlusion tracking off (CalculateNativeWinOcclusion), so a window nobody can see goes
+// on decoding the 4K wallpaper and blurring glass. The pet host looks at the real window stack and reports here. Pages
+// forget the report after 45 s, so a dead host can never leave a visible window frozen.
+let agyCovered = { covered: false, at: 0 };
+let agyCoveredTs = 0;
+function setAgyCovered(covered, ts = 0) {
+  if (ts && ts < agyCoveredTs) return; // posts can overtake each other
+  agyCoveredTs = ts;
+  agyCovered = { covered, at: Date.now() };
+  broadcastEvent("agy-covered", { covered });
+}
+
 function createHttpServer() {
   const server = http.createServer(async (req, res) => {
    try {
@@ -4692,6 +4728,7 @@ function createHttpServer() {
     }
 
     if (reqUrl.pathname === "/health") {
+      if (req.headers["x-hakimi-pet"]) lastPetHostPingAt = Date.now();
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -5249,6 +5286,9 @@ function createHttpServer() {
       if (latestAgyWindowRect) {
         res.write(`event: agy-window-rect\ndata: ${JSON.stringify(latestAgyWindowRect)}\n\n`);
       }
+      if (agyCovered.covered && Date.now() - agyCovered.at < 45000) {
+        res.write(`event: agy-covered\ndata: ${JSON.stringify({ covered: true })}\n\n`);
+      }
       return;
     }
 
@@ -5443,6 +5483,14 @@ function createHttpServer() {
           : latestComposerRect;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, rect: outComposerRect }));
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/agy-covered" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      setAgyCovered(body?.covered === true, Number(body?.ts) || 0);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
       return;
     }
 
@@ -14201,6 +14249,44 @@ function buildInjectionScript(
   }
   let workbenchSleeping = false;
 
+  // Covered by other windows, on another virtual desktop, or locked. Antigravity disables Chromium's occlusion tracking,
+  // so document.hidden never says so; the Windows pet host looks at the window stack and tells us. Whoever has the
+  // keyboard focus is visible by definition, and a report that is not renewed within 45 s no longer counts.
+  let ghCoveredUntil = 0;
+  let ghCoverTimer = null;
+  let ghHeldAnimations = [];
+  function isWorkbenchCovered() {
+    return Date.now() < ghCoveredUntil && !(document.hasFocus && document.hasFocus());
+  }
+  function isWorkbenchUnseen() {
+    return isWorkbenchMinimized() || isWorkbenchCovered();
+  }
+  function setWorkbenchCovered(on) {
+    ghCoveredUntil = on ? Date.now() + 45000 : 0;
+    if (ghCoverTimer) clearTimeout(ghCoverTimer);
+    ghCoverTimer = on ? setTimeout(() => { ghCoverTimer = null; syncWorkbenchSleepState(); }, 45200) : null;
+    syncWorkbenchSleepState();
+    if (on && workbenchSleeping) holdEndlessAnimations();
+  }
+  // Spinners and shimmering "Thinking" labels also redraw every glass panel. Only endless animations are paused:
+  // the app may be waiting for the end of the others.
+  function holdEndlessAnimations() {
+    try {
+      ghHeldAnimations = ghHeldAnimations.filter((a) => a.playState === "paused" && a.effect?.target?.isConnected);
+      for (const a of document.getAnimations()) {
+        if (a.playState !== "running" || a.effect?.getTiming().iterations !== Infinity) continue;
+        a.pause();
+        ghHeldAnimations.push(a);
+      }
+    } catch {}
+  }
+  function releaseHeldAnimations() {
+    for (const a of ghHeldAnimations) {
+      try { if (a.playState === "paused") a.play(); } catch {}
+    }
+    ghHeldAnimations = [];
+  }
+
   // Mount 4K Seamless Looping Live Wallpaper Video Layer (with silky cross-fade transitions on wallpaper swap)
   let bgLayer = null;
   let bgVideo = null;
@@ -14210,7 +14296,7 @@ function buildInjectionScript(
   let bgVideoFallbackDone = false;
 
   const isBgVideoPausedByState = () => {
-    if (isWorkbenchMinimized()) return true;
+    if (isWorkbenchUnseen()) return true;
     if (document.documentElement.dataset.ghGpu === "0") return true;
     if (
       document.documentElement.dataset.ghVidUnfocus === "1" &&
@@ -15867,6 +15953,85 @@ function buildInjectionScript(
     };
   }
 
+  // Resting look of the sculpture, drawn once: every plate as a sprite (twice the resolution, so that sliding by
+  // fractions of a pixel stays crisp) and the still parts of the light traces as two transparent sheets.
+  const artStill = { key: "", atlas: null, back: null, front: null };
+  function paintPlate(c, P, geo, light) {
+    c.fillStyle = geo.gradient;
+    c.fill(geo.face);
+    if (P.hatchSegs) {
+      c.strokeStyle = geo.hatchColor;
+      c.lineWidth = 0.35;
+      c.stroke(geo.hatch);
+    }
+    c.lineWidth = P.isMicro ? 0.35 : (light ? 0.52 : 0.42);
+    c.strokeStyle = geo.rimColor;
+    c.stroke(geo.face);
+    if (!P.isMicro) {
+      c.lineWidth = light ? 0.90 : 0.68;
+      c.strokeStyle = geo.bevelColor;
+      c.stroke(geo.bevel);
+    }
+    if (geo.inset) {
+      c.lineWidth = 0.36;
+      c.strokeStyle = geo.insetColor;
+      c.stroke(geo.inset);
+    }
+  }
+  function newArtSheet(w, h) {
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const c = cv.getContext("2d", { alpha: true });
+    c.lineCap = "butt";
+    c.lineJoin = "miter";
+    return c;
+  }
+  function dropArtStill() {
+    for (const k of ["atlas", "back", "front"]) {
+      if (artStill[k]) { try { artStill[k].width = 0; artStill[k].height = 0; } catch {} }
+      artStill[k] = null;
+    }
+    artStill.key = "";
+  }
+  // Called with every plate and trace already prepared in its resting colours.
+  function buildArtStill(key, light) {
+    dropArtStill();
+    const q = artDpr * 2, pad = 2, sheetW = 2048;
+    let x = 0, y = 0, rowH = 0;
+    const order = AK_PLATES.map((P) => {
+      const g = P.geometry;
+      return { P, w: Math.ceil((g.maxX - g.minX + pad * 2) * q), h: Math.ceil((g.maxY - g.minY + pad * 2) * q) };
+    }).sort((a, b) => b.h - a.h);
+    for (const it of order) {
+      if (x + it.w > sheetW) { x = 0; y += rowH + 2; rowH = 0; }
+      it.P.sprite = { x, y, w: it.w, h: it.h, ox: it.P.geometry.minX - pad, oy: it.P.geometry.minY - pad };
+      x += it.w + 2;
+      rowH = Math.max(rowH, it.h);
+    }
+    const atlas = newArtSheet(sheetW, y + rowH);
+    for (const P of AK_PLATES) {
+      const sp = P.sprite;
+      atlas.setTransform(q, 0, 0, q, sp.x - sp.ox * q, sp.y - sp.oy * q);
+      paintPlate(atlas, P, P.geometry, light);
+    }
+    artStill.atlas = atlas.canvas;
+    for (const isBack of [true, false]) {
+      const sheet = newArtSheet(artCanvas.width, artCanvas.height);
+      sheet.setTransform(artDpr, 0, 0, artDpr, 0, 0);
+      for (const T of AK_TRACES) {
+        if (T.back !== isBack) continue;
+        for (const stroke of T.paint.strokes) {
+          sheet.strokeStyle = stroke.color;
+          sheet.lineWidth = stroke.width;
+          sheet.stroke(stroke.path);
+        }
+      }
+      artStill[isBack ? "back" : "front"] = sheet.canvas;
+    }
+    artStill.key = key;
+  }
+
   function renderSidebarArtFrame(now) {
     artRaf = 0;
     if (instanceDisposed || window.__ghMountGen !== MOUNT_GEN || !BG_ENABLED || document.documentElement.dataset.ghArt === "off") {
@@ -15939,6 +16104,9 @@ function buildInjectionScript(
 
     const c = artCtx;
     const akLight = isDaylightPreset();
+    const atRest = hov === 0 && bloom === 0 && gl === 1 && !pointerInside && artParX === 0 && artParY === 0;
+    const stillKey = [W, H, artDpr, S, akLight].join("|");
+    const useStill = atRest && artStill.key === stillKey;
     akPal = akLight ? AK_LIGHT : AK_DARK;
     c.clearRect(0, 0, W, H);
     c.lineCap = "butt";
@@ -15946,6 +16114,11 @@ function buildInjectionScript(
 
     // Helper: draw laser-fine twin-channel 45deg/90deg architectural traces with unified theme gradient
     function drawTraces(isBack) {
+      if (useStill) {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.drawImage(isBack ? artStill.back : artStill.front, 0, 0);
+        c.setTransform(artDpr, 0, 0, artDpr, 0, 0);
+      }
       for (let i = 0; i < AK_TRACES.length; i++) {
         const T = AK_TRACES[i];
         if (T.back !== isBack) continue;
@@ -15992,7 +16165,7 @@ function buildInjectionScript(
           T.paint = { x: origin.x, y: origin.y, scale: S, light: akLight, gl, strokes, scr };
         }
         const scr = T.paint.scr;
-        for (const stroke of T.paint.strokes) {
+        if (!useStill) for (const stroke of T.paint.strokes) {
           c.strokeStyle = stroke.color;
           c.lineWidth = stroke.width;
           c.stroke(stroke.path);
@@ -16111,6 +16284,11 @@ function buildInjectionScript(
           P.geometry = buildPlateGeometry(P, S, akLight);
         }
         const geo = P.geometry;
+        if (useStill) {
+          const sp = P.sprite;
+          c.drawImage(artStill.atlas, sp.x, sp.y, sp.w, sp.h, p0Ref.x + baseOffX + sp.ox, p0Ref.y + baseOffY + sp.oy, sp.w / (artDpr * 2), sp.h / (artDpr * 2));
+          continue;
+        }
         c.setTransform(artDpr, 0, 0, artDpr, (p0Ref.x + baseOffX) * artDpr, (p0Ref.y + baseOffY) * artDpr);
         if (geo.gl !== gl || geo.glow !== pGlow || geo.bloom !== bloom) {
           const hiCol = geo.highlight, tCol = geo.tint;
@@ -16134,32 +16312,14 @@ function buildInjectionScript(
           geo.bevelColor = rgbaStr(akLight ? [255, 255, 255] : akPal.pearl, Math.min(0.95, ((P.isLit ? 0.68 : 0.46) + pGlow * 0.38 + bloom * 0.20) * gl));
           geo.insetColor = rgbaStr(hiCol, (P.isLit ? 0.20 : 0.16) * gl + pGlow * 0.22);
         }
-        c.fillStyle = geo.gradient;
-        c.fill(geo.face);
-        if (P.hatchSegs) {
-          c.strokeStyle = geo.hatchColor;
-          c.lineWidth = 0.35;
-          c.stroke(geo.hatch);
-        }
-        c.lineWidth = P.isMicro ? 0.35 : (akLight ? 0.52 : 0.42);
-        c.strokeStyle = geo.rimColor;
-        c.stroke(geo.face);
-        if (!P.isMicro) {
-          c.lineWidth = akLight ? 0.90 : 0.68;
-          c.strokeStyle = geo.bevelColor;
-          c.stroke(geo.bevel);
-        }
-        if (geo.inset) {
-          c.lineWidth = 0.36;
-          c.strokeStyle = geo.insetColor;
-          c.stroke(geo.inset);
-        }
+        paintPlate(c, P, geo, akLight);
       }
       c.setTransform(artDpr, 0, 0, artDpr, 0, 0);
     }
 
     // 5. Foreground Laser-Fine Stepped 45deg/90deg Architectural Traces
     drawTraces(false);
+    if (atRest && !useStill) buildArtStill(stillKey, akLight); // every paint is ready by now
 
     // 6. Restrained Upward-Drifting Atmospheric Stardust (theme-unified periwinkle -> sakura)
     c.save();
@@ -16259,6 +16419,7 @@ function buildInjectionScript(
     const onArtVisibility = () => {
     if (isWorkbenchMinimized() || document.documentElement.dataset.ghArt === "off") {
       cancelArtSchedule();
+      dropArtStill();
       if (akMistCanvas) {
         try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
         akMistCanvas = null;
@@ -17953,25 +18114,31 @@ function buildInjectionScript(
 
   function syncWorkbenchSleepState() {
     if (instanceDisposed) return;
-    const minNow = isWorkbenchMinimized();
+    const minNow = isWorkbenchUnseen();
     if (minNow === workbenchSleeping) return;
     workbenchSleeping = minNow;
     if (minNow) {
-      document.documentElement.dataset.ghMinimized = "1";
+      // Windows are covered and uncovered all day long, so waking up has to be instant: keep the small caches and
+      // leave the root attribute alone (it restyles the whole conversation).
+      const reallyMinimized = isWorkbenchMinimized();
+      if (reallyMinimized) document.documentElement.dataset.ghMinimized = "1";
       if (bgVideo && !bgVideo.paused) {
         try { bgVideo.pause(); } catch {}
       }
       cancelArtSchedule();
-      if (akMistCanvas) {
+      if (akMistCanvas && reallyMinimized) {
         try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
         akMistCanvas = null;
         akMistKey = "";
       }
       cancelPeekFrame();
-      peekRequest++;
-      purgePeekWebpSheets();
+      if (reallyMinimized) {
+        peekRequest++;
+        purgePeekWebpSheets();
+      }
       reportComposerRect();
     } else {
+      releaseHeldAnimations();
       delete document.documentElement.dataset.ghMinimized;
       if (bgVideo && bgVideo.paused && !window.__ghSplashActive) {
         bgVideo.play().catch(() => {});
@@ -17996,7 +18163,7 @@ function buildInjectionScript(
 
   function reportAgyWindowRect(force = false) {
     syncWorkbenchSleepState();
-    const minNow = workbenchSleeping;
+    const minNow = isWorkbenchMinimized();
     const ow = Math.round(Number(window.outerWidth) || Number(window.innerWidth) || 0);
     const oh = Math.round(Number(window.outerHeight) || Number(window.innerHeight) || 0);
     if (!minNow && (ow < 360 || oh < 260)) return;
@@ -19045,6 +19212,9 @@ function buildInjectionScript(
       sidebarEs.addEventListener("open", () => {
         lastComposerRectSig = "";
         reportComposerRect(true);
+      });
+      sidebarEs.addEventListener("agy-covered", (ev) => {
+        try { setWorkbenchCovered(JSON.parse(ev.data).covered === true); } catch {}
       });
       sidebarEs.addEventListener("request-composer-rect", () => {
         lastComposerRectSig = "";
@@ -21834,9 +22004,10 @@ function buildInjectionScript(
     syncWorkbenchSleepState();
     if (workbenchSleeping) {
       // While minimized/hidden, skip all 10 DOM layout & UI mount scans; only poll active cancel button lightly if an agent turn was running
-      if (!wasRunning) return;
+      if (!wasRunning && isWorkbenchMinimized()) return;
       minimizedTaskPollSkip = (minimizedTaskPollSkip + 1) % 3;
       if (minimizedTaskPollSkip !== 0) return;
+      if (isWorkbenchCovered()) holdEndlessAnimations();
     } else {
       const runSlowAux = taskAuxPollSeq === 0;
       taskAuxPollSeq = (taskAuxPollSeq + 1) % 3;
@@ -23071,12 +23242,15 @@ ${getSplashScriptSource()}
     if (fxVeilTimer) clearTimeout(fxVeilTimer);
     if (specRaf) cancelAnimationFrame(specRaf);
     cancelArtSchedule();
+    dropArtStill();
     artObserver?.disconnect();
     clearSpecEl();
     cancelPeekFrame();
     clearInterval(frameInterval);
     clearInterval(taskWatchInterval);
     clearInterval(agyWinBoundsInterval);
+    if (ghCoverTimer) clearTimeout(ghCoverTimer);
+    releaseHeldAnimations();
     delete document.documentElement.dataset.ghMinimized;
     window.removeEventListener("resize", onAgyWinBoundsResize);
     window.removeEventListener("focus", onAgyWinBoundsResize);
@@ -23282,6 +23456,7 @@ function watchDevToolsPortDir(dir) {
   try {
     if (!fs.existsSync(dir)) return;
     const w = fs.watch(dir, { persistent: false }, (_eventType, filename) => {
+      if (filename === "lockfile") return scheduleNextTick(10);
       if (!filename || String(filename).includes("DevToolsActivePort")) {
         fastBootUntil = Date.now() + 8000;
         prewarmInjectionCache();
@@ -23326,7 +23501,7 @@ async function getCandidatePorts() {
   const now = Date.now();
   const procScanThrottleMs = !cdpConnected ? 2500 : 6000;
   const skipProcForFastBoot = now < fastBootUntil && (ports.size > 0 || fastBootUntil - now > 6500);
-  if (!skipProcForFastBoot && (ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs) {
+  if (!skipProcForFastBoot && (ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs && worthScanningProcesses("ports", now)) {
     lastProcScanAt = now;
     if (IS_MAC) {
       const pids = [];
@@ -24024,7 +24199,9 @@ async function tick() {
               ? 35
               : cdpServerAlive
                 ? 500
-                : 300;
+                : IS_WIN && !windowsAgyLockHeld()
+                  ? 2000
+                  : 300;
       scheduleNextTick(nextDelay);
     }
   }
@@ -24057,7 +24234,8 @@ const autoAttachTimestamps = [];
 const AGY_NODE_SIDECAR_RE =
   /(?:^|\s)(?:--import(?:=|\s)|--require(?:=|\s)|-r\s|--eval(?:=|\s)|-e\s|--print(?:=|\s)|-p\s|--inspect(?:-[a-z]+)?(?:=|\s)|--ms-enable-electron-run-as-node|--node-ipc|--crashpad-handler)|sidecar_sdk|register_loader\.(?:m?js|cjs)|agy-node\.(?:cmd|bat|exe|sh)/i;
 
-async function detectVanillaAntigravityMainPid() {
+async function detectVanillaAntigravityMainPid(force = false) {
+  if (!force && !worthScanningProcesses("main-pid")) return { pid: "" };
   if (IS_MAC) {
     try {
       const { stdout } = await execFileAsync("/bin/ps", ["-awwx", "-o", "pid=,command="], {
@@ -24328,6 +24506,14 @@ async function maybeAutoExitWithAntigravity(preScan) {
     return;
   }
   if (now - autoExitAgyGoneSince >= AUTO_EXIT_GRACE_MS) {
+    if (IS_WIN) {
+      // The cheap lockfile check cannot see an installer at work: look properly once before leaving.
+      const sure = await detectVanillaAntigravityMainPid(true);
+      if (!sure || sure.updating || sure.oauthInFlight || sure.hasCdpFlag || sure.pid || cdpConnected) {
+        autoExitAgyGoneSince = 0;
+        return;
+      }
+    }
     shutdownCompanionAndPet(`antigravity-exited-${Math.round((now - autoExitAgyGoneSince) / 1000)}s`);
   }
 }
@@ -24338,7 +24524,8 @@ let transcriptWasActive = false;
 let transcriptSeeded = false;
 
 function shouldPollTranscript() {
-  return !uninstallingPauseTick && !(cdpConnected && verifiedTargetMap.size) && Date.now() - lastDomWorkAt >= 12000;
+  return !uninstallingPauseTick && !(cdpConnected && verifiedTargetMap.size) && Date.now() - lastDomWorkAt >= 12000 &&
+    (!IS_WIN || windowsAgyLockHeld());
 }
 
 let transcriptPollInFlight = false;

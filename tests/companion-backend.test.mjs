@@ -2123,6 +2123,59 @@ test("Windows autostart uses resilient 3-layer logon setup, early-boot retry, le
   assert.match(lcSrc, /setTimeout\(migrateLegacyWindowsAutostart, 3500\)\.unref\(\);/);
 });
 
+test("Windows asks the profile lockfile before starting a PowerShell process scan", () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const gate = lcSrc.match(/const UNGATED_SCAN_EVERY_MS = [\s\S]*?function worthScanningProcesses\([\s\S]*?\n\}/);
+  assert.ok(gate, "process scan gate must exist");
+  let openError = "ENOENT";
+  let closedFds = 0;
+  const load = (IS_WIN) => vm.runInNewContext(gate[0] + "\n({ held: windowsAgyLockHeld, worth: worthScanningProcesses })", {
+    IS_WIN, path, DEVTOOLS_ACTIVE_PORT_FILES: [path.join("roaming", "DevToolsActivePort"), path.join("local", "DevToolsActivePort")],
+    fs: {
+      openSync(file) {
+        assert.equal(path.basename(file), "lockfile");
+        if (openError) throw Object.assign(new Error(openError), { code: openError });
+        return 7;
+      },
+      closeSync() { closedFds++; },
+    },
+  });
+
+  // Closed: at most one full scan per caller every 3 minutes, for installs with a custom --user-data-dir
+  const win = load(true);
+  assert.equal(win.held(), false);
+  assert.equal(win.worth("ports", 1e9), true);
+  assert.equal(win.worth("ports", 1e9 + 500), false);
+  assert.equal(win.worth("main-pid", 1e9 + 500), true);
+  assert.equal(win.worth("ports", 1e9 + 180000), true);
+
+  // A stale file left behind by a crash can be opened, so it does not count as running
+  openError = "";
+  assert.equal(win.held(), false);
+  assert.equal(closedFds, 2);
+
+  // Running: Chromium keeps the file open without sharing, and every scan goes ahead as before
+  for (openError of ["EBUSY", "EPERM", "EACCES"]) {
+    assert.equal(win.held(), true, openError);
+    assert.equal(win.worth("ports", 1e9 + 180001), true, openError);
+  }
+
+  // Other platforms are not gated
+  openError = "ENOENT";
+  const mac = load(false);
+  assert.equal(mac.worth("ports", 1), true);
+  assert.equal(mac.worth("ports", 2), true);
+
+  // Both scans go through the gate, and auto-exit looks properly once more before it quits
+  assert.match(lcSrc, /now - lastProcScanAt > procScanThrottleMs && worthScanningProcesses\("ports", now\)/);
+  assert.match(lcSrc, /if \(!force && !worthScanningProcesses\("main-pid"\)\) return \{ pid: "" \};/);
+  assert.match(lcSrc, /const sure = await detectVanillaAntigravityMainPid\(true\);/);
+  // The pet host's /health polls replace the "is the pet alive?" scan
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  assert.match(winCs, /req\.Headers\["X-Hakimi-Pet"\]/);
+  assert.match(lcSrc, /if \(req\.headers\["x-hakimi-pet"\]\) lastPetHostPingAt = Date\.now\(\);/);
+});
+
 test("Issue #18 wide non-browser side panel stays transparent & PR #15 Linux embedded drag + Wayland splash fixes stay intact", () => {
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
@@ -2305,6 +2358,85 @@ test("Windows Antigravity minimize-to-tray on close persists prefs, exposes tray
   assert.doesNotMatch(run.errors(), /Uncaught exception/);
 });
 
+test("a fully covered Antigravity window pauses decorative work and can never stay frozen", async t => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+
+  // 1) Page: covered -> asleep, keyboard focus or 45 s without a new report -> awake, only endless animations are held
+  const block = lcSrc.match(/let ghCoveredUntil = 0;[\s\S]*?function releaseHeldAnimations\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(block, "covered-window block must exist");
+  let now = 1000;
+  let focused = false;
+  let timer = null;
+  const animation = (iterations) => ({
+    playState: "running",
+    effect: { target: { isConnected: true }, getTiming: () => ({ iterations }) },
+    pause() { this.playState = "paused"; },
+    play() { this.playState = "running"; },
+  });
+  const spinner = animation(Infinity);
+  const fadeIn = animation(1);
+  const page = vm.runInNewContext(
+    "let workbenchSleeping = false;" +
+    "function syncWorkbenchSleepState() { workbenchSleeping = isWorkbenchUnseen(); if (!workbenchSleeping) releaseHeldAnimations(); }" +
+    block[0] + "\n({ set: setWorkbenchCovered, sync: syncWorkbenchSleepState, asleep: () => workbenchSleeping })", {
+      Date: { now: () => now },
+      document: { hasFocus: () => focused, getAnimations: () => [spinner, fadeIn] },
+      isWorkbenchMinimized: () => false,
+      setTimeout: (fn, ms) => { timer = { fn, at: now + ms }; return 1; },
+      clearTimeout: () => { timer = null; },
+    });
+  page.set(true);
+  assert.equal(page.asleep(), true);
+  assert.equal(spinner.playState, "paused");
+  assert.equal(fadeIn.playState, "running", "the app may be waiting for the end of finite animations");
+  focused = true;
+  page.sync();
+  assert.equal(page.asleep(), false, "whoever has the keyboard focus is visible");
+  assert.equal(spinner.playState, "running");
+  focused = false;
+  page.set(true);
+  assert.equal(page.asleep(), true);
+  now = timer.at; // the pet host died and never reports again
+  timer.fn();
+  assert.equal(page.asleep(), false);
+  page.set(true);
+  page.set(false);
+  assert.equal(page.asleep(), false);
+
+  // 2) Host: walks the real window stack, renews its report well within the page's 45 s, and also covers a locked screen
+  assert.match(winCs, /private bool ComputeAgyCovered\(IntPtr foreground\)/);
+  assert.match(winCs, /covered == _agyCovered && \(!covered \|\| now - _agyCoverPostedAt < 15000\)/);
+  assert.match(winCs, /bool covered = _hostPowerSuspended \|\| ComputeAgyCovered\(fg\);/);
+
+  // 3) Companion: relays reports over SSE, ignores posts that were overtaken, and tells late subscribers
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const post = async (body) => {
+    const res = await fetch(base + "/api/agy-covered", { method: "POST", body: JSON.stringify(body) });
+    assert.equal(res.status, 200);
+  };
+  const listen = async (last) => {
+    const events = await fetch(base + "/api/events", { signal: AbortSignal.timeout(5000) });
+    const seen = (async () => {
+      let stream = "";
+      for await (const text of events.body.pipeThrough(new TextDecoderStream())) {
+        stream += text;
+        if (last.test(stream)) break;
+      }
+      return [...stream.matchAll(/event: agy-covered\ndata: (.*)\n\n/g)].map(m => JSON.parse(m[1]).covered);
+    })();
+    return { seen }; // subscribed; the caller decides when to wait for the reports
+  };
+  const early = await listen(/event: agy-covered\ndata: {"covered":false}\n\n/);
+  await post({ covered: true, ts: 20 });
+  await post({ covered: false, ts: 10 }); // overtaken: must not wake a covered window
+  const late = await listen(/event: agy-covered\ndata: {"covered":true}\n\n/);
+  assert.deepEqual(await late.seen, [true]);
+  await post({ covered: false, ts: 30 });
+  assert.deepEqual(await early.seen, [true, false]);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
 test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets without bumping layoutVersion", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
@@ -2322,4 +2454,17 @@ test("sidebar crystal monolith feathers top/bottom container mask and mist canva
   assert.match(lcSrc, /#gemini-hakimi-sidebar-art\s*\{[\s\S]{0,420}mask-image:\s*linear-gradient\(180deg,\s*transparent 0%/);
   assert.match(lcSrc, /function buildAkMist\([\s\S]{0,1800}edgeY \* edgeX/);
   assert.match(lcSrc, /mc\.globalCompositeOperation = "destination-in";[\s\S]{0,400}mGradY\.addColorStop\(0\.08, "rgba\(0,0,0,0\)"\)/);
+});
+
+test("resting sidebar sculpture is blitted from cached sprites and still drawn stroke by stroke when touched", () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /const atRest = hov === 0 && bloom === 0 && gl === 1 && !pointerInside && artParX === 0 && artParY === 0;/);
+  assert.match(lcSrc, /const stillKey = \[W, H, artDpr, S, akLight\]\.join\("\|"\);/);
+  assert.match(lcSrc, /if \(atRest && !useStill\) buildArtStill\(stillKey, akLight\);/);
+  // One painter for both paths, so the cached look cannot drift away from the live one
+  assert.equal((lcSrc.match(/\bpaintPlate\(/g) || []).length, 3);
+  assert.equal((lcSrc.match(/strokeStyle = geo\.hatchColor/g) || []).length, 1);
+  // The sheets are given back when the window is minimized, the art is switched off, or the theme is unmounted
+  assert.match(lcSrc, /dataset\.ghArt === "off"\) \{\s*cancelArtSchedule\(\);\s*dropArtStill\(\);/);
+  assert.match(lcSrc, /cancelArtSchedule\(\);\s*dropArtStill\(\);\s*artObserver\?\.disconnect\(\);/);
 });
