@@ -785,6 +785,28 @@ function getDevToolsPortFiles() {
 }
 const DEVTOOLS_ACTIVE_PORT_FILES = getDevToolsPortFiles();
 
+// Chromium keeps "lockfile" open in the profile folder for as long as the app runs, and Windows deletes it on exit, so
+// one failed open() answers "is Antigravity running?" in microseconds. The PowerShell/CIM scans below cost about 200 ms
+// of CPU each and used to start ~50 times a minute, around the clock, whenever Antigravity was closed.
+const UNGATED_SCAN_EVERY_MS = 180000; // rare full scan for installs that use a custom --user-data-dir
+const ungatedScanAt = new Map();
+function windowsAgyLockHeld() {
+  for (const portFile of DEVTOOLS_ACTIVE_PORT_FILES) {
+    try {
+      fs.closeSync(fs.openSync(path.join(path.dirname(portFile), "lockfile"), "r+"));
+    } catch (err) {
+      if (err?.code !== "ENOENT") return true;
+    }
+  }
+  return false;
+}
+function worthScanningProcesses(who, now = Date.now()) {
+  if (!IS_WIN || windowsAgyLockHeld()) return true;
+  if (now - (ungatedScanAt.get(who) || 0) < UNGATED_SCAN_EVERY_MS) return false;
+  ungatedScanAt.set(who, now);
+  return true;
+}
+
 const ALLOWED_WEBM_RE = /^[a-z0-9_]+\.webm$/;
 const ALLOWED_WEBP_RE = /^[a-z0-9_]+\.webp$/;
 const ALLOWED_WAV_RE = /^[a-z0-9_]+\.wav$/;
@@ -4254,6 +4276,7 @@ function escapeRegExp(s) {
 
 let petLaunchInFlight = null;
 let nativePetChild = null;
+let lastPetHostPingAt = 0; // the pet host's own /health polls prove it is alive without another process scan
 let quittingPetChild = null;
 let suppressNativePetExitSyncUntil = 0;
 let userExplicitlyQuitPetHost = false;
@@ -4272,6 +4295,7 @@ function petRecoveryPaused() {
 async function nativePetRunning() {
   // While we own a live ChildProcess handle its exit event is authoritative.
   if (nativePetChild?.pid && nativePetChild.exitCode === null && nativePetChild.signalCode === null) return true;
+  if (IS_WIN && Date.now() - lastPetHostPingAt < 12000) return true;
   try {
     if (IS_MAC) {
       const { stdout } = await execFileAsync("/usr/bin/pgrep", ["-f", macPetPattern()], { timeout: 2500 });
@@ -4692,6 +4716,7 @@ function createHttpServer() {
     }
 
     if (reqUrl.pathname === "/health") {
+      if (req.headers["x-hakimi-pet"]) lastPetHostPingAt = Date.now();
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -23282,6 +23307,7 @@ function watchDevToolsPortDir(dir) {
   try {
     if (!fs.existsSync(dir)) return;
     const w = fs.watch(dir, { persistent: false }, (_eventType, filename) => {
+      if (filename === "lockfile") return scheduleNextTick(10);
       if (!filename || String(filename).includes("DevToolsActivePort")) {
         fastBootUntil = Date.now() + 8000;
         prewarmInjectionCache();
@@ -23326,7 +23352,7 @@ async function getCandidatePorts() {
   const now = Date.now();
   const procScanThrottleMs = !cdpConnected ? 2500 : 6000;
   const skipProcForFastBoot = now < fastBootUntil && (ports.size > 0 || fastBootUntil - now > 6500);
-  if (!skipProcForFastBoot && (ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs) {
+  if (!skipProcForFastBoot && (ports.size === 0 || (!cdpConnected && !lastTickCdpServerAlive)) && now - lastProcScanAt > procScanThrottleMs && worthScanningProcesses("ports", now)) {
     lastProcScanAt = now;
     if (IS_MAC) {
       const pids = [];
@@ -24024,7 +24050,9 @@ async function tick() {
               ? 35
               : cdpServerAlive
                 ? 500
-                : 300;
+                : IS_WIN && !windowsAgyLockHeld()
+                  ? 2000
+                  : 300;
       scheduleNextTick(nextDelay);
     }
   }
@@ -24057,7 +24085,8 @@ const autoAttachTimestamps = [];
 const AGY_NODE_SIDECAR_RE =
   /(?:^|\s)(?:--import(?:=|\s)|--require(?:=|\s)|-r\s|--eval(?:=|\s)|-e\s|--print(?:=|\s)|-p\s|--inspect(?:-[a-z]+)?(?:=|\s)|--ms-enable-electron-run-as-node|--node-ipc|--crashpad-handler)|sidecar_sdk|register_loader\.(?:m?js|cjs)|agy-node\.(?:cmd|bat|exe|sh)/i;
 
-async function detectVanillaAntigravityMainPid() {
+async function detectVanillaAntigravityMainPid(force = false) {
+  if (!force && !worthScanningProcesses("main-pid")) return { pid: "" };
   if (IS_MAC) {
     try {
       const { stdout } = await execFileAsync("/bin/ps", ["-awwx", "-o", "pid=,command="], {
@@ -24328,6 +24357,14 @@ async function maybeAutoExitWithAntigravity(preScan) {
     return;
   }
   if (now - autoExitAgyGoneSince >= AUTO_EXIT_GRACE_MS) {
+    if (IS_WIN) {
+      // The cheap lockfile check cannot see an installer at work: look properly once before leaving.
+      const sure = await detectVanillaAntigravityMainPid(true);
+      if (!sure || sure.updating || sure.oauthInFlight || sure.hasCdpFlag || sure.pid || cdpConnected) {
+        autoExitAgyGoneSince = 0;
+        return;
+      }
+    }
     shutdownCompanionAndPet(`antigravity-exited-${Math.round((now - autoExitAgyGoneSince) / 1000)}s`);
   }
 }
@@ -24338,7 +24375,8 @@ let transcriptWasActive = false;
 let transcriptSeeded = false;
 
 function shouldPollTranscript() {
-  return !uninstallingPauseTick && !(cdpConnected && verifiedTargetMap.size) && Date.now() - lastDomWorkAt >= 12000;
+  return !uninstallingPauseTick && !(cdpConnected && verifiedTargetMap.size) && Date.now() - lastDomWorkAt >= 12000 &&
+    (!IS_WIN || windowsAgyLockHeld());
 }
 
 let transcriptPollInFlight = false;

@@ -2123,6 +2123,59 @@ test("Windows autostart uses resilient 3-layer logon setup, early-boot retry, le
   assert.match(lcSrc, /setTimeout\(migrateLegacyWindowsAutostart, 3500\)\.unref\(\);/);
 });
 
+test("Windows asks the profile lockfile before starting a PowerShell process scan", () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const gate = lcSrc.match(/const UNGATED_SCAN_EVERY_MS = [\s\S]*?function worthScanningProcesses\([\s\S]*?\n\}/);
+  assert.ok(gate, "process scan gate must exist");
+  let openError = "ENOENT";
+  let closedFds = 0;
+  const load = (IS_WIN) => vm.runInNewContext(gate[0] + "\n({ held: windowsAgyLockHeld, worth: worthScanningProcesses })", {
+    IS_WIN, path, DEVTOOLS_ACTIVE_PORT_FILES: [path.join("roaming", "DevToolsActivePort"), path.join("local", "DevToolsActivePort")],
+    fs: {
+      openSync(file) {
+        assert.equal(path.basename(file), "lockfile");
+        if (openError) throw Object.assign(new Error(openError), { code: openError });
+        return 7;
+      },
+      closeSync() { closedFds++; },
+    },
+  });
+
+  // Closed: at most one full scan per caller every 3 minutes, for installs with a custom --user-data-dir
+  const win = load(true);
+  assert.equal(win.held(), false);
+  assert.equal(win.worth("ports", 1e9), true);
+  assert.equal(win.worth("ports", 1e9 + 500), false);
+  assert.equal(win.worth("main-pid", 1e9 + 500), true);
+  assert.equal(win.worth("ports", 1e9 + 180000), true);
+
+  // A stale file left behind by a crash can be opened, so it does not count as running
+  openError = "";
+  assert.equal(win.held(), false);
+  assert.equal(closedFds, 2);
+
+  // Running: Chromium keeps the file open without sharing, and every scan goes ahead as before
+  for (openError of ["EBUSY", "EPERM", "EACCES"]) {
+    assert.equal(win.held(), true, openError);
+    assert.equal(win.worth("ports", 1e9 + 180001), true, openError);
+  }
+
+  // Other platforms are not gated
+  openError = "ENOENT";
+  const mac = load(false);
+  assert.equal(mac.worth("ports", 1), true);
+  assert.equal(mac.worth("ports", 2), true);
+
+  // Both scans go through the gate, and auto-exit looks properly once more before it quits
+  assert.match(lcSrc, /now - lastProcScanAt > procScanThrottleMs && worthScanningProcesses\("ports", now\)/);
+  assert.match(lcSrc, /if \(!force && !worthScanningProcesses\("main-pid"\)\) return \{ pid: "" \};/);
+  assert.match(lcSrc, /const sure = await detectVanillaAntigravityMainPid\(true\);/);
+  // The pet host's /health polls replace the "is the pet alive?" scan
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  assert.match(winCs, /req\.Headers\["X-Hakimi-Pet"\]/);
+  assert.match(lcSrc, /if \(req\.headers\["x-hakimi-pet"\]\) lastPetHostPingAt = Date\.now\(\);/);
+});
+
 test("Issue #18 wide non-browser side panel stays transparent & PR #15 Linux embedded drag + Wayland splash fixes stay intact", () => {
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");

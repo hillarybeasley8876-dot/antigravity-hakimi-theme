@@ -4398,6 +4398,7 @@ namespace HakimiFloatingPetWin
                 req.AllowAutoRedirect = false;
                 req.Timeout = timeoutMs;
                 req.ReadWriteTimeout = timeoutMs;
+                req.Headers["X-Hakimi-Pet"] = _myPid.ToString(CultureInfo.InvariantCulture);
                 // ReadWriteTimeout applies to each read separately. Bound the whole probe too.
                 using (var deadline = new System.Threading.Timer(delegate { try { req.Abort(); } catch { } },
                     null, timeoutMs, Timeout.Infinite))
