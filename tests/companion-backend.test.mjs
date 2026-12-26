@@ -2358,6 +2358,85 @@ test("Windows Antigravity minimize-to-tray on close persists prefs, exposes tray
   assert.doesNotMatch(run.errors(), /Uncaught exception/);
 });
 
+test("a fully covered Antigravity window pauses decorative work and can never stay frozen", async t => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+
+  // 1) Page: covered -> asleep, keyboard focus or 45 s without a new report -> awake, only endless animations are held
+  const block = lcSrc.match(/let ghCoveredUntil = 0;[\s\S]*?function releaseHeldAnimations\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(block, "covered-window block must exist");
+  let now = 1000;
+  let focused = false;
+  let timer = null;
+  const animation = (iterations) => ({
+    playState: "running",
+    effect: { target: { isConnected: true }, getTiming: () => ({ iterations }) },
+    pause() { this.playState = "paused"; },
+    play() { this.playState = "running"; },
+  });
+  const spinner = animation(Infinity);
+  const fadeIn = animation(1);
+  const page = vm.runInNewContext(
+    "let workbenchSleeping = false;" +
+    "function syncWorkbenchSleepState() { workbenchSleeping = isWorkbenchUnseen(); if (!workbenchSleeping) releaseHeldAnimations(); }" +
+    block[0] + "\n({ set: setWorkbenchCovered, sync: syncWorkbenchSleepState, asleep: () => workbenchSleeping })", {
+      Date: { now: () => now },
+      document: { hasFocus: () => focused, getAnimations: () => [spinner, fadeIn] },
+      isWorkbenchMinimized: () => false,
+      setTimeout: (fn, ms) => { timer = { fn, at: now + ms }; return 1; },
+      clearTimeout: () => { timer = null; },
+    });
+  page.set(true);
+  assert.equal(page.asleep(), true);
+  assert.equal(spinner.playState, "paused");
+  assert.equal(fadeIn.playState, "running", "the app may be waiting for the end of finite animations");
+  focused = true;
+  page.sync();
+  assert.equal(page.asleep(), false, "whoever has the keyboard focus is visible");
+  assert.equal(spinner.playState, "running");
+  focused = false;
+  page.set(true);
+  assert.equal(page.asleep(), true);
+  now = timer.at; // the pet host died and never reports again
+  timer.fn();
+  assert.equal(page.asleep(), false);
+  page.set(true);
+  page.set(false);
+  assert.equal(page.asleep(), false);
+
+  // 2) Host: walks the real window stack, renews its report well within the page's 45 s, and also covers a locked screen
+  assert.match(winCs, /private bool ComputeAgyCovered\(IntPtr foreground\)/);
+  assert.match(winCs, /covered == _agyCovered && \(!covered \|\| now - _agyCoverPostedAt < 15000\)/);
+  assert.match(winCs, /bool covered = _hostPowerSuspended \|\| ComputeAgyCovered\(fg\);/);
+
+  // 3) Companion: relays reports over SSE, ignores posts that were overtaken, and tells late subscribers
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const post = async (body) => {
+    const res = await fetch(base + "/api/agy-covered", { method: "POST", body: JSON.stringify(body) });
+    assert.equal(res.status, 200);
+  };
+  const listen = async (last) => {
+    const events = await fetch(base + "/api/events", { signal: AbortSignal.timeout(5000) });
+    const seen = (async () => {
+      let stream = "";
+      for await (const text of events.body.pipeThrough(new TextDecoderStream())) {
+        stream += text;
+        if (last.test(stream)) break;
+      }
+      return [...stream.matchAll(/event: agy-covered\ndata: (.*)\n\n/g)].map(m => JSON.parse(m[1]).covered);
+    })();
+    return { seen }; // subscribed; the caller decides when to wait for the reports
+  };
+  const early = await listen(/event: agy-covered\ndata: {"covered":false}\n\n/);
+  await post({ covered: true, ts: 20 });
+  await post({ covered: false, ts: 10 }); // overtaken: must not wake a covered window
+  const late = await listen(/event: agy-covered\ndata: {"covered":true}\n\n/);
+  assert.deepEqual(await late.seen, [true]);
+  await post({ covered: false, ts: 30 });
+  assert.deepEqual(await early.seen, [true, false]);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
 test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets without bumping layoutVersion", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
