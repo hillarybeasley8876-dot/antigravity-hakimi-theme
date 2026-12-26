@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.34";
+const VERSION = "11.35-dev.1";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -8680,6 +8680,8 @@ function buildInjectionScript(
       overflow: hidden;
       z-index: 0;
       opacity: 1;
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.22) 6%, rgba(0, 0, 0, 0.72) 13%, #000 24%, #000 76%, rgba(0, 0, 0, 0.72) 87%, rgba(0, 0, 0, 0.22) 94%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.22) 6%, rgba(0, 0, 0, 0.72) 13%, #000 24%, #000 76%, rgba(0, 0, 0, 0.72) 87%, rgba(0, 0, 0, 0.22) 94%, transparent 100%);
       transition: opacity 0.28s ease;
     }
     #gemini-hakimi-sidebar-art canvas {
@@ -15628,18 +15630,26 @@ function buildInjectionScript(
 
     for (let y = 0; y < MH; y++) {
       const ly = (y - cym) / sm;
+      const ny = Math.abs((y - cym) / (MH * 0.5));
+      const ty = ny <= 0.42 ? 0 : ny >= 0.88 ? 1 : (ny - 0.42) / 0.46;
+      const edgeY = 1 - ty * ty * (3 - 2 * ty);
+      if (edgeY <= 0.002) continue;
       const baseCol = akThemeCol(ly, 0);
       for (let x = 0; x < MW; x++) {
         const lx = (x - cxm) / sm;
+        const nx = Math.abs((x - cxm) / (MW * 0.5));
+        const tx = nx <= 0.60 ? 0 : nx >= 0.94 ? 1 : (nx - 0.60) / 0.34;
+        const edgeX = 1 - tx * tx * (3 - 2 * tx);
+        if (edgeX <= 0.002) continue;
         const dA = Math.hypot(lx * 1.10, (ly + 0.03) * 0.78);
-        const env = Math.exp(-dA * dA * 1.85);
-        if (env < 0.025) continue;
+        const env = Math.exp(-dA * dA * 1.85) * edgeY * edgeX;
+        if (env < 0.012) continue;
         const wx = akFbm(lx * 2.15 + 3.4, ly * 2.15 - 1.8);
         const wy = akFbm(lx * 2.15 - 5.2, ly * 2.15 + 6.1);
         const n = akFbm(lx * 2.4 + wx * 1.2, ly * 2.4 + wy * 1.2);
         const cloud = Math.max(0, Math.min(1, (n + 0.32) * 1.40));
         const density = Math.pow(cloud, 2.3) * env;
-        if (density < 0.015) continue;
+        if (density < 0.012) continue;
 
         const faultGlow = Math.exp(-Math.pow((lx - akFaultX(ly)) / 0.26, 2));
         const col = lerpRgb(akPal.slate, baseCol, 0.35 + faultGlow * 0.55);
@@ -15675,6 +15685,28 @@ function buildInjectionScript(
         mc.fill();
       }
     }
+    // Feather akMistCanvas itself to pure zero alpha inside its edges so parallax never reveals a rectangular seam
+    mc.save();
+    mc.globalCompositeOperation = "destination-in";
+    const mGradY = mc.createLinearGradient(0, 0, 0, MH);
+    mGradY.addColorStop(0, "rgba(0,0,0,0)");
+    mGradY.addColorStop(0.08, "rgba(0,0,0,0)");
+    mGradY.addColorStop(0.26, "rgba(0,0,0,1)");
+    mGradY.addColorStop(0.74, "rgba(0,0,0,1)");
+    mGradY.addColorStop(0.92, "rgba(0,0,0,0)");
+    mGradY.addColorStop(1, "rgba(0,0,0,0)");
+    mc.fillStyle = mGradY;
+    mc.fillRect(0, 0, MW, MH);
+    const mGradX = mc.createLinearGradient(0, 0, MW, 0);
+    mGradX.addColorStop(0, "rgba(0,0,0,0)");
+    mGradX.addColorStop(0.04, "rgba(0,0,0,0)");
+    mGradX.addColorStop(0.18, "rgba(0,0,0,1)");
+    mGradX.addColorStop(0.82, "rgba(0,0,0,1)");
+    mGradX.addColorStop(0.96, "rgba(0,0,0,0)");
+    mGradX.addColorStop(1, "rgba(0,0,0,0)");
+    mc.fillStyle = mGradX;
+    mc.fillRect(0, 0, MW, MH);
+    mc.restore();
     void dpr;
   }
 

@@ -1,20 +1,20 @@
 {
-  "version": "11.34",
+  "version": "11.35-dev.1",
   "versionEpoch": 1,
-  "displayVersion": "2.2",
+  "displayVersion": "2.3-dev.1",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
-  "branch": "main",
+  "branch": "dev",
   "stableBranch": "release/v2.2",
-  "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v11.34/antigravity-hakimi-theme-v11.34.zip",
-  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v11.34/antigravity-hakimi-code-v11.34.zip",
+  "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
+  "releaseZipUrl": "",
+  "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-26T02:35:00+08:00",
+  "updatedAt": "2026-12-26T16:40:00+08:00",
   "notes": {
-    "zh-CN": "[正式版 v2.2 (v11.34)] 1) 2026 圣诞限定动态+静态壁纸「圣夜钟楼 · 60fps」（christmas_belltower）正式上线壁纸库：纯正胖次狐人设 + 零运镜固定机位 + 弧长去抖 4K 60fps 丝滑无缝循环动态壁纸（全平台通用 8-bit H.264）与 2K 超清静态壁纸按需下载；2) 修复工具执行动画素材白底残留（Issue #19）：彻底清理 work_tool_0/1.webp 全部 96 帧中 5 枚悬浮工具图标的外围白色圆底、白边与齿轮内孔白残，新增单动作版本戳确保客户端自动刷新缓存；3) 新增 Windows 关闭 Antigravity 最小化到托盘（含弹窗引导、记住选择与设置开关）；4) 彻底修复 macOS 窗口模式下拖拽哈基米无法吸附到聊天输入框的问题（移除 30 秒静置过期限制、异步 CGWindow 坐标与遮挡检测、innerH 标题栏高度对齐）；5) 升级 Epoch-2 与 release/v2.x 平滑升级桥接机制，保障老版本用户顺畅升级。",
-    "zh-TW": "[正式版 v2.2 (v11.34)] 1) 2026 聖誕限定動態+靜態桌布「聖夜鐘樓 · 60fps」（christmas_belltower）正式上架桌布庫：固定機位零運鏡 + 弧長去抖 4K 60fps 無縫循環動態桌布（全平台通用 8-bit H.264）與 2K 靜態桌布按需下載；2) 修復工具執行動畫素材白底殘留（Issue #19）：清理 work_tool_0/1.webp 全 96 幀 5 枚懸浮圖示的白底白邊並加入單動作版本戳自動刷新快取；3) 新增 Windows 關閉 Antigravity 最小化至系統匣（含引導提示、記住選擇與設定開關）；4) 徹底修復 macOS 視窗模式拖曳哈基米無法吸附輸入框的問題；5) 升級 Epoch-2 與 release/v2.x 平滑升級橋接機制。",
-    "en": "[Release v2.2 (v11.34)] 1) New 2026 Christmas wallpaper pack 'Silent Belltower · 60fps' (christmas_belltower) in Gallery: locked-camera arc-length de-jittered 4K 60fps seamless loop live wallpaper (universal 8-bit H.264) + 2K static pack on demand; 2) Fixed Issue #19: removed white circular backgrounds & edge halos from all 5 floating tool icons across all 96 frames of work_tool_0/1.webp with per-clip cache-busting; 3) Windows: added minimize-to-tray on Antigravity close with prompt, remember choice & settings toggles; 4) macOS: fixed windowed-mode drag-snap onto the chat composer (removed 30s stillness expiry, non-blocking CGWindow occlusion probe, innerH titlebar Y alignment); 5) Added Epoch-2 & release/v2.x migration bridge for seamless upgrades.",
-    "ja": "[正式版 v2.2 (v11.34)] 1) 2026 クリスマス限定壁紙「聖夜の鐘楼 · 60fps」（christmas_belltower）をギャラリーに追加：固定カメラ＋アーク長デジャダー 4K 60fps シームレスループ動画（汎用 8-bit H.264）＆ 2K 静止画セットを任意ダウンロード可能；2) Issue #19 修正：work_tool_0/1.webp 全96フレームの浮遊アイコン5種の白背景・白フチを除去し、クリップ単位のキャッシュ更新を追加；3) Windows で Antigravity 終了時のトレイ最小化機能を追加；4) macOS ウィンドウモードでのチャット入力欄ドラッグ吸着不具合を根本修正；5) Epoch-2 & release/v2.x スムーズ移行ブリッジを追加。",
-    "ko": "[정식판 v2.2 (v11.34)] 1) 2026 크리스마스 한정 배경화면 '성야의 시계탑 · 60fps' (christmas_belltower) 갤러리 출시: 고정 카메라 + 아크 길이 디지터링 4K 60fps 심리스 루프 영상(범용 8-bit H.264) 및 2K 정적 팩 선택 다운로드; 2) Issue #19 수정: work_tool_0/1.webp 전체 96프레임 부유 아이콘 5종의 흰색 원형 배경·테두리 잔여물 제거 및 클립별 캐시 갱신 추가; 3) Windows에서 Antigravity 닫기 시 트레이 최소화 기능 추가; 4) macOS 창 모드 채팅 입력창 드래그 스냅 오류 근본 수정; 5) Epoch-2 및 release/v2.x 원활한 업그레이드 브리지 추가."
+    "zh-CN": "[Dev 分支更新 v2.3-dev.1 (v11.35-dev.1)] 彻底消除左侧边栏底部晶体星碑（#gemini-hakimi-sidebar-art）上下边缘的矩形硬截断交界线：1) 为 #gemini-hakimi-sidebar-art 增加平滑多段垂直羽化遮罩（mask-image），使星雾、纵线与辉光在上下边界柔和自然消隐；2) 为预烘焙矿物雾与景深碎晶画布（buildAkMist）加入四向 Hermite 边缘衰减与 destination-in 柔边羽化，鼠标视差移动时也绝不露出矩形边线。",
+    "zh-TW": "[Dev 分支更新 v2.3-dev.1 (v11.35-dev.1)] 徹底消除左側邊欄底部晶體星碑（#gemini-hakimi-sidebar-art）上下邊緣的矩形硬截斷交界線：1) 為 #gemini-hakimi-sidebar-art 加入平滑多段垂直羽化遮罩（mask-image）；2) 為預烘焙礦物霧與景深碎晶畫布（buildAkMist）加入四向 Hermite 邊緣衰減與 destination-in 柔邊羽化，視差移動時也絕不露出矩形邊線。",
+    "en": "[Dev v2.3-dev.1 (v11.35-dev.1)] Eliminated the visible top/bottom rectangular clipping seam on the sidebar crystal monolith canvas (#gemini-hakimi-sidebar-art): 1) Added a smooth multi-stop vertical mask-image feather to #gemini-hakimi-sidebar-art; 2) Added smooth Hermite X/Y edge falloff and destination-in border feathering inside buildAkMist so mineral mist and DOF background shards dissolve cleanly to zero alpha even under mouse parallax.",
+    "ja": "[Dev v2.3-dev.1 (v11.35-dev.1)] 左サイドバー下部のクリスタル彫刻（#gemini-hakimi-sidebar-art）上下端に現れていた矩形の境界線を完全解消：1) #gemini-hakimi-sidebar-art に滑らかな多段縦フェザー（mask-image）を追加；2) buildAkMist の鉱物ミスト・背景結晶に四方向 Hermite 減衰と destination-in ぼかしを適用し、パララックス移動時でも矩形端が出ないよう修正。",
+    "ko": "[Dev v2.3-dev.1 (v11.35-dev.1)] 왼쪽 사이드바 하단 크리스탈 조형물(#gemini-hakimi-sidebar-art) 상하단의 사각형 경계선을 완전히 제거했습니다: 1) #gemini-hakimi-sidebar-art에 부드러운 다단 수직 페더 마스크(mask-image) 추가; 2) buildAkMist 미스트·배경 조각 캔버스에 4방향 Hermite 감쇠 및 destination-in 페더링을 적용해 마우스 패럴랙스 시에도 경계선이 드러나지 않도록 수정."
   }
 }

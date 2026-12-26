@@ -2316,3 +2316,10 @@ test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets
   assert.match(lcSrc, /const clipVer = clipKey \? \(peekManifestCache\?\.clips\?\.?\[clipKey\]\?\.ver \|\| ""\) : "";/);
   assert.match(lcSrc, /baseAssetVer \+ "-" \+ clipVer/);
 });
+
+test("sidebar crystal monolith feathers top/bottom container mask and mist canvas edges to prevent rectangular seams", () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /#gemini-hakimi-sidebar-art\s*\{[\s\S]{0,420}mask-image:\s*linear-gradient\(180deg,\s*transparent 0%/);
+  assert.match(lcSrc, /function buildAkMist\([\s\S]{0,1800}edgeY \* edgeX/);
+  assert.match(lcSrc, /mc\.globalCompositeOperation = "destination-in";[\s\S]{0,400}mGradY\.addColorStop\(0\.08, "rgba\(0,0,0,0\)"\)/);
+});
