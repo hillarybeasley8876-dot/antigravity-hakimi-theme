@@ -501,7 +501,25 @@
       flex: none;
       display: none;
     }
+    #pet-bubble[data-tone="permission"] {
+      border-color: rgba(251, 191, 36, 0.62);
+      box-shadow:
+        0 3px 8px -1px rgba(4, 6, 20, 0.44),
+        0 7px 14px -2px rgba(8, 10, 32, 0.42),
+        0 2px 10px -1px rgba(251, 191, 36, 0.24),
+        inset 0 1px 0 rgba(254, 243, 199, 0.30);
+    }
+    #pet-bubble[data-tone="question"] {
+      border-color: rgba(196, 181, 253, 0.64);
+      box-shadow:
+        0 3px 8px -1px rgba(4, 6, 20, 0.44),
+        0 7px 14px -2px rgba(8, 10, 32, 0.42),
+        0 2px 10px -1px rgba(196, 181, 253, 0.24),
+        inset 0 1px 0 rgba(237, 233, 254, 0.30);
+    }
     #pet-bubble[data-tone="work"] .b-dot { display: inline-block; background: #93c5fd; box-shadow: 0 0 6px #93c5fd; }
+    #pet-bubble[data-tone="permission"] .b-dot { display: inline-block; background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+    #pet-bubble[data-tone="question"] .b-dot { display: inline-block; background: #c4b5fd; box-shadow: 0 0 8px #c4b5fd; }
     #pet-bubble[data-tone="success"] .b-dot { display: inline-block; background: #6ee7b7; box-shadow: 0 0 6px #6ee7b7; }
     #pet-bubble[data-tone="error"] .b-dot { display: inline-block; background: #fda4af; box-shadow: 0 0 6px #fda4af; }
     #pet-bubble[data-tone="egg"] .b-dot { display: inline-block; background: #fde68a; box-shadow: 0 0 8px #fde68a; }
@@ -2310,6 +2328,8 @@
     html[data-gh-preset="daylight"] #pet-bubble[data-tone="work"],
     html[data-gh-preset="daylight"] #quota-pill[data-level="info"],
     html[data-gh-preset="daylight"] #pomo-pill { --dot: #316bcf; }
+    html[data-gh-preset="daylight"] #pet-bubble[data-tone="permission"] { --dot: #c26a0a; }
+    html[data-gh-preset="daylight"] #pet-bubble[data-tone="question"] { --dot: #6d28d9; }
     html[data-gh-preset="daylight"] #pet-bubble[data-tone="success"],
     html[data-gh-preset="daylight"] #quota-pill,
     html[data-gh-preset="daylight"] .s-dot.on { --dot: #07815c; }
@@ -2327,7 +2347,7 @@
         radial-gradient(ellipse 70% 75% at 92% 100%, rgba(248, 160, 218, 0.16), transparent 72%),
         linear-gradient(135deg, var(--panel-a), var(--panel-b) 55%, var(--panel-c));
     }
-    html[data-gh-preset="daylight"] #pet-bubble:is([data-tone="work"], [data-tone="success"], [data-tone="error"], [data-tone="egg"]) {
+    html[data-gh-preset="daylight"] #pet-bubble:is([data-tone="work"], [data-tone="permission"], [data-tone="question"], [data-tone="success"], [data-tone="error"], [data-tone="egg"]) {
       border-color: color-mix(in srgb, var(--dot) 56%, transparent);
     }
     html[data-gh-preset="daylight"] #pet-bubble .b-dot,
@@ -2992,16 +3012,18 @@
     let shownRest = null, restShadow = false, canvasHasSpritePaint = false;
     let viewW = 360;
     let viewH = 240;
-    const HAS_PLUS_LIGHTER = (() => {
-      try {
-        ctx.globalCompositeOperation = "plus-lighter";
-        const ok = ctx.globalCompositeOperation === "plus-lighter";
-        ctx.globalCompositeOperation = "source-over";
-        return ok;
-      } catch {
-        return false;
+    const PLUS_LIGHTER_OP = (() => {
+      for (const op of ["plus-lighter", "lighter"]) {
+        try {
+          ctx.globalCompositeOperation = op;
+          const ok = ctx.globalCompositeOperation === op;
+          ctx.globalCompositeOperation = "source-over";
+          if (ok) return op;
+        } catch {}
       }
+      return "";
     })();
+    const HAS_PLUS_LIGHTER = Boolean(PLUS_LIGHTER_OP);
     const bubbleEl = document.getElementById("pet-bubble");
     const bubbleTextEl = document.getElementById("bubble-text");
     const updateDialogEl = document.getElementById("pet-update-dialog");
@@ -6792,6 +6814,8 @@
       think: { clip: "work_think", mode: "workloop", label: "思考中…", tone: "work" },
       tool: { clip: "work_tool", mode: "workloop", label: "正在调用工具…", tone: "work" },
       wait: { clip: "work_wait", mode: "workloop", label: "等待你的确认…", tone: "work", sound: "alert" },
+      permission: { clip: "work_wait", mode: "workloop", label: "🔐 请求你的权限授权…", tone: "permission", sound: "alert" },
+      question: { clip: "work_wait", mode: "workloop", label: "❓ 有问题想问你…", tone: "question", sound: "alert" },
       result: { clip: "work_result", mode: "workloop", label: "整理结果中…", tone: "work" },
       success: { clip: "work_success", mode: "oneshot", label: "任务完成", tone: "success", sound: "palm" },
       error: { clip: "work_error", mode: "oneshot", label: "遇到异常", tone: "error", sound: "hiss" },
@@ -6877,19 +6901,19 @@
 
     let manifest = null;
     const restImg = new Image();
-    restImg.decoding = "async";
+    restImg.decoding = "sync";
     restImg.crossOrigin = "anonymous";
     restImg.onload = () => publishRestAlphaMask(restImg);
     const STATIC_SHEET_VER = "esrgan8";
     let restBitmap = null;
 
     const drowsyImg = new Image();
-    drowsyImg.decoding = "async";
+    drowsyImg.decoding = "sync";
     drowsyImg.crossOrigin = "anonymous";
     let drowsyBitmap = null;
 
     const sleepImg = new Image();
-    sleepImg.decoding = "async";
+    sleepImg.decoding = "sync";
     sleepImg.crossOrigin = "anonymous";
     let sleepBitmap = null;
 
@@ -7397,6 +7421,7 @@
       restEnteredAt = performance.now();
       lastAmbientAt = restEnteredAt;
       evictLruSheets();
+      wakeLoopNow();
     }
 
     function enterSideDockMode(xfadeMs = 100) {
@@ -7404,7 +7429,20 @@
         return;
       }
       cancelPendingTransition();
+      const hadCompositeRest = Boolean(shownRest);
+      const willFallbackRest = !sidePeekBitmap && mode !== "rest" && mode !== "sidedock";
+      if (willFallbackRest) {
+        snapshotCurrentCanvas(xfadeMs);
+      }
       resetCompositeMotion();
+      if (willFallbackRest && hadCompositeRest && clipXfade.active && prevFrameCanvas.width > 0 && prevFrameCanvas.height > 0) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(prevFrameCanvas, 0, 0);
+        ctx.restore();
+        canvasHasSpritePaint = true;
+      }
       sideDetachForDrag = false;
       sideDetachEdge = "";
       facingLeft = sideDockState.edge === "right";
@@ -7426,12 +7464,12 @@
         return;
       }
       // Graceful fallback while side_peek.webp decodes on first dock
-      if (mode !== "rest" && mode !== "sidedock") {
-        snapshotCurrentCanvas(xfadeMs);
+      if (willFallbackRest) {
         mode = "rest";
         activeClip = null;
         prevClip = null;
         restEnteredAt = performance.now();
+        wakeLoopNow();
       }
       const reqEdge = sideDockState.edge;
       requestSidePeekBitmap().then((bmp) => {
@@ -7481,7 +7519,7 @@
     }
 
     function commitClipState(nextMode, clipName, opts = {}) {
-      resetCompositeMotion();
+      const hadCompositeRest = Boolean(shownRest);
       const flippingDir = typeof opts.facingLeft === "boolean" && opts.facingLeft !== facingLeft;
       const rawXfade = typeof opts.xfadeMs === "number" ? opts.xfadeMs : 90;
       if (flippingDir) {
@@ -7489,6 +7527,15 @@
         impulseJelly(-0.07, 0.045, -0.85, 0.52);
       } else {
         snapshotCurrentCanvas(rawXfade);
+      }
+      resetCompositeMotion();
+      if (hadCompositeRest && clipXfade.active && prevFrameCanvas.width > 0 && prevFrameCanvas.height > 0) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(prevFrameCanvas, 0, 0);
+        ctx.restore();
+        canvasHasSpritePaint = true;
       }
       if (typeof opts.facingLeft === "boolean") facingLeft = opts.facingLeft;
       mode = nextMode;
@@ -7505,6 +7552,7 @@
       if (nextMode === "drag" && manifest?.clips?.[clipName]?.files?.length > 1) {
         requestSheetBitmap(clipName, 1);
       }
+      wakeLoopNow();
     }
 
     function transitionToClip(nextMode, clipName, opts = {}) {
@@ -8084,7 +8132,13 @@
         return;
       }
       if (mode === "drag" || landAnim.active) return;
-      if (Date.now() < napUntil && state !== "error") return;
+      if (Date.now() < napUntil) {
+        if (state === "permission" || state === "question") {
+          wakeFromNap(false);
+        } else if (state !== "error") {
+          return;
+        }
+      }
       if (state === "idle") {
         if (mode === "workloop" || pendingTransition?.mode === "workloop") {
           transitionToRest(125);
@@ -9481,7 +9535,9 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = HAS_PLUS_LIGHTER ? 1 - xfadeAlpha : Math.min(1, (1 - xfadeAlpha) * 1.45);
         ctx.drawImage(prevFrameCanvas, 0, 0);
-        if (HAS_PLUS_LIGHTER) ctx.globalCompositeOperation = "plus-lighter";
+        if (HAS_PLUS_LIGHTER) {
+          ctx.globalCompositeOperation = typeof PLUS_LIGHTER_OP === "string" && PLUS_LIGHTER_OP ? PLUS_LIGHTER_OP : "lighter";
+        }
         ctx.globalAlpha = xfadeAlpha;
         ctx.drawImage(curFrameCanvas, 0, 0);
         ctx.restore();
@@ -9594,7 +9650,7 @@
                 H
               );
               if (usePlus) {
-                targetCtx.globalCompositeOperation = "plus-lighter";
+                targetCtx.globalCompositeOperation = typeof PLUS_LIGHTER_OP === "string" && PLUS_LIGHTER_OP ? PLUS_LIGHTER_OP : "lighter";
               }
               targetCtx.globalAlpha = baseAlpha * eased;
               targetCtx.drawImage(src, 0, 0, sw, sh, sway * eased, H - dh + breathY * eased, W, dh);
@@ -10058,7 +10114,7 @@
             targetCtx.save();
             targetCtx.globalAlpha = baseAlpha * (1 - eased);
             targetCtx.drawImage(sidePeekBitmap, pCol * sdFw, pRow * sdFh, sdFw, sdFh, 0, 0, W, H);
-            targetCtx.globalCompositeOperation = "plus-lighter";
+            targetCtx.globalCompositeOperation = typeof PLUS_LIGHTER_OP === "string" && PLUS_LIGHTER_OP ? PLUS_LIGHTER_OP : "lighter";
             targetCtx.globalAlpha = baseAlpha * eased;
             targetCtx.drawImage(sidePeekBitmap, sdCol * sdFw, sdRow * sdFh, sdFw, sdFh, 0, 0, W, H);
             targetCtx.restore();
@@ -10206,7 +10262,7 @@
             targetCtx.save();
             targetCtx.globalAlpha = baseAlpha * (1 - eased);
             targetCtx.drawImage(prevBmp, pCol * clipFw, pRow * clipFh, clipFw, clipFh, 0, 0, W, H);
-            targetCtx.globalCompositeOperation = "plus-lighter";
+            targetCtx.globalCompositeOperation = typeof PLUS_LIGHTER_OP === "string" && PLUS_LIGHTER_OP ? PLUS_LIGHTER_OP : "lighter";
             targetCtx.globalAlpha = baseAlpha * eased;
             targetCtx.drawImage(curBmp, col * clipFw, row * clipFh, clipFw, clipFh, 0, 0, W, H);
             targetCtx.restore();

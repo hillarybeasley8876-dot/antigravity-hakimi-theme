@@ -3675,3 +3675,288 @@ test("Windows tray-close resilience, double-click debounce, tray-hidden occlusio
     assert.equal(hideAfterQuit.reason, "no-tray-host");
   }
 });
+
+test("Issue #28: pet action start/end crossfade preserves shownRest snapshot, repaints canvas, wakes loop, sync-decodes rest poses, and falls back to Canvas2D lighter on Edge WebView2", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Inline scripts in pet-window.html compile cleanly
+  const scriptBlocks = [...petHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const [, code] of scriptBlocks) {
+    assert.doesNotThrow(() => new vm.Script(code, { filename: "pet-window-issue28.js" }));
+  }
+
+  // 2) PLUS_LIGHTER_OP probe falls back from "plus-lighter" (WebKit) to "lighter" (Edge WebView2 / Chromium)
+  const probeMatch = petHtml.match(/const PLUS_LIGHTER_OP = \(\(\) => \{[\s\S]*?const HAS_PLUS_LIGHTER = Boolean\(PLUS_LIGHTER_OP\);/);
+  assert.ok(probeMatch, "PLUS_LIGHTER_OP probe block must exist");
+  const runProbe = (acceptedOps) => {
+    let curOp = "source-over";
+    const ctxMock = {
+      get globalCompositeOperation() { return curOp; },
+      set globalCompositeOperation(v) { if (v === "source-over" || acceptedOps.includes(v)) curOp = v; },
+    };
+    const box = { ctx: ctxMock };
+    vm.runInNewContext(probeMatch[0] + "; globalThis.__out = { op: PLUS_LIGHTER_OP, has: HAS_PLUS_LIGHTER };", box);
+    return { op: box.__out.op, has: box.__out.has };
+  };
+  assert.deepEqual(runProbe(["plus-lighter", "lighter"]), { op: "plus-lighter", has: true }, "WebKit must prefer plus-lighter");
+  assert.deepEqual(runProbe(["lighter"]), { op: "lighter", has: true }, "Edge WebView2 must fall back to lighter");
+  assert.deepEqual(runProbe([]), { op: "", has: false }, "Unsupported canvas must report empty op & false");
+
+  // No hardcoded = "plus-lighter" assignments remain outside the probe array
+  const rawPlusAssigns = petHtml.match(/globalCompositeOperation\s*=\s*"plus-lighter"/g) || [];
+  assert.equal(rawPlusAssigns.length, 0, "all composite sites must use PLUS_LIGHTER_OP instead of hardcoded plus-lighter");
+
+  // 3) Simulate commitClipState from composite rest: snapshot MUST see shownRest BEFORE resetCompositeMotion, repaint prevFrameCanvas & wake loop
+  const commitMatch = petHtml.match(/function commitClipState\(nextMode, clipName, opts = \{\}\) \{[\s\S]*?\n    \}/);
+  assert.ok(commitMatch, "commitClipState must exist");
+  const events = [];
+  let drawnPrev = false;
+  const simCtx = {
+    shownRest: { id: "rest-img-node" },
+    facingLeft: false,
+    mode: "rest",
+    activeClip: null,
+    prevClip: null,
+    sideDetachForDrag: false,
+    sideDetachEdge: "",
+    frameIdx: 5,
+    prevFrameIdx: 4,
+    lastTick: 0,
+    lastAmbientAt: 0,
+    canvasHasSpritePaint: false,
+    clipXfade: { active: false },
+    canvas: { width: 360, height: 240 },
+    prevFrameCanvas: { width: 360, height: 240 },
+    manifest: { clips: {} },
+    performance: { now: () => 1234 },
+    ctx: {
+      save() {},
+      restore() {},
+      setTransform() {},
+      clearRect() { events.push("clearCanvas"); },
+      drawImage(img) { if (img === simCtx.prevFrameCanvas) { drawnPrev = true; events.push("paintPrev"); } },
+    },
+    snapshotCurrentCanvas(ms) {
+      events.push("snapshot:shownRest=" + Boolean(simCtx.shownRest) + ":" + ms);
+      simCtx.clipXfade = { active: true, start: 1234, duration: ms };
+    },
+    resetCompositeMotion() {
+      events.push("reset");
+      simCtx.shownRest = null;
+    },
+    impulseJelly() {},
+    evictLruSheets() {},
+    requestSheetBitmap() {},
+    wakeLoopNow() { events.push("wake"); },
+  };
+  vm.runInNewContext(commitMatch[0] + "; commitClipState('oneshot', 'click_wave', { xfadeMs: 90 });", simCtx);
+  assert.equal(events[0], "snapshot:shownRest=true:90", "snapshotCurrentCanvas must run while shownRest is still mounted");
+  assert.equal(events[1], "reset", "resetCompositeMotion must run AFTER snapshotCurrentCanvas");
+  assert.equal(drawnPrev, true, "prevFrameCanvas must be immediately repainted onto #pet-canvas after unmounting shownRest");
+  assert.equal(simCtx.canvasHasSpritePaint, true);
+  assert.equal(events.at(-1), "wake", "commitClipState must call wakeLoopNow()");
+
+  // 4) transitionToRest wakes loop, enterSideDockMode snapshots before reset on fallback, and rest/drowsy/sleep imgs use decoding='sync'
+  assert.match(petHtml, /function transitionToRest\(xfadeMs = 120\)[\s\S]{0,650}evictLruSheets\(\);\s*wakeLoopNow\(\);/);
+  assert.match(petHtml, /function enterSideDockMode\(xfadeMs = 100\)[\s\S]{0,420}if \(willFallbackRest\) \{\s*snapshotCurrentCanvas\(xfadeMs\);\s*\}\s*resetCompositeMotion\(\);/);
+  assert.match(petHtml, /restImg\.decoding = "sync";/);
+  assert.match(petHtml, /drowsyImg\.decoding = "sync";/);
+  assert.match(petHtml, /sleepImg\.decoding = "sync";/);
+});
+
+test("Issue #27: Antigravity permission approval & ask_question prompts surface live as distinct permission/question pet states (DOM + transcript + companion API + 5 languages)", async t => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Extract & execute DOM prompt classifier against realistic Antigravity permission, ask_question, normal turn & generic modal trees
+  const promptBlock = lcSrc.match(/const PROMPT_PERMISSION_STRONG_RE =[\s\S]*?function detectActivePromptState\([\s\S]*?\n  \}/);
+  assert.ok(promptBlock, "DOM prompt classification block must exist in loop-companion.mjs");
+  const unescapedBlock = promptBlock[0].replace(/\\\\/g, "\\");
+
+  const makeEl = ({ tag = "DIV", text = "", attrs = {}, rect = { left: 100, top: 400, right: 500, bottom: 520, width: 400, height: 120 }, children = [], parent = null } = {}) => {
+    const el = {
+      tagName: tag,
+      isConnected: true,
+      disabled: Boolean(attrs.disabled),
+      parentElement: parent,
+      children: [],
+      _attrs: { ...attrs },
+      get textContent() { return text || this.children.map((c) => c.textContent).join(" "); },
+      get innerText() { return this.textContent; },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; },
+      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k); },
+      getBoundingClientRect() { return rect; },
+      contains(other) {
+        if (other === this) return true;
+        return this.children.some((c) => c.contains(other));
+      },
+      matches(sel) {
+        return sel.split(",").map((s) => s.trim()).some((part) => {
+          if (part === "button") return this.tagName === "BUTTON";
+          if (part === '[role="button"]') return this._attrs.role === "button";
+          if (part === 'input[type="radio"]') return this.tagName === "INPUT" && this._attrs.type === "radio";
+          if (part === 'input[type="checkbox"]') return this.tagName === "INPUT" && this._attrs.type === "checkbox";
+          if (part === '[role="radio"]') return this._attrs.role === "radio";
+          if (part === '[role="checkbox"]') return this._attrs.role === "checkbox";
+          if (part === '[role="radiogroup"]') return this._attrs.role === "radiogroup";
+          if (part === '[role="option"]') return this._attrs.role === "option";
+          if (part === '[aria-checked]') return Object.prototype.hasOwnProperty.call(this._attrs, "aria-checked");
+          if (part === '[data-turn-content]') return Object.prototype.hasOwnProperty.call(this._attrs, "data-turn-content");
+          if (part === '[role="alertdialog"]') return this._attrs.role === "alertdialog";
+          if (part.startsWith('[role="dialog"]')) return this._attrs.role === "dialog" && !this._attrs["data-hover-card-popup"] && !this._attrs["cmdk-dialog"];
+          return false;
+        });
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur && typeof cur.matches === "function") {
+          if (cur.matches(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (node) => {
+          for (const ch of node.children) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    for (const ch of children) {
+      ch.parentElement = el;
+      el.children.push(ch);
+    }
+    return el;
+  };
+
+  let mockDialogs = [];
+  const domEnv = {
+    window: { innerHeight: 900, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }) },
+    document: { body: {}, querySelectorAll: () => mockDialogs },
+    isPeekOwnThemeEl: () => false,
+    isSplitPaneHidden: () => false,
+    isPeekControlDisabled: (el) => Boolean(el.disabled),
+    readPeekControlLabel: (el) => String(el.textContent || "").replace(/\s+/g, " ").trim(),
+    findActiveComposer: () => null,
+  };
+  vm.runInNewContext(unescapedBlock + "; globalThis.__detect = detectActivePromptState;", domEnv);
+
+  const composerRect = { left: 100, top: 620, right: 700, bottom: 720, width: 600, height: 100 };
+  const makeComposerWithDock = (dockCard) => {
+    const composer = makeEl({ rect: composerRect });
+    const wrapper = makeEl({ children: dockCard ? [dockCard, composer] : [composer] });
+    wrapper.parentElement = domEnv.document.body;
+    return composer;
+  };
+
+  // 1a) Composer-docked permission approval banner -> "permission" (both awake & sleeping)
+  const permCard = makeEl({
+    text: "Allow this command to run in terminal?",
+    rect: { left: 100, top: 500, right: 700, bottom: 610, width: 600, height: 110 },
+    children: [
+      makeEl({ tag: "BUTTON", text: "Allow Once", rect: { left: 120, top: 560, right: 220, bottom: 592, width: 100, height: 32 } }),
+      makeEl({ tag: "BUTTON", text: "Deny", rect: { left: 230, top: 560, right: 310, bottom: 592, width: 80, height: 32 } }),
+    ],
+  });
+  assert.equal(domEnv.__detect(makeComposerWithDock(permCard), null, true, false), "permission");
+  assert.equal(domEnv.__detect(makeComposerWithDock(permCard), null, true, true), "permission", "must still detect permission while window is covered/minimized");
+
+  // 1b) Inline latestTurn Run + Reject command approval -> "permission" (even with keyboard shortcut suffix)
+  const inlineRunTurn = makeEl({
+    attrs: { "data-turn-content": "latest" },
+    children: [
+      makeEl({ tag: "BUTTON", text: "Run Alt+⏎", rect: { left: 120, top: 420, right: 210, bottom: 452, width: 90, height: 32 } }),
+      makeEl({ tag: "BUTTON", text: "Reject", rect: { left: 220, top: 420, right: 290, bottom: 452, width: 70, height: 32 } }),
+    ],
+  });
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), inlineRunTurn, true, false), "permission");
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), inlineRunTurn, false, false), "", "stale inline buttons must not trigger when turn is not running");
+
+  // 1c) Composer-docked ask_question card (radio options + Submit/Skip) -> "question" (even if cancel button vanished)
+  const questionCard = makeEl({
+    text: "Question 1 of 2: Which branch should we target?",
+    rect: { left: 100, top: 470, right: 700, bottom: 612, width: 600, height: 142 },
+    children: [
+      makeEl({ tag: "INPUT", attrs: { type: "radio" }, rect: { left: 116, top: 510, right: 132, bottom: 526, width: 16, height: 16 } }),
+      makeEl({ tag: "BUTTON", text: "Submit", rect: { left: 500, top: 572, right: 580, bottom: 602, width: 80, height: 30 } }),
+      makeEl({ tag: "BUTTON", text: "Skip", rect: { left: 590, top: 572, right: 660, bottom: 602, width: 70, height: 30 } }),
+    ],
+  });
+  assert.equal(domEnv.__detect(makeComposerWithDock(questionCard), null, false, false), "question");
+  assert.equal(domEnv.__detect(makeComposerWithDock(questionCard), null, true, true), "question");
+
+  // 1d) Normal turn with Copy / Retry buttons & generic Settings dialog -> "" (zero false positives)
+  const normalTurn = makeEl({
+    attrs: { "data-turn-content": "latest" },
+    children: [
+      makeEl({ tag: "BUTTON", text: "Copy code", rect: { left: 120, top: 420, right: 210, bottom: 448, width: 90, height: 28 } }),
+      makeEl({ tag: "BUTTON", text: "Retry", rect: { left: 220, top: 420, right: 280, bottom: 448, width: 60, height: 28 } }),
+    ],
+  });
+  mockDialogs = [
+    makeEl({
+      attrs: { role: "dialog" },
+      text: "Theme Preferences",
+      children: [makeEl({ tag: "BUTTON", text: "Confirm", rect: { left: 200, top: 300, right: 280, bottom: 332, width: 80, height: 32 } })],
+    }),
+  ];
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), normalTurn, true, false), "");
+
+  // 1e) AlertDialog asking browser permission -> "permission"
+  mockDialogs = [
+    makeEl({
+      attrs: { role: "alertdialog" },
+      text: "Allow browser access to example.com?",
+      children: [
+        makeEl({ tag: "BUTTON", text: "Allow Once", rect: { left: 200, top: 300, right: 290, bottom: 332, width: 90, height: 32 } }),
+        makeEl({ tag: "BUTTON", text: "Deny", rect: { left: 300, top: 300, right: 370, bottom: 332, width: 70, height: 32 } }),
+      ],
+    }),
+  ];
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), normalTurn, false, false), "permission");
+  mockDialogs = [];
+
+  // 2) Live companion API accepts permission & question states, prioritizes them above think/tool, and broadcasts via SSE
+  const { base } = await readyCompanion(t, await unusedPort(t));
+  const postState = async (state, windowId = "win-a") => {
+    const r = await fetch(base + "/api/work-state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state, source: "dom", windowId }),
+    });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  await postState("think", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "think");
+  await postState("permission", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "permission");
+  // Concurrent tool state in another window must not downgrade permission
+  await postState("tool", "win-b");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "permission");
+  await postState("question", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "question");
+  await postState("idle", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "tool");
+
+  // 3) Pet UI config, distinct dark/daylight bubble tones, nap wake-up, transcript fallback & 5-language localization
+  assert.match(petHtml, /permission: \{ clip: "work_wait", mode: "workloop".*tone: "permission", sound: "alert" \}/);
+  assert.match(petHtml, /question: \{ clip: "work_wait", mode: "workloop".*tone: "question", sound: "alert" \}/);
+  assert.match(petHtml, /#pet-bubble\[data-tone="permission"\]/);
+  assert.match(petHtml, /#pet-bubble\[data-tone="question"\]/);
+  assert.match(petHtml, /if \(state === "permission" \|\| state === "question"\) \{\s*wakeFromNap\(false\);/);
+  assert.match(lcSrc, /setWorkState\("permission", "transcript"\)/);
+  assert.match(lcSrc, /setWorkState\(hasAsk \? "question"/);
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const key of ["work.permission", "work.question", "work.wait"]) {
+      const text = i18n.t(lang, key);
+      assert.ok(typeof text === "string" && text.length > 0 && text !== key, `Missing ${lang} key ${key}`);
+    }
+  }
+});

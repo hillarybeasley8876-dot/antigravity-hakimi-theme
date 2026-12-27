@@ -573,6 +573,7 @@
       },
       work: {
         think: "思考中…", tool: "正在调用工具…", wait: "等待你的确认…",
+        permission: "🔐 请求你的权限授权…", question: "❓ 有问题想问你…",
         result: "整理结果中…", success: "任务完成", error: "遇到异常",
       },
       toast: {
@@ -1140,6 +1141,7 @@
       },
       work: {
         think: "Thinking…", tool: "Running tools…", wait: "Waiting on you…",
+        permission: "🔐 Requesting permission…", question: "❓ Has a question for you…",
         result: "Wrapping up…", success: "Task complete!", error: "Hit an error!",
       },
       toast: {
@@ -1707,6 +1709,7 @@
       },
       work: {
         think: "思考中…", tool: "ツール実行中…", wait: "確認待ち…",
+        permission: "🔐 権限の許可をリクエスト中…", question: "❓ あなたに質問があります…",
         result: "整理中…", success: "タスク完了！", error: "異常を検知しました",
       },
       toast: {
@@ -2274,6 +2277,7 @@
       },
       work: {
         think: "생각하는 중…", tool: "도구 실행 중…", wait: "확인을 기다리는 중…",
+        permission: "🔐 권한 승인을 요청하는 중…", question: "❓ 물어볼 질문이 있어요…",
         result: "결과 정리 중…", success: "작업 완료!", error: "오류가 발생했어요!",
       },
       toast: {

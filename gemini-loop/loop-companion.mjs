@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.35";
+const VERSION = "11.36-dev.1";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1130,7 +1130,7 @@ const VALID_ACCS = new Set(["none", "halo", "crown", "glasses", "wings", "orbit"
 const VALID_CARE_ITEMS = ["fish_jerky", "star_can", "nebula_coffee", "zero_g_drink", "catnip_ball", "aurora_musicbox", "royal_feast", "singularity_elixir"];
 const VALID_CARE_AURAS = new Set(["auto", "none", "stardust", "aurora_ring", "zero_g_idle", "cyber_pulse", "royal_prism", "antigravity_god", "astral_sovereign", "supernova_halo", "dimension_grid", "eternal_genesis"]);
 const VALID_CARE_BUFFS = new Set(["", "satiety", "zoomie", "float", "resonance"]);
-const VALID_WORK_STATES = new Set(["idle", "think", "tool", "wait", "result", "success", "error"]);
+const VALID_WORK_STATES = new Set(["idle", "think", "tool", "wait", "permission", "question", "result", "success", "error"]);
 
 function defaultPetBag() {
   return {
@@ -4333,6 +4333,8 @@ function broadcastEvent(eventName, payload) {
 }
 
 const WORK_STATE_PRIORITY = {
+  permission: 6,
+  question: 6,
   wait: 5,
   tool: 4,
   think: 3,
@@ -7920,6 +7922,7 @@ function buildInjectionScript(
   let peekWorkState = ${JSON.stringify(currentWorkState || "idle")};
   let peekQuotaRemain = null;
   const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
+  const WORK_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].work])))};
   let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
   let sidebarUpdateState = ${JSON.stringify(publicUpdateStatus())};
   let BG_URL = "http://127.0.0.1:${PORT}/theme/bg.jpg?v=${assetVersion}";
@@ -18089,6 +18092,8 @@ function buildInjectionScript(
       think: { clip: "work_think", loop: true },
       tool: { clip: "work_tool", loop: true },
       wait: { clip: "work_wait", loop: true, sound: "alert" },
+      permission: { clip: "work_wait", loop: true, sound: "alert", bubble: true },
+      question: { clip: "work_wait", loop: true, sound: "alert", bubble: true },
       result: { clip: "work_result", loop: true },
       success: { clip: "work_success", loop: false, sound: "palm" },
       error: { clip: "work_error", loop: false, sound: "hiss" },
@@ -18107,8 +18112,14 @@ function buildInjectionScript(
         sidebarVisible
       ) {
         const isOwnerWin = meta.activeWindowId ? meta.activeWindowId === WINDOW_ID : Boolean(document.hasFocus && document.hasFocus());
-        if (isOwnerWin && (peekWorkState !== "wait" || prevState !== "wait")) {
+        const isWaitFamily = peekWorkState === "wait" || peekWorkState === "permission" || peekWorkState === "question";
+        if (isOwnerWin && (!isWaitFamily || prevState !== peekWorkState)) {
           playPeekWav(cfg.sound, 0.34);
+          if (cfg.bubble) {
+            const wLang = WORK_I18N[sidebarLang] || WORK_I18N["zh-CN"] || {};
+            const label = wLang[peekWorkState] || (peekWorkState === "permission" ? "🔐 请求你的权限授权…" : "❓ 有问题想问你…");
+            showPeekBubble(label, 6500, "work");
+          }
         }
       }
     } else if ((peekActiveClip && peekActiveClip.name.startsWith("work_")) || peekPendingWorkClip) {
@@ -20055,6 +20066,7 @@ function buildInjectionScript(
 
   // --- Antigravity Live AI Task Watcher (DOM -> companion /api/work-state) ---
   let wasRunning = false;
+  let wasWaitingPrompt = false;
   let lastSentState = "";
   let lastSentAt = 0;
   let lastUserCancelAt = 0;
@@ -22899,14 +22911,178 @@ function buildInjectionScript(
   window.addEventListener("scroll", closeFileCtxMenu, true);
   window.addEventListener("blur", closeFileCtxMenu);
 
+  const PROMPT_PERMISSION_STRONG_RE =
+    /^(?:Allow|Allow\\s+Once|Allow\\s+Always|Always\\s+Allow|Allow\\s+All|Allow\\s+This\\s+(?:Conversation|Session|Workspace|Domain|Origin|Command|Site|Tool)|Approve|Approve\\s+All|Accept\\s+All|Proceed|Run\\s+Command|Always\\s+Run|Grant|Trust|允许|允許|允许一次|允許一次|单次允许|單次允許|始终允许|始終允許|总是允许|總是允許|本次会话允许|本次對話允許|全部允许|全部允許|批准|全部接受|同意并继续|同意並繼續|运行命令|運行命令|始终运行|始終運行|許可|常に許可|1回のみ許可|承認|허용|항상\\s*허용|한\\s*번만\\s*허용|승인)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Alt\\+|Ctrl\\+|Shift\\+|Cmd\\+|Enter\\b|Tab\\b|·|:|：|→|>))/i;
+  const PROMPT_PERMISSION_SOFT_RE =
+    /^(?:Run|Accept|Confirm|Continue|Execute|Yes|运行|運行|执行|執行|接受|确认|確認|继续|繼續|同意|确定|確定|実行|続行|確認|실행|계속|확인)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Alt\\+|Ctrl\\+|Shift\\+|Cmd\\+|Enter\\b|Tab\\b|·|:|：|→|>))/i;
+  const PROMPT_REJECT_RE =
+    /^(?:Deny|Reject|Reject\\s+All|Decline|Cancel|Don't\\s+Allow|Do\\s+Not\\s+Allow|Disallow|Block|Abort|Ask\\s+Every\\s+Time|Always\\s+Ask|No|拒绝|拒絕|全部拒绝|全部拒絕|不允许|不允許|取消|中止|每次询问|每次詢問|拒否|キャンセル|거부|취소)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Esc\\b|Alt\\+|Ctrl\\+|Shift\\+|·|:|：|→|>))/i;
+  const PROMPT_QUESTION_SUBMIT_RE =
+    /^(?:Submit|Submit\\s+Answers?|Send\\s+Answers?|Answer|Skip|Skip\\s+Question|Next|Next\\s+Question|Other|Custom\\s+Answer|提交|提交回答|发送回答|發送回答|跳过|跳過|跳过问题|跳過問題|下一步|下一题|下一題|其他|自定义|自訂|送信|スキップ|次へ|その他|제출|건너뛰기|다음|기타)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Alt\\+|Ctrl\\+|Shift\\+|Enter\\b|·|:|：|→|>))/i;
+  const PROMPT_QUESTION_HEADER_RE =
+    /(?:Question\\s+\\d+\\s*(?:of|\\/)\\s*\\d+|Select\\s+(?:an\\s+option|one|all\\s+that\\s+apply)|Choose\\s+an\\s+option|Waiting\\s+for\\s+your\\s+(?:answer|input|response)|问题\\s*\\d+\\s*\\/\\s*\\d+|请选择|請選擇|等待你的回答|请回答|質問\\s*\\d+|選択してください|질문\\s*\\d+|선택해\\s*주세요)/i;
+  const PROMPT_PERMISSION_HEADER_RE =
+    /(?:Run\\s+command\\?|Allow\\s+(?:this\\s+)?(?:command|tool|action|access|browser|navigation|agent|mcp)|Permission\\s+(?:required|request)|Approve\\s+(?:command|plan|tool|action)|Waiting\\s+for\\s+(?:approval|permission|confirmation)|needs?\\s+your\\s+(?:permission|approval)|需要你的(?:权限|授權|授权|批准|确认|確認)|请求(?:权限|授權|授权)|是否允许|是否允許|执行命令|執行命令|运行命令|運行命令|権限(?:の確認|リクエスト)|許可しますか|권한\\s*(?:요청|승인)|허용하시겠습니까)/i;
+  const PROMPT_IGNORED_BTN_RE =
+    /^(?:Copy|Copied|Copy\\s+code|Retry|Regenerate|Good\\s+response|Bad\\s+response|Thumbs\\s+up|Thumbs\\s+down|Scroll\\s+to\\s+bottom|Edit|View|Open|Diff|Close|Expand|Collapse|Send|Stop|复制|已复制|复制代码|重试|重新生成|赞|踩|展开|收起|关闭|发送|停止)$/i;
+
+  function isPromptNodeVisible(el, allowSleeping = false) {
+    if (!el || !el.isConnected) return false;
+    if (isPeekOwnThemeEl(el) || isSplitPaneHidden(el)) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0.05)) {
+        return false;
+      }
+      if (!allowSleeping) {
+        const r = el.getBoundingClientRect();
+        if (!r || r.width < 8 || r.height < 8) return false;
+      }
+      return true;
+    } catch {
+      return !allowSleeping;
+    }
+  }
+
+  function isPromptIgnoredButton(el) {
+    if (!el || !el.closest) return true;
+    if (isPeekOwnThemeEl(el) || isPeekControlDisabled(el) || isSplitPaneHidden(el)) return true;
+    if (
+      el.closest(
+        '[data-testid="thinking-collapsible-trigger"], [data-testid="pane-title-bar"], [data-testid="pane-titlebar-toolbar"], [data-main-content-header], [data-testid="input-cancel-button"], button.agy-stop-button, .surface-composer, pre, code'
+      )
+    ) {
+      return true;
+    }
+    const label = readPeekControlLabel(el);
+    if (!label || label.length > 64) return true;
+    if (PROMPT_IGNORED_BTN_RE.test(label)) return true;
+    return false;
+  }
+
+  function classifyPromptContainer(container, { allowSleeping = false, requireStrongForDialog = false } = {}) {
+    if (!isPromptNodeVisible(container, allowSleeping)) return "";
+    let hasChoiceControls = false;
+    const choiceEls = container.querySelectorAll(
+      'input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked]'
+    );
+    for (const fc of choiceEls) {
+      if (isPeekOwnThemeEl(fc) || isPeekControlDisabled(fc) || isSplitPaneHidden(fc)) continue;
+      if (fc.closest('.surface-composer, .monaco-editor, [data-testid="pane-title-bar"]')) continue;
+      if (isPromptNodeVisible(fc, allowSleeping)) {
+        hasChoiceControls = true;
+        break;
+      }
+    }
+
+    let hasStrongPerm = false;
+    let hasSoftPerm = false;
+    let hasReject = false;
+    let hasQuestionSubmit = false;
+    let choiceRowCount = 0;
+    const btns = container.querySelectorAll('button, [role="button"]');
+    for (const b of btns) {
+      if (isPromptIgnoredButton(b) || !isPromptNodeVisible(b, allowSleeping)) continue;
+      const lbl = readPeekControlLabel(b);
+      if (PROMPT_PERMISSION_STRONG_RE.test(lbl)) {
+        hasStrongPerm = true;
+      } else if (PROMPT_PERMISSION_SOFT_RE.test(lbl)) {
+        hasSoftPerm = true;
+      }
+      if (PROMPT_REJECT_RE.test(lbl)) {
+        hasReject = true;
+      }
+      if (PROMPT_QUESTION_SUBMIT_RE.test(lbl)) {
+        hasQuestionSubmit = true;
+      }
+      if (!allowSleeping && !PROMPT_PERMISSION_STRONG_RE.test(lbl) && !PROMPT_PERMISSION_SOFT_RE.test(lbl) && !PROMPT_REJECT_RE.test(lbl) && !PROMPT_QUESTION_SUBMIT_RE.test(lbl)) {
+        const br = b.getBoundingClientRect();
+        if (br && br.width >= 100 && br.height >= 26 && br.height <= 96 && lbl.length >= 2) {
+          choiceRowCount++;
+        }
+      }
+    }
+
+    if (!hasChoiceControls && !hasStrongPerm && !hasSoftPerm && !hasQuestionSubmit) return "";
+
+    const rawText = String(container.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 480);
+    const hasQuestionHeader = PROMPT_QUESTION_HEADER_RE.test(rawText);
+    const hasPermHeader = PROMPT_PERMISSION_HEADER_RE.test(rawText);
+
+    if (
+      (hasChoiceControls && (hasQuestionSubmit || hasQuestionHeader || choiceRowCount >= 2)) ||
+      (hasQuestionSubmit && (hasQuestionHeader || choiceRowCount >= 2))
+    ) {
+      return "question";
+    }
+    if (requireStrongForDialog) {
+      if (hasStrongPerm || (hasSoftPerm && hasReject && hasPermHeader)) return "permission";
+      return "";
+    }
+    if (hasStrongPerm || (hasSoftPerm && (hasReject || hasPermHeader))) {
+      return "permission";
+    }
+    return "";
+  }
+
+  function detectActivePromptState(composer, latestTurn, isRunning, allowSleeping = false) {
+    // 1. Composer-docked interactive cards above .surface-composer (ask_question cards & permission approval banners)
+    const activeComp = composer || findActiveComposer();
+    if (activeComp && activeComp.isConnected) {
+      const compRect = allowSleeping ? null : activeComp.getBoundingClientRect();
+      let cur = activeComp;
+      for (let depth = 0; depth < 3 && cur && cur.parentElement && cur.parentElement !== document.body; depth++) {
+        const parent = cur.parentElement;
+        for (const sib of parent.children) {
+          if (sib === cur || sib.contains(activeComp) || activeComp.contains(sib) || isPeekOwnThemeEl(sib)) continue;
+          if (sib.querySelector('[data-turn-content]')) continue;
+          if (!isPromptNodeVisible(sib, allowSleeping)) continue;
+          if (compRect && compRect.width >= 120 && compRect.height >= 20) {
+            const sr = sib.getBoundingClientRect();
+            if (
+              sr.width < 140 ||
+              sr.height < 32 ||
+              sr.height > window.innerHeight * 0.78 ||
+              sr.bottom < compRect.top - 160 ||
+              sr.bottom > compRect.top + 32 ||
+              sr.top >= compRect.top - 4
+            ) {
+              continue;
+            }
+          }
+          const hit = classifyPromptContainer(sib, { allowSleeping });
+          if (hit) return hit;
+        }
+        cur = parent;
+      }
+    }
+
+    // 2. Visible permission / question modal dialogs (excluding command palette / hover cards / own modals)
+    const dialogs = document.querySelectorAll('[role="alertdialog"], [role="dialog"]:not([data-hover-card-popup]):not([cmdk-dialog])');
+    for (const dlg of dialogs) {
+      if (isPeekOwnThemeEl(dlg) || !isPromptNodeVisible(dlg, allowSleeping)) continue;
+      const hit = classifyPromptContainer(dlg, { allowSleeping, requireStrongForDialog: true });
+      if (hit) return hit;
+    }
+
+    // 3. Inline pending tool/command approval or question cards inside latestTurn (only while agent turn is active)
+    if (isRunning && latestTurn && latestTurn.isConnected) {
+      const hit = classifyPromptContainer(latestTurn, { allowSleeping });
+      if (hit) return hit;
+    }
+
+    return "";
+  }
+
   let minimizedTaskPollSkip = 0;
   let taskAuxPollSeq = 0;
   function detectTaskState() {
     if (instanceDisposed || window.__ghSplashActive) return;
     syncWorkbenchSleepState();
+    let composer = null;
     if (workbenchSleeping) {
-      // While minimized/hidden, skip all 10 DOM layout & UI mount scans; only poll active cancel button lightly if an agent turn was running
-      if (!wasRunning && isWorkbenchMinimized()) return;
+      // While minimized/hidden, skip heavy layout & UI mount scans; still poll active turn & pending prompts lightly
+      if (!wasRunning && !wasWaitingPrompt && isWorkbenchMinimized()) return;
       minimizedTaskPollSkip = (minimizedTaskPollSkip + 1) % 3;
       if (minimizedTaskPollSkip !== 0) return;
       if (isWorkbenchCovered()) holdEndlessAnimations();
@@ -22916,7 +23092,7 @@ function buildInjectionScript(
       ensureComposerObserver(runSlowAux);
       const modelSnapshot = checkModelSelectorFast();
       if (runSlowAux || !document.getElementById(SIDEBAR_CTRL_ID)) ensureSidebarControl();
-      const composer = runSlowAux || petDockMode === "composer" ? findActiveComposer() : null;
+      composer = runSlowAux || petDockMode === "composer" ? findActiveComposer() : null;
       if (runSlowAux || (sidebarVisible && petDockMode === "composer" && !document.getElementById(COMPOSER_PEEK_ID))) ensureComposerPeek(composer);
       if (petDockMode === "composer") syncComposerPeekDodge(false, composer);
       if (runSlowAux) {
@@ -22933,19 +23109,18 @@ function buildInjectionScript(
     const isRunning = Boolean(cancelBtn);
     const latestTurn = isRunning || wasRunning ? document.querySelector('[data-turn-content="latest"]') : null;
 
+    // Check active permission / question prompts FIRST (both composer-docked cards & live inline approval cards)
+    const promptState = detectActivePromptState(composer, latestTurn, isRunning, workbenchSleeping);
+    if (promptState) {
+      if (isRunning) wasRunning = true;
+      wasWaitingPrompt = true;
+      pushDomWorkState(promptState);
+      return;
+    }
+
     if (isRunning) {
       wasRunning = true;
-      if (latestTurn) {
-        const btns = Array.from(latestTurn.querySelectorAll("button"));
-        const waitingApproval = btns.some((b) => {
-          const t = (b.textContent || "").trim();
-          return /^(Proceed|Approve|Allow|Submit|Reject|Confirm|Accept|Allow Once|Always Allow|继续|允许|批准|提交)$/i.test(t);
-        });
-        if (waitingApproval) {
-          pushDomWorkState("wait");
-          return;
-        }
-      }
+      wasWaitingPrompt = false;
       const subagentActive = Boolean(document.querySelector('button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]'));
       const toolElapsedActive = Boolean(
         latestTurn && latestTurn.querySelector('[data-testid="tool-group-elapsed"]')
@@ -23000,6 +23175,7 @@ function buildInjectionScript(
 
     if (wasRunning) {
       wasRunning = false;
+      wasWaitingPrompt = false;
       setTimeout(() => { scanVisibleQuotaDom(true); }, 1200);
       scheduleSilentWeeklySync("turn-done", 2400, false);
       if (Date.now() - lastUserCancelAt < 4500) {
@@ -23012,6 +23188,12 @@ function buildInjectionScript(
           latestTurn.querySelector('[data-status="error"], [data-state="error"], [role="alert"].text-destructive')
       );
       pushDomWorkState(hasErr ? "error" : "success", true);
+      return;
+    }
+
+    if (wasWaitingPrompt) {
+      wasWaitingPrompt = false;
+      pushDomWorkState("idle", true);
       return;
     }
 
@@ -25524,19 +25706,29 @@ async function pollTranscriptTaskState() {
   const type = String(entry.type || "");
   const status = String(entry.status || "");
   const toolCalls = Array.isArray(entry.tool_calls) ? entry.tool_calls : [];
+  const needsApproval =
+    status === "WAITING" ||
+    status === "PENDING_APPROVAL" ||
+    status === "REQUIRES_APPROVAL" ||
+    type === "PERMISSION_REQUEST" ||
+    Boolean(entry.requires_approval || entry.waiting_for_approval) ||
+    toolCalls.some((t) => Boolean(t?.requires_approval || t?.waiting_for_approval || t?.status === "PENDING_APPROVAL" || t?.status === "WAITING"));
 
-  if (type === "USER_INPUT") {
+  if (needsApproval) {
+    transcriptWasActive = true;
+    setWorkState("permission", "transcript");
+  } else if (type === "USER_INPUT") {
     if (ageMs < 15000) {
       transcriptWasActive = true;
       setWorkState("think", "transcript");
     }
   } else if (type === "PLANNER_RESPONSE") {
-    const hasAsk = toolCalls.some((t) => String(t?.name || "").includes("ask_question"));
+    const hasAsk = toolCalls.some((t) => /ask_question|request_user_input/i.test(String(t?.name || "")));
     if (status === "RUNNING") {
       transcriptWasActive = true;
-      setWorkState(hasAsk ? "wait" : toolCalls.length > 0 ? "tool" : "think", "transcript");
+      setWorkState(hasAsk ? "question" : toolCalls.length > 0 ? "tool" : "think", "transcript");
     } else if (hasAsk && transcriptWasActive && ageMs < 25000) {
-      setWorkState("wait", "transcript");
+      setWorkState("question", "transcript");
     } else if (toolCalls.length > 0 && (isNewStep || transcriptWasActive) && ageMs < 8000) {
       transcriptWasActive = true;
       setWorkState("tool", "transcript");
