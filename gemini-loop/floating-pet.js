@@ -2275,6 +2275,15 @@ function run() {
               var mhex = "";
               try { mhex = String(ObjC.unwrap(body.objectForKey("hex")) || ""); } catch (e) {}
               decodeAlphaMaskHex(mw, mh, mhex);
+            } else if (type === "probeHit") {
+              var pHit = Boolean(ObjC.unwrap(body.objectForKey("hit")));
+              lastProbeMx = -9999;
+              lastProbeMy = -9999;
+              probeHitLastSent = 0;
+              probeHitStaticMiss = false;
+              if (!pHit && wasInsideWin && !nativeDragging && !dragArmed && !isOrbMode && !wandActive && (((Number($.NSEvent.pressedMouseButtons) || 0) & 1) === 0)) {
+                setWinIgnoresMouse(true);
+              }
             } else if (type === "setWand") {
               wandActive = Boolean(ObjC.unwrap(body.objectForKey("active")));
               lastWandTickMs = 0;

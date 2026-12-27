@@ -2422,7 +2422,7 @@ namespace HakimiFloatingPetWin
             if (!_lastIgnoresMouse && IsLeftButtonDown()) return;
             string trimmed = resultJson.Trim();
             if (trimmed == "1") SetWinIgnoresMouse(false);
-            else if (trimmed == "0") SetWinIgnoresMouse(true);
+            else if (trimmed == "0" || trimmed == "2") SetWinIgnoresMouse(true);
         }
 
         private bool ComputeWindowsComposerSnapZone(out RECT zone)
@@ -4873,7 +4873,10 @@ namespace HakimiFloatingPetWin
                 if ((flags & 1) != 0 || ((flags & 2) != 0 && alpha < 255)) return false;
             }
             RECT box;
-            if (Native.GetWindowRgnBox(h, out box) == 3) return false; // COMPLEXREGION: odd shape
+            int rgnType = Native.GetWindowRgnBox(h, out box);
+            // 0 = ERROR (no custom region = normal full rect), 1 = NULLREGION (empty), 2 = SIMPLEREGION (rect), 3 = COMPLEXREGION
+            if (rgnType == 1 || rgnType == 3) return false;
+            if (rgnType == 2 && (box.Left > 4 || box.Top > 4 || box.Right < r.Width - 4 || box.Bottom < r.Height - 4)) return false;
             long style = Native.GetWindowLongPtr(h, Native.GWL_STYLE).ToInt64();
             if ((style & Native.WS_CAPTION) == Native.WS_CAPTION) return true;
             // No title bar: menus, overlays, tooltips... only a game or a video in full screen really hides things.
@@ -5255,6 +5258,17 @@ namespace HakimiFloatingPetWin
                     int mh = (int)GetDouble(body, "h", 0);
                     string mhex = GetString(body, "hex");
                     DecodeAlphaMaskHex(mw, mh, mhex);
+                }
+                else if (type == "probeHit")
+                {
+                    bool hit = GetBool(body, "hit", false);
+                    _lastProbeMouseX = double.NaN;
+                    _lastProbeMouseY = double.NaN;
+                    _probeHitLastSent = 0;
+                    if (!hit && _wasInsideWin && !_nativeDragging && !_dragArmed && !_isOrbMode && !_wandActive && !IsLeftButtonDown())
+                    {
+                        SetWinIgnoresMouse(true);
+                    }
                 }
                 else if (type == "setWand")
                 {

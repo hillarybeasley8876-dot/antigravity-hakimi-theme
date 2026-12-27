@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.35-dev.1";
+const VERSION = "11.35-dev.2";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -477,6 +477,7 @@ function buildWallpaperGalleryPayload() {
       download: { downloading: false, progressPct: 0, downloadedBytes: 0, totalBytes: 0, error: "" },
     });
   }
+  const dismissedWpIds = sanitizeDismissedWpAnnounceIds(currentPrefs.dismissedWpAnnounceIds, currentPrefs.dismissedWpAnnounceId);
   return {
     selectedId: resolveActiveWallpaper(currentPrefs).id,
     bgMode: currentPrefs.bgMode,
@@ -489,7 +490,9 @@ function buildWallpaperGalleryPayload() {
       ? Number(currentPrefs.bgRotateIntervalMin)
       : 30,
     rotatableCount: getRotatableWallpaperIds().length,
-    dismissedWpAnnounceId: currentPrefs.dismissedWpAnnounceId || "",
+    dismissedWpAnnounceId: currentPrefs.dismissedWpAnnounceId || dismissedWpIds[dismissedWpIds.length - 1] || "",
+    dismissedWpAnnounceIds: dismissedWpIds,
+    sessionDismissed: wpAnnounceSessionDismissed,
     items,
   };
 }
@@ -1057,38 +1060,71 @@ function classifyModelFamily(modelName) {
   return "";
 }
 function normalizeEffortTier(raw) {
-  const k = String(raw || "").trim().toLowerCase();
+  const k = String(raw || "").trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ");
   if (!k) return "";
-  if (k === "minimal" || k === "none" || k === "off" || k === "low") return "low";
-  if (k === "medium" || k === "standard") return "medium";
-  if (k === "high" || k === "thinking") return "high";
-  if (k === "xhigh" || k === "extra" || k === "extra high") return "xhigh";
-  if (k === "max" || k === "ultra") return "max";
+  if (k === "minimal" || k === "none" || k === "off" || k === "low" || k === "极低" || k === "極低" || k === "低") return "low";
+  if (k === "medium" || k === "standard" || k === "中" || k === "中等" || k === "标准" || k === "標準") return "medium";
+  if (k === "high" || k === "thinking" || k === "高") return "high";
+  if (k === "xhigh" || k === "extra" || k === "extra high" || k === "超高" || k === "极高" || k === "極高") return "xhigh";
+  if (k === "max" || k === "ultra" || k === "最高" || k === "最大") return "max";
   return "";
+}
+function hasThinkingVariantTag(modelName) {
+  return /[(（][^()（）]*\bthinking\b[^()（）]*[)）]/i.test(String(modelName || ""));
 }
 function classifyThinkingEffort(modelName, explicitHint = "") {
   const hinted = normalizeEffortTier(explicitHint);
   if (hinted) return hinted;
-  const cleaned = String(modelName || "").replace(/\s*·\s*[^·]+$/, "").trim();
+  const cleaned = String(modelName || "")
+    .replace(/（/g, "(")
+    .replace(/）/g, ")")
+    .replace(/\s*·\s*[^·]+$/, "")
+    .trim();
   if (!cleaned) return "";
   const paren = cleaned.match(
-    /\((minimal|low|medium|standard|high|xhigh|extra(?:\s+high)?|max|ultra|thinking)(?:\s+thinking)?\)\s*$/i
+    /\((minimal|low|medium|standard|high|xhigh|extra(?:\s+high)?|max|ultra|thinking|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)(?:\s+thinking)?\)\s*$/i
   );
   if (paren) return normalizeEffortTier(paren[1]);
-  const tail = cleaned.match(/\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\s+High)?|Max)\s*$/i);
+  const tail = cleaned.match(
+    /(?:^|\s|[-_])(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:[\s_-]+High)?|Max|Ultra|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)\s*$/i
+  );
   if (tail) return normalizeEffortTier(tail[1]);
   return "";
 }
 function stripThinkingEffortBase(modelName) {
   return String(modelName || "")
+    .replace(/（/g, "(")
+    .replace(/）/g, ")")
     .replace(/\s*·\s*[^·]+$/, "")
     .replace(
-      /\s*\((minimal|low|medium|standard|high|xhigh|extra(?:\s+high)?|max|ultra|thinking)(?:\s+thinking)?\)\s*$/i,
+      /\s*\((minimal|low|medium|standard|high|xhigh|extra(?:\s+high)?|max|ultra|thinking|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)(?:\s+thinking)?\)\s*$/i,
       ""
     )
-    .replace(/\s+\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\s+High)?|Max)\s*$/i, "")
+    .replace(
+      /(?:\s+|[-_])(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:[\s_-]+High)?|Max|Ultra|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)\s*$/i,
+      ""
+    )
     .trim()
     .toLowerCase();
+}
+function normalizeModelBaseKey(raw) {
+  return stripThinkingEffortBase(raw).replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function sanitizeDismissedWpAnnounceIds(rawIds, legacyId = "") {
+  const out = [];
+  const seen = new Set();
+  const pushOne = (val) => {
+    if (typeof val !== "string") return;
+    const id = val.trim();
+    if (!id || id.length > 64 || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+  if (Array.isArray(rawIds)) {
+    for (const item of rawIds) pushOne(item);
+  }
+  if (typeof legacyId === "string") pushOne(legacyId);
+  return out.length > 64 ? out.slice(-64) : out;
 }
 const VALID_ACCS = new Set(["none", "halo", "crown", "glasses", "wings", "orbit", "prism_veil", "singularity_ring", "dimension_lattice", "genesis_wings"]);
 const VALID_CARE_ITEMS = ["fish_jerky", "star_can", "nebula_coffee", "zero_g_drink", "catnip_ball", "aurora_musicbox", "royal_feast", "singularity_elixir"];
@@ -1341,6 +1377,7 @@ function loadPrefs() {
     bgRotateIntervalMin: 30,
     bgLastRotatedAt: 0,
     dismissedWpAnnounceId: "",
+    dismissedWpAnnounceIds: [],
     language: "zh-CN",
     customWallpaper: false,
     bgDim: 0.52,
@@ -1432,8 +1469,10 @@ function loadPrefs() {
       if (Number.isFinite(Number(j?.bgLastRotatedAt)) && Number(j.bgLastRotatedAt) > 0) {
         defaults.bgLastRotatedAt = Math.round(Number(j.bgLastRotatedAt));
       }
-      if (typeof j?.dismissedWpAnnounceId === "string" && j.dismissedWpAnnounceId.length <= 64) {
-        defaults.dismissedWpAnnounceId = j.dismissedWpAnnounceId;
+      const mergedDismissedWp = sanitizeDismissedWpAnnounceIds(j?.dismissedWpAnnounceIds, j?.dismissedWpAnnounceId);
+      if (mergedDismissedWp.length) {
+        defaults.dismissedWpAnnounceIds = mergedDismissedWp;
+        defaults.dismissedWpAnnounceId = mergedDismissedWp[mergedDismissedWp.length - 1];
       }
       if (DIM_LEVELS.includes(Number(j?.bgDim))) defaults.bgDim = Number(j.bgDim);
       if (BLUR_LEVELS.includes(Number(j?.bgBlur))) defaults.bgBlur = Number(j.bgBlur);
@@ -1582,6 +1621,7 @@ let currentWorkState = "idle";
 let workStateSeq = 0;
 let cdpConnected = false;
 let panelIsOpen = false;
+let wpAnnounceSessionDismissed = false;
 const companionStartedAt = Date.now();
 let lastManualWallpaperPickAt = 0;
 let cdpWindowSessionCycle = 0;
@@ -1648,6 +1688,7 @@ function startServerPomodoro(minutes) {
   return publicPomoState();
 }
 let latestComposerRect = null;
+let composerRectRev = 0;
 let latestAgyWindowRect = null;
 let lastMacAgyWinProbeAt = 0;
 let macAgyWinProbeInFlight = null;
@@ -2046,17 +2087,92 @@ function appendCompanionLifecycleLog(message, toErr = false) {
 const MAX_RUNTIME_ERRORS = 40;
 const runtimeErrorLog = [];
 
-function sanitizeDiagnosticText(input) {
-  let s = String(input ?? "");
+function stripLoneSurrogates(input) {
+  const s = String(input ?? "");
   if (!s) return "";
-  s = s.replace(/\/Users\/[^/\s"'`<>|]+/g, "/Users/<user>");
-  s = s.replace(/\/home\/[^/\s"'`<>|]+/g, "/home/<user>");
-  s = s.replace(/[A-Za-z]:\\Users\\[^\\\s"'`<>|]+/gi, "C:\\Users\\<user>");
-  s = s.replace(/[A-Za-z]:\/Users\/[^/\s"'`<>|]+/gi, "C:/Users/<user>");
-  s = s.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer <redacted>");
+  if (typeof s.toWellFormed === "function") return s.toWellFormed();
+  return s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+}
+
+function truncateUnicodeSafe(input, maxCodePoints) {
+  const s = stripLoneSurrogates(input);
+  const limit = Math.max(0, Math.floor(Number(maxCodePoints) || 0));
+  if (!s || limit <= 0) return "";
+  if (s.length <= limit) return s;
+  return Array.from(s).slice(0, limit).join("");
+}
+
+function fitEncodedParamBudget(prefix, rawValue, maxTotalLen) {
+  const safeVal = stripLoneSurrogates(rawValue);
+  const limit = Math.max(prefix.length, Number(maxTotalLen) || prefix.length);
+  const full = prefix + encodeURIComponent(safeVal);
+  if (full.length <= limit) return full;
+  const chars = Array.from(safeVal);
+  let lo = 0;
+  let hi = chars.length;
+  let best = prefix;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const cand = prefix + encodeURIComponent(chars.slice(0, mid).join(""));
+    if (cand.length <= limit) {
+      best = cand;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+const DIAGNOSTIC_SECRET_KEY_SRC =
+  "(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,40}(?:api[_-]?key|x-api-key|workbenchKey|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|private[_-]?key|token|secret|password|passwd|pwd|authorization|cookie|set-cookie)";
+// Single-pass linear-time structured/unstructured secret redactor: handles complete quoted values,
+// escape-aware truncated/unterminated quoted values (without consuming text after closed quotes), JSON numbers,
+// and unquoted values with embedded brackets or apostrophes.
+const DIAGNOSTIC_SECRET_FIELD_RE = new RegExp(
+  `(["']?${DIAGNOSTIC_SECRET_KEY_SRC}["']?\\s*[:=]\\s*)(?:"((?:\\\\.|[^"\\\\\\r\\n])*)"|'((?:\\\\.|[^'\\\\\\r\\n])*)'|(")(?:\\\\.|[^"\\\\\\r\\n])*|(')(?:\\\\.|[^'\\\\\\r\\n])*|([^\\s",&}\\r\\n]+))`,
+  "gi"
+);
+// Anchored bounded email regex — O(n) linear time even on 32k+ uninterrupted characters while handling underscore delimiters (P1-R5-03/P1-R6-02).
+const DIAGNOSTIC_EMAIL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}(?![A-Za-z])/g;
+
+function sanitizeDiagnosticText(input) {
+  let s = stripLoneSurrogates(input);
+  if (!s) return "";
+  // 1) Redact user profile paths: require non-whitespace immediately before separator ((?<!\s)) so unquoted pairs
+  //    like `in /Users/alice and /Users/bob/bar` never consume intervening prose, while preserving spaced/apostrophe names.
+  s = s.replace(/([A-Za-z]:\\\\Users\\\\)(?:[^\\<>|"'`:\r\n]|'(?=[A-Za-z]))+(?<!\s)(?=\\\\)/gi, "$1<user>");
+  s = s.replace(/([A-Za-z]:\\Users\\)(?:[^\\<>|"'`:\r\n]|'(?=[A-Za-z]))+(?<!\s)(?=\\)/gi, "$1<user>");
+  s = s.replace(/([A-Za-z]:\/Users\/)(?:[^/<>|"'`:\r\n]|'(?=[A-Za-z]))+(?<!\s)(?=\/)/gi, "$1<user>");
+  s = s.replace(/(\/(?:Users|home)\/)(?:[^/<>|"'`:\r\n]|'(?=[A-Za-z]))+(?<!\s)(?=\/)/g, "$1<user>");
+  s = s.replace(/(")(\/(?:Users|home)\/|[A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/))[^/\\<>|"`:\r\n]+(?=")/gi, "$1$2<user>");
+  s = s.replace(/(')(\/(?:Users|home)\/|[A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/))[^/\\<>|'`:\r\n]+(?=')/gi, "$1$2<user>");
+  s = s.replace(/(`)(\/(?:Users|home)\/|[A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/))[^/\\<>|"`:\r\n]+(?=`)/gi, "$1$2<user>");
+  s = s.replace(/(\/(?:Users|home)\/|[A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/))[^\s/\\"'`<>|:]+(?:\s+[A-Z][^\s/\\"'`<>|:]*){0,3}(?=\s*(?:[\r\n]|$))/g, "$1<user>");
+  s = s.replace(/([A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/))[^/\\\s"'`<>|]+/gi, "$1<user>");
+  s = s.replace(/(\/(?:Users|home)\/)[^/\s"'`<>|]+/g, "$1<user>");
+  // 2) Redact HTTP Authorization, Cookie / Set-Cookie headers & common auth schemes
+  s = s.replace(
+    /\b((?:proxy-)?authorization)\s*[:=]\s*(?:Bearer|Basic|Digest|Token|ApiKey|Negotiate|AWS4-HMAC-SHA256)\s+[^\s"',&}\r\n]+/gi,
+    "$1=<redacted>"
+  );
+  s = s.replace(/\b(Bearer|Basic|Digest|Negotiate|AWS4-HMAC-SHA256)\s+[A-Za-z0-9._~+/=:-]{6,}/gi, "$1 <redacted>");
+  s = s.replace(/\b((?:set-)?cookie)\s*:\s*[^\r\n]+/gi, "$1: <redacted>");
   s = s.replace(/\b(?:ghp|gho|ghu|ghs|ghr|github_pat|sk|AIza)[A-Za-z0-9_-]{12,}\b/g, "<redacted_token>");
-  s = s.replace(/(api[_-]?key|workbenchKey|token|secret|authorization)\s*[:=]\s*["']?[^\s"',&}]+/gi, "$1=<redacted>");
-  s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<redacted_email>");
+  // 3) Single-pass structured/prefixed/camelCase/quoted/truncated/numeric/unquoted secret field redaction
+  s = s.replace(DIAGNOSTIC_SECRET_FIELD_RE, (_m, prefix, dq, sq, truncDq, truncSq, unq) => {
+    if (dq !== undefined) return `${prefix}"<redacted>"`;
+    if (sq !== undefined) return `${prefix}'<redacted>'`;
+    if (truncDq !== undefined) return `${prefix}"<redacted>`;
+    if (truncSq !== undefined) return `${prefix}'<redacted>`;
+    if (unq !== undefined) {
+      // Preserve a lone closing bracket only when it terminates an enclosing wrapper like [token=abc]
+      const keepCloseBracket = unq.endsWith("]") && !unq.slice(0, -1).includes("]");
+      return keepCloseBracket ? `${prefix}<redacted>]` : `${prefix}<redacted>`;
+    }
+    return `${prefix}<redacted>`;
+  });
+  s = s.replace(DIAGNOSTIC_EMAIL_RE, "<redacted_email>");
   return s;
 }
 
@@ -2143,9 +2259,9 @@ function readSanitizedLogTail(filePath, maxLines = 24) {
 function buildBugDiagnosticBundle(opts = {}) {
   const includeConfig = opts.includeConfig !== false;
   const includeLogs = opts.includeLogs !== false;
-  const category = String(opts.category || "ui").slice(0, 24);
-  const userTitle = sanitizeDiagnosticText(String(opts.title || "").trim()).slice(0, 120);
-  const userDesc = sanitizeDiagnosticText(String(opts.description || "").trim()).slice(0, 2000);
+  const category = truncateUnicodeSafe(String(opts.category || "ui"), 24);
+  const userTitle = truncateUnicodeSafe(sanitizeDiagnosticText(String(opts.title || "").trim()), 120);
+  const userDesc = truncateUnicodeSafe(sanitizeDiagnosticText(String(opts.description || "").trim()), 2000);
   const repoSlug = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
   const osTag = IS_MAC ? "macOS" : IS_WIN ? "Windows" : process.platform;
 
@@ -2255,87 +2371,205 @@ function buildBugDiagnosticBundle(opts = {}) {
   }
   const fullMarkdown = fullSections.filter((s) => s !== null && s !== undefined).join("\n");
 
-  const urlDiag = {
-    ...diagnostic,
-    recentErrors: includeLogs ? runtimeErrorLog.slice(-8) : undefined,
-  };
-  let urlBody = [
-    `## 问题描述 / Description`,
-    userDesc || "_（请补充复现步骤，可直接粘贴截图；完整日志也已自动复制到剪贴板，可按需粘贴）_",
-    "",
-    `## 脱敏诊断数据 (\`hakimi-bug-report-v1\`)`,
-    "```json",
-    JSON.stringify(urlDiag, null, 2),
-    "```",
-  ].join("\n");
-  if (includeLogs && companionLogTail.length) {
-    const shortLogs = companionLogTail.slice(-10).join("\n");
-    const candidate = `${urlBody}\n\n<details>\n<summary>Recent Logs (tail)</summary>\n\n\`\`\`text\n${shortLogs}\n\`\`\`\n</details>`;
-    if (encodeURIComponent(candidate).length < 5200) urlBody = candidate;
-  }
-
-  const labels = [category === "feature" ? "enhancement" : "bug", "user-report"];
-  if (IS_WIN) labels.push("windows");
-  else if (IS_MAC) labels.push("macos");
-
+  // Privacy & GitHub URL compatibility (P1-03, P1-04, P2-04):
+  // 1) Never pass `labels=` in public issue-creation URLs (GitHub can reject/404 for users without triage permission).
+  // 2) Never transmit diagnostic JSON or logs in URL query parameters before the user reviews them;
+  //    keep full diagnostic data strictly in `fullMarkdown` (clipboard / preview / .md export), and prefill the URL
+  //    with ONLY the user-authored title, description, and a paste prompt.
   const repoIssuesUrl = `https://github.com/${repoSlug}/issues`;
-  const issueUrl =
-    `${repoIssuesUrl}/new?labels=${encodeURIComponent(labels.join(","))}` +
-    `&title=${encodeURIComponent(issueTitle)}` +
-    `&body=${encodeURIComponent(urlBody)}`;
+  const plainNewIssueUrl = `${repoIssuesUrl}/new`;
+  const shortIssueUrl = fitEncodedParamBudget(`${plainNewIssueUrl}?title=`, issueTitle, 600);
+  const pasteFooter = [
+    "",
+    `> 请核对本地脱敏诊断包（已尝试复制到剪贴板；若未自动复制，请在桌宠内手动复制或导出 \`.md\`）后粘贴于此提交。`,
+    `> Please review and paste the sanitized local diagnostic bundle here (auto-copied when available, or copy/export \`.md\` in the pet) before submitting.`,
+  ].join("\n");
+  const baseBodyPrefix = `## 问题描述 / Description\n`;
+  const defaultDesc = "_（请补充复现步骤，也可直接粘贴截图）_";
+  const bodyPrefixUrl = `${shortIssueUrl}&body=`;
+  const buildBoundedBodyUrl = (maxTotalLen) => {
+    const rawDesc = userDesc || defaultDesc;
+    const fullCand = bodyPrefixUrl + encodeURIComponent(`${baseBodyPrefix}${rawDesc}${pasteFooter}`);
+    if (fullCand.length <= maxTotalLen) return fullCand;
+    const fixedOverhead = encodeURIComponent(`${baseBodyPrefix}${pasteFooter}`).length;
+    const remainingForDesc = maxTotalLen - bodyPrefixUrl.length - fixedOverhead;
+    if (remainingForDesc > 24) {
+      const fittedDesc = fitEncodedParamBudget("", rawDesc, remainingForDesc);
+      const decodedDesc = decodeURIComponent(fittedDesc);
+      const cand = bodyPrefixUrl + encodeURIComponent(`${baseBodyPrefix}${decodedDesc}${pasteFooter}`);
+      if (cand.length <= maxTotalLen) return cand;
+    }
+    const footerOnly = bodyPrefixUrl + encodeURIComponent(`${baseBodyPrefix}${defaultDesc}${pasteFooter}`);
+    return footerOnly.length <= maxTotalLen ? footerOnly : shortIssueUrl;
+  };
+  const issueUrl = buildBoundedBodyUrl(3600);
+  const compactIssueUrl = buildBoundedBodyUrl(1950);
 
   return {
     diagnostic,
     issueTitle,
     fullMarkdown,
     issueUrl,
+    compactIssueUrl,
+    shortIssueUrl,
+    plainNewIssueUrl,
     repoIssuesUrl,
     errorCount: runtimeErrorLog.length,
   };
 }
 
-function copyTextToClipboard(text) {
+function runClipboardCommand(cmd, args, text, timeoutMs = 4000) {
   return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(Boolean(ok));
+    };
+    let proc = null;
     try {
-      let proc = null;
-      if (IS_MAC) {
-        proc = spawn("/usr/bin/pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] });
-      } else if (IS_WIN) {
-        proc = spawn(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-Command",
-            "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
-          ],
-          { stdio: ["pipe", "ignore", "ignore"], windowsHide: true }
-        );
-      } else {
-        proc = spawn("xclip", ["-selection", "clipboard"], { stdio: ["pipe", "ignore", "ignore"] });
-      }
-      proc.on("error", () => resolve(false));
-      proc.on("close", (code) => resolve(code === 0));
+      proc = spawn(cmd, args, { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+    } catch {
+      return finish(false);
+    }
+    let stdinErrored = false;
+    timer = setTimeout(() => {
+      try { proc.kill(); } catch {}
+      finish(false);
+    }, timeoutMs);
+    proc.on("error", () => finish(false));
+    proc.on("close", (code, signal) => finish(code === 0 && !signal && !stdinErrored));
+    try {
+      proc.stdin.on("error", () => { stdinErrored = true; });
       proc.stdin.end(String(text || ""), "utf8");
     } catch {
-      resolve(false);
+      stdinErrored = true;
+      finish(false);
     }
   });
 }
 
-function openExternalUrl(url) {
-  if (!/^https:\/\/github\.com\//.test(String(url || ""))) return false;
-  try {
-    if (IS_MAC) {
-      spawn("/usr/bin/open", [url], { detached: true, stdio: "ignore" }).unref();
-    } else if (IS_WIN) {
-      spawn("explorer.exe", [url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-    } else {
-      spawn("xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
-    }
-    return true;
-  } catch {
-    return false;
+async function copyTextToClipboard(text) {
+  if (IS_MAC) {
+    return runClipboardCommand("/usr/bin/pbcopy", [], text, 4000);
   }
+  if (IS_WIN) {
+    return runClipboardCommand(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+      ],
+      text,
+      5000
+    );
+  }
+  for (const [cmd, args] of [
+    ["xclip", ["-selection", "clipboard"]],
+    ["xsel", ["--clipboard", "--input"]],
+    ["wl-copy", []],
+  ]) {
+    if (await runClipboardCommand(cmd, args, text, 4000)) return true;
+  }
+  return false;
+}
+
+function sanitizeExternalGithubUrl(rawUrl) {
+  const u = String(rawUrl || "").trim();
+  if (!u || /[\r\n\0\s]/.test(u)) return "";
+  if (!/^https:\/\/github\.com\//.test(u)) return "";
+  return u;
+}
+
+function runExternalLauncher(cmd, args, opts = {}) {
+  const { env, timeoutMs = 4500, settleAliveMs = 0 } = opts;
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    let aliveTimer = null;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (aliveTimer) clearTimeout(aliveTimer);
+      resolve(Boolean(ok));
+    };
+    let child = null;
+    try {
+      child = spawn(cmd, args, {
+        detached: settleAliveMs > 0,
+        stdio: "ignore",
+        windowsHide: true,
+        ...(env ? { env } : {}),
+      });
+    } catch {
+      return finish(false);
+    }
+    timer = setTimeout(() => {
+      try {
+        if (child && !settleAliveMs) child.kill();
+      } catch {}
+      finish(false);
+    }, timeoutMs);
+    if (settleAliveMs > 0) {
+      aliveTimer = setTimeout(() => {
+        try {
+          child.unref();
+        } catch {}
+        finish(true);
+      }, settleAliveMs);
+    }
+    child.on("error", () => finish(false));
+    child.on("exit", (code, signal) => finish(code === 0 && !signal));
+  });
+}
+
+async function openExternalUrl(url, fallbackUrls = [], opts = {}) {
+  const platform = opts.platform || process.platform;
+  const runner = opts.runner || runExternalLauncher;
+  const rawList = [url, ...(Array.isArray(fallbackUrls) ? fallbackUrls : [fallbackUrls])];
+  const candidates = [];
+  for (const raw of rawList) {
+    const clean = sanitizeExternalGithubUrl(raw);
+    if (clean && !candidates.includes(clean)) candidates.push(clean);
+  }
+  if (!candidates.length) return false;
+
+  for (const target of candidates) {
+    if (platform === "darwin") {
+      if (await runner("/usr/bin/open", [target], { timeoutMs: 5000 })) return true;
+    } else if (platform === "win32") {
+      // Never use explorer.exe for URLs on Windows: explorer.exe silently fails when a URL contains a query string (?...).
+      // Pass the URL via environment variable to PowerShell Start-Process (ShellExecuteExW) to avoid quoting/escaping pitfalls,
+      // and fall back to rundll32 url.dll,FileProtocolHandler for short URLs.
+      const psOk = await runner(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "$u = $env:HAKIMI_OPEN_URL; if (-not $u) { exit 1 }; try { Start-Process -FilePath $u -ErrorAction Stop } catch { exit 1 }",
+        ],
+        {
+          env: { ...process.env, HAKIMI_OPEN_URL: target },
+          timeoutMs: 10000,
+        }
+      );
+      if (psOk) return true;
+      if (target.length <= 2000) {
+        const rdOk = await runner("rundll32.exe", ["url.dll,FileProtocolHandler", target], { timeoutMs: 5000 });
+        if (rdOk) return true;
+      }
+    } else {
+      const xdgOk = await runner("xdg-open", [target], { timeoutMs: 5000, settleAliveMs: 2200 });
+      if (xdgOk) return true;
+    }
+  }
+  return false;
 }
 
 function exportDiagnosticToFile(markdown) {
@@ -4080,6 +4314,7 @@ function setCdpConnected(nextVal) {
   if (!cdpConnected) {
     cdpWindowSessionCycle += 1;
     if (latestComposerRect && latestComposerRect.visible !== false) {
+      composerRectRev++;
       latestComposerRect = { ...latestComposerRect, visible: false, updatedAt: Date.now() };
       broadcastEvent("composer-rect", latestComposerRect);
     }
@@ -4276,11 +4511,32 @@ function escapeRegExp(s) {
 
 let petLaunchInFlight = null;
 let nativePetChild = null;
-let lastPetHostPingAt = 0; // the pet host's own /health polls prove it is alive without another process scan
+let lastPetHostPing = { pid: 0, at: 0 }; // the pet host's own /health polls prove it is alive without another process scan
+const deadPetHostPids = new Set();
 let quittingPetChild = null;
 let suppressNativePetExitSyncUntil = 0;
 let userExplicitlyQuitPetHost = false;
 const petHostRespawnHistory = [];
+
+function recordPetHostPing(rawPid) {
+  const pid = Number(rawPid);
+  const cleanPid = Number.isInteger(pid) && pid > 0 ? pid : 0;
+  if (cleanPid && deadPetHostPids.has(cleanPid)) return;
+  lastPetHostPing = { pid: cleanPid, at: Date.now() };
+}
+
+function invalidatePetHostPing(deadPid = 0) {
+  const pid = Number(deadPid);
+  if (Number.isInteger(pid) && pid > 0) {
+    deadPetHostPids.add(pid);
+    if (deadPetHostPids.size > 32) {
+      deadPetHostPids.delete(deadPetHostPids.values().next().value);
+    }
+  }
+  if (!pid || !lastPetHostPing.pid || lastPetHostPing.pid === pid) {
+    lastPetHostPing = { pid: 0, at: 0 };
+  }
+}
 
 function macPetPattern() {
   return "^/usr/bin/osascript -l JavaScript " + escapeRegExp(PET_SCRIPT_PATH) + "$";
@@ -4295,7 +4551,14 @@ function petRecoveryPaused() {
 async function nativePetRunning() {
   // While we own a live ChildProcess handle its exit event is authoritative.
   if (nativePetChild?.pid && nativePetChild.exitCode === null && nativePetChild.signalCode === null) return true;
-  if (IS_WIN && Date.now() - lastPetHostPingAt < 12000) return true;
+  if (
+    IS_WIN &&
+    lastPetHostPing.at > 0 &&
+    Date.now() - lastPetHostPing.at < 12000 &&
+    (!lastPetHostPing.pid || !deadPetHostPids.has(lastPetHostPing.pid))
+  ) {
+    return true;
+  }
   try {
     if (IS_MAC) {
       const { stdout } = await execFileAsync("/usr/bin/pgrep", ["-f", macPetPattern()], { timeout: 2500 });
@@ -4327,11 +4590,14 @@ function watchNativePetHostLiveness() {
 
 function trackPetChild(child) {
   nativePetChild = child;
+  if (child?.pid) deadPetHostPids.delete(child.pid);
   child.once("error", (err) => {
+    invalidatePetHostPing(child?.pid || 0);
     if (nativePetChild === child) nativePetChild = null;
     console.error("[loop-companion] Native pet spawn error:", err.message);
   });
   child.once("exit", (code, signal) => {
+    invalidatePetHostPing(child?.pid || 0);
     if (nativePetChild !== child) return;
     nativePetChild = null;
     // 10 = existing instance, 11 = self-restart handoff. Never sync hidden for a crash.
@@ -4540,18 +4806,60 @@ function probeComposerRectViaCdp() {
   return composerProbe ??= readComposerRectViaCdp().finally(() => { composerProbe = null; });
 }
 
+const SPLIT_HIDDEN_CLOSEST_SELECTOR =
+  '[data-split-overlaid="true"], [data-side-panel-open="false"], [data-aux-pane-open="false"], [inert], [aria-hidden="true"]';
+const SPLIT_RESTORING_PANE_SELECTOR =
+  '[data-split-root="true"][data-split-transition="restoring"] > [data-split-fill-edge]';
+
 async function readComposerRectViaCdp() {
+  const isCoveredNow = () => Boolean(agyCovered.covered && Date.now() - agyCovered.at < 45000);
+  const startRev = composerRectRev;
+  const startRectRef = latestComposerRect;
+  const startUpdatedAt = latestComposerRect?.updatedAt || 0;
+  const rectChangedSinceStart = () =>
+    composerRectRev !== startRev ||
+    latestComposerRect !== startRectRef ||
+    (latestComposerRect?.updatedAt || 0) !== startUpdatedAt;
+  if (isCoveredNow()) {
+    if (latestComposerRect?.visible) {
+      composerRectRev++;
+      latestComposerRect = { ...latestComposerRect, visible: false, updatedAt: Date.now() };
+      broadcastEvent("composer-rect", latestComposerRect);
+    }
+    return latestComposerRect;
+  }
   const expr = `(() => {
+    const isHidden = (el) => {
+      if (!el || typeof el.closest !== "function") return true;
+      if (el.closest(${JSON.stringify(SPLIT_HIDDEN_CLOSEST_SELECTOR)})) return true;
+      if (el.closest(${JSON.stringify(SPLIT_RESTORING_PANE_SELECTOR)})) return true;
+      try {
+        if (typeof getComputedStyle === "function") {
+          let cur = el;
+          for (let depth = 0; cur && depth < 24; depth++, cur = cur.parentElement) {
+            const cs = getComputedStyle(cur);
+            if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0)) return true;
+          }
+        }
+      } catch {}
+      const r = el.getBoundingClientRect();
+      return r.width <= 120 || r.height <= 20;
+    };
+    if (document.hidden || window.__ghWorkbenchSleeping) return { visible: false };
     const list = document.querySelectorAll(".surface-composer");
     let sc = null;
+    let maxPanelSc = null;
     for (let i = 0; i < list.length; i++) {
-      const r = list[i].getBoundingClientRect();
-      if (r.width > 120 && r.height > 20) { sc = list[i]; break; }
+      if (isHidden(list[i])) continue;
+      if (!maxPanelSc && list[i].closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) {
+        maxPanelSc = list[i];
+      }
+      if (!sc) sc = list[i];
     }
-    if (!sc) sc = list[0] || null;
-    if (!sc || document.hidden) return { visible: false };
+    sc = maxPanelSc || sc;
+    if (!sc || document.hidden || window.__ghWorkbenchSleeping) return { visible: false };
     const r = sc.getBoundingClientRect();
-    if (r.width < 120 || r.height < 20) return { visible: false };
+    if (r.width <= 120 || r.height <= 20) return { visible: false };
     const iw = Math.max(1, window.innerWidth || 1);
     const ih = Math.max(1, window.innerHeight || 1);
     const sx = Number(window.screenX) || 0;
@@ -4577,22 +4885,49 @@ async function readComposerRectViaCdp() {
       visible: true,
     };
   })()`;
+  const publishCoveredHidden = () => {
+    if (latestComposerRect?.visible) {
+      composerRectRev++;
+      latestComposerRect = { ...latestComposerRect, visible: false, updatedAt: Date.now() };
+      broadcastEvent("composer-rect", latestComposerRect);
+    }
+    return latestComposerRect;
+  };
+  let sawHidden = false;
   for (const [wsUrl, verified] of [...verifiedTargetMap]) {
     try {
       const res = await cdpSend(wsUrl, [
         { method: "Runtime.evaluate", params: { expression: expr, returnByValue: true } },
       ]);
+      // Revalidate coverage on every settlement path BEFORE checking invalidation (P2-R5-01).
+      if (isCoveredNow()) return publishCoveredHidden();
       if (!cdpConnected || verifiedTargetMap.get(wsUrl) !== verified) continue;
+      if (rectChangedSinceStart()) {
+        return latestComposerRect;
+      }
       const val = res?.[0]?.result?.result?.value;
       if (val && val.visible && val.right > val.left) {
         if (val.winW >= 360 && val.winH >= 260) {
           updateLatestAgyWindowRect({ x: val.winX, y: val.winY, w: val.winW, h: val.winH, visible: true }, "cdp-probe");
         }
+        composerRectRev++;
         latestComposerRect = { ...val, updatedAt: Date.now() };
         broadcastEvent("composer-rect", latestComposerRect);
         return latestComposerRect;
       }
-    } catch {}
+      if (val && val.visible === false) sawHidden = true;
+    } catch {
+      if (isCoveredNow()) return publishCoveredHidden();
+    }
+  }
+  if (isCoveredNow()) return publishCoveredHidden();
+  if (rectChangedSinceStart()) {
+    return latestComposerRect;
+  }
+  if (sawHidden && latestComposerRect?.visible) {
+    composerRectRev++;
+    latestComposerRect = { ...latestComposerRect, visible: false, updatedAt: Date.now() };
+    broadcastEvent("composer-rect", latestComposerRect);
   }
   return latestComposerRect;
 }
@@ -4728,7 +5063,7 @@ function createHttpServer() {
     }
 
     if (reqUrl.pathname === "/health") {
-      if (req.headers["x-hakimi-pet"]) lastPetHostPingAt = Date.now();
+      if (req.headers["x-hakimi-pet"]) recordPetHostPing(req.headers["x-hakimi-pet"]);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -4942,12 +5277,26 @@ function createHttpServer() {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
         const mode = String(body?.mode || "github");
+        if (mode === "open-url") {
+          const repoSlug = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
+          const plainNewIssueUrl = `https://github.com/${repoSlug}/issues/new`;
+          const reqTarget = sanitizeExternalGithubUrl(body?.url || "");
+          const targetUrl = reqTarget || plainNewIssueUrl;
+          const opened = await openExternalUrl(targetUrl, [plainNewIssueUrl]);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, mode, opened, url: targetUrl }));
+          return;
+        }
         const bundle = buildBugDiagnosticBundle(body || {});
         const copied = await copyTextToClipboard(bundle.fullMarkdown);
         let opened = false;
         let exportedPath = "";
         if (mode === "github") {
-          opened = openExternalUrl(bundle.issueUrl);
+          opened = await openExternalUrl(bundle.issueUrl, [
+            bundle.compactIssueUrl,
+            bundle.shortIssueUrl,
+            bundle.plainNewIssueUrl,
+          ]);
         } else if (mode === "export") {
           try {
             exportedPath = exportDiagnosticToFile(bundle.fullMarkdown);
@@ -4964,8 +5313,11 @@ function createHttpServer() {
             mode,
             copied,
             opened,
+            launchStatus: mode === "github" ? (opened ? "launched" : "failed") : "none",
             exportedPath,
             issueUrl: bundle.issueUrl,
+            plainNewIssueUrl: bundle.plainNewIssueUrl,
+            repoIssuesUrl: bundle.repoIssuesUrl,
             fullMarkdown: bundle.fullMarkdown,
             errorCount: bundle.errorCount,
           })
@@ -5286,8 +5638,11 @@ function createHttpServer() {
       if (latestAgyWindowRect) {
         res.write(`event: agy-window-rect\ndata: ${JSON.stringify(latestAgyWindowRect)}\n\n`);
       }
-      if (agyCovered.covered && Date.now() - agyCovered.at < 45000) {
-        res.write(`event: agy-covered\ndata: ${JSON.stringify({ covered: true })}\n\n`);
+      if (agyCovered.covered) {
+        const remainingMs = 45000 - (Date.now() - agyCovered.at);
+        if (remainingMs > 200) {
+          res.write(`event: agy-covered\ndata: ${JSON.stringify({ covered: true, ttlMs: Math.round(remainingMs) })}\n\n`);
+        }
       }
       return;
     }
@@ -5462,6 +5817,7 @@ function createHttpServer() {
             Math.round(nextRect.relTop * 1000),
             nextRect.visible ? 1 : 0,
           ].join(",");
+          composerRectRev++;
           latestComposerRect = nextRect;
           if (nextSig !== prevSig) {
             broadcastEvent("composer-rect", latestComposerRect);
@@ -5872,8 +6228,29 @@ function createHttpServer() {
         if (typeof body.soundEnabled === "boolean") currentPrefs.soundEnabled = body.soundEnabled;
         let dockChanged = false;
         if (typeof body.showBubbles === "boolean") currentPrefs.showBubbles = body.showBubbles;
-        if (typeof body.dismissedWpAnnounceId === "string" && body.dismissedWpAnnounceId.length <= 64) {
-          currentPrefs.dismissedWpAnnounceId = body.dismissedWpAnnounceId;
+        let wpAnnounceChanged = false;
+        if (
+          body.wpAnnounceSessionDismissed === true ||
+          Array.isArray(body.dismissedWpAnnounceIds) ||
+          (typeof body.dismissedWpAnnounceId === "string" && body.dismissedWpAnnounceId.trim())
+        ) {
+          wpAnnounceSessionDismissed = true;
+          wpAnnounceChanged = true;
+          const mergedDismissed = sanitizeDismissedWpAnnounceIds(
+            [
+              ...(Array.isArray(currentPrefs.dismissedWpAnnounceIds) ? currentPrefs.dismissedWpAnnounceIds : []),
+              ...(currentPrefs.dismissedWpAnnounceId ? [currentPrefs.dismissedWpAnnounceId] : []),
+              ...(Array.isArray(body.dismissedWpAnnounceIds) ? body.dismissedWpAnnounceIds : []),
+            ],
+            typeof body.dismissedWpAnnounceId === "string" ? body.dismissedWpAnnounceId : ""
+          );
+          currentPrefs.dismissedWpAnnounceIds = mergedDismissed;
+          if (mergedDismissed.length) {
+            currentPrefs.dismissedWpAnnounceId = mergedDismissed[mergedDismissed.length - 1];
+          }
+        }
+        if (wpAnnounceChanged) {
+          broadcastWallpaperGallery();
         }
         if (typeof body.autoStroll === "boolean") currentPrefs.autoStroll = body.autoStroll;
         if (typeof body.festivalMode === "string" && VALID_FESTIVAL_MODES.includes(body.festivalMode)) {
@@ -6071,9 +6448,18 @@ function createHttpServer() {
           const nextFam = classifyModelFamily(m);
           const rawEffortHint = typeof body?.thinkingEffort === "string" ? body.thinkingEffort.slice(0, 24) : "";
           const parsedEffort = classifyThinkingEffort(m, rawEffortHint);
-          const nextBase = stripThinkingEffortBase(m);
+          const explicitBaseId = typeof body?.modelBaseId === "string" ? body.modelBaseId.trim().toLowerCase().slice(0, 80) : "";
+          const nextBase = normalizeModelBaseKey(explicitBaseId || m);
+          const nextIsThinkingVariant = hasThinkingVariantTag(m);
+          const nextCid = typeof body?.conversationId === "string" ? body.conversationId.trim().slice(0, 96) : "";
           const prevWinState = windowModelStates.get(wid);
           const prevWindowFam = prevWinState?.family || "";
+          const prevCid = prevWinState?.cid || "";
+          const convSwitched =
+            Boolean(body?.recentConvSwitch) ||
+            Boolean(prevWinState && nextCid && prevCid && prevCid !== nextCid);
+          const prevBaseKey = prevWinState?.base ? normalizeModelBaseKey(prevWinState.base) : "";
+          const modelBaseSwitched = Boolean(prevBaseKey && nextBase && prevBaseKey !== nextBase);
           windowModelStates.delete(wid);
           if (windowModelStates.size >= 64) windowModelStates.delete(windowModelStates.keys().next().value);
           if (m !== quotaRuntime.activeModel) {
@@ -6082,29 +6468,46 @@ function createHttpServer() {
             changed = true;
           }
 
-          // Detect (Thinking) -> non-thinking base toggle on the exact same model as downshifting to "low"
+          const explicitEffortClick = Boolean(body?.explicitEffortClick);
+          // Only treat (Thinking) <-> plain base toggle as an effort shift when the previous or next label
+          // actually carries a `(Thinking)` variant tag on the exact same model base within the same conversation.
           let effectiveNextEffort = parsedEffort;
-          if (
+          const isThinkingDownshift = Boolean(
             prevWinState &&
+            !convSwitched &&
+            !modelBaseSwitched &&
             prevWinState.base &&
             prevWinState.base === nextBase &&
-            prevWinState.effort === "high" &&
+            prevWinState.isThinkingVariant &&
+            !nextIsThinkingVariant &&
             !parsedEffort
-          ) {
+          );
+          const isThinkingUpshift = Boolean(
+            prevWinState &&
+            !convSwitched &&
+            !modelBaseSwitched &&
+            prevWinState.base &&
+            prevWinState.base === nextBase &&
+            !prevWinState.isThinkingVariant &&
+            nextIsThinkingVariant
+          );
+          if (isThinkingDownshift) {
             effectiveNextEffort = "low";
+          } else if (isThinkingUpshift && !effectiveNextEffort) {
+            effectiveNextEffort = "high";
           }
           windowModelStates.set(wid, {
             family: nextFam || prevWindowFam,
             effort: effectiveNextEffort,
             base: nextBase,
+            isThinkingVariant: nextIsThinkingVariant,
+            cid: nextCid || prevCid,
           });
-          if (prevWinState?.effort) seenThinkingEfforts.add(prevWinState.effort);
-          if (effectiveNextEffort) seenThinkingEfforts.add(effectiveNextEffort);
 
           const originWid = wid !== "default" ? wid : (latestAgyWindowRect?.windowId || "");
           const nowMs = Date.now();
           const famSwitched = Boolean(prevWindowFam && nextFam && prevWindowFam !== nextFam);
-          if (famSwitched && nowMs - lastModelCameoAt > 2500) {
+          if (famSwitched && !convSwitched && nowMs - lastModelCameoAt > 2500) {
             lastModelCameoAt = nowMs;
             if (nextFam === "claude" && !(currentPrefs.unlockedEggs || []).includes("claude_ojou")) {
               const resEgg = recordEasterEggUnlock("claude_ojou");
@@ -6140,13 +6543,26 @@ function createHttpServer() {
             }
           }
 
-          const explicitEffortClick = Boolean(body?.explicitEffortClick);
+          // Issues #21 & #22 (P1-01/P1-02): Guard against undefined prevWinState, and require explicit user-originated
+          // effort interaction on the SAME model base within the SAME conversation. Passive DOM snapshots only update
+          // the baseline without playing animations or unlocking effort achievements.
+          const explicitTarget = normalizeEffortTier(body?.explicitEffortTarget || "");
+          const targetMatches = !explicitTarget || explicitTarget === effectiveNextEffort || isThinkingDownshift || isThinkingUpshift;
           const effortChanged =
-            prevWinState !== null &&
+            Boolean(prevWinState) &&
+            explicitEffortClick &&
+            targetMatches &&
             Boolean(effectiveNextEffort) &&
+            !famSwitched &&
+            !modelBaseSwitched &&
+            !convSwitched &&
             prevWinState.effort !== effectiveNextEffort &&
-            ((Boolean(prevWinState.effort) && (!famSwitched || explicitEffortClick)) ||
-              (!prevWinState.effort && explicitEffortClick));
+            (Boolean(prevWinState.effort) || isThinkingUpshift || isThinkingDownshift || Boolean(explicitTarget));
+
+          if (effortChanged) {
+            if (prevWinState?.effort) seenThinkingEfforts.add(prevWinState.effort);
+            if (effectiveNextEffort) seenThinkingEfforts.add(effectiveNextEffort);
+          }
 
           if (effortChanged && nowMs - lastEffortCameoAt > 850) {
             lastEffortCameoAt = nowMs;
@@ -8674,6 +9090,16 @@ function buildInjectionScript(
     #root [style*="linear-gradient"][style*="--background"] {
       background: transparent !important;
       background-image: none !important;
+    }
+
+    /* Issue #23: When a side panel is maximized (overlaying the sibling main pane), hide the covered split pane
+       and keep it hidden during the unmaximize restore slide so transparent panes never overlap text, while keeping
+       normal docked wide panels transparent over the live wallpaper (Issue #18) and preserving browser holes. */
+    html body [data-split-root="true"] > [data-split-overlaid="true"],
+    html body [data-split-root="true"][data-split-transition="restoring"] > [data-split-fill-edge] {
+      visibility: hidden !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
 
     /* Isolate third-party plugin Shadow Hosts & satellite capsules (even when docked inside #root titlebar/composer!)
@@ -14248,6 +14674,7 @@ function buildInjectionScript(
     return false;
   }
   let workbenchSleeping = false;
+  let workbenchMinimizedApplied = false;
 
   // Covered by other windows, on another virtual desktop, or locked. Antigravity disables Chromium's occlusion tracking,
   // so document.hidden never says so; the Windows pet host looks at the window stack and tells us. Whoever has the
@@ -14261,10 +14688,11 @@ function buildInjectionScript(
   function isWorkbenchUnseen() {
     return isWorkbenchMinimized() || isWorkbenchCovered();
   }
-  function setWorkbenchCovered(on) {
-    ghCoveredUntil = on ? Date.now() + 45000 : 0;
+  function setWorkbenchCovered(on, ttlMs = 45000) {
+    const clampedTtl = Math.max(200, Math.min(45000, Number(ttlMs) || 45000));
+    ghCoveredUntil = on ? Date.now() + clampedTtl : 0;
     if (ghCoverTimer) clearTimeout(ghCoverTimer);
-    ghCoverTimer = on ? setTimeout(() => { ghCoverTimer = null; syncWorkbenchSleepState(); }, 45200) : null;
+    ghCoverTimer = on ? setTimeout(() => { ghCoverTimer = null; syncWorkbenchSleepState(); }, clampedTtl + 200) : null;
     syncWorkbenchSleepState();
     if (on && workbenchSleeping) holdEndlessAnimations();
   }
@@ -14644,12 +15072,42 @@ function buildInjectionScript(
   // Cleanly remove any legacy sparkles layer (wallpaper itself provides natural animation)
   document.getElementById(SPARKLES_ID)?.remove();
 
+  function isSplitPaneHidden(el) {
+    if (!el || typeof el.closest !== "function") return true;
+    if (el.closest(${JSON.stringify(SPLIT_HIDDEN_CLOSEST_SELECTOR)})) return true;
+    if (el.closest(${JSON.stringify(SPLIT_RESTORING_PANE_SELECTOR)})) return true;
+    return false;
+  }
+
+  function isElementOverlaidOrHidden(el) {
+    if (!el || typeof el.closest !== "function") return true;
+    if (isSplitPaneHidden(el)) return true;
+    try {
+      if (typeof getComputedStyle === "function") {
+        let cur = el;
+        for (let depth = 0; cur && depth < 24; depth++, cur = cur.parentElement) {
+          const cs = getComputedStyle(cur);
+          if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0)) return true;
+        }
+      }
+    } catch {}
+    const r = el.getBoundingClientRect();
+    return r.width <= 0 || r.height <= 0;
+  }
+
+  function isEligibleComposer(el) {
+    if (!el || el.isConnected === false || isElementOverlaidOrHidden(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 120 && r.height > 20;
+  }
+
   // Dynamic background reframing & pixel-exact see-through cutout for native Electron browserWcv holes ([data-browser-hole])
   function getActiveBrowserHoleRects() {
     const rects = [];
     const activeNodes = document.querySelectorAll('[data-browser-hole]:not([data-browser-hole="false"])');
     for (const el of activeNodes) {
       if (el.tagName === "HTML" || el.tagName === "BODY") continue;
+      if (isElementOverlaidOrHidden(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.width > 16 && r.height > 16) rects.push(r);
     }
@@ -14657,6 +15115,7 @@ function buildInjectionScript(
       const legacy = document.querySelectorAll('[data-has-browser-hole="true"]');
       for (const el of legacy) {
         if (el.tagName === "HTML" || el.tagName === "BODY") continue;
+        if (isElementOverlaidOrHidden(el)) continue;
         if (el.querySelector('[data-has-browser-hole="true"]')) continue;
         const r = el.getBoundingClientRect();
         if (r.width > 50 && r.height > 50) rects.push(r);
@@ -15068,7 +15527,14 @@ function buildInjectionScript(
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["data-browser-hole", "data-has-browser-hole", "data-agy-theme"],
+    attributeFilter: [
+      "data-browser-hole",
+      "data-has-browser-hole",
+      "data-agy-theme",
+      "data-split-overlaid",
+      "data-split-transition",
+      "data-side-panel-maximized",
+    ],
   });
 
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => scheduleBgFraming()) : null;
@@ -16416,15 +16882,18 @@ function buildInjectionScript(
       });
     }
   };
-    const onArtVisibility = () => {
+  function disposeSidebarArtCaches() {
+    cancelArtSchedule();
+    dropArtStill();
+    if (akMistCanvas) {
+      try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
+      akMistCanvas = null;
+      akMistKey = "";
+    }
+  }
+  const onArtVisibility = () => {
     if (isWorkbenchMinimized() || document.documentElement.dataset.ghArt === "off") {
-      cancelArtSchedule();
-      dropArtStill();
-      if (akMistCanvas) {
-        try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
-        akMistCanvas = null;
-        akMistKey = "";
-      }
+      disposeSidebarArtCaches();
       return;
     }
     if (BG_ENABLED && !artRaf && !artWakeTimer) {
@@ -16441,12 +16910,7 @@ function buildInjectionScript(
       syncSnowCanvases();
       if (BG_ENABLED) {
         if (document.documentElement.dataset.ghArt === "off") {
-          cancelArtSchedule();
-          if (akMistCanvas) {
-            try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
-            akMistCanvas = null;
-            akMistKey = "";
-          }
+          disposeSidebarArtCaches();
         } else {
           ensureSidebarArtMounted();
         }
@@ -17960,13 +18424,15 @@ function buildInjectionScript(
 
   function findActiveComposer() {
     const list = document.querySelectorAll(".surface-composer");
-    if (list.length < 2) return list[0] || null;
+    if (!list.length) return null;
+    let firstVisible = null;
     for (let i = 0; i < list.length; i++) {
       const el = list[i];
-      const r = el.getBoundingClientRect();
-      if (r.width > 120 && r.height > 20) return el;
+      if (!isEligibleComposer(el)) continue;
+      if (el.closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) return el;
+      if (!firstVisible) firstVisible = el;
     }
-    return list[0];
+    return firstVisible;
   }
 
   let peekDismissedUpdateVer = "";
@@ -18115,32 +18581,40 @@ function buildInjectionScript(
   function syncWorkbenchSleepState() {
     if (instanceDisposed) return;
     const minNow = isWorkbenchUnseen();
-    if (minNow === workbenchSleeping) return;
-    workbenchSleeping = minNow;
+    const reallyMinimized = isWorkbenchMinimized();
     if (minNow) {
-      // Windows are covered and uncovered all day long, so waking up has to be instant: keep the small caches and
-      // leave the root attribute alone (it restyles the whole conversation).
-      const reallyMinimized = isWorkbenchMinimized();
-      if (reallyMinimized) document.documentElement.dataset.ghMinimized = "1";
-      if (bgVideo && !bgVideo.paused) {
-        try { bgVideo.pause(); } catch {}
+      const enteredSleep = !workbenchSleeping;
+      workbenchSleeping = true;
+      window.__ghWorkbenchSleeping = true;
+      if (enteredSleep) {
+        if (bgVideo && !bgVideo.paused) {
+          try { bgVideo.pause(); } catch {}
+        }
+        cancelArtSchedule();
+        cancelPeekFrame();
+        reportComposerRect();
       }
-      cancelArtSchedule();
-      if (akMistCanvas && reallyMinimized) {
-        try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
-        akMistCanvas = null;
-        akMistKey = "";
-      }
-      cancelPeekFrame();
-      if (reallyMinimized) {
+      // Track minimized cleanup independently so covered -> minimized still sets ghMinimized and drops caches.
+      if (reallyMinimized && !workbenchMinimizedApplied) {
+        workbenchMinimizedApplied = true;
+        document.documentElement.dataset.ghMinimized = "1";
+        disposeSidebarArtCaches();
         peekRequest++;
         purgePeekWebpSheets();
+      } else if (!reallyMinimized && workbenchMinimizedApplied) {
+        workbenchMinimizedApplied = false;
+        delete document.documentElement.dataset.ghMinimized;
       }
-      reportComposerRect();
     } else {
+      if (!workbenchSleeping && !workbenchMinimizedApplied) return;
+      workbenchSleeping = false;
+      window.__ghWorkbenchSleeping = false;
+      workbenchMinimizedApplied = false;
       releaseHeldAnimations();
       delete document.documentElement.dataset.ghMinimized;
-      if (bgVideo && bgVideo.paused && !window.__ghSplashActive) {
+      if (typeof syncBgVideoState === "function") {
+        syncBgVideoState();
+      } else if (bgVideo && bgVideo.paused && !window.__ghSplashActive && !isBgVideoPausedByState()) {
         bgVideo.play().catch(() => {});
       }
       if (BG_ENABLED && !artRaf && !window.__ghSplashActive) {
@@ -18222,7 +18696,11 @@ function buildInjectionScript(
   reportAgyWindowRect(true);
 
   function reportComposerRect(force = false, composer = undefined) {
-    const sc = document.hidden || workbenchSleeping ? null : (composer === undefined ? findActiveComposer() : composer);
+    const validArg = composer && isEligibleComposer(composer) ? composer : null;
+    const sc =
+      document.hidden || workbenchSleeping
+        ? null
+        : (composer === undefined ? findActiveComposer() : (validArg || findActiveComposer()));
     if (sc !== rectComposer) {
       composerResize?.disconnect();
       rectComposer = sc;
@@ -18241,7 +18719,18 @@ function buildInjectionScript(
       return;
     }
     const r = sc.getBoundingClientRect();
-    if (r.width < 120 || r.height < 20) return;
+    if (r.width <= 120 || r.height <= 20) {
+      if (lastComposerRectSig !== "hidden") {
+        lastComposerRectSig = "hidden";
+        lastComposerRectSentAt = Date.now();
+        fetch("http://127.0.0.1:${PORT}/api/composer-rect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ visible: false }),
+        }).catch(() => {});
+      }
+      return;
+    }
     const iw = Math.max(1, window.innerWidth || 1);
     const ih = Math.max(1, window.innerHeight || 1);
     const sx = Number(window.screenX) || 0;
@@ -18640,7 +19129,10 @@ function buildInjectionScript(
       return;
     }
     if (composer === undefined) composer = findActiveComposer();
-    if (!composer) return;
+    if (!composer) {
+      if (existing) cleanupComposerPeek();
+      return;
+    }
     if (existing && existing.parentElement === composer) {
       existing.style.setProperty("--gh-perch-pct", petPerchPct + "%");
       applyPeekMetricsToEl(existing, true);
@@ -19130,17 +19622,26 @@ function buildInjectionScript(
       positionPeekPanel();
       syncPeekPanelOrbState();
     }
-    if (!window.__ghWpPeekAnnounced) {
+    if (!window.__ghWpPeekAnnounced && !window.__ghWpPeekSessionDismissed) {
       window.__ghWpPeekAnnounced = true;
       setTimeout(() => {
-        if (!document.getElementById(COMPOSER_PEEK_ID)) return;
+        if (window.__ghWpPeekSessionDismissed || !document.getElementById(COMPOSER_PEEK_ID)) return;
         fetch("http://127.0.0.1:${PORT}/api/wallpapers")
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {
-            if (!d || !Array.isArray(d.items)) return;
-            const dismissed = String(d.dismissedWpAnnounceId || "");
+            if (window.__ghWpPeekSessionDismissed || !document.getElementById(COMPOSER_PEEK_ID)) return;
+            if (!d || !Array.isArray(d.items) || d.sessionDismissed) return;
+            const dismissedSet = new Set();
+            if (Array.isArray(d.dismissedWpAnnounceIds)) {
+              for (const id of d.dismissedWpAnnounceIds) {
+                if (typeof id === "string" && id.trim()) dismissedSet.add(id.trim());
+              }
+            }
+            if (typeof d.dismissedWpAnnounceId === "string" && d.dismissedWpAnnounceId.trim()) {
+              dismissedSet.add(d.dismissedWpAnnounceId.trim());
+            }
             const feat = d.items.find(
-              (w) => w && !w.bundledImage && !w.bundledVideo && !w.isCustom && w.canDownloadVideo && !w.hasVideo && !w.hasImage && !w.download?.downloading && w.id !== dismissed
+              (w) => w && !w.bundledImage && !w.bundledVideo && !w.isCustom && w.canDownloadVideo && !w.hasVideo && !w.hasImage && !w.download?.downloading && !dismissedSet.has(w.id)
             );
             if (!feat) return;
             const nm = (feat.names && (feat.names[sidebarLang] || feat.names["zh-CN"] || feat.names.en)) || feat.id;
@@ -19214,7 +19715,10 @@ function buildInjectionScript(
         reportComposerRect(true);
       });
       sidebarEs.addEventListener("agy-covered", (ev) => {
-        try { setWorkbenchCovered(JSON.parse(ev.data).covered === true); } catch {}
+        try {
+          const d = JSON.parse(ev.data);
+          setWorkbenchCovered(d.covered === true, d.ttlMs);
+        } catch {}
       });
       sidebarEs.addEventListener("request-composer-rect", () => {
         lastComposerRectSig = "";
@@ -19228,6 +19732,15 @@ function buildInjectionScript(
       sidebarEs.addEventListener("wallpaper-swap", (ev) => {
         try {
           crossfadeWallpaper(JSON.parse(ev.data));
+        } catch {}
+      });
+      sidebarEs.addEventListener("wallpaper-gallery", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          if (d?.sessionDismissed) {
+            window.__ghWpPeekSessionDismissed = true;
+            window.__ghWpPeekAnnounced = true;
+          }
         } catch {}
       });
       sidebarEs.addEventListener("composer-snap-hover", (ev) => {
@@ -19561,13 +20074,53 @@ function buildInjectionScript(
   let lastWeeklyRefetchAt = 0;
   let weeklySyncTimer = null;
   let lastFastModelKey = "";
-  let pendingClickedEffort = "";
-  let pendingEffortClickUntil = 0;
+  let pendingEffortIntent = null; // { effort, originBase, originConvKey, source, until }
+  let lastKnownQuotaConvKey = "";
+  let lastQuotaConvSwitchAt = 0;
   let effortCheckTimer1 = null;
   let effortCheckTimer2 = null;
 
+  function readActiveQuotaConversationKey() {
+    const comp = typeof findActiveComposer === "function" ? findActiveComposer() : null;
+    const cid = typeof getActiveComposerConversationId === "function" ? getActiveComposerConversationId(comp) : "";
+    return (cid || String(location.pathname || "")).slice(0, 96);
+  }
+
+  function clearPendingEffortIntent() {
+    pendingEffortIntent = null;
+  }
+
+  function noteQuotaConversationSwitch(convKey) {
+    const nextKey = String(convKey || "");
+    if (!nextKey) return false;
+    if (lastKnownQuotaConvKey && lastKnownQuotaConvKey !== nextKey) {
+      lastKnownQuotaConvKey = nextKey;
+      lastQuotaConvSwitchAt = Date.now();
+      clearPendingEffortIntent();
+      return true;
+    }
+    if (!lastKnownQuotaConvKey) lastKnownQuotaConvKey = nextKey;
+    return false;
+  }
+
+  const onConversationNavInteract = (ev) => {
+    const t = ev.target && ev.target.closest ? ev.target : null;
+    if (!t) return;
+    if (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ") return;
+    if (
+      t.closest(
+        '[data-testid="conversation-row-sidebar"], [data-testid="conversation-list-sidebar"] a, [data-testid="conversation-list-sidebar"] button, [data-testid="sidebar-navigation-items"] a, [data-testid="sidebar-navigation-items"] button, a[href*="/c/"]'
+      )
+    ) {
+      lastQuotaConvSwitchAt = Date.now();
+      clearPendingEffortIntent();
+    }
+  };
+  document.addEventListener("click", onConversationNavInteract, true);
+  document.addEventListener("keydown", onConversationNavInteract, true);
+
   function parseDomEffortToken(raw) {
-    const k = String(raw || "").trim().toLowerCase();
+    const k = String(raw || "").trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\\s+/g, " ");
     if (!k) return "";
     if (k === "minimal" || k === "none" || k === "off" || k === "low" || k === "极低" || k === "極低" || k === "低") return "low";
     if (k === "medium" || k === "standard" || k === "中" || k === "中等" || k === "标准" || k === "標準") return "medium";
@@ -19577,55 +20130,214 @@ function buildInjectionScript(
     return "";
   }
 
+  function stripDomModelEffortBase(label) {
+    return String(label || "")
+      .replace(/（/g, "(")
+      .replace(/）/g, ")")
+      .replace(/\\s*·\\s*[^·]+$/, "")
+      .replace(
+        /\\s*\\((minimal|low|medium|standard|high|xhigh|extra(?:\\s+high)?|max|ultra|thinking|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)(?:\\s+thinking)?\\)\\s*$/i,
+        ""
+      )
+      .replace(
+        /(?:\\s+|[-_])(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:[\\s_-]+High)?|Max|Ultra|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)\\s*$/i,
+        ""
+      )
+      .trim()
+      .toLowerCase();
+  }
+
+  function normalizeModelBaseCompareKey(raw) {
+    return stripDomModelEffortBase(raw).replace(/[-_]+/g, " ").replace(/\\s+/g, " ").trim();
+  }
+
+  function findVisibleModelSelector(root) {
+    const sel = '[data-testid="model-selector-trigger"], button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]';
+    if (!root) return null;
+    if (typeof root.querySelectorAll === "function") {
+      const nodes = root.querySelectorAll(sel);
+      for (let i = 0; i < nodes.length; i++) {
+        const btn = nodes[i];
+        if (typeof isElementOverlaidOrHidden === "function" && isElementOverlaidOrHidden(btn)) continue;
+        return btn;
+      }
+      return null;
+    }
+    if (typeof root.querySelector === "function") {
+      const btn = root.querySelector(sel);
+      if (btn && typeof isElementOverlaidOrHidden === "function" && isElementOverlaidOrHidden(btn)) return null;
+      return btn || null;
+    }
+    return null;
+  }
+
   function readActiveModelAndEffortDom(scopeRoot) {
-    const scope = scopeRoot && typeof scopeRoot.querySelector === "function" ? scopeRoot : null;
+    const explicitScope = scopeRoot && (typeof scopeRoot.querySelector === "function" || typeof scopeRoot.querySelectorAll === "function")
+      ? scopeRoot
+      : null;
+    const activeComp = explicitScope || (typeof findActiveComposer === "function" ? findActiveComposer() : null);
     const modelBtn =
-      (scope && scope.querySelector('[data-testid="model-selector-trigger"]')) ||
-      (scope && scope.querySelector('button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]')) ||
-      document.querySelector('[data-testid="model-selector-trigger"]') ||
-      document.querySelector('button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]');
-    if (!modelBtn) return { activeModel: "", thinkingEffort: "" };
+      (activeComp && findVisibleModelSelector(activeComp)) ||
+      (!explicitScope && !activeComp ? findVisibleModelSelector(document) : null);
+    if (!modelBtn) return { activeModel: "", thinkingEffort: "", modelBaseId: "" };
     let activeModel = (modelBtn.getAttribute("data-model-label") || "").trim();
     if (!activeModel) {
       const aria = modelBtn.getAttribute("aria-label") || "";
-      const m = aria.match(/current:\\s*([^.]+)/i);
+      // Preserve decimal version numbers like "Gemini 3.5 Neon" — only stop at sentence terminator (". " followed by capital / EOL / "。")
+      const m = aria.match(/current:\\s*(.+?)(?:\\.\\s+[A-Z]|\\.\\s*$|。|$)/i);
       activeModel = (m ? m[1] : modelBtn.textContent || "").trim();
     }
     activeModel = activeModel.slice(0, 80);
 
     let thinkingEffort = "";
-    const subSpans = modelBtn.querySelectorAll("span.opacity-70");
-    for (const sp of subSpans) {
-      const cleanedSpan = (sp.textContent || "").replace(/\\s*·\\s*.*$/, "").trim();
-      const hit = parseDomEffortToken(cleanedSpan);
-      if (hit) {
-        thinkingEffort = hit;
-        break;
+    let modelBaseId = "";
+    try {
+      const rCtx = typeof readModelEffortReactContext === "function" ? readModelEffortReactContext(modelBtn) : null;
+      if (rCtx) {
+        if (rCtx.modelBaseId) modelBaseId = String(rCtx.modelBaseId).trim().toLowerCase().slice(0, 80);
+        const rt = rCtx.tiers && rCtx.tiers[rCtx.activeIdx];
+        if (rt && rt.key) thinkingEffort = parseDomEffortToken(rt.key);
       }
-      const tailHit = cleanedSpan.match(/\\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\\s+High)?|Max)\\s*$/i);
-      if (tailHit) {
-        thinkingEffort = parseDomEffortToken(tailHit[1]);
-        if (thinkingEffort) break;
+    } catch {}
+
+    if (!thinkingEffort) {
+      const subSpans = modelBtn.querySelectorAll("span.opacity-70");
+      for (const sp of subSpans) {
+        const cleanedSpan = (sp.textContent || "").replace(/\\s*·\\s*.*$/, "").trim();
+        const hit = parseDomEffortToken(cleanedSpan);
+        if (hit) {
+          thinkingEffort = hit;
+          break;
+        }
+        const tailHit = cleanedSpan.match(/(?:^|\\s)(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\\s+High)?|Max|Ultra|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)\\s*$/i);
+        if (tailHit) {
+          thinkingEffort = parseDomEffortToken(tailHit[1]);
+          if (thinkingEffort) break;
+        }
       }
     }
     if (!thinkingEffort && activeModel) {
-      const baseClean = activeModel.replace(/\\s*·\\s*[^·]+$/, "").trim();
-      const paren = baseClean.match(/\\((minimal|low|medium|standard|high|xhigh|extra(?:\\s+high)?|max|ultra|thinking)(?:\\s+thinking)?\\)\\s*$/i);
-      if (paren) thinkingEffort = parseDomEffortToken(paren[1]);
-      else {
-        const tail = baseClean.match(/\\b(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:\\s+High)?|Max)\\s*$/i);
-        if (tail) thinkingEffort = parseDomEffortToken(tail[1]);
-      }
+      thinkingEffort = extractDomModelEffort(activeModel);
     }
-    return { activeModel, thinkingEffort };
+    if (!modelBaseId && activeModel) {
+      modelBaseId = stripDomModelEffortBase(activeModel);
+    }
+    return { activeModel, thinkingEffort, modelBaseId };
+  }
+
+  function extractDomModelEffort(label) {
+    const direct = parseDomEffortToken(label);
+    if (direct) return direct;
+    const baseClean = String(label || "").replace(/（/g, "(").replace(/）/g, ")").replace(/\\s*·\\s*[^·]+$/, "").trim();
+    if (!baseClean) return "";
+    const paren = baseClean.match(
+      /\\((minimal|low|medium|standard|high|xhigh|extra(?:\\s+high)?|max|ultra|thinking|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)(?:\\s+thinking)?\\)\\s*$/i
+    );
+    if (paren) return parseDomEffortToken(paren[1]);
+    const tail = baseClean.match(
+      /(?:^|\\s|[-_])(Minimal|Low|Medium|Standard|High|XHigh|Extra(?:[\\s_-]+High)?|Max|Ultra|极低|極低|低|中|中等|标准|標準|高|超高|极高|極高|最高|最大)\\s*$/i
+    );
+    if (tail) return parseDomEffortToken(tail[1]);
+    return "";
+  }
+
+  function readOptionModelBase(opt) {
+    if (!opt) return "";
+    // Pass 1: Always resolve explicit model IDs across DOM & all React ancestor fibers BEFORE any display label (P1-R6-01).
+    const idHost = typeof opt.closest === "function" ? opt.closest("[data-model-id]") : null;
+    const domId = idHost ? String(idHost.getAttribute("data-model-id") || "").trim() : "";
+    if (domId) return stripDomModelEffortBase(domId);
+    let reactLabelFallback = "";
+    try {
+      const fk = Object.keys(opt).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactProps$"));
+      let f = fk ? opt[fk] : null;
+      for (let i = 0; f && i < 12; i++, f = f.return) {
+        const p = f.memoizedProps || f;
+        const explicitId =
+          (typeof p?.modelId === "string" && p.modelId) ||
+          (typeof p?.model?.modelId === "string" && p.model.modelId) ||
+          (typeof p?.option?.modelId === "string" && p.option.modelId) ||
+          (typeof p?.baseModel === "string" && p.baseModel) ||
+          "";
+        if (explicitId) return stripDomModelEffortBase(explicitId);
+        if (!reactLabelFallback) {
+          const lbl =
+            (typeof p?.modelLabel === "string" && p.modelLabel) ||
+            (typeof p?.model?.label === "string" && p.model.label) ||
+            (typeof p?.option?.label === "string" && p.option.label) ||
+            "";
+          if (lbl) reactLabelFallback = lbl;
+        }
+      }
+    } catch {}
+    // Pass 2: Display label fallbacks (DOM data-model-label -> React label -> ARIA group/menuitem label).
+    const labelHost = typeof opt.closest === "function" ? opt.closest("[data-model-label]") : null;
+    const domLabel = labelHost ? String(labelHost.getAttribute("data-model-label") || "").trim() : "";
+    if (domLabel) return stripDomModelEffortBase(domLabel);
+    if (reactLabelFallback) return stripDomModelEffortBase(reactLabelFallback);
+    if (typeof opt.closest === "function") {
+      const groupHost = opt.closest('[role="group"][aria-label], [role="menuitem"][aria-label], [role="menuitemradio"][aria-label]');
+      const gAttr = groupHost ? String(groupHost.getAttribute("aria-label") || "").trim() : "";
+      const gBase = gAttr ? stripDomModelEffortBase(gAttr) : "";
+      if (gBase && !parseDomEffortToken(gBase)) return gBase;
+    }
+    return "";
+  }
+
+  function scheduleEffortIntentRecheck(delayMs) {
+    if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
+    effortCheckTimer2 = setTimeout(() => {
+      checkModelSelectorFast();
+      syncCodexEffortSlider();
+      syncContextMeterDock(true);
+    }, Math.max(40, Math.round(delayMs)));
   }
 
   function checkModelSelectorFast() {
+    const convKey = readActiveQuotaConversationKey();
+    noteQuotaConversationSwitch(convKey);
     const snapshot = readActiveModelAndEffortDom();
-    const { activeModel, thinkingEffort } = snapshot;
-    const clickHint = Date.now() < pendingEffortClickUntil ? pendingClickedEffort : "";
-    const eff = clickHint || thinkingEffort;
-    const key = activeModel + "|" + eff;
+    const { activeModel, thinkingEffort, modelBaseId } = snapshot;
+    const now = Date.now();
+    const intent = pendingEffortIntent && now < pendingEffortIntent.until ? pendingEffortIntent : null;
+    if (
+      intent &&
+      modelBaseId &&
+      intent.originBase &&
+      normalizeModelBaseCompareKey(modelBaseId) !== normalizeModelBaseCompareKey(intent.originBase)
+    ) {
+      clearPendingEffortIntent();
+    } else if (intent && intent.source !== "slider") {
+      const hasPositiveModel = Boolean(activeModel && modelBaseId);
+      const domIsThinking = hasPositiveModel && /[(（][^()（）]*\\bthinking\\b[^()（）]*[)）]/i.test(activeModel);
+      const matchedNow =
+        hasPositiveModel &&
+        (intent.source === "menu"
+          ? Boolean(thinkingEffort && thinkingEffort === intent.effort)
+          : (typeof intent.wantThinking === "boolean" && intent.wantThinking === domIsThinking));
+      if (matchedNow) {
+        if (!intent.firstMatchedAt) intent.firstMatchedAt = now;
+      } else {
+        // Reset stability timestamp whenever model/selector is missing or mismatched (P1-R4-02/P1-R5-02).
+        intent.firstMatchedAt = 0;
+      }
+      const stableAt = intent.firstMatchedAt && intent.stableHoldMs ? intent.firstMatchedAt + intent.stableHoldMs : 0;
+      const readyAt = Math.max(intent.confirmAfter || 0, stableAt);
+      if (readyAt && now < readyAt) {
+        scheduleEffortIntentRecheck(readyAt - now + 20);
+        return snapshot;
+      }
+    }
+    const activeIntent = pendingEffortIntent && now < pendingEffortIntent.until ? pendingEffortIntent : null;
+    const sameSliderOrigin = Boolean(
+      activeIntent &&
+      activeIntent.source === "slider" &&
+      activeIntent.originBase &&
+      normalizeModelBaseCompareKey(activeIntent.originBase) === normalizeModelBaseCompareKey(modelBaseId) &&
+      activeIntent.originConvKey === convKey
+    );
+    const eff = sameSliderOrigin ? activeIntent.effort : thinkingEffort;
+    const key = convKey + "|" + modelBaseId + "|" + activeModel + "|" + eff;
     if (activeModel && key !== lastFastModelKey) {
       const hadPrev = Boolean(lastFastModelKey);
       lastFastModelKey = key;
@@ -19635,29 +20347,113 @@ function buildInjectionScript(
   }
 
   const onModelEffortInteract = (ev) => {
+    if (ev.isTrusted !== true) return;
     const t = ev.target && ev.target.closest ? ev.target : null;
     if (!t) return;
     if (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ") return;
-    const menuItem = t.closest('[role="menuitem"], [role="menuitemradio"], [data-testid^="model-selector-"]');
+    // Clicking the model selector trigger only opens the dropdown — never counts as selecting an effort tier (P1-02).
+    if (t.closest('[data-testid="model-selector-trigger"], button[aria-label^="Select model"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]')) {
+      return;
+    }
+    const menuItem = t.closest('[role="menuitem"], [role="menuitemradio"], [role="option"], [data-testid^="model-selector-item"], [data-testid^="model-selector-option"]');
     const opt =
       t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') ||
       (menuItem && menuItem.querySelector ? menuItem.querySelector('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') : null);
-    if (!opt && !menuItem && !t.closest('[role="menu"], [role="listbox"]')) return;
+    if (!opt && !menuItem) return;
     if (!t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]')) {
       ctxLastUserModelInteractAt = Date.now();
     }
+    const curSnap = readActiveModelAndEffortDom();
+    const curConv = readActiveQuotaConversationKey();
+    const curBaseKey = normalizeModelBaseCompareKey(curSnap.modelBaseId);
+    const clickAt = Date.now();
+    let createdMenuIntent = false;
     if (opt) {
-      const parsed = parseDomEffortToken(opt.getAttribute("data-effort") || opt.textContent || "");
-      if (parsed) {
-        pendingClickedEffort = parsed;
-        pendingEffortClickUntil = Date.now() + 1600;
+      const parsed = extractDomModelEffort(opt.getAttribute("data-effort") || opt.textContent || "");
+      const optModelBase = readOptionModelBase(opt);
+      const optBaseKey = normalizeModelBaseCompareKey(optModelBase);
+      // Require positive model attribution matching the active model so unattributed cross-model submenu clicks
+      // can NEVER emit a false animation on arbitrarily delayed React commits (P1-R4-02).
+      if (!optBaseKey || !curBaseKey || optBaseKey !== curBaseKey || !parsed || parsed === curSnap.thinkingEffort) {
+        clearPendingEffortIntent();
+      } else {
+        pendingEffortIntent = {
+          effort: parsed,
+          originBase: curSnap.modelBaseId,
+          originEffort: curSnap.thinkingEffort || "",
+          originConvKey: curConv,
+          source: "menu",
+          modelVerified: true,
+          firstMatchedAt: 0,
+          stableHoldMs: 120,
+          confirmAfter: clickAt + 180,
+          until: clickAt + 1800,
+        };
+        createdMenuIntent = true;
+        lastQuotaConvSwitchAt = 0;
         if (typeof clearCodexPendingState === "function") clearCodexPendingState();
+      }
+    } else if (menuItem && curBaseKey) {
+      const itemTxt = String(menuItem.textContent || "").trim();
+      const itemBaseKey = normalizeModelBaseCompareKey(itemTxt);
+      if (itemBaseKey && itemBaseKey === curBaseKey) {
+        const curIsThinking = /[(（][^()（）]*\\bthinking\\b[^()（）]*[)）]/i.test(curSnap.activeModel || "");
+        const wantThinking = /[(（][^()（）]*\\bthinking\\b[^()（）]*[)）]/i.test(itemTxt);
+        const parsedItemEff = extractDomModelEffort(itemTxt);
+        if (parsedItemEff && !wantThinking) {
+          if (parsedItemEff === curSnap.thinkingEffort) {
+            // No-op click on the already-selected model/effort item (P1-R3-02).
+            clearPendingEffortIntent();
+          } else {
+            pendingEffortIntent = {
+              effort: parsedItemEff,
+              originBase: curSnap.modelBaseId,
+              originEffort: curSnap.thinkingEffort || "",
+              originConvKey: curConv,
+              source: "menu",
+              modelVerified: true,
+              firstMatchedAt: 0,
+              stableHoldMs: 120,
+              confirmAfter: clickAt + 180,
+              until: clickAt + 1800,
+            };
+            createdMenuIntent = true;
+            lastQuotaConvSwitchAt = 0;
+          }
+        } else if (wantThinking !== curIsThinking) {
+          pendingEffortIntent = {
+            effort: wantThinking ? "high" : "low",
+            wantThinking,
+            originBase: curSnap.modelBaseId,
+            originEffort: curSnap.thinkingEffort || "",
+            originConvKey: curConv,
+            source: "menu_thinking",
+            modelVerified: true,
+            firstMatchedAt: 0,
+            stableHoldMs: 120,
+            confirmAfter: clickAt + 180,
+            until: clickAt + 1800,
+          };
+          createdMenuIntent = true;
+          lastQuotaConvSwitchAt = 0;
+        } else {
+          // Neither a recognized tier change nor a (Thinking) <-> plain toggle; never create a wildcard intent.
+          clearPendingEffortIntent();
+        }
+      } else {
+        clearPendingEffortIntent();
       }
     }
     if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
     if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
-    effortCheckTimer1 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 40);
-    effortCheckTimer2 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 160);
+    if (createdMenuIntent) {
+      setTimeout(() => { syncCodexEffortSlider(); syncContextMeterDock(true); }, 60);
+      effortCheckTimer1 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 200);
+      effortCheckTimer2 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 440);
+    } else {
+      effortCheckTimer1 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 60);
+      effortCheckTimer2 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 200);
+    }
   };
   document.addEventListener("click", onModelEffortInteract, true);
   document.addEventListener("keydown", onModelEffortInteract, true);
@@ -19731,15 +20527,83 @@ function buildInjectionScript(
       if (!force && now - lastQuotaScanAt < 2500) return Promise.resolve(false);
       lastQuotaScanAt = now;
 
-      const { activeModel, thinkingEffort: domEffort } = snapshot || readActiveModelAndEffortDom();
-      const explicitEffortClick = Boolean(now < pendingEffortClickUntil && pendingClickedEffort);
-      const thinkingEffort = explicitEffortClick ? pendingClickedEffort : domEffort;
-      if (explicitEffortClick) {
-        pendingClickedEffort = "";
-        pendingEffortClickUntil = 0;
+      const convKey = readActiveQuotaConversationKey();
+      const switchedNow = noteQuotaConversationSwitch(convKey);
+      const recentConvSwitch = switchedNow || (lastQuotaConvSwitchAt > 0 && now - lastQuotaConvSwitchAt < 2200);
+      const { activeModel, thinkingEffort: domEffort, modelBaseId } = snapshot || readActiveModelAndEffortDom();
+      const intent = pendingEffortIntent && now < pendingEffortIntent.until ? pendingEffortIntent : null;
+      const sameOrigin = Boolean(
+        intent &&
+        !recentConvSwitch &&
+        intent.originBase &&
+        modelBaseId &&
+        normalizeModelBaseCompareKey(intent.originBase) === normalizeModelBaseCompareKey(modelBaseId) &&
+        intent.originConvKey === convKey
+      );
+      let explicitEffortClick = false;
+      let explicitEffortTarget = "";
+      let thinkingEffort = domEffort;
+      if (intent && recentConvSwitch) {
+        clearPendingEffortIntent();
+      } else if (
+        intent &&
+        modelBaseId &&
+        intent.originBase &&
+        normalizeModelBaseCompareKey(intent.originBase) !== normalizeModelBaseCompareKey(modelBaseId)
+      ) {
+        // Model base actually switched (e.g. Neon -> Carbon); clear stale effort intent without firing animation.
+        clearPendingEffortIntent();
+      } else if (intent && (!activeModel || !modelBaseId)) {
+        // Temporarily missing selector/model cannot advance or sustain continuous stability (P1-R5-02).
+        intent.firstMatchedAt = 0;
+      } else if (sameOrigin) {
+        if (intent.source === "slider") {
+          explicitEffortClick = true;
+          explicitEffortTarget = intent.effort;
+          thinkingEffort = intent.effort;
+          clearPendingEffortIntent();
+        } else if (intent.source === "menu") {
+          // Never apply menu hint to an incomplete/empty DOM effort; reset stability timestamp on mismatch (P1-R4-02).
+          if (domEffort && domEffort === intent.effort) {
+            if (!intent.firstMatchedAt) intent.firstMatchedAt = now;
+            const stableAt = intent.stableHoldMs ? intent.firstMatchedAt + intent.stableHoldMs : 0;
+            const readyAt = Math.max(intent.confirmAfter || 0, stableAt);
+            if (readyAt && now < readyAt) {
+              scheduleEffortIntentRecheck(readyAt - now + 20);
+              return Promise.resolve(false);
+            }
+            explicitEffortClick = true;
+            explicitEffortTarget = intent.effort;
+            clearPendingEffortIntent();
+          } else {
+            intent.firstMatchedAt = 0;
+            if (intent.confirmAfter && now < intent.confirmAfter) {
+              return Promise.resolve(false);
+            }
+          }
+        } else if (intent.source === "menu_thinking") {
+          const domIsThinking = /[(（][^()（）]*\\bthinking\\b[^()（）]*[)）]/i.test(activeModel || "");
+          if (typeof intent.wantThinking === "boolean" && intent.wantThinking === domIsThinking) {
+            if (!intent.firstMatchedAt) intent.firstMatchedAt = now;
+            const stableAt = intent.stableHoldMs ? intent.firstMatchedAt + intent.stableHoldMs : 0;
+            const readyAt = Math.max(intent.confirmAfter || 0, stableAt);
+            if (readyAt && now < readyAt) {
+              scheduleEffortIntentRecheck(readyAt - now + 20);
+              return Promise.resolve(false);
+            }
+            explicitEffortClick = true;
+            explicitEffortTarget = intent.wantThinking ? "high" : "low";
+            clearPendingEffortIntent();
+          } else {
+            intent.firstMatchedAt = 0;
+            if (intent.confirmAfter && now < intent.confirmAfter) {
+              return Promise.resolve(false);
+            }
+          }
+        }
       }
       if (activeModel) {
-        lastFastModelKey = activeModel + "|" + thinkingEffort;
+        lastFastModelKey = convKey + "|" + modelBaseId + "|" + activeModel + "|" + thinkingEffort;
       }
 
       let planName = "";
@@ -19922,7 +20786,9 @@ function buildInjectionScript(
 
       const sigObj = {};
       if (activeModel) sigObj.activeModel = activeModel;
+      if (modelBaseId) sigObj.modelBaseId = modelBaseId;
       if (thinkingEffort) sigObj.thinkingEffort = thinkingEffort;
+      if (convKey) sigObj.conversationId = convKey;
       if (planName) sigObj.planName = planName;
       if (credits) sigObj.credits = credits;
       if (models.length > 0) sigObj.models = models;
@@ -19932,7 +20798,7 @@ function buildInjectionScript(
       return fetch("http://127.0.0.1:${PORT}/api/quota-snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...sigObj, explicitEffortClick, windowId: WINDOW_ID }),
+        body: JSON.stringify({ ...sigObj, explicitEffortClick, explicitEffortTarget, recentConvSwitch, windowId: WINDOW_ID }),
       }).then((r) => r.ok).catch(() => { lastQuotaSig = ""; return false; });
     } catch { return Promise.resolve(false); }
   }
@@ -20017,9 +20883,10 @@ function buildInjectionScript(
         return "busy:running";
       }
     }
+    const activeCompForQuota = typeof findActiveComposer === "function" ? findActiveComposer() : null;
     const trigger =
-      document.querySelector('[data-testid="model-selector-trigger"]') ||
-      document.querySelector('button[aria-label^="Select model"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]');
+      (activeCompForQuota && findVisibleModelSelector(activeCompForQuota)) ||
+      (!activeCompForQuota ? findVisibleModelSelector(document) : null);
     if (!trigger) return "no-trigger";
     if (trigger.disabled && !manual) return "busy:trigger-disabled";
     silentRefreshBusy = true;
@@ -20246,7 +21113,8 @@ function buildInjectionScript(
     if (!ctxVal || ctxVal.hideThinkingEffort || !ctxVal.selectedModel) return null;
     const sel = ctxVal.selectedModel;
     let tierMap = null;
-    for (const m of ctxVal.effortIndex.values()) {
+    let modelBaseId = "";
+    for (const [kBase, m] of ctxVal.effortIndex.entries()) {
       if (!m || typeof m.entries !== "function") continue;
       for (const [, opt] of m.entries()) {
         if (
@@ -20256,6 +21124,7 @@ function buildInjectionScript(
             (sel.label && opt.label === sel.label))
         ) {
           tierMap = m;
+          modelBaseId = typeof kBase === "string" ? kBase : "";
           break;
         }
       }
@@ -20264,6 +21133,7 @@ function buildInjectionScript(
     if (!tierMap && sel.modelId && typeof ctxVal.effortIndex.get === "function") {
       const baseSlug = String(sel.modelId).replace(/-(?:minimal|low|medium|standard|high|xhigh|max)$/i, "");
       tierMap = ctxVal.effortIndex.get(baseSlug) || null;
+      if (tierMap) modelBaseId = baseSlug;
     }
     if (!tierMap || typeof tierMap.entries !== "function") return null;
 
@@ -20295,6 +21165,7 @@ function buildInjectionScript(
       locked,
       tiers: rawEntries,
       activeIdx,
+      modelBaseId: modelBaseId || (sel.modelId ? String(sel.modelId).replace(/-(?:minimal|low|medium|standard|high|xhigh|max)$/i, "") : ""),
       setSelectedModel: ctxVal.setSelectedModel,
     };
   }
@@ -20321,10 +21192,7 @@ function buildInjectionScript(
       return;
     }
     if (composer === undefined) composer = findActiveComposer();
-    const btn = composer
-      ? composer.querySelector('[data-testid="model-selector-trigger"]') ||
-        composer.querySelector('button[aria-label^="Select model"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]')
-      : null;
+    const btn = composer ? findVisibleModelSelector(composer) : null;
     if (!btn) {
       if (document.getElementById(CODEX_SLIDER_ID)) cleanupCodexEffortSlider();
       return;
@@ -20383,12 +21251,11 @@ function buildInjectionScript(
       });
       wrap.addEventListener("click", (e) => e.stopPropagation());
       railBox.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0) return;
+        if (e.isTrusted !== true || e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        const curBtn =
-          (findActiveComposer() || document).querySelector('[data-testid="model-selector-trigger"]') ||
-          (findActiveComposer() || document).querySelector('button[aria-label^="Select model"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]');
+        const curComp = findActiveComposer();
+        const curBtn = (curComp && findVisibleModelSelector(curComp)) || (!curComp ? findVisibleModelSelector(document) : null);
         const live = readModelEffortReactContext(curBtn);
         if (!live || live.locked) return;
 
@@ -20446,8 +21313,15 @@ function buildInjectionScript(
               live.activeIdx = nearest;
               try {
                 live.setSelectedModel(tier.opt);
-                pendingClickedEffort = tier.key;
-                pendingEffortClickUntil = Date.now() + 2000;
+                const curSnap = readActiveModelAndEffortDom();
+                pendingEffortIntent = {
+                  effort: parseDomEffortToken(tier.key) || tier.key,
+                  originBase: (live.modelBaseId || curSnap.modelBaseId || "").toLowerCase(),
+                  originConvKey: readActiveQuotaConversationKey(),
+                  source: "slider",
+                  until: Date.now() + 2000,
+                };
+                lastQuotaConvSwitchAt = 0;
                 setTimeout(() => {
                   checkModelSelectorFast();
                   syncCodexEffortSlider();
@@ -22661,7 +23535,7 @@ function buildInjectionScript(
         decodeEmbAlphaHex(Number(msg.w) || 0, Number(msg.h) || 0, msg.hex);
       } else if (type === "probeHit") {
         if (embWasInside && !embDragging && !embWand && !embOrb) {
-          setPetInteractive(Boolean(msg.hit));
+          setPetInteractive(msg.hit === true || msg.hit === 1);
         }
       } else if (type === "setWand") {
         embWand = Boolean(msg.active);
@@ -23241,8 +24115,7 @@ ${getSplashScriptSource()}
     composerResize?.disconnect();
     if (fxVeilTimer) clearTimeout(fxVeilTimer);
     if (specRaf) cancelAnimationFrame(specRaf);
-    cancelArtSchedule();
-    dropArtStill();
+    disposeSidebarArtCaches();
     artObserver?.disconnect();
     clearSpecEl();
     cancelPeekFrame();
@@ -23289,6 +24162,8 @@ ${getSplashScriptSource()}
     document.removeEventListener("keydown", onCancelKeyInteract, true);
     document.removeEventListener("click", onModelEffortInteract, true);
     document.removeEventListener("keydown", onModelEffortInteract, true);
+    document.removeEventListener("click", onConversationNavInteract, true);
+    document.removeEventListener("keydown", onConversationNavInteract, true);
     if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
     if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
     document.removeEventListener("pointermove", onSpecMove);
@@ -24186,6 +25061,22 @@ async function tick() {
     }
     const sharedScan = await maybeAutoAttachVanillaAntigravity({ cdpServerAlive });
     await maybeAutoExitWithAntigravity(sharedScan);
+    // Share the "main-pid" throttle key so an idle negative scan is never duplicated at the same timestamp (P2-R3-05).
+    if (
+      IS_WIN &&
+      !cdpConnected &&
+      !uninstallingPauseTick &&
+      !updateRuntime.installing &&
+      !updateRuntime.restarting &&
+      !windowsAgyLockHeld() &&
+      !(lastConfirmedAgyProcAt > 0 && Date.now() - lastConfirmedAgyProcAt < 210000) &&
+      worthScanningProcesses("main-pid")
+    ) {
+      const liveProbe = await detectVanillaAntigravityMainPid(true);
+      if (liveProbe && (liveProbe.pid || liveProbe.hasCdpFlag || liveProbe.updating || liveProbe.oauthInFlight)) {
+        lastConfirmedAgyProcAt = Date.now();
+      }
+    }
   } finally {
     tickInFlight = false;
     if (!uninstallingPauseTick) {
@@ -24234,8 +25125,10 @@ const autoAttachTimestamps = [];
 const AGY_NODE_SIDECAR_RE =
   /(?:^|\s)(?:--import(?:=|\s)|--require(?:=|\s)|-r\s|--eval(?:=|\s)|-e\s|--print(?:=|\s)|-p\s|--inspect(?:-[a-z]+)?(?:=|\s)|--ms-enable-electron-run-as-node|--node-ipc|--crashpad-handler)|sidecar_sdk|register_loader\.(?:m?js|cjs)|agy-node\.(?:cmd|bat|exe|sh)/i;
 
+let lastConfirmedAgyProcAt = 0;
+
 async function detectVanillaAntigravityMainPid(force = false) {
-  if (!force && !worthScanningProcesses("main-pid")) return { pid: "" };
+  if (!force && !worthScanningProcesses("main-pid")) return { pid: "", skipped: true };
   if (IS_MAC) {
     try {
       const { stdout } = await execFileAsync("/bin/ps", ["-awwx", "-o", "pid=,command="], {
@@ -24400,8 +25293,13 @@ async function maybeAutoAttachVanillaAntigravity({ cdpServerAlive = false } = {}
   // Rate-limit only unrecovered/failed relaunches to avoid restart loops
   if (autoAttachTimestamps.length >= 5) return undefined;
 
-  const scan = await detectVanillaAntigravityMainPid();
+  const needsConfirmScan = Boolean(autoAttachNoCdpPid || cdpFlagUnreachablePid);
+  const scan = await detectVanillaAntigravityMainPid(needsConfirmScan);
   if (uninstallingPauseTick || updateRuntime.installing || updateRuntime.restarting) return undefined;
+  if (scan?.skipped) return undefined;
+  if (scan && (scan.pid || scan.hasCdpFlag || scan.updating || scan.oauthInFlight)) {
+    lastConfirmedAgyProcAt = Date.now();
+  }
   if (!scan || scan.updating || scan.oauthInFlight || !scan.pid) {
     autoAttachNoCdpPid = "";
     autoAttachNoCdpSince = 0;
@@ -24476,6 +25374,7 @@ let lastAutoExitScanAt = 0;
 
 async function maybeAutoExitWithAntigravity(preScan) {
   if (!currentPrefs.autoExitWithAgy || cdpConnected) {
+    if (cdpConnected) lastConfirmedAgyProcAt = Date.now();
     autoExitAgyGoneSince = 0;
     return;
   }
@@ -24488,14 +25387,41 @@ async function maybeAutoExitWithAntigravity(preScan) {
     autoExitAgyGoneSince = 0;
     return;
   }
-  let scan = preScan;
-  if (scan === undefined) {
-    if (now - lastAutoExitScanAt < 1200) return;
-    lastAutoExitScanAt = now;
-    scan = await detectVanillaAntigravityMainPid();
+  // Once a previously running Antigravity instance appears gone, wait out the 8s grace window and run an
+  // independent forced confirmation right at the deadline (never delayed by the 3-minute idle scan gate).
+  if (autoExitSawAgyRunning && autoExitAgyGoneSince > 0) {
+    if (preScan && !preScan.skipped && (preScan.updating || preScan.oauthInFlight || preScan.hasCdpFlag || preScan.pid)) {
+      lastConfirmedAgyProcAt = Date.now();
+      autoExitAgyGoneSince = 0;
+      return;
+    }
+    if (now - autoExitAgyGoneSince < AUTO_EXIT_GRACE_MS) {
+      return;
+    }
+    const sure = await detectVanillaAntigravityMainPid(true);
+    if (!sure || sure.updating || sure.oauthInFlight || sure.hasCdpFlag || sure.pid || cdpConnected) {
+      if (sure && (sure.updating || sure.oauthInFlight || sure.hasCdpFlag || sure.pid)) {
+        lastConfirmedAgyProcAt = Date.now();
+      }
+      autoExitAgyGoneSince = 0;
+      return;
+    }
+    shutdownCompanionAndPet(`antigravity-exited-${Math.round((now - autoExitAgyGoneSince) / 1000)}s`);
+    return;
   }
-  if (!scan || uninstallingPauseTick || updateRuntime.installing || updateRuntime.restarting) return;
+
+  let scan = preScan;
+  // While Antigravity is known to be running without CDP (e.g. custom --user-data-dir without lockfile),
+  // bypass the 3-minute idle gate on a calm 2s cadence so closing Antigravity still begins the 8s grace timer promptly.
+  if (scan === undefined || (scan.skipped && autoExitSawAgyRunning)) {
+    const minGap = autoExitSawAgyRunning ? 2000 : 1200;
+    if (now - lastAutoExitScanAt < minGap) return;
+    lastAutoExitScanAt = now;
+    scan = await detectVanillaAntigravityMainPid(autoExitSawAgyRunning);
+  }
+  if (!scan || scan.skipped || uninstallingPauseTick || updateRuntime.installing || updateRuntime.restarting) return;
   if (scan.updating || scan.oauthInFlight || scan.hasCdpFlag || scan.pid) {
+    lastConfirmedAgyProcAt = Date.now();
     autoExitSawAgyRunning = true;
     autoExitAgyGoneSince = 0;
     return;
@@ -24503,18 +25429,6 @@ async function maybeAutoExitWithAntigravity(preScan) {
   if (!autoExitSawAgyRunning) return;
   if (!autoExitAgyGoneSince) {
     autoExitAgyGoneSince = now;
-    return;
-  }
-  if (now - autoExitAgyGoneSince >= AUTO_EXIT_GRACE_MS) {
-    if (IS_WIN) {
-      // The cheap lockfile check cannot see an installer at work: look properly once before leaving.
-      const sure = await detectVanillaAntigravityMainPid(true);
-      if (!sure || sure.updating || sure.oauthInFlight || sure.hasCdpFlag || sure.pid || cdpConnected) {
-        autoExitAgyGoneSince = 0;
-        return;
-      }
-    }
-    shutdownCompanionAndPet(`antigravity-exited-${Math.round((now - autoExitAgyGoneSince) / 1000)}s`);
   }
 }
 
@@ -24525,7 +25439,7 @@ let transcriptSeeded = false;
 
 function shouldPollTranscript() {
   return !uninstallingPauseTick && !(cdpConnected && verifiedTargetMap.size) && Date.now() - lastDomWorkAt >= 12000 &&
-    (!IS_WIN || windowsAgyLockHeld());
+    (!IS_WIN || windowsAgyLockHeld() || (lastConfirmedAgyProcAt > 0 && Date.now() - lastConfirmedAgyProcAt < 210000));
 }
 
 let transcriptPollInFlight = false;

@@ -2574,13 +2574,60 @@
     let wpPreviewFocusId = "";
     let wpAnnounceReady = false;
     let wpAnnounceChimedId = "";
+    let wpAnnounceDismissedSession = false;
+    const wpDismissedSessionIds = new Set();
     const wpPrevDownloadingIds = new Set();
+
+    function getDismissedWpAnnounceSet() {
+      const set = new Set();
+      const addOne = (v) => {
+        if (typeof v !== "string") return;
+        const id = v.trim();
+        if (id && id.length <= 64) set.add(id);
+      };
+      for (const id of wpDismissedSessionIds) addOne(id);
+      if (Array.isArray(prefs.dismissedWpAnnounceIds)) {
+        for (const id of prefs.dismissedWpAnnounceIds) addOne(id);
+      }
+      addOne(prefs.dismissedWpAnnounceId);
+      try {
+        addOne(localStorage.getItem("__gh_wp_announce_dismissed") || "");
+        const rawArr = localStorage.getItem("__gh_wp_announce_dismissed_ids");
+        if (rawArr) {
+          const parsed = JSON.parse(rawArr);
+          if (Array.isArray(parsed)) {
+            for (const id of parsed) addOne(id);
+          }
+        }
+      } catch {}
+      return set;
+    }
+
+    function mergeDismissedWpAnnounceIds(extraIds, extraLegacyId = "") {
+      const set = getDismissedWpAnnounceSet();
+      if (Array.isArray(extraIds)) {
+        for (const id of extraIds) {
+          if (typeof id === "string" && id.trim() && id.trim().length <= 64) {
+            const clean = id.trim();
+            set.add(clean);
+            wpDismissedSessionIds.add(clean);
+          }
+        }
+      }
+      if (typeof extraLegacyId === "string" && extraLegacyId.trim() && extraLegacyId.trim().length <= 64) {
+        const clean = extraLegacyId.trim();
+        set.add(clean);
+        wpDismissedSessionIds.add(clean);
+      }
+      const list = Array.from(set).slice(-64);
+      prefs.dismissedWpAnnounceIds = list;
+      if (list.length) prefs.dismissedWpAnnounceId = list[list.length - 1];
+      return list;
+    }
 
     function getFeaturedNewWallpaper() {
       const items = Array.isArray(wallpaperGalleryState.items) ? wallpaperGalleryState.items : [];
-      let localDismissed = "";
-      try { localDismissed = localStorage.getItem("__gh_wp_announce_dismissed") || ""; } catch {}
-      const prefDismissed = String(prefs.dismissedWpAnnounceId || "");
+      const dismissedSet = getDismissedWpAnnounceSet();
       return items.find((w) => (
         w &&
         !w.bundledImage &&
@@ -2590,16 +2637,20 @@
         !w.hasVideo &&
         !w.hasImage &&
         !w.download?.downloading &&
-        w.id !== prefDismissed &&
-        w.id !== localDismissed
+        !dismissedSet.has(w.id)
       )) || null;
     }
 
     function dismissWpAnnounce(wpId) {
       if (!wpId) return;
-      prefs.dismissedWpAnnounceId = wpId;
-      try { localStorage.setItem("__gh_wp_announce_dismissed", wpId); } catch {}
-      savePrefsPatch({ dismissedWpAnnounceId: wpId });
+      const cleanId = String(wpId).trim();
+      if (!cleanId) return;
+      const list = mergeDismissedWpAnnounceIds([cleanId], cleanId);
+      try {
+        localStorage.setItem("__gh_wp_announce_dismissed", cleanId);
+        localStorage.setItem("__gh_wp_announce_dismissed_ids", JSON.stringify(list));
+      } catch {}
+      savePrefsPatch({ dismissedWpAnnounceId: cleanId, dismissedWpAnnounceIds: list, wpAnnounceSessionDismissed: true });
     }
 
     if (!IS_PANEL_VIEW) {
@@ -2646,8 +2697,17 @@
       if ([15, 30, 60, 180].includes(Number(payload.bgRotateIntervalMin))) {
         prefs.bgRotateIntervalMin = Number(payload.bgRotateIntervalMin);
       }
-      if (typeof payload.dismissedWpAnnounceId === "string" && payload.dismissedWpAnnounceId) {
-        prefs.dismissedWpAnnounceId = payload.dismissedWpAnnounceId;
+      if (payload.sessionDismissed === true) {
+        wpAnnounceDismissedSession = true;
+      }
+      if (Array.isArray(payload.dismissedWpAnnounceIds) || (typeof payload.dismissedWpAnnounceId === "string" && payload.dismissedWpAnnounceId)) {
+        const merged = mergeDismissedWpAnnounceIds(payload.dismissedWpAnnounceIds, payload.dismissedWpAnnounceId || "");
+        try {
+          if (merged.length) {
+            localStorage.setItem("__gh_wp_announce_dismissed", merged[merged.length - 1]);
+            localStorage.setItem("__gh_wp_announce_dismissed_ids", JSON.stringify(merged));
+          }
+        } catch {}
       }
       if (!IS_PANEL_VIEW) renderUpdateDialog();
       const editingAccent =
@@ -2774,8 +2834,9 @@
       const rv = u.installedVersion || u.remoteVersion || "";
       const showRestart = Boolean((readyRestart || restarting) && rv && (restarting || rv !== dismissedRestartDialogVer));
       const showAvail = Boolean((u.hasUpdate || u.installing) && rv && (u.installing || rv !== dismissedUpdateDialogVer));
-      const featWp = (!showRestart && !showAvail && wpAnnounceReady) ? getFeaturedNewWallpaper() : null;
+      const featWp = (!showRestart && !showAvail && wpAnnounceReady && !wpAnnounceDismissedSession) ? getFeaturedNewWallpaper() : null;
       const showWpAnnounce = Boolean(featWp);
+      const wasShowing = dlg.classList.contains("show");
       const show = showRestart || showAvail || showWpAnnounce;
       dlg.classList.toggle("show", show);
       dlg.classList.toggle("ready-restart", readyRestart || restarting);
@@ -2783,7 +2844,12 @@
       dlg.classList.toggle("wp-announce", showWpAnnounce);
       dlg.dataset.mode = showWpAnnounce ? "wp-announce" : "update";
       dlg.dataset.wpId = showWpAnnounce ? featWp.id : "";
-      if (!show) return;
+      if (!show) {
+        if (wasShowing) {
+          try { postNative({ type: "probeHit", hit: false }); } catch {}
+        }
+        return;
+      }
       const bub = document.getElementById("pet-bubble");
       if (bub && bub.classList.contains("show")) {
         bub.classList.remove("show");
@@ -3615,7 +3681,7 @@
           }
           else if (d.call === "__petNativeProbe" && typeof window.__petNativeProbe === "function" && d.arg) {
             const hit = window.__petNativeProbe(d.arg.x, d.arg.y);
-            window.parent.postMessage({ __ghPet: true, view: "pet", payload: { type: "probeHit", hit: Boolean(hit) } }, "*");
+            window.parent.postMessage({ __ghPet: true, view: "pet", payload: { type: "probeHit", hit: hit === 1 } }, "*");
           } else if (d.call === "__petNativeLeave" && typeof window.__petNativeLeave === "function") {
             window.__petNativeLeave();
           } else if (d.call === "__petOnShakeDizzy" && typeof window.__petOnShakeDizzy === "function") window.__petOnShakeDizzy();
@@ -11138,6 +11204,7 @@
       const dlg = document.getElementById("pet-update-dialog");
       if (dlg?.dataset.mode === "wp-announce") {
         const wpId = dlg.dataset.wpId || "";
+        wpAnnounceDismissedSession = true;
         dismissWpAnnounce(wpId);
         renderUpdateDialog();
         activeTab = "wallpaper";
@@ -11157,6 +11224,7 @@
       e.stopPropagation();
       const dlg = document.getElementById("pet-update-dialog");
       if (dlg?.dataset.mode === "wp-announce") {
+        wpAnnounceDismissedSession = true;
         dismissWpAnnounce(dlg.dataset.wpId || "");
         renderUpdateDialog();
         return;
@@ -11206,6 +11274,8 @@
       errorCount: 0,
       statusMsg: "",
       statusTone: "",
+      manualUrl: "",
+      copyFallbackText: "",
       busy: false,
     };
 
@@ -11217,7 +11287,52 @@
         .replace(/"/g, "&quot;");
     }
 
+    let bugDraftRev = 0;
+    let bugPreviewReqSeq = 0;
+    let bugPreviewDebounceTimer = null;
+
+    function markBugDraftMutated(invalidatePreview = false) {
+      bugDraftRev++;
+      bugReportDraft.copyFallbackText = "";
+      try {
+        const fbTa = qpBody?.querySelector?.("#bug-copy-fallback-ta");
+        if (fbTa) {
+          fbTa.value = "";
+          fbTa.remove?.();
+        }
+      } catch {}
+      if (invalidatePreview) {
+        bugReportDraft.previewText = "Loading…";
+        try {
+          const pre = qpBody?.querySelector?.("#bug-preview-pre");
+          if (pre) pre.textContent = bugReportDraft.previewText;
+        } catch {}
+      }
+    }
+
+    function syncBugDrawerBusyDom(isBusy) {
+      try {
+        if (!qpBody || typeof qpBody.querySelectorAll !== "function") return;
+        const nodes = qpBody.querySelectorAll(
+          "#bug-title-inp, #bug-desc-inp, #bug-inc-cfg, #bug-inc-logs, [data-bug-cat], #bug-submit-gh, #bug-copy-btn, #bug-export-btn"
+        );
+        for (const el of nodes) {
+          el.disabled = Boolean(isBusy);
+        }
+      } catch {}
+    }
+
+    function scheduleBugPreviewRefresh() {
+      if (bugPreviewDebounceTimer) clearTimeout(bugPreviewDebounceTimer);
+      bugPreviewDebounceTimer = setTimeout(() => {
+        bugPreviewDebounceTimer = null;
+        refreshBugReportPreview();
+      }, 220);
+    }
+
     async function refreshBugReportPreview() {
+      const reqSeq = ++bugPreviewReqSeq;
+      const reqRev = bugDraftRev;
       try {
         const r = await fetch(`${BASE}/api/bug-report/preview`, {
           method: "POST",
@@ -11231,48 +11346,102 @@
           }),
         });
         const d = await r.json();
+        if (reqSeq !== bugPreviewReqSeq || reqRev !== bugDraftRev) return;
         if (d?.ok) {
           bugReportDraft.errorCount = Number(d.errorCount || 0);
-          bugReportDraft.previewText = JSON.stringify(d.diagnostic || {}, null, 2);
+          bugReportDraft.previewText = String(d.fullMarkdown || JSON.stringify(d.diagnostic || {}, null, 2));
           const pre = qpBody.querySelector("#bug-preview-pre");
           if (pre) pre.textContent = bugReportDraft.previewText;
           const cnt = qpBody.querySelector("#bug-logs-lbl");
           if (cnt) cnt.textContent = tt("set.bugIncLogs", { n: bugReportDraft.errorCount });
         }
-      } catch {}
+      } catch {
+        if (reqSeq === bugPreviewReqSeq && reqRev === bugDraftRev && bugReportDraft.previewText === "Loading…") {
+          bugReportDraft.previewText = "";
+          const pre = qpBody?.querySelector?.("#bug-preview-pre");
+          if (pre) pre.textContent = "";
+        }
+      }
     }
 
     async function submitBugReport(mode) {
       if (bugReportDraft.busy) return;
       bugReportDraft.busy = true;
       bugReportDraft.statusMsg = "";
+      bugReportDraft.manualUrl = "";
+      bugReportDraft.copyFallbackText = "";
+      const submitRev = bugDraftRev;
+      const isDraftCurrent = () => submitRev === bugDraftRev;
+      const snapReq = {
+        mode,
+        category: bugReportDraft.category,
+        title: bugReportDraft.title,
+        description: bugReportDraft.description,
+        includeConfig: bugReportDraft.includeConfig,
+        includeLogs: bugReportDraft.includeLogs,
+      };
+      syncBugDrawerBusyDom(true);
       renderQuickPanel();
       try {
         const r = await fetch(`${BASE}/api/bug-report/submit`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode,
-            category: bugReportDraft.category,
-            title: bugReportDraft.title,
-            description: bugReportDraft.description,
-            includeConfig: bugReportDraft.includeConfig,
-            includeLogs: bugReportDraft.includeLogs,
-          }),
+          body: JSON.stringify(snapReq),
         });
         const d = await r.json();
         if (!d?.ok) throw new Error(d?.error || "HTTP " + r.status);
-        if (mode === "github") {
-          bugReportDraft.statusMsg = tt("set.bugSubmitted");
-          bugReportDraft.statusTone = "ok";
-          showBubble(tt("set.bugSubmitted"), "success", 3600);
-        } else if (mode === "copy") {
-          if (!d.copied && navigator.clipboard?.writeText && d.fullMarkdown) {
-            await navigator.clipboard.writeText(d.fullMarkdown).catch(() => {});
+        if (isDraftCurrent() && d.fullMarkdown) {
+          bugPreviewReqSeq++;
+          bugReportDraft.previewText = String(d.fullMarkdown);
+        }
+        let finalCopied = Boolean(d.copied);
+        if (isDraftCurrent() && !finalCopied && (mode === "github" || mode === "copy") && navigator.clipboard?.writeText && d.fullMarkdown) {
+          let clipTimer = null;
+          try {
+            await Promise.race([
+              navigator.clipboard.writeText(d.fullMarkdown),
+              new Promise((_, rej) => { clipTimer = setTimeout(() => rej(new Error("clipboard-timeout")), 2500); }),
+            ]);
+            finalCopied = true;
+          } catch {
+            finalCopied = false;
+          } finally {
+            if (clipTimer) clearTimeout(clipTimer);
           }
-          bugReportDraft.statusMsg = tt("set.bugCopied");
-          bugReportDraft.statusTone = "ok";
-          showBubble(tt("set.bugCopied"), "success", 2800);
+        }
+        const manualUrl = d.plainNewIssueUrl || (d.repoIssuesUrl ? d.repoIssuesUrl + "/new" : "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/issues/new");
+        if (mode === "github") {
+          bugReportDraft.manualUrl = manualUrl;
+          // Re-check isDraftCurrent() AFTER awaiting clipboard so a privacy toggle mid-clipboard never restores stale logs (P1-R4-01).
+          if (isDraftCurrent() && !finalCopied && d.fullMarkdown) bugReportDraft.copyFallbackText = d.fullMarkdown;
+          if (finalCopied && d.opened) {
+            bugReportDraft.statusMsg = tt("set.bugSubmitted");
+            bugReportDraft.statusTone = "ok";
+            showBubble(tt("set.bugSubmitted"), "success", 3600);
+          } else if (finalCopied && !d.opened) {
+            bugReportDraft.statusMsg = tt("set.bugOpenFail", { url: manualUrl });
+            bugReportDraft.statusTone = "err";
+            showBubble(bugReportDraft.statusMsg, "warn", 4600);
+          } else if (!finalCopied && d.opened) {
+            bugReportDraft.statusMsg = tt("set.bugCopyFailOpened");
+            bugReportDraft.statusTone = "err";
+            showBubble(bugReportDraft.statusMsg, "warn", 4600);
+          } else {
+            bugReportDraft.statusMsg = tt("set.bugCopyAndOpenFail", { url: manualUrl });
+            bugReportDraft.statusTone = "err";
+            showBubble(bugReportDraft.statusMsg, "warn", 4600);
+          }
+        } else if (mode === "copy") {
+          if (finalCopied) {
+            bugReportDraft.statusMsg = tt("set.bugCopied");
+            bugReportDraft.statusTone = "ok";
+            showBubble(tt("set.bugCopied"), "success", 2800);
+          } else {
+            if (isDraftCurrent() && d.fullMarkdown) bugReportDraft.copyFallbackText = d.fullMarkdown;
+            bugReportDraft.statusMsg = tt("set.bugCopyFail");
+            bugReportDraft.statusTone = "err";
+            showBubble(bugReportDraft.statusMsg, "warn", 3800);
+          }
         } else if (mode === "export") {
           const shortPath = String(d.exportedPath || "").replace(/^.*[/\\]/, "");
           bugReportDraft.statusMsg = tt("set.bugExported", { path: shortPath || d.exportedPath });
@@ -11284,7 +11453,8 @@
         bugReportDraft.statusTone = "err";
       } finally {
         bugReportDraft.busy = false;
-        renderQuickPanel();
+        syncBugDrawerBusyDom(false);
+        renderQuickPanel(true);
       }
     }
 
@@ -12014,19 +12184,21 @@
                     ["windows", tt("set.bugCatWin")],
                     ["update", tt("set.bugCatUpdate")],
                     ["feature", tt("set.bugCatFeat")],
-                  ].map(([cid, clbl]) => `<button class="qp-chip ${bugReportDraft.category === cid ? "active" : ""}" data-bug-cat="${cid}" style="padding:2px 6px;font-size:10px;">${clbl}</button>`).join("")}
+                  ].map(([cid, clbl]) => `<button class="qp-chip ${bugReportDraft.category === cid ? "active" : ""}" data-bug-cat="${cid}" style="padding:2px 6px;font-size:10px;" ${bugReportDraft.busy ? "disabled" : ""}>${clbl}</button>`).join("")}
                 </div>
-                <input id="bug-title-inp" type="text" placeholder="${escapeHtmlText(tt("set.bugTitlePh"))}" value="${escapeHtmlText(bugReportDraft.title)}" style="padding:5px 7px;border-radius:7px;border:1px solid var(--line-soft);background:var(--input-bg);color:var(--input-ink);font-size:10.5px;outline:none;" />
-                <textarea id="bug-desc-inp" rows="2" placeholder="${escapeHtmlText(tt("set.bugDescPh"))}" style="padding:5px 7px;border-radius:7px;border:1px solid var(--line-soft);background:var(--input-bg);color:var(--input-ink);font-size:10.5px;outline:none;resize:vertical;font-family:inherit;line-height:1.35;">${escapeHtmlText(bugReportDraft.description)}</textarea>
+                <input id="bug-title-inp" type="text" placeholder="${escapeHtmlText(tt("set.bugTitlePh"))}" value="${escapeHtmlText(bugReportDraft.title)}" ${bugReportDraft.busy ? "disabled" : ""} style="padding:5px 7px;border-radius:7px;border:1px solid var(--line-soft);background:var(--input-bg);color:var(--input-ink);font-size:10.5px;outline:none;" />
+                <textarea id="bug-desc-inp" rows="2" placeholder="${escapeHtmlText(tt("set.bugDescPh"))}" ${bugReportDraft.busy ? "disabled" : ""} style="padding:5px 7px;border-radius:7px;border:1px solid var(--line-soft);background:var(--input-bg);color:var(--input-ink);font-size:10.5px;outline:none;resize:vertical;font-family:inherit;line-height:1.35;">${escapeHtmlText(bugReportDraft.description)}</textarea>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:var(--bug-label);flex-wrap:wrap;">
-                  <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="bug-inc-cfg" type="checkbox" ${bugReportDraft.includeConfig ? "checked" : ""} /><span>${tt("set.bugIncCfg")}</span></label>
-                  <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="bug-inc-logs" type="checkbox" ${bugReportDraft.includeLogs ? "checked" : ""} /><span id="bug-logs-lbl">${tt("set.bugIncLogs", { n: bugReportDraft.errorCount || 0 })}</span></label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="bug-inc-cfg" type="checkbox" ${bugReportDraft.includeConfig ? "checked" : ""} ${bugReportDraft.busy ? "disabled" : ""} /><span>${tt("set.bugIncCfg")}</span></label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="bug-inc-logs" type="checkbox" ${bugReportDraft.includeLogs ? "checked" : ""} ${bugReportDraft.busy ? "disabled" : ""} /><span id="bug-logs-lbl">${tt("set.bugIncLogs", { n: bugReportDraft.errorCount || 0 })}</span></label>
                 </div>
                 <details style="font-size:9.8px;color:var(--ink-muted);">
                   <summary style="cursor:pointer;color:var(--accent-blue);">${tt("set.bugPreview")}</summary>
                   <pre id="bug-preview-pre" style="margin:4px 0 0;padding:6px;border-radius:6px;background:var(--pre-bg);border:1px solid var(--line-soft);color:var(--pre-ink);font-size:9.2px;line-height:1.3;max-height:110px;overflow:auto;white-space:pre-wrap;word-break:break-all;">${escapeHtmlText(bugReportDraft.previewText || "Loading…")}</pre>
                 </details>
                 ${bugReportDraft.statusMsg ? `<div style="font-size:10px;color:${bugReportDraft.statusTone === "err" ? "var(--accent-rose)" : "var(--accent-green)"};line-height:1.35;">${escapeHtmlText(bugReportDraft.statusMsg)}</div>` : ""}
+                ${bugReportDraft.manualUrl ? `<div style="font-size:9.6px;color:var(--ink-muted);word-break:break-all;user-select:text;"><a id="bug-manual-url-link" href="${escapeHtmlText(bugReportDraft.manualUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue);text-decoration:underline;user-select:text;">${escapeHtmlText(bugReportDraft.manualUrl)}</a></div>` : ""}
+                ${bugReportDraft.copyFallbackText ? `<textarea id="bug-copy-fallback-ta" readonly rows="3" style="padding:5px 7px;border-radius:7px;border:1px solid var(--line-soft);background:var(--pre-bg);color:var(--pre-ink);font-size:9.2px;font-family:monospace;line-height:1.3;">${escapeHtmlText(bugReportDraft.copyFallbackText)}</textarea>` : ""}
                 <div style="display:flex;gap:4px;flex-wrap:wrap;">
                   <button class="qp-chip active" id="bug-submit-gh" style="flex:2;padding:4px 7px;" ${bugReportDraft.busy ? "disabled" : ""}>🚀 ${tt("set.bugSubmitGh")}</button>
                   <button class="qp-chip" id="bug-copy-btn" style="flex:1;padding:4px 6px;" ${bugReportDraft.busy ? "disabled" : ""}>📋 ${tt("set.bugCopyBtn")}</button>
@@ -12812,28 +12984,55 @@
       const bugIncLogs = qpBody.querySelector("#bug-inc-logs");
       qpBody.querySelectorAll("[data-bug-cat]").forEach((btn) => {
         btn.addEventListener("click", () => {
+          if (bugReportDraft.busy) return;
           bugReportDraft.category = btn.dataset.bugCat || "ui";
+          markBugDraftMutated();
           renderQuickPanel();
           refreshBugReportPreview();
         });
       });
       if (bugTitleInp) {
         bugTitleInp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") setPanelOpen(false); });
-        bugTitleInp.addEventListener("input", () => { bugReportDraft.title = bugTitleInp.value; });
+        bugTitleInp.addEventListener("input", () => { bugReportDraft.title = bugTitleInp.value; markBugDraftMutated(); scheduleBugPreviewRefresh(); });
       }
       if (bugDescInp) {
         bugDescInp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") setPanelOpen(false); });
-        bugDescInp.addEventListener("input", () => { bugReportDraft.description = bugDescInp.value; });
+        bugDescInp.addEventListener("input", () => { bugReportDraft.description = bugDescInp.value; markBugDraftMutated(); scheduleBugPreviewRefresh(); });
       }
       if (bugIncCfg) {
-        bugIncCfg.addEventListener("change", () => { bugReportDraft.includeConfig = !!bugIncCfg.checked; refreshBugReportPreview(); });
+        bugIncCfg.addEventListener("change", () => { bugReportDraft.includeConfig = !!bugIncCfg.checked; markBugDraftMutated(true); refreshBugReportPreview(); });
       }
       if (bugIncLogs) {
-        bugIncLogs.addEventListener("change", () => { bugReportDraft.includeLogs = !!bugIncLogs.checked; refreshBugReportPreview(); });
+        bugIncLogs.addEventListener("change", () => { bugReportDraft.includeLogs = !!bugIncLogs.checked; markBugDraftMutated(true); refreshBugReportPreview(); });
       }
       qpBody.querySelector("#bug-submit-gh")?.addEventListener("click", () => submitBugReport("github"));
       qpBody.querySelector("#bug-copy-btn")?.addEventListener("click", () => submitBugReport("copy"));
       qpBody.querySelector("#bug-export-btn")?.addEventListener("click", () => submitBugReport("export"));
+      qpBody.querySelector("#bug-manual-url-link")?.addEventListener("click", async (ev) => {
+        ev.preventDefault();
+        const linkEl = ev.currentTarget;
+        const url = bugReportDraft.manualUrl;
+        if (!url) return;
+        try {
+          const r = await fetch(`${BASE}/api/bug-report/submit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "open-url", url }),
+          });
+          const d = await r.json().catch(() => null);
+          if (d?.opened) return;
+        } catch {}
+        // Never overwrite the reviewed diagnostic bundle in the user's clipboard; select the URL text for manual copying.
+        try {
+          if (linkEl && window.getSelection && document.createRange) {
+            const range = document.createRange();
+            range.selectNodeContents(linkEl);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        } catch {}
+      });
 
       qpBody.querySelectorAll("[data-perf-tier]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -13455,7 +13654,14 @@
       if (!p) return;
       const oldSize = prefs.sizePx;
       const oldMaxDpr = resolvePetMaxDpr(prefs);
+      const prevDismissedWp = Array.from(getDismissedWpAnnounceSet());
       Object.assign(prefs, p);
+      if (prevDismissedWp.length || Array.isArray(p.dismissedWpAnnounceIds) || p.dismissedWpAnnounceId) {
+        mergeDismissedWpAnnounceIds(
+          [...prevDismissedWp, ...(Array.isArray(p.dismissedWpAnnounceIds) ? p.dismissedWpAnnounceIds : [])],
+          typeof p.dismissedWpAnnounceId === "string" ? p.dismissedWpAnnounceId : ""
+        );
+      }
       applyMaterialAttrs(prefs);
       if (!IS_PANEL_VIEW && resolvePetMaxDpr(prefs) !== oldMaxDpr) {
         syncCanvasSize();

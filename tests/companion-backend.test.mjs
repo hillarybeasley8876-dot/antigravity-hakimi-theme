@@ -2123,7 +2123,7 @@ test("Windows autostart uses resilient 3-layer logon setup, early-boot retry, le
   assert.match(lcSrc, /setTimeout\(migrateLegacyWindowsAutostart, 3500\)\.unref\(\);/);
 });
 
-test("Windows asks the profile lockfile before starting a PowerShell process scan", () => {
+test("Windows asks the profile lockfile before starting a PowerShell process scan", async () => {
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const gate = lcSrc.match(/const UNGATED_SCAN_EVERY_MS = [\s\S]*?function worthScanningProcesses\([\s\S]*?\n\}/);
   assert.ok(gate, "process scan gate must exist");
@@ -2166,14 +2166,112 @@ test("Windows asks the profile lockfile before starting a PowerShell process sca
   assert.equal(mac.worth("ports", 1), true);
   assert.equal(mac.worth("ports", 2), true);
 
-  // Both scans go through the gate, and auto-exit looks properly once more before it quits
+  // Both scans go through the gate, skipped scans preserve auto-attach confirmation, and auto-exit looks properly once more before quitting
   assert.match(lcSrc, /now - lastProcScanAt > procScanThrottleMs && worthScanningProcesses\("ports", now\)/);
-  assert.match(lcSrc, /if \(!force && !worthScanningProcesses\("main-pid"\)\) return \{ pid: "" \};/);
+  assert.match(lcSrc, /if \(!force && !worthScanningProcesses\("main-pid"\)\) return \{ pid: "", skipped: true \};/);
+  assert.match(lcSrc, /const needsConfirmScan = Boolean\(autoAttachNoCdpPid \|\| cdpFlagUnreachablePid\);/);
+  assert.match(lcSrc, /const scan = await detectVanillaAntigravityMainPid\(needsConfirmScan\);/);
+  assert.match(lcSrc, /if \(scan\?\.skipped\) return undefined;/);
+  assert.match(lcSrc, /if \(!scan \|\| scan\.skipped \|\| uninstallingPauseTick/);
+  assert.match(lcSrc, /\(!IS_WIN \|\| windowsAgyLockHeld\(\) \|\| \(lastConfirmedAgyProcAt > 0 && Date\.now\(\) - lastConfirmedAgyProcAt < 210000\)\)/);
   assert.match(lcSrc, /const sure = await detectVanillaAntigravityMainPid\(true\);/);
-  // The pet host's /health polls replace the "is the pet alive?" scan
+  // The pet host's /health polls replace the "is the pet alive?" scan, and child exit invalidates stale heartbeats (P2-09)
   const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
   assert.match(winCs, /req\.Headers\["X-Hakimi-Pet"\]/);
-  assert.match(lcSrc, /if \(req\.headers\["x-hakimi-pet"\]\) lastPetHostPingAt = Date\.now\(\);/);
+  assert.match(lcSrc, /if \(req\.headers\["x-hakimi-pet"\]\) recordPetHostPing\(req\.headers\["x-hakimi-pet"\]\);/);
+  assert.match(lcSrc, /invalidatePetHostPing\(child\?\.pid \|\| 0\);/);
+
+  // Behavioral check (P1-05): Windows auto-exit still fires at ~8s grace deadline even with no lockfile or a prior ungated scan, while staying gated when idle
+  const autoExitBlock = lcSrc.match(/const AUTO_EXIT_GRACE_MS = 8000;[\s\S]*?async function maybeAutoExitWithAntigravity\(preScan\) \{[\s\S]*?\n\}/);
+  assert.ok(autoExitBlock, "maybeAutoExitWithAntigravity block must exist");
+  const runAutoExitSim = async ({ priorScanAt = -1, sawRunning = true } = {}) => {
+    let simNow = 1_000_000;
+    let shutdownReason = "";
+    let procAlive = false;
+    let scanCalls = 0;
+    const simGate = gate[0];
+    const simCtx = vm.runInNewContext(
+      `${simGate}
+       let cdpConnected = false, uninstallingPauseTick = false, lastConfirmedAgyProcAt = 0, relaunchInFlightUntil = 0;
+       const currentPrefs = { autoExitWithAgy: true };
+       const updateRuntime = { installing: false, restarting: false };
+       async function detectVanillaAntigravityMainPid(force = false) {
+         if (!force && !worthScanningProcesses("main-pid", Date.now())) return { pid: "", skipped: true };
+         scanCalls++;
+         return procAlive ? { pid: "99", hasCdpFlag: false } : { pid: "" };
+       }
+       function shutdownCompanionAndPet(reason) { shutdownReason = reason; }
+       ${autoExitBlock[0]}
+       if (priorScanAt >= 0) ungatedScanAt.set("main-pid", priorScanAt);
+       autoExitSawAgyRunning = sawRunning;
+       ({
+         step: async (ms) => { simNow = ms; await maybeAutoExitWithAntigravity(); },
+         setAlive: (v) => { procAlive = v; },
+         state: () => ({ shutdownReason, scanCalls, autoExitAgyGoneSince }),
+       })`,
+      {
+        IS_WIN: true,
+        path,
+        DEVTOOLS_ACTIVE_PORT_FILES: [path.join("roaming", "DevToolsActivePort")],
+        fs: { openSync() { throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); }, closeSync() {} },
+        Date: { now: () => simNow },
+        get simNow() { return simNow; },
+        set simNow(v) { simNow = v; },
+        get shutdownReason() { return shutdownReason; },
+        set shutdownReason(v) { shutdownReason = v; },
+        get procAlive() { return procAlive; },
+        set procAlive(v) { procAlive = v; },
+        get scanCalls() { return scanCalls; },
+        set scanCalls(v) { scanCalls = v; },
+        priorScanAt,
+        sawRunning,
+      }
+    );
+    return simCtx;
+  };
+  // Case 1: Antigravity closes, no lockfile, first scan available -> exits right at 8s
+  const ae1 = await runAutoExitSim({ priorScanAt: -1, sawRunning: true });
+  await ae1.step(1_000_000);
+  assert.equal(ae1.state().shutdownReason, "");
+  await ae1.step(1_007_000);
+  assert.equal(ae1.state().shutdownReason, "");
+  await ae1.step(1_008_000);
+  assert.match(ae1.state().shutdownReason, /^antigravity-exited-8s$/, "must confirm & exit at 8s, not 180s");
+
+  // Case 2: Previous ungated scan ran 2s earlier -> still exits in ~10s, not 358s
+  const ae2 = await runAutoExitSim({ priorScanAt: 998_000, sawRunning: true });
+  await ae2.step(1_000_000);
+  await ae2.step(1_002_000);
+  await ae2.step(1_010_000);
+  assert.match(ae2.state().shutdownReason, /^antigravity-exited-/, "prior ungated scan must not push auto-exit to 358s");
+
+  // Case 3: Idle (never saw Antigravity running) -> stays throttled to 1 scan per 180s
+  const aeIdle = await runAutoExitSim({ priorScanAt: -1, sawRunning: false });
+  await aeIdle.step(1_000_000);
+  await aeIdle.step(1_010_000);
+  await aeIdle.step(1_060_000);
+  assert.equal(aeIdle.state().scanCalls, 1, "idle auto-exit must preserve 3-minute throttling");
+  assert.equal(aeIdle.state().shutdownReason, "");
+
+  // Behavioral check (P2-09): a recorded ping is cleared on confirmed child exit so nativePetRunning() never masks a crash
+  const pingBlock = lcSrc.match(/let lastPetHostPing = \{ pid: 0, at: 0 \};[\s\S]*?function invalidatePetHostPing\([\s\S]*?\n\}/);
+  assert.ok(pingBlock, "pet host ping helpers must exist");
+  const pingCtx = vm.runInNewContext(
+    `${pingBlock[0]}
+     function isPingAlive(nowMs) {
+       return lastPetHostPing.at > 0 && nowMs - lastPetHostPing.at < 12000 && (!lastPetHostPing.pid || !deadPetHostPids.has(lastPetHostPing.pid));
+     }
+     ({ recordPetHostPing, invalidatePetHostPing, isPingAlive })`,
+    { Date: { now: () => 10000 } }
+  );
+  pingCtx.recordPetHostPing("4242");
+  assert.equal(pingCtx.isPingAlive(11800), true);
+  pingCtx.invalidatePetHostPing(4242);
+  assert.equal(pingCtx.isPingAlive(11800), false, "confirmed exit must immediately invalidate matching heartbeat PID");
+  pingCtx.recordPetHostPing("4242");
+  assert.equal(pingCtx.isPingAlive(11800), false, "late ping from dead PID must be ignored");
+  pingCtx.recordPetHostPing("5151");
+  assert.equal(pingCtx.isPingAlive(11800), true, "new PID ping becomes alive");
 });
 
 test("Issue #18 wide non-browser side panel stays transparent & PR #15 Linux embedded drag + Wayland splash fixes stay intact", () => {
@@ -2362,7 +2460,7 @@ test("a fully covered Antigravity window pauses decorative work and can never st
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
 
-  // 1) Page: covered -> asleep, keyboard focus or 45 s without a new report -> awake, only endless animations are held
+  // 1) Page: covered -> asleep, keyboard focus or remaining ttlMs without a new report -> awake, only endless animations are held
   const block = lcSrc.match(/let ghCoveredUntil = 0;[\s\S]*?function releaseHeldAnimations\(\) \{[\s\S]*?\n  \}/);
   assert.ok(block, "covered-window block must exist");
   let now = 1000;
@@ -2395,8 +2493,10 @@ test("a fully covered Antigravity window pauses decorative work and can never st
   assert.equal(page.asleep(), false, "whoever has the keyboard focus is visible");
   assert.equal(spinner.playState, "running");
   focused = false;
-  page.set(true);
+  // Remaining TTL from late SSE subscriber is honored rather than resetting to a fresh 45 s
+  page.set(true, 3000);
   assert.equal(page.asleep(), true);
+  assert.equal(timer.at, now + 3200);
   now = timer.at; // the pet host died and never reports again
   timer.fn();
   assert.equal(page.asleep(), false);
@@ -2404,12 +2504,75 @@ test("a fully covered Antigravity window pauses decorative work and can never st
   page.set(false);
   assert.equal(page.asleep(), false);
 
-  // 2) Host: walks the real window stack, renews its report well within the page's 45 s, and also covers a locked screen
+  // 1b) Covered -> minimized still applies ghMinimized & drops caches, and wake routes through syncBgVideoState() (P2-10)
+  const sleepFnBlock = lcSrc.match(/function syncWorkbenchSleepState\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(sleepFnBlock, "syncWorkbenchSleepState must exist");
+  let minFlag = false;
+  let covFlag = false;
+  let disposedCount = 0;
+  let purgedCount = 0;
+  let videoSyncCount = 0;
+  let videoPaused = false;
+  const docDataset = {};
+  const sleepCtx = vm.runInNewContext(
+    `let instanceDisposed = false, workbenchSleeping = false, workbenchMinimizedApplied = false, peekRequest = 0;
+     let BG_ENABLED = false, artRaf = 0, peekActiveClip = null, peekClipRaf = 0, peekNapUntil = 0, COMPOSER_PEEK_ID = "p";
+     let window = { __ghSplashActive: false };
+     const bgVideo = { get paused() { return videoPaused; }, pause() { videoPaused = true; }, play() { throw new Error("must use syncBgVideoState"); } };
+     const document = { documentElement: { dataset: docDataset }, getElementById: () => null };
+     const isWorkbenchMinimized = () => minFlag;
+     const isWorkbenchUnseen = () => minFlag || covFlag;
+     const cancelArtSchedule = () => {};
+     const cancelPeekFrame = () => {};
+     const reportComposerRect = () => {};
+     const disposeSidebarArtCaches = () => { disposedCount++; };
+     const purgePeekWebpSheets = () => { purgedCount++; };
+     const releaseHeldAnimations = () => {};
+     const syncBgVideoState = () => { videoSyncCount++; };
+     const ensureSidebarArtMounted = () => {};
+     const playPeekClip = () => {};
+     const drawPeekStill = () => {};
+     const scheduleBgFraming = () => {};
+     const detectTaskState = () => {};
+     ${sleepFnBlock[0]}
+     ({ sync: syncWorkbenchSleepState, setFlags: (c, m) => { covFlag = c; minFlag = m; }, getStats: () => ({ disposedCount, purgedCount, videoSyncCount, ghMinimized: docDataset.ghMinimized }) })`,
+    {
+      get videoPaused() { return videoPaused; },
+      set videoPaused(v) { videoPaused = v; },
+      get minFlag() { return minFlag; },
+      set minFlag(v) { minFlag = v; },
+      get covFlag() { return covFlag; },
+      set covFlag(v) { covFlag = v; },
+      get disposedCount() { return disposedCount; },
+      set disposedCount(v) { disposedCount = v; },
+      get purgedCount() { return purgedCount; },
+      set purgedCount(v) { purgedCount = v; },
+      get videoSyncCount() { return videoSyncCount; },
+      set videoSyncCount(v) { videoSyncCount = v; },
+      docDataset,
+    }
+  );
+  sleepCtx.setFlags(true, false);
+  sleepCtx.sync();
+  assert.equal(sleepCtx.getStats().ghMinimized, undefined, "covered alone must not set ghMinimized");
+  assert.equal(sleepCtx.getStats().disposedCount, 0);
+  sleepCtx.setFlags(true, true);
+  sleepCtx.sync();
+  assert.equal(sleepCtx.getStats().ghMinimized, "1", "covered -> minimized must apply ghMinimized");
+  assert.equal(sleepCtx.getStats().disposedCount, 1, "covered -> minimized must dispose sidebar caches");
+  assert.equal(sleepCtx.getStats().purgedCount, 1, "covered -> minimized must purge peek sheets");
+  sleepCtx.setFlags(false, false);
+  sleepCtx.sync();
+  assert.equal(sleepCtx.getStats().ghMinimized, undefined);
+  assert.equal(sleepCtx.getStats().videoSyncCount, 1, "wake must route through syncBgVideoState()");
+
+  // 2) Host: walks the real window stack, rejects empty/complex/partial window regions, renews its report well within 45 s, and covers locked screen
   assert.match(winCs, /private bool ComputeAgyCovered\(IntPtr foreground\)/);
+  assert.match(winCs, /int rgnType = Native\.GetWindowRgnBox\(h, out box\);[\s\S]{0,220}if \(rgnType == 1 \|\| rgnType == 3\) return false;[\s\S]{0,180}if \(rgnType == 2 && \(box\.Left > 4 \|\| box\.Top > 4 \|\| box\.Right < r\.Width - 4 \|\| box\.Bottom < r\.Height - 4\)\) return false;/);
   assert.match(winCs, /covered == _agyCovered && \(!covered \|\| now - _agyCoverPostedAt < 15000\)/);
   assert.match(winCs, /bool covered = _hostPowerSuspended \|\| ComputeAgyCovered\(fg\);/);
 
-  // 3) Companion: relays reports over SSE, ignores posts that were overtaken, and tells late subscribers
+  // 3) Companion: relays reports over SSE, ignores posts that were overtaken, and tells late subscribers with remaining ttlMs
   const { run, base } = await readyCompanion(t, await unusedPort(t));
   const post = async (body) => {
     const res = await fetch(base + "/api/agy-covered", { method: "POST", body: JSON.stringify(body) });
@@ -2423,17 +2586,20 @@ test("a fully covered Antigravity window pauses decorative work and can never st
         stream += text;
         if (last.test(stream)) break;
       }
-      return [...stream.matchAll(/event: agy-covered\ndata: (.*)\n\n/g)].map(m => JSON.parse(m[1]).covered);
+      return [...stream.matchAll(/event: agy-covered\ndata: (.*)\n\n/g)].map(m => JSON.parse(m[1]));
     })();
     return { seen }; // subscribed; the caller decides when to wait for the reports
   };
-  const early = await listen(/event: agy-covered\ndata: {"covered":false}\n\n/);
+  const early = await listen(/event: agy-covered\ndata: \{"covered":false\}\n\n/);
   await post({ covered: true, ts: 20 });
   await post({ covered: false, ts: 10 }); // overtaken: must not wake a covered window
-  const late = await listen(/event: agy-covered\ndata: {"covered":true}\n\n/);
-  assert.deepEqual(await late.seen, [true]);
+  const late = await listen(/event: agy-covered\ndata: \{"covered":true,"ttlMs":\d+\}\n\n/);
+  const lateEvents = await late.seen;
+  assert.equal(lateEvents.length, 1);
+  assert.equal(lateEvents[0].covered, true);
+  assert.ok(lateEvents[0].ttlMs > 200 && lateEvents[0].ttlMs <= 45000, "late subscriber must receive bounded remaining ttlMs");
   await post({ covered: false, ts: 30 });
-  assert.deepEqual(await early.seen, [true, false]);
+  assert.deepEqual((await early.seen).map((e) => e.covered), [true, false]);
   assert.doesNotMatch(run.errors(), /Uncaught exception/);
 });
 
@@ -2464,7 +2630,948 @@ test("resting sidebar sculpture is blitted from cached sprites and still drawn s
   // One painter for both paths, so the cached look cannot drift away from the live one
   assert.equal((lcSrc.match(/\bpaintPlate\(/g) || []).length, 3);
   assert.equal((lcSrc.match(/strokeStyle = geo\.hatchColor/g) || []).length, 1);
-  // The sheets are given back when the window is minimized, the art is switched off, or the theme is unmounted
-  assert.match(lcSrc, /dataset\.ghArt === "off"\) \{\s*cancelArtSchedule\(\);\s*dropArtStill\(\);/);
-  assert.match(lcSrc, /cancelArtSchedule\(\);\s*dropArtStill\(\);\s*artObserver\?\.disconnect\(\);/);
+  // The sheets are given back when the window is minimized, the art is switched off (both visibility & pref pipeline), or unmounted
+  assert.match(lcSrc, /function disposeSidebarArtCaches\(\) \{\s*cancelArtSchedule\(\);\s*dropArtStill\(\);/);
+  assert.match(lcSrc, /dataset\.ghArt === "off"\) \{\s*disposeSidebarArtCaches\(\);/);
+  assert.match(lcSrc, /if \(document\.documentElement\.dataset\.ghArt === "off"\) \{\s*disposeSidebarArtCaches\(\);/);
+  assert.match(lcSrc, /disposeSidebarArtCaches\(\);\s*artObserver\?\.disconnect\(\);/);
+});
+
+test("Issues #20/#21/#25: multi-wallpaper announcement dismissal persists as union set, syncs sessionDismissed cross-window, and releases click-capture on ×", async t => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
+
+  // 1) Companion API merges multiple dismissed IDs, sets companion-wide sessionDismissed, and broadcasts over SSE (P2-01)
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const evStream = await fetch(base + "/api/events", { signal: AbortSignal.timeout(5000) });
+  const galleryEvents = [];
+  const sseDone = (async () => {
+    let buf = "";
+    for await (const chunk of evStream.body.pipeThrough(new TextDecoderStream())) {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) !== -1) {
+        const frame = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        if (/^event:\s*wallpaper-gallery$/m.test(frame)) {
+          const dm = frame.match(/^data:\s*(.+)$/m);
+          if (dm) {
+            const payload = JSON.parse(dm[1]);
+            galleryEvents.push(payload);
+            if (payload.sessionDismissed === true && payload.dismissedWpAnnounceIds?.includes("shattered_prism")) return;
+          }
+        }
+      }
+    }
+  })();
+
+  let res = await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dismissedWpAnnounceId: "christmas_belltower", wpAnnounceSessionDismissed: true }),
+  });
+  assert.equal(res.status, 200);
+  res = await fetch(base + "/api/pet-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dismissedWpAnnounceId: "shattered_prism" }),
+  });
+  assert.equal(res.status, 200);
+  await sseDone;
+  const wpRes = await fetch(base + "/api/wallpapers");
+  assert.equal(wpRes.status, 200);
+  const wpJson = await wpRes.json();
+  assert.ok(Array.isArray(wpJson.dismissedWpAnnounceIds), "dismissedWpAnnounceIds array must be returned");
+  assert.ok(wpJson.dismissedWpAnnounceIds.includes("christmas_belltower"), "first dismissed wallpaper must be retained");
+  assert.ok(wpJson.dismissedWpAnnounceIds.includes("shattered_prism"), "second dismissed wallpaper must be retained");
+  assert.equal(wpJson.dismissedWpAnnounceId, "shattered_prism");
+  assert.equal(wpJson.sessionDismissed, true, "companion-wide sessionDismissed must propagate to other renderers/reloads");
+  assert.ok(galleryEvents.some((g) => g.sessionDismissed === true), "dismissal must broadcast wallpaper-gallery over SSE");
+
+  // 2) Pet UI getFeaturedNewWallpaper + dismissWpAnnounce + session close never ping-pong between 2+ un-downloaded wallpapers
+  const fnBlock = petHtml.match(/let wpAnnounceReady = false;[\s\S]*?function dismissWpAnnounce\(wpId\) \{[\s\S]*?\n    \}/);
+  assert.ok(fnBlock, "pet-window.html wallpaper announce helpers must exist");
+  const storage = new Map();
+  const patches = [];
+  const ctx = vm.runInNewContext(
+    `const prefs = { dismissedWpAnnounceId: "", dismissedWpAnnounceIds: [] };
+     let wallpaperGalleryState = {
+       items: [
+         { id: "christmas_belltower", bundledImage: false, bundledVideo: false, isCustom: false, canDownloadVideo: true, hasVideo: false, hasImage: false, download: {} },
+         { id: "shattered_prism", bundledImage: false, bundledVideo: false, isCustom: false, canDownloadVideo: true, hasVideo: false, hasImage: false, download: {} },
+       ]
+     };
+     function savePrefsPatch(p) { patches.push(p); }
+     ${fnBlock[0]}
+     ({ getFeaturedNewWallpaper, dismissWpAnnounce, getDismissedWpAnnounceSet, mergeDismissedWpAnnounceIds, prefs, patches })`,
+    {
+      localStorage: {
+        getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+        setItem: (k, v) => storage.set(k, String(v)),
+      },
+      patches,
+    }
+  );
+  assert.equal(ctx.getFeaturedNewWallpaper()?.id, "christmas_belltower");
+  ctx.dismissWpAnnounce("christmas_belltower");
+  assert.equal(ctx.patches.at(-1).wpAnnounceSessionDismissed, true);
+  assert.equal(ctx.getFeaturedNewWallpaper()?.id, "shattered_prism");
+  ctx.dismissWpAnnounce("shattered_prism");
+  assert.equal(ctx.getFeaturedNewWallpaper(), null, "dismissing both wallpapers must leave none featured (no infinite loop)");
+  assert.deepEqual(Array.from(ctx.getDismissedWpAnnounceSet()), ["christmas_belltower", "shattered_prism"]);
+  assert.deepEqual([...ctx.patches.at(-1).dismissedWpAnnounceIds], ["christmas_belltower", "shattered_prism"]);
+
+  // 3) Cross-window dismissal & hit-test release across Windows/macOS/embedded (P2-01 & P2-02)
+  assert.match(petHtml, /if \(payload\.sessionDismissed === true\) \{\s*wpAnnounceDismissedSession = true;\s*\}/);
+  assert.match(petHtml, /if \(dlg\?\.dataset\.mode === "wp-announce"\) \{\s*wpAnnounceDismissedSession = true;\s*dismissWpAnnounce\(dlg\.dataset\.wpId \|\| ""\);/);
+  assert.match(petHtml, /const featWp = \(!showRestart && !showAvail && wpAnnounceReady && !wpAnnounceDismissedSession\) \? getFeaturedNewWallpaper\(\) : null;/);
+  assert.match(petHtml, /payload:\s*\{\s*type:\s*"probeHit",\s*hit:\s*hit === 1\s*\}/);
+  assert.match(petHtml, /if \(!show\) \{\s*if \(wasShowing\) \{\s*try \{ postNative\(\{ type: "probeHit", hit: false \}\); \} catch \{\}\s*\}/);
+  assert.match(winCs, /else if \(trimmed == "0" \|\| trimmed == "2"\) SetWinIgnoresMouse\(true\);/);
+  assert.match(winCs, /else if \(type == "probeHit"\)/);
+  assert.match(macJs, /else if \(type === "probeHit"\)/);
+  assert.match(lcSrc, /setPetInteractive\(msg\.hit === true \|\| msg\.hit === 1\);/);
+  assert.match(lcSrc, /if \(window\.__ghWpPeekSessionDismissed \|\| !document\.getElementById\(COMPOSER_PEEK_ID\)\) return;/);
+  assert.match(lcSrc, /if \(!d \|\| !Array\.isArray\(d\.items\) \|\| d\.sessionDismissed\) return;/);
+  assert.match(lcSrc, /sidebarEs\.addEventListener\("wallpaper-gallery"/);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("Issues #21/#22/#24: bug report strips labels & diagnostics from URLs, redacts secrets/paths, handles lone surrogates/EPIPE, avoids explorer.exe, preserves clipboard on open-url, and surfaces honest fallback UI", async t => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const i18nSrc = fs.readFileSync(path.join(source, "i18n.js"), "utf8");
+
+  // 1) Extract & verify sanitizeDiagnosticText + stripLoneSurrogates (each case tested independently, zero masking, linear performance, P1-R4-03)
+  const sanitizeBlock = lcSrc.match(/function stripLoneSurrogates\(input\) \{[\s\S]*?function sanitizeDiagnosticText\(input\) \{[\s\S]*?\n\}/);
+  assert.ok(sanitizeBlock, "sanitizeDiagnosticText must exist");
+  const { sanitizeDiagnosticText } = vm.runInNewContext(sanitizeBlock[0] + "\n({ sanitizeDiagnosticText })");
+  assert.doesNotMatch(sanitizeDiagnosticText('{"apiKey":"EXAMPLE_123456"}'), /EXAMPLE_123456/);
+  assert.doesNotMatch(sanitizeDiagnosticText('{"token":"secret_xyz"}'), /secret_xyz/);
+  assert.doesNotMatch(sanitizeDiagnosticText('{"password":"a\'bc1234"}'), /a'bc1234/);
+  assert.doesNotMatch(sanitizeDiagnosticText('{"sessionToken":123456789}'), /123456789/, "JSON numeric sessionToken must be redacted");
+  assert.doesNotMatch(sanitizeDiagnosticText("GITHUB_TOKEN=ABC123456"), /ABC123456/);
+  assert.doesNotMatch(sanitizeDiagnosticText("GITHUB_TOKEN=ABC123456]DEF789012"), /ABC123456|DEF789012/, "embedded closing bracket in token must not leak suffix");
+  assert.equal(sanitizeDiagnosticText("[token=ABC123456]"), "[token=<redacted>]", "trailing wrapper bracket is preserved");
+  assert.doesNotMatch(sanitizeDiagnosticText("OPENAI_API_KEY=DEF789012"), /DEF789012/);
+  assert.doesNotMatch(sanitizeDiagnosticText("AZURE_API_KEY=GHI345678"), /GHI345678/);
+  assert.doesNotMatch(sanitizeDiagnosticText("authToken=JKL901234"), /JKL901234/);
+  assert.doesNotMatch(sanitizeDiagnosticText("sessionToken=MNO567890"), /MNO567890/);
+  assert.doesNotMatch(sanitizeDiagnosticText("password=a'bc1234"), /a'bc1234/, "standalone unquoted apostrophe password must be redacted");
+  assert.doesNotMatch(sanitizeDiagnosticText('token="TRUNC999'), /TRUNC999/, "standalone truncated quoted token must be redacted");
+  assert.doesNotMatch(sanitizeDiagnosticText('token="abc\\"SECRET'), /SECRET/, "truncated quoted token containing escaped quote must not leak suffix");
+  assert.equal(
+    sanitizeDiagnosticText('token="SECRET" then clicked Save'),
+    'token="<redacted>" then clicked Save',
+    "terminated quoted token must NOT consume subsequent diagnostic text"
+  );
+  assert.doesNotMatch(sanitizeDiagnosticText("Cookie: sid=COOKIE_SECRET; theme=dark"), /COOKIE_SECRET/);
+  assert.doesNotMatch(sanitizeDiagnosticText("Authorization: Basic EXAMPLEBASE64"), /EXAMPLEBASE64/);
+  assert.match(sanitizeDiagnosticText("C:\\Users\\Jane Doe\\AppData\\file.txt"), /C:\\Users\\<user>\\AppData\\file\.txt/);
+  assert.doesNotMatch(sanitizeDiagnosticText('"C:\\\\Users\\\\Jane Doe\\\\file.txt"'), /Jane|Doe/);
+  assert.equal(sanitizeDiagnosticText('"/Users/Jane O\'Connor/Documents/file"'), '"/Users/<user>/Documents/file"', "apostrophe in username must be redacted");
+  assert.equal(sanitizeDiagnosticText("'/Users/alice' and '/Users/bob/bar'"), "'/Users/<user>' and '/Users/<user>/bar'", "single-quoted paths must not over-redact across delimiters");
+  assert.equal(sanitizeDiagnosticText("in /Users/alice and /Users/bob/bar"), "in /Users/<user> and /Users/<user>/bar", "unquoted path pair must preserve intervening prose");
+  assert.equal(sanitizeDiagnosticText("/Users/Jane Mary Doe"), "/Users/<user>");
+  assert.equal(sanitizeDiagnosticText("in /Users/alice and then clicked"), "in /Users/<user> and then clicked");
+  assert.doesNotMatch(sanitizeDiagnosticText("_alice@example.com_"), /alice@example\.com/, "underscore-wrapped email must be redacted");
+  assert.doesNotMatch(sanitizeDiagnosticText("alice@example.com_profile.json"), /alice@example\.com/, "email followed by underscore must be redacted");
+  const perfT0 = performance.now();
+  sanitizeDiagnosticText("a".repeat(32000));
+  assert.ok(performance.now() - perfT0 < 50, "32000-char sanitization must stay linear-time (<50ms)");
+
+  // 1b) Clipboard stdin EPIPE + exit 0 must report failure (P2-03)
+  const clipBlock = lcSrc.match(/function runClipboardCommand\([\s\S]*?\n\}/);
+  assert.ok(clipBlock, "runClipboardCommand must exist");
+  const fakeEpipeSpawn = () => {
+    const procHandlers = {};
+    const stdinHandlers = {};
+    return {
+      stdin: {
+        on(ev, fn) { stdinHandlers[ev] = fn; },
+        end() {
+          queueMicrotask(() => {
+            stdinHandlers.error?.(Object.assign(new Error("EPIPE"), { code: "EPIPE" }));
+            procHandlers.close?.(0, null);
+          });
+        },
+      },
+      on(ev, fn) { procHandlers[ev] = fn; },
+      kill() {},
+    };
+  };
+  const { runClipboardCommand } = vm.runInNewContext(clipBlock[0] + "\n({ runClipboardCommand })", {
+    spawn: fakeEpipeSpawn,
+    setTimeout,
+    clearTimeout,
+  });
+  assert.equal(await runClipboardCommand("pbcopy", [], "hello", 2000), false, "stdin EPIPE followed by exit 0 must return false");
+
+  // 2) Extract & verify openExternalUrl across Windows/macOS/Linux (including slow-failing xdg-open at 1300ms, P2-05)
+  const openBlock = lcSrc.match(/function sanitizeExternalGithubUrl\([\s\S]*?async function openExternalUrl\([\s\S]*?\n\}/);
+  assert.ok(openBlock, "openExternalUrl helper block must exist");
+  assert.doesNotMatch(openBlock[0], /["']explorer\.exe["']/, "Windows URL launcher must not invoke explorer.exe");
+  assert.doesNotMatch(openBlock[0], /-ExecutionPolicy/, "inline Start-Process command does not need -ExecutionPolicy Bypass");
+  const { openExternalUrl } = vm.runInNewContext(openBlock[0] + "\n({ openExternalUrl })", {
+    process: { platform: "win32", env: { PATH: "C:\\Windows" } },
+    spawn: () => { throw new Error("unexpected real spawn"); },
+    setTimeout,
+    clearTimeout,
+  });
+
+  // Rejects non-GitHub or control-char URLs
+  assert.equal(await openExternalUrl("https://evil.example/issues/new", "", { platform: "win32", runner: async () => true }), false);
+  assert.equal(await openExternalUrl("https://github.com/a/b/issues/new\nfoo", "", { platform: "win32", runner: async () => true }), false);
+
+  // Windows passes query-string URL via env.HAKIMI_OPEN_URL to PowerShell Start-Process
+  const winCalls = [];
+  const qUrl = "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/issues/new?title=hi&body=test%26a%3D1";
+  const shortUrl = "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/issues/new?title=hi";
+  const plainUrl = "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/issues/new";
+  const okPs = await openExternalUrl(qUrl, [shortUrl, plainUrl], {
+    platform: "win32",
+    runner: async (cmd, args, opts) => {
+      winCalls.push({ cmd, args, urlEnv: opts?.env?.HAKIMI_OPEN_URL });
+      return true;
+    },
+  });
+  assert.equal(okPs, true);
+  assert.equal(winCalls.length, 1);
+  assert.equal(winCalls[0].cmd, "powershell.exe");
+  assert.equal(winCalls[0].urlEnv, qUrl);
+
+  // Windows falls back to rundll32 if PowerShell fails, and tries plainNewIssueUrl before returning false
+  const fbCalls = [];
+  const okRd = await openExternalUrl(qUrl, [shortUrl, plainUrl], {
+    platform: "win32",
+    runner: async (cmd, args) => {
+      fbCalls.push({ cmd, args });
+      return cmd === "rundll32.exe";
+    },
+  });
+  assert.equal(okRd, true);
+  assert.deepEqual(fbCalls.map((c) => c.cmd), ["powershell.exe", "rundll32.exe"]);
+  assert.equal(fbCalls[1].args[0], "url.dll,FileProtocolHandler");
+  assert.equal(fbCalls[1].args[1], qUrl);
+
+  const failCalls = [];
+  const allFail = await openExternalUrl(qUrl, [shortUrl, plainUrl], {
+    platform: "win32",
+    runner: async (cmd) => { failCalls.push(cmd); return false; },
+  });
+  assert.equal(allFail, false);
+  assert.ok(failCalls.length >= 6, "must try primary, short, and plain URLs before returning false");
+
+  // macOS & Linux paths; verify Linux settleAliveMs >= 2000 so a 1300ms exit-4 failure returns false (P2-05)
+  let macCmd = "";
+  assert.equal(await openExternalUrl(qUrl, "", { platform: "darwin", runner: async (cmd) => { macCmd = cmd; return true; } }), true);
+  assert.equal(macCmd, "/usr/bin/open");
+  let linOpts = null;
+  assert.equal(await openExternalUrl(qUrl, "", { platform: "linux", runner: async (cmd, args, opts) => { linOpts = { cmd, opts }; return true; } }), true);
+  assert.equal(linOpts.cmd, "xdg-open");
+  assert.ok(linOpts.opts.settleAliveMs >= 2000, "Linux xdg-open settle window must exceed 1300ms slow exit");
+
+  const fakeSlowFailSpawn = () => {
+    const handlers = {};
+    const timer = setTimeout(() => handlers.exit?.(4, null), 1300);
+    return {
+      on(ev, fn) { handlers[ev] = fn; },
+      kill() { clearTimeout(timer); },
+      unref() {},
+    };
+  };
+  const { runExternalLauncher } = vm.runInNewContext(openBlock[0] + "\n({ runExternalLauncher })", {
+    spawn: fakeSlowFailSpawn,
+    setTimeout,
+    clearTimeout,
+  });
+  const slowFailOk = await runExternalLauncher("xdg-open", [qUrl], { timeoutMs: 5000, settleAliveMs: linOpts.opts.settleAliveMs });
+  assert.equal(slowFailOk, false, "xdg-open exiting with code 4 at 1300ms must report failure");
+
+  // 3) Companion preview endpoint: NO labels=, NO diagnostic/log leakage in URLs, prefixed/truncated credential redaction in URLs & fullMarkdown, safe Unicode & lone surrogates
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const secretProbeDesc = 'GITHUB_TOKEN=GH_LEAK_111 OPENAI_API_KEY=OA_LEAK_222 authToken=AT_LEAK_333 token="TR_LEAK_444 Authorization: Basic BAS_LEAK_555';
+  const prevRes = await fetch(base + "/api/bug-report/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ category: "windows", title: "a".repeat(118) + "\uD800😀", description: secretProbeDesc + " " + "a".repeat(500) + "\uD800😀" }),
+  });
+  assert.equal(prevRes.status, 200, "emoji & lone surrogate at UTF-16 boundary must not trigger URIError 500");
+  const prevJson = await prevRes.json();
+  for (const key of ["issueUrl", "compactIssueUrl", "shortIssueUrl", "plainNewIssueUrl"]) {
+    const u = prevJson[key];
+    assert.ok(u?.startsWith("https://github.com/"), `${key} must be a GitHub URL`);
+    assert.doesNotMatch(u, /[?&]labels=/i, `${key} must not include permission-gated labels=`);
+    assert.doesNotMatch(u, /hakimi-bug-report-v1|recentErrors|companionLog/i, `${key} must not transmit diagnostics/logs in URL`);
+    const decoded = decodeURIComponent(u);
+    assert.doesNotMatch(decoded, /GH_LEAK_111|OA_LEAK_222|AT_LEAK_333|TR_LEAK_444|BAS_LEAK_555/, `decoded ${key} must redact prefixed/truncated/Basic secrets`);
+  }
+  assert.doesNotMatch(prevJson.fullMarkdown, /GH_LEAK_111|OA_LEAK_222|AT_LEAK_333|TR_LEAK_444|BAS_LEAK_555/, "fullMarkdown must redact all probed secrets");
+  assert.ok(prevJson.compactIssueUrl.length <= 1950, "compactIssueUrl must stay within rundll32-safe length");
+  assert.ok(prevJson.fullMarkdown.includes("hakimi-bug-report-v1"), "fullMarkdown must retain complete local diagnostic bundle");
+
+  // 600-character Chinese description must keep a bounded body with paste guidance rather than collapsing to title-only
+  const cjkRes = await fetch(base + "/api/bug-report/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ category: "ui", title: "中文标题", description: "中".repeat(600) }),
+  });
+  assert.equal(cjkRes.status, 200);
+  const cjkJson = await cjkRes.json();
+  assert.ok(cjkJson.issueUrl.includes("&body="), "CJK description must preserve a bounded body parameter");
+  assert.ok(cjkJson.issueUrl.length <= 3600);
+  assert.ok(cjkJson.compactIssueUrl.includes("&body="));
+  assert.ok(cjkJson.compactIssueUrl.length <= 1950);
+
+  // 3b) open-url mode must run BEFORE buildBugDiagnosticBundle & copyTextToClipboard so manual fallback never clobbers reviewed clipboard
+  const submitRoute = lcSrc.match(/if \(reqUrl\.pathname === "\/api\/bug-report\/submit"\) \{[\s\S]{0,1200}const copied = await copyTextToClipboard/);
+  assert.ok(submitRoute, "submit route must exist");
+  assert.ok(submitRoute[0].indexOf('if (mode === "open-url")') > 0 && submitRoute[0].indexOf('if (mode === "open-url")') < submitRoute[0].indexOf("buildBugDiagnosticBundle"), "open-url must return before building or copying a diagnostic bundle");
+  const manualLinkBlock = petHtml.match(/#bug-manual-url-link[\s\S]{0,900}\}\);/);
+  assert.ok(manualLinkBlock, "manual link click handler must exist");
+  assert.doesNotMatch(manualLinkBlock[0], /clipboard\.writeText/, "manual link fallback must never overwrite reviewed diagnostic bundle in clipboard");
+
+  // 3c) Behavioral VM test (P1-R3-03 & P1-R4-01): toggling includeLogs during fetch OR during pending clipboard write must NEVER restore excluded logs, and busy DOM disables even if renderQuickPanel skips due to focused input
+  const bugUiBlock = petHtml.match(/let bugDraftRev = 0;[\s\S]*?async function submitBugReport\(mode\) \{[\s\S]*?\n    \}/);
+  assert.ok(bugUiBlock, "pet-window.html bug preview & submit functions must exist");
+  for (const testMode of ["github", "copy"]) {
+    let rejectPendingClip = null;
+    const mockControls = [{ disabled: false }, { disabled: false }, { disabled: false }];
+    let forcedRerenders = 0;
+    const uiCtx = vm.runInNewContext(
+      `const BASE = "http://127.0.0.1:1";
+       const bugReportDraft = { category: "ui", title: "t", description: "d", includeConfig: true, includeLogs: true, previewText: "INITIAL", errorCount: 1, statusMsg: "", statusTone: "", manualUrl: "", copyFallbackText: "", busy: false };
+       const qpBody = { querySelector: () => null, querySelectorAll: () => mockControls };
+       const tt = (k) => k;
+       const showBubble = () => {};
+       // Simulate focused-input guard: non-forced renderQuickPanel() is a no-op!
+       const renderQuickPanel = (force = false) => { if (force) forcedRerenders++; };
+       const navigator = {
+         clipboard: {
+           writeText: () => new Promise((_, rej) => { onClipPending(() => rej(new Error("denied"))); }),
+         },
+       };
+       ${bugUiBlock[0]}
+       ({ bugReportDraft, markBugDraftMutated, refreshBugReportPreview, submitBugReport, getForcedRerenders: () => forcedRerenders })`,
+      {
+        mockControls,
+        onClipPending: (fn) => { rejectPendingClip = fn; },
+        get forcedRerenders() { return forcedRerenders; },
+        set forcedRerenders(v) { forcedRerenders = v; },
+        fetch: (url) => {
+          if (url.endsWith("/submit")) {
+            return Promise.resolve({
+              status: 200,
+              json: async () => ({
+                ok: true,
+                copied: false,
+                opened: true,
+                fullMarkdown: "STALE_BUNDLE_WITH_LOGS",
+                plainNewIssueUrl: "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/issues/new",
+              }),
+            });
+          }
+          return Promise.resolve({
+            status: 200,
+            json: async () => ({ ok: true, errorCount: 0, fullMarkdown: "FRESH_PREVIEW_NO_LOGS" }),
+          });
+        },
+        setTimeout,
+        clearTimeout,
+      }
+    );
+    const submitP = uiCtx.submitBugReport(testMode);
+    // Busy controls must be disabled IMMEDIATELY even though renderQuickPanel(false) was a no-op
+    assert.ok(mockControls.every((c) => c.disabled === true), `${testMode}: controls must disable immediately despite focused-input render guard`);
+    // Wait until backend response arrives and clipboard writeText is pending
+    for (let i = 0; i < 10 && !rejectPendingClip; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(rejectPendingClip, `${testMode}: clipboard writeText should be pending`);
+    // User disables logs & fresh preview completes WHILE clipboard promise is still pending
+    uiCtx.bugReportDraft.includeLogs = false;
+    uiCtx.markBugDraftMutated();
+    await uiCtx.refreshBugReportPreview();
+    assert.equal(uiCtx.bugReportDraft.previewText, "FRESH_PREVIEW_NO_LOGS");
+    // Pending clipboard promise now rejects
+    rejectPendingClip();
+    await submitP;
+    assert.equal(uiCtx.bugReportDraft.previewText, "FRESH_PREVIEW_NO_LOGS", `${testMode}: clipboard rejection must not restore stale logs in preview`);
+    assert.equal(uiCtx.bugReportDraft.copyFallbackText, "", `${testMode}: clipboard rejection must not populate copyFallbackText with excluded logs`);
+    assert.ok(mockControls.every((c) => c.disabled === false), `${testMode}: controls must re-enable in finally`);
+    assert.ok(uiCtx.getForcedRerenders() >= 1, `${testMode}: finally must force panel rerender`);
+  }
+
+  // 3d) P1-R5-01: toggling privacy clears rendered #bug-copy-fallback-ta DOM and invalidates stale preview even if refresh fails
+  let fbRemoved = false;
+  const mockFbTa = { value: "STALE_LOGS", remove() { fbRemoved = true; } };
+  const mockPre = { textContent: "OLD_WITH_LOGS" };
+  const privacyCtx = vm.runInNewContext(
+    `const BASE = "http://127.0.0.1:1";
+     const bugReportDraft = { category: "ui", title: "t", description: "d", includeConfig: true, includeLogs: true, previewText: "OLD_WITH_LOGS", errorCount: 1, statusMsg: "", statusTone: "", manualUrl: "", copyFallbackText: "STALE_LOGS", busy: false };
+     const qpBody = { querySelector: (s) => (s === "#bug-copy-fallback-ta" ? mockFbTa : s === "#bug-preview-pre" ? mockPre : null), querySelectorAll: () => [] };
+     const tt = (k) => k;
+     const showBubble = () => {};
+     const renderQuickPanel = () => {};
+     const navigator = {};
+     ${bugUiBlock[0]}
+     ({ bugReportDraft, markBugDraftMutated, refreshBugReportPreview })`,
+    {
+      mockFbTa,
+      mockPre,
+      fetch: () => Promise.reject(new Error("offline")),
+      setTimeout,
+      clearTimeout,
+    }
+  );
+  privacyCtx.bugReportDraft.includeLogs = false;
+  privacyCtx.markBugDraftMutated(true);
+  assert.equal(fbRemoved, true, "fallback textarea DOM must be removed immediately on privacy mutation");
+  assert.equal(mockFbTa.value, "");
+  assert.equal(privacyCtx.bugReportDraft.previewText, "Loading…");
+  await privacyCtx.refreshBugReportPreview();
+  assert.equal(privacyCtx.bugReportDraft.previewText, "", "failed refresh must not keep old preview containing excluded logs");
+  assert.equal(mockPre.textContent, "");
+
+  // 4) Frontend tracks 4 outcomes, freezes controls while busy, and localizes 5 languages (including pure Traditional Chinese)
+  assert.match(lcSrc, /opened = await openExternalUrl\(bundle\.issueUrl, \[\s*bundle\.compactIssueUrl,\s*bundle\.shortIssueUrl,\s*bundle\.plainNewIssueUrl,\s*\]\);/);
+  assert.match(petHtml, /if \(reqSeq !== bugPreviewReqSeq \|\| reqRev !== bugDraftRev\) return;/);
+  assert.match(petHtml, /clipboard-timeout/);
+  assert.match(petHtml, /bugReportDraft\.previewText = String\(d\.fullMarkdown \|\| JSON\.stringify\(d\.diagnostic \|\| \{\}, null, 2\)\);/);
+  assert.match(petHtml, /if \(finalCopied && d\.opened\)[\s\S]{0,260}else if \(finalCopied && !d\.opened\)[\s\S]{0,260}else if \(!finalCopied && d\.opened\)[\s\S]{0,260}else \{/);
+  assert.match(petHtml, /id="bug-manual-url-link"/);
+  assert.match(petHtml, /bugReportDraft\.copyFallbackText \? `<textarea id="bug-copy-fallback-ta" readonly/);
+  const i18nCtx = { window: {} };
+  vm.runInNewContext(i18nSrc, i18nCtx);
+  const i18n = i18nCtx.window.HAKIMI_I18N;
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    const tFn = (k, vars) => i18n.t(lang, k, vars);
+    assert.ok(tFn("set.bugOpenFail", { url: "https://example.com" }).includes("https://example.com"), `${lang} bugOpenFail`);
+    assert.ok(tFn("set.bugCopyAndOpenFail", { url: "https://example.com" }).includes("https://example.com"), `${lang} bugCopyAndOpenFail`);
+    assert.ok(tFn("set.bugCopyFail").length > 4, `${lang} bugCopyFail`);
+    assert.ok(tFn("set.bugCopyFailOpened").length > 4, `${lang} bugCopyFailOpened`);
+    assert.ok(tFn("set.bugSubmitGh").length > 4, `${lang} bugSubmitGh`);
+    assert.notEqual(tFn("set.bugSubmitGh"), "提交到 GitHub Issues", `${lang} must clarify it opens GitHub rather than auto-submitting`);
+  }
+  const twBugAll = ["bugTitle", "bugHint", "bugDescPh", "bugPreview", "bugSubmitGh", "bugSubmitted", "bugOpenFail", "bugCopyFail", "bugCopyFailOpened", "bugCopyAndOpenFail", "bugCopied"]
+    .map((k) => i18n.t("zh-TW", "set." + k, { url: "U", n: 1 }))
+    .join(" ");
+  assert.doesNotMatch(twBugAll, /[钥浏览访预类]/, "zh-TW bug copy must not retain simplified characters");
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("Issues #21/#22: thinking-effort animations strictly require trusted user-originated same-model same-conversation changes (P1-01/P1-02/P2-08)", async t => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const events = await fetch(base + "/api/events", { signal: AbortSignal.timeout(6000) });
+  const received = [];
+  const readerDone = (async () => {
+    let buf = "";
+    for await (const chunk of events.body.pipeThrough(new TextDecoderStream())) {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) !== -1) {
+        const frame = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const evM = frame.match(/^event:\s*(.+)$/m);
+        const daM = frame.match(/^data:\s*(.+)$/m);
+        if (evM && daM) {
+          try { received.push({ event: evM[1].trim(), data: JSON.parse(daM[1]) }); } catch {}
+        }
+      }
+      if (received.filter((e) => (e.event === "pet-cmd" && e.data?.cmd === "effortCameo") || (e.event === "easter-egg" && /^effort_/.test(String(e.data?.eggId || "")))).length >= 1) {
+        break;
+      }
+    }
+  })();
+
+  const postSnap = async (payload) => {
+    const r = await fetch(base + "/api/quota-snapshot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ windowId: "win-effort-test", ...payload }),
+    });
+    assert.equal(r.status, 200);
+  };
+
+  // 1) First snapshot on fresh windowId must NOT throw prevWinState.effort TypeError
+  await postSnap({ activeModel: "Gemini Neon Extra High", thinkingEffort: "xhigh", conversationId: "conv-1" });
+  // 2) Switching model within same family (Neon xhigh -> Carbon high, even with explicitEffortClick) must NOT trigger effort animation
+  await postSnap({ activeModel: "Gemini Carbon High", thinkingEffort: "high", conversationId: "conv-1", explicitEffortClick: true });
+  // 3) Passive DOM changes without explicitEffortClick (P1-02): Neon High -> Neon Low, Neon High -> Neon (suffix lost), conv switch
+  await postSnap({ activeModel: "Gemini Neon High", thinkingEffort: "high", conversationId: "conv-2", recentConvSwitch: true });
+  await postSnap({ activeModel: "Gemini Neon Low", thinkingEffort: "low", conversationId: "conv-2", explicitEffortClick: false });
+  await postSnap({ activeModel: "Gemini Neon High", thinkingEffort: "high", conversationId: "conv-2", explicitEffortClick: false });
+  await postSnap({ activeModel: "Gemini Neon", thinkingEffort: "", conversationId: "conv-2", explicitEffortClick: false });
+  // 4) Conversation switch with delayed effort arrival (>2.2s, no explicit click) must NOT fire
+  await postSnap({ activeModel: "Gemini Neon Extra High", thinkingEffort: "xhigh", conversationId: "conv-3" });
+  await postSnap({ activeModel: "Gemini Neon High", thinkingEffort: "high", conversationId: "conv-4", explicitEffortClick: false });
+  // 5) Distinct decimal-versioned models must NOT share base (P2-08)
+  await postSnap({ activeModel: "Gemini 3.5 Neon High", thinkingEffort: "high", conversationId: "conv-4" });
+  await postSnap({ activeModel: "Gemini 3.1 Carbon Low", thinkingEffort: "low", conversationId: "conv-4", explicitEffortClick: true });
+  await new Promise((r) => setTimeout(r, 120));
+  const falseEffortEvents = received.filter(
+    (e) =>
+      (e.event === "pet-cmd" && e.data?.cmd === "effortCameo") ||
+      (e.event === "easter-egg" && /^effort_/.test(String(e.data?.eggId || "")))
+  );
+  assert.equal(falseEffortEvents.length, 0, "model switch, passive shifts & conversation switches must not trigger effort animations");
+
+  // 6) Execute ACTUAL production onModelEffortInteract + checkModelSelectorFast + scanVisibleQuotaDom (P1-01, P1-02, P1-R3-02, P2-08)
+  const domHelpers = lcSrc.match(/function parseDomEffortToken\(raw\) \{[\s\S]*?const onModelEffortInteract = \(ev\) => \{[\s\S]*?\n  \};/);
+  const prodScanFn = lcSrc.match(/function scanVisibleQuotaDom\(force = false, snapshot = null\) \{[\s\S]*?\n  \}/);
+  assert.ok(domHelpers && prodScanFn, "production DOM model/effort parser, interact handler, and scanVisibleQuotaDom must exist");
+  const mkBtn = (aria, label = "", hidden = false) => ({
+    _hidden: hidden,
+    getAttribute: (k) => (k === "aria-label" ? aria : k === "data-model-label" ? label : null),
+    querySelectorAll: () => [],
+    closest: (sel) => (hidden && sel.includes("data-split-overlaid") ? {} : null),
+    getBoundingClientRect: () => (hidden ? { width: 0, height: 0 } : { width: 120, height: 24 }),
+    textContent: label || aria,
+  });
+  let vmNow = 50000;
+  let currentBtn = mkBtn("", "Gemini Neon Low");
+  let activeCompVisible = true;
+  const postedToBackend = [];
+  const vmTimers = [];
+  const runDueTimers = (upTo) => {
+    for (let guard = 0; guard < 16; guard++) {
+      const due = vmTimers.filter((x) => !x.cancelled && !x.ran && x.at <= upTo);
+      if (!due.length) break;
+      due.sort((a, b) => a.at - b.at);
+      for (const tObj of due) {
+        tObj.ran = true;
+        tObj.fn();
+      }
+    }
+  };
+  const prodScanSource = prodScanFn[0]
+    .replace(/\$\{PORT\}/g, "19999")
+    .replace(/\\\\/g, "\\");
+  const interactCtx = vm.runInNewContext(
+    `let lastFastModelKey = "", pendingEffortIntent = null, lastQuotaConvSwitchAt = 0, ctxLastUserModelInteractAt = 0;
+     let effortCheckTimer1 = null, effortCheckTimer2 = null, lastQuotaScanAt = 0, lastQuotaSig = "";
+     const WINDOW_ID = "win-vm";
+     const clearPendingEffortIntent = () => { pendingEffortIntent = null; };
+     const readActiveQuotaConversationKey = () => "conv-vm";
+     const noteQuotaConversationSwitch = () => false;
+     const isElementOverlaidOrHidden = (el) => Boolean(el?._hidden);
+     const findActiveComposer = () => (activeCompVisible ? { querySelectorAll: () => [currentBtn] } : null);
+     const readModelEffortReactContext = () => null;
+     const syncCodexEffortSlider = () => {};
+     const syncContextMeterDock = () => {};
+     const getAntigravityReduxStore = () => null;
+     const formatDurationZhFromSec = () => "";
+     const normalizeResetStringZh = (s) => s;
+     const fetch = (url, opts) => {
+       try { postedToBackend.push({ ...JSON.parse(opts.body), at: Date.now() }); } catch {}
+       return Promise.resolve({ ok: true });
+     };
+     ${domHelpers[0].replace(/\\\\/g, "\\")}
+     ${prodScanSource}
+     ({
+       readActiveModelAndEffortDom,
+       checkModelSelectorFast,
+       onModelEffortInteract,
+       scanVisibleQuotaDom,
+       getIntent: () => pendingEffortIntent,
+       resetFast: () => { lastFastModelKey = ""; lastQuotaSig = ""; lastQuotaScanAt = 0; },
+     })`,
+    {
+      document: { querySelectorAll: () => [currentBtn], querySelector: () => null, body: { innerText: "" } },
+      Date: { now: () => vmNow },
+      setTimeout: (fn, ms) => { const tObj = { fn, at: vmNow + ms, cancelled: false, ran: false }; vmTimers.push(tObj); return tObj; },
+      clearTimeout: (tObj) => { if (tObj) tObj.cancelled = true; },
+      get currentBtn() { return currentBtn; },
+      set currentBtn(v) { currentBtn = v; },
+      get activeCompVisible() { return activeCompVisible; },
+      set activeCompVisible(v) { activeCompVisible = v; },
+      postedToBackend,
+    }
+  );
+  // 6a) Decimal ARIA & full-width parens & hidden global selector exclusion (P2-08)
+  const dec1 = interactCtx.readActiveModelAndEffortDom({ querySelectorAll: () => [mkBtn("Select model, current: Gemini 3.5 Neon. Click to change")] });
+  const dec2 = interactCtx.readActiveModelAndEffortDom({ querySelectorAll: () => [mkBtn("Select model, current: Gemini 3.1 Carbon. Click to change")] });
+  assert.equal(dec1.modelBaseId, "gemini 3.5 neon");
+  assert.equal(dec2.modelBaseId, "gemini 3.1 carbon");
+  const fw = interactCtx.readActiveModelAndEffortDom({ querySelectorAll: () => [mkBtn("", "Gemini Neon（超高）")] });
+  assert.equal(fw.thinkingEffort, "xhigh");
+  assert.equal(fw.modelBaseId, "gemini neon");
+  activeCompVisible = false;
+  currentBtn = mkBtn("", "Hidden Overlaid Model High", true);
+  assert.equal(interactCtx.readActiveModelAndEffortDom().activeModel, "", "global fallback must never read hidden selector");
+
+  // 6b) Synthetic click & selector-trigger click & no-op menu item click must NOT create pendingEffortIntent (P1-02/P1-R3-02)
+  activeCompVisible = true;
+  currentBtn = mkBtn("", "Gemini Neon Low");
+  interactCtx.checkModelSelectorFast();
+  postedToBackend.length = 0;
+  const fakeEffortTarget = {
+    getAttribute: (k) => (k === "data-effort" ? "high" : null),
+    closest: (sel) => (sel.includes("model-selector-effort-option") ? fakeEffortTarget : null),
+    textContent: "High",
+  };
+  interactCtx.onModelEffortInteract({ type: "click", isTrusted: false, target: fakeEffortTarget });
+  assert.equal(interactCtx.getIntent(), null, "synthetic click must be rejected");
+  const fakeTriggerTarget = {
+    closest: (sel) => (sel.includes("model-selector-trigger") ? fakeTriggerTarget : null),
+    textContent: "Gemini Neon Low",
+  };
+  interactCtx.onModelEffortInteract({ type: "click", isTrusted: true, target: fakeTriggerTarget });
+  assert.equal(interactCtx.getIntent(), null, "clicking model-selector-trigger must not create effort intent");
+  // P1-R3-02: Clicking already-selected "Gemini Neon Low" menuitem is a no-op and must NOT authorize a later passive "Gemini Neon Medium"
+  const fakeNoOpMenuItem = {
+    closest: (sel) => (sel.includes('role="menuitem"') ? fakeNoOpMenuItem : null),
+    querySelector: () => null,
+    textContent: "Gemini Neon Low",
+  };
+  interactCtx.onModelEffortInteract({ type: "click", isTrusted: true, target: fakeNoOpMenuItem });
+  assert.equal(interactCtx.getIntent(), null, "no-op click on already-selected model menu item must not create intent");
+  vmNow += 500;
+  currentBtn = mkBtn("", "Gemini Neon Medium");
+  interactCtx.checkModelSelectorFast();
+  assert.equal(postedToBackend.filter((p) => p.explicitEffortClick).length, 0, "passive Medium after no-op Low click must NOT emit explicitEffortClick");
+
+  // 6c) Unattributed effort option NEVER creates false animation at ANY commit delay (+160ms, +201ms, +240ms, +441ms, +500ms, P1-R4-02)
+  for (const commitDelayMs of [160, 201, 240, 441, 500]) {
+    postedToBackend.length = 0;
+    vmTimers.length = 0;
+    currentBtn = mkBtn("", "Gemini Neon Low");
+    interactCtx.resetFast();
+    interactCtx.checkModelSelectorFast();
+    postedToBackend.length = 0;
+    const t0 = vmNow;
+    interactCtx.onModelEffortInteract({ type: "click", isTrusted: true, target: fakeEffortTarget });
+    assert.equal(interactCtx.getIntent(), null, "unattributed effort option must not create speculative intent");
+    vmNow = t0 + 40;
+    currentBtn = mkBtn("", "Gemini Neon High");
+    interactCtx.checkModelSelectorFast();
+    runDueTimers(vmNow);
+    vmNow = t0 + commitDelayMs;
+    currentBtn = mkBtn("", "Gemini Carbon High");
+    interactCtx.checkModelSelectorFast();
+    vmNow = t0 + commitDelayMs + 300;
+    runDueTimers(vmNow);
+    assert.equal(postedToBackend.filter((p) => p.explicitEffortClick).length, 0, `+${commitDelayMs}ms Carbon High commit must NOT emit explicitEffortClick`);
+  }
+
+  // 6d) Attributed tier-suffixed model ID (gemini-neon-high vs gemini-neon) & interrupted-stability reset (P1-R4-02)
+  const fakeAttributedNeonHigh = {
+    getAttribute: (k) => (k === "data-effort" ? "high" : k === "data-model-id" ? "gemini-neon-high" : null),
+    closest: (sel) =>
+      sel.includes("model-selector-effort-option") || sel.includes("data-model-id") ? fakeAttributedNeonHigh : null,
+    textContent: "High",
+  };
+  postedToBackend.length = 0;
+  vmTimers.length = 0;
+  currentBtn = mkBtn("", "gemini-neon-low");
+  interactCtx.resetFast();
+  interactCtx.checkModelSelectorFast();
+  postedToBackend.length = 0;
+  const tAttr = vmNow;
+  interactCtx.onModelEffortInteract({ type: "click", isTrusted: true, target: fakeAttributedNeonHigh });
+  assert.equal(interactCtx.getIntent()?.effort, "high", "tier-suffixed gemini-neon-high must match gemini-neon base");
+  // Interrupted stability: match High at +40ms, drop back to Low at +120ms (resets firstMatchedAt), return to High at +190ms -> must NOT emit at +200ms!
+  vmNow = tAttr + 40;
+  currentBtn = mkBtn("", "gemini-neon-high");
+  interactCtx.checkModelSelectorFast();
+  vmNow = tAttr + 120;
+  currentBtn = mkBtn("", "gemini-neon-low");
+  interactCtx.checkModelSelectorFast();
+  assert.equal(interactCtx.getIntent()?.firstMatchedAt, 0, "intervening mismatch must reset stability timestamp");
+  vmNow = tAttr + 190;
+  currentBtn = mkBtn("", "gemini-neon-high");
+  interactCtx.checkModelSelectorFast();
+  vmNow = tAttr + 200;
+  runDueTimers(vmNow);
+  assert.equal(postedToBackend.filter((p) => p.explicitEffortClick).length, 0, "must wait continuous 120ms hold after mismatch reset");
+  vmNow = tAttr + 350;
+  runDueTimers(vmNow);
+  assert.ok(postedToBackend.some((p) => p.explicitEffortClick === true && p.explicitEffortTarget === "high"), "attributed same-model click past continuous hold must emit explicitEffortClick");
+
+  // 6e) P1-R5-02: compound hyphen/underscore tiers (extra-high/extra_high), React modelId > label priority, and missing selector resets thinking stability
+  const compHyphen = interactCtx.readActiveModelAndEffortDom({ querySelectorAll: () => [mkBtn("", "gemini-neon-extra-high")] });
+  const compUnder = interactCtx.readActiveModelAndEffortDom({ querySelectorAll: () => [mkBtn("", "gemini_neon_extra_high")] });
+  assert.equal(compHyphen.thinkingEffort, "xhigh", "gemini-neon-extra-high must parse xhigh");
+  assert.equal(compUnder.thinkingEffort, "xhigh", "gemini_neon_extra_high must parse xhigh");
+  // Conflicting React metadata: label says Neon, explicit modelId says Carbon -> must NOT create Neon intent!
+  currentBtn = mkBtn("", "gemini-neon-low");
+  interactCtx.resetFast();
+  interactCtx.checkModelSelectorFast();
+  const conflictOpt = {
+    getAttribute: (k) => (k === "data-effort" ? "high" : null),
+    closest: (sel) => (sel.includes("model-selector-effort-option") ? conflictOpt : null),
+    textContent: "High",
+    __reactFiber$test: { memoizedProps: { option: { label: "Gemini Neon High", modelId: "gemini-carbon-high" } } },
+  };
+  interactCtx.onModelEffortInteract({ type: "click", isTrusted: true, target: conflictOpt });
+  assert.equal(interactCtx.getIntent(), null, "explicit Carbon modelId must override conflicting Neon label");
+  // Conflicting DOM data-model-label + ancestor React fiber explicit modelId: explicit ID MUST beat DOM label AND nearer React label (P1-R6-01)
+  const conflictDomAndAncestorOpt = {
+    getAttribute: (k) => (k === "data-effort" ? "xhigh" : k === "data-model-label" ? "Gemini Neon Extra High" : null),
+    closest: (sel) =>
+      sel.includes("model-selector-effort-option") || sel.includes("data-model-label") ? conflictDomAndAncestorOpt : null,
+    textContent: "Extra High",
+    __reactFiber$test: {
+      memoizedProps: { modelLabel: "Gemini Neon Extra High" },
+      return: { memoizedProps: { option: { modelId: "gemini-carbon-extra-high" } } },
+    },
+  };
+  interactCtx.onModelEffortInteract({ type: "click", isTrusted: true, target: conflictDomAndAncestorOpt });
+  assert.equal(interactCtx.getIntent(), null, "ancestor React explicit Carbon modelId must override DOM data-model-label & nearer React label");
+  // Missing selector during Thinking downshift must reset stability timer
+  postedToBackend.length = 0;
+  vmTimers.length = 0;
+  currentBtn = mkBtn("", "Claude 3.7 Sonnet (Thinking)");
+  interactCtx.resetFast();
+  interactCtx.checkModelSelectorFast();
+  postedToBackend.length = 0;
+  const plainMenuItem = {
+    closest: (sel) => (sel.includes('role="menuitem"') ? plainMenuItem : null),
+    querySelector: () => null,
+    textContent: "Claude 3.7 Sonnet",
+  };
+  const tThink = vmNow;
+  interactCtx.onModelEffortInteract({ type: "click", isTrusted: true, target: plainMenuItem });
+  assert.equal(interactCtx.getIntent()?.source, "menu_thinking");
+  vmNow = tThink + 40;
+  activeCompVisible = false;
+  currentBtn = mkBtn("", "", true); // temporarily missing selector
+  interactCtx.checkModelSelectorFast();
+  assert.equal(interactCtx.getIntent()?.firstMatchedAt, 0, "missing selector must reset stability timestamp during Thinking downshift");
+  vmNow = tThink + 185;
+  activeCompVisible = true;
+  currentBtn = mkBtn("", "Claude 3.7 Sonnet");
+  interactCtx.checkModelSelectorFast();
+  vmNow = tThink + 195;
+  runDueTimers(vmNow);
+  assert.equal(postedToBackend.filter((p) => p.explicitEffortClick).length, 0, "must wait full continuous hold after missing selector recovers");
+  vmNow = tThink + 350;
+  runDueTimers(vmNow);
+  assert.ok(postedToBackend.some((p) => p.explicitEffortClick === true && p.explicitEffortTarget === "low"), "Thinking downshift emits after continuous hold");
+
+  // 7) Actively changing effort on the SAME model (even underscore -> hyphen base) in the SAME conversation MUST trigger effort reaction on backend
+  await postSnap({ activeModel: "gemini_neon_low", conversationId: "conv-4" });
+  await postSnap({ activeModel: "gemini-neon-extra-high", conversationId: "conv-4", explicitEffortClick: true, explicitEffortTarget: "xhigh" });
+  await Promise.race([readerDone, new Promise((r) => setTimeout(r, 1200))]);
+  const realEffortEvents = received.filter(
+    (e) =>
+      (e.event === "pet-cmd" && e.data?.cmd === "effortCameo") ||
+      (e.event === "easter-egg" && /^effort_/.test(String(e.data?.eggId || "")))
+  );
+  assert.ok(realEffortEvents.length >= 1, "active same-model same-conversation effort change must trigger effort reaction");
+  assert.doesNotMatch(run.errors(), /Cannot read properties of undefined \(reading 'effort'\)/);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("Issue #23: maximized side panel hides overlaid/restoring panes and unifies injected, CDP, resize-callback, and browser-hole visibility (P2-06/P2-07/P2-R3-01..03/P2-R4-01)", async () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(
+    lcSrc,
+    /html body \[data-split-root="true"\] > \[data-split-overlaid="true"\],\s*html body \[data-split-root="true"\]\[data-split-transition="restoring"\] > \[data-split-fill-edge\] \{\s*visibility: hidden !important;\s*opacity: 0 !important;\s*pointer-events: none !important;\s*\}/
+  );
+
+  // Behavioral check: injected findActiveComposer(), reportComposerRect(), CDP readComposerRectViaCdp(), and getActiveBrowserHoleRects() agree
+  const selMatch = lcSrc.match(/const SPLIT_HIDDEN_CLOSEST_SELECTOR =[\s\S]*?const SPLIT_RESTORING_PANE_SELECTOR =[\s\S]*?;/);
+  const cdpExprMatch = lcSrc.match(/async function readComposerRectViaCdp\(\) \{[\s\S]*?const expr = `([\s\S]*?)`;/);
+  const visHoleMatch = lcSrc.match(/function isSplitPaneHidden\(el\) \{[\s\S]*?function getActiveBrowserHoleRects\(\) \{[\s\S]*?\n  \}/);
+  const findCompMatch = lcSrc.match(/function findActiveComposer\(\) \{[\s\S]*?\n  \}/);
+  const reportCompFull = lcSrc.match(/function reportComposerRect\(force = false, composer = undefined\) \{[\s\S]*?\n  \}/);
+  assert.ok(selMatch && cdpExprMatch && visHoleMatch && findCompMatch && reportCompFull, "split visibility, browser-hole & composer helpers must exist");
+
+  const mkNode = (rect, matchesSet, style = {}, parentElement = null) => ({
+    tagName: "DIV",
+    isConnected: true,
+    parentElement,
+    _style: style,
+    querySelector: () => null,
+    getBoundingClientRect: () => rect,
+    closest: (sel) => {
+      for (const key of matchesSet) {
+        if (sel.includes(key)) return { matched: key };
+      }
+      return null;
+    },
+  });
+  const overlaidMain = mkNode({ left: 50, top: 620, width: 500, height: 80, right: 550, bottom: 700 }, ['data-split-overlaid="true"']);
+  const restoringPane = mkNode({ left: 80, top: 620, width: 500, height: 80, right: 580, bottom: 700 }, ['data-split-transition="restoring"']);
+  const zeroOpacityParent = mkNode({ left: 0, top: 0, width: 800, height: 800 }, [], { display: "block", visibility: "visible", opacity: "0" });
+  const hiddenByAncestorComp = mkNode({ left: 90, top: 620, width: 420, height: 80, right: 510, bottom: 700 }, [], { display: "block", visibility: "visible", opacity: "1" }, zeroOpacityParent);
+  const exact120Composer = mkNode({ left: 200, top: 620, width: 120, height: 80, right: 320, bottom: 700 }, []);
+  const visibleFloating = mkNode({ left: 610, top: 640, width: 420, height: 76, right: 1030, bottom: 716 }, ['data-side-panel-maximized="true"']);
+  const cssHiddenHole = mkNode({ left: 10, top: 10, width: 400, height: 400 }, [], { visibility: "hidden" });
+  const ancestorHiddenHole = mkNode({ left: 20, top: 20, width: 400, height: 400 }, [], { visibility: "visible", opacity: "1" }, zeroOpacityParent);
+  const visibleHole = mkNode({ left: 420, top: 10, width: 400, height: 400 }, [], { visibility: "visible", opacity: "1" });
+  const mockGetComputedStyle = (el) => el?._style || { display: "block", visibility: "visible", opacity: "1" };
+  const mockDoc = {
+    hidden: false,
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      if (sel === ".surface-composer") return [overlaidMain, restoringPane, hiddenByAncestorComp, exact120Composer, visibleFloating];
+      if (sel.includes("data-browser-hole")) return [cssHiddenHole, ancestorHiddenHole, visibleHole];
+      return [];
+    },
+  };
+
+  const splitVals = vm.runInNewContext(selMatch[0] + "\n({ SPLIT_HIDDEN_CLOSEST_SELECTOR, SPLIT_RESTORING_PANE_SELECTOR })");
+  const injectedCode = `${visHoleMatch[0]}\n${findCompMatch[0]}\n${reportCompFull[0].replace(/\$\{PORT\}/g, "19999")}`
+    .replace(/\$\{JSON\.stringify\(SPLIT_HIDDEN_CLOSEST_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_HIDDEN_CLOSEST_SELECTOR))
+    .replace(/\$\{JSON\.stringify\(SPLIT_RESTORING_PANE_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_RESTORING_PANE_SELECTOR));
+  const postedRects = [];
+  const injCtx = vm.runInNewContext(
+    `let workbenchSleeping = false, rectComposer = null, composerResize = null, lastComposerRectSig = "", lastComposerRectSentAt = 0;
+     const fetch = (url, opts) => { postedRects.push(JSON.parse(opts.body)); return Promise.resolve({ ok: true }); };
+     ${injectedCode}
+     ({ findActiveComposer, getActiveBrowserHoleRects, reportComposerRect })`,
+    {
+      document: mockDoc,
+      getComputedStyle: mockGetComputedStyle,
+      window: { screenX: 0, screenY: 0, innerWidth: 1200, innerHeight: 800, devicePixelRatio: 1 },
+      postedRects,
+    }
+  );
+  assert.equal(injCtx.findActiveComposer(), visibleFloating, "injected findActiveComposer must skip zero-opacity ancestor & overlaid composers");
+  const holes = injCtx.getActiveBrowserHoleRects();
+  assert.equal(holes.length, 1, "CSS-hidden & zero-opacity-ancestor browser holes must be excluded");
+  assert.equal(holes[0].left, 420);
+
+  // P2-R3-02: Cached composer shrinking to 120px falls back to second visible 420px composer instead of reporting hidden!
+  injCtx.reportComposerRect(true, exact120Composer);
+  assert.equal(postedRects.length, 1);
+  assert.equal(postedRects[0].visible, true, "shrunk 120px cached composer must fall back to visibleFloating");
+  assert.equal(postedRects[0].left, 610);
+
+  // Run actual CDP expression
+  const cdpCode = cdpExprMatch[1]
+    .replace(/\$\{JSON\.stringify\(SPLIT_HIDDEN_CLOSEST_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_HIDDEN_CLOSEST_SELECTOR))
+    .replace(/\$\{JSON\.stringify\(SPLIT_RESTORING_PANE_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_RESTORING_PANE_SELECTOR));
+  const cdpChosen = vm.runInNewContext(cdpCode, {
+    document: mockDoc,
+    getComputedStyle: mockGetComputedStyle,
+    window: { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 800, __ghWorkbenchSleeping: false },
+  });
+  assert.equal(cdpChosen.visible, true);
+  assert.equal(cdpChosen.left, 610, "CDP fallback must select the exact same visible composer (610, 640)");
+  assert.equal(cdpChosen.top, 640);
+
+  // Exact 120px boundary rejected identically by BOTH injected & CDP; covered workbench returns visible: false in CDP (P2-06)
+  const boundaryDoc = { hidden: false, querySelectorAll: () => [exact120Composer, hiddenByAncestorComp] };
+  assert.equal(
+    vm.runInNewContext(injectedCode + "\nfindActiveComposer()", {
+      document: boundaryDoc,
+      getComputedStyle: mockGetComputedStyle,
+      window: { screenX: 0, screenY: 0, innerWidth: 1200, innerHeight: 800, devicePixelRatio: 1 },
+    }),
+    null
+  );
+  assert.equal(
+    vm.runInNewContext(cdpCode, {
+      document: boundaryDoc,
+      getComputedStyle: mockGetComputedStyle,
+      window: { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 800, __ghWorkbenchSleeping: false },
+    }).visible,
+    false,
+    "exact 120px & zero-opacity-ancestor composers must be rejected identically by CDP"
+  );
+  assert.equal(
+    vm.runInNewContext(cdpCode, {
+      document: mockDoc,
+      getComputedStyle: mockGetComputedStyle,
+      window: { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 800, __ghWorkbenchSleeping: true },
+    }).visible,
+    false,
+    "covered/sleeping workbench must report visible: false via CDP"
+  );
+
+  // P2-R4-01: Execute ACTUAL asynchronous readComposerRectViaCdp() wrapper across same-ms updates, rejected/invalidated targets & mid-await coverage
+  const cdpFullFn = lcSrc.match(/async function readComposerRectViaCdp\(\) \{[\s\S]*?\n\}/);
+  assert.ok(cdpFullFn, "readComposerRectViaCdp function must exist");
+  const runCdpWrapper = async (scenario) => {
+    let fixedNow = 777777;
+    const broadcasts = [];
+    const targetMap = new Map([["ws://t1", { id: 1 }], ["ws://t2", { id: 2 }]]);
+    let cdpImpl = null;
+    const ctx = vm.runInNewContext(
+      `${selMatch[0]}
+       let agyCovered = { covered: false, at: 0 };
+       let cdpConnected = true;
+       let latestComposerRect = { visible: true, left: 10, right: 210, updatedAt: 777777 };
+       let composerRectRev = 1;
+       const verifiedTargetMap = targetMap;
+       const broadcastEvent = (ev, d) => broadcasts.push({ ev, d });
+       const updateLatestAgyWindowRect = () => {};
+       const cdpSend = (wsUrl) => cdpImpl(wsUrl, ctxApi);
+       ${cdpFullFn[0]}
+       const ctxApi = {
+         setCovered: (c) => { agyCovered = { covered: c, at: fixedNow }; },
+         setRect: (r, bumpRev = true) => { if (bumpRev) composerRectRev++; latestComposerRect = r; },
+         invalidateTarget: (ws) => targetMap.delete(ws),
+         getRect: () => latestComposerRect,
+         run: readComposerRectViaCdp,
+       };
+       ctxApi`,
+      {
+        targetMap,
+        broadcasts,
+        Date: { now: () => fixedNow },
+        get fixedNow() { return fixedNow; },
+        get cdpImpl() { return cdpImpl; },
+      }
+    );
+    cdpImpl = scenario;
+    const res = await ctx.run();
+    return { res, finalRect: ctx.getRect(), broadcasts };
+  };
+
+  // Case A: Newer rect arrives in the SAME millisecond as probe start -> stale CDP visible reply must NOT win
+  const cdpSameMs = await runCdpWrapper(async (_ws, api) => {
+    api.setRect({ visible: false, left: 10, right: 210, updatedAt: 777777 }, true);
+    return [{ result: { result: { value: { visible: true, left: 50, right: 550, winW: 1200, winH: 800 } } } }];
+  });
+  assert.equal(cdpSameMs.finalRect.visible, false, "same-ms newer hidden rect must not be overwritten by stale CDP visible reply");
+
+  // Case B: Target 1 reports hidden, Target 2 rejects AFTER newer visible rect arrives -> final sawHidden must NOT overwrite newer visible rect
+  const cdpRejectAfterVisible = await runCdpWrapper(async (ws, api) => {
+    if (ws === "ws://t1") return [{ result: { result: { value: { visible: false } } } }];
+    api.setRect({ visible: true, left: 610, right: 1030, updatedAt: 777777 }, true);
+    throw new Error("target closed");
+  });
+  assert.equal(cdpRejectAfterVisible.finalRect.visible, true, "sawHidden from t1 must not clobber newer visible rect after t2 rejects");
+  assert.equal(cdpRejectAfterVisible.finalRect.left, 610);
+
+  // Case C: Target 1 reports hidden, Target 2 invalidated AFTER newer visible rect arrives -> final sawHidden must NOT overwrite newer visible rect
+  const cdpInvalidAfterVisible = await runCdpWrapper(async (ws, api) => {
+    if (ws === "ws://t1") return [{ result: { result: { value: { visible: false } } } }];
+    api.setRect({ visible: true, left: 620, right: 1040, updatedAt: 777777 }, true);
+    api.invalidateTarget("ws://t2");
+    return [{ result: { result: { value: { visible: false } } } }];
+  });
+  assert.equal(cdpInvalidAfterVisible.finalRect.visible, true, "sawHidden must not clobber newer visible rect after t2 invalidation");
+  assert.equal(cdpInvalidAfterVisible.finalRect.left, 620);
+
+  // Case D: Workbench becomes covered mid-await across success, target rejection & target invalidation -> ALL publish hidden (P2-R5-01)
+  const cdpCoveredMidAwait = await runCdpWrapper(async (_ws, api) => {
+    api.setCovered(true);
+    return [{ result: { result: { value: { visible: true, left: 610, right: 1030, winW: 1200, winH: 800 } } } }];
+  });
+  assert.equal(cdpCoveredMidAwait.finalRect.visible, false, "mid-await coverage on success must publish hidden");
+
+  const cdpCoveredOnReject = await runCdpWrapper(async (_ws, api) => {
+    api.setCovered(true);
+    throw new Error("socket closed");
+  });
+  assert.equal(cdpCoveredOnReject.finalRect.visible, false, "mid-await coverage on rejection must still publish hidden");
+
+  const cdpCoveredOnInvalidate = await runCdpWrapper(async (ws, api) => {
+    api.setCovered(true);
+    api.invalidateTarget(ws);
+    return [{ result: { result: { value: { visible: true, left: 610, right: 1030, winW: 1200, winH: 800 } } } }];
+  });
+  assert.equal(cdpCoveredOnInvalidate.finalRect.visible, false, "mid-await coverage on target invalidation must still publish hidden");
+
+  // P2-R3-03 & P2-R3-05 guards
+  assert.match(lcSrc, /const activeCompForQuota = typeof findActiveComposer === "function" \? findActiveComposer\(\) : null;/);
+  assert.match(lcSrc, /const btn = composer \? findVisibleModelSelector\(composer\) : null;/);
+  assert.match(lcSrc, /if \(!composer\) \{\s*if \(existing\) cleanupComposerPeek\(\);\s*return;\s*\}/);
+  assert.match(lcSrc, /"data-split-overlaid",\s*"data-split-transition",\s*"data-side-panel-maximized"/);
 });

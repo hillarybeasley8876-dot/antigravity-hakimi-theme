@@ -1,7 +1,7 @@
 {
-  "version": "11.35-dev.1",
+  "version": "11.35-dev.2",
   "versionEpoch": 1,
-  "displayVersion": "2.3-dev.1",
+  "displayVersion": "2.3-dev.2",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.2",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-26T16:40:00+08:00",
+  "updatedAt": "2026-12-27T17:30:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.3-dev.1 (v11.35-dev.1)] 彻底消除左侧边栏底部晶体星碑（#gemini-hakimi-sidebar-art）上下边缘的矩形硬截断交界线：1) 为 #gemini-hakimi-sidebar-art 增加平滑多段垂直羽化遮罩（mask-image），使星雾、纵线与辉光在上下边界柔和自然消隐；2) 为预烘焙矿物雾与景深碎晶画布（buildAkMist）加入四向 Hermite 边缘衰减与 destination-in 柔边羽化，鼠标视差移动时也绝不露出矩形边线。",
-    "zh-TW": "[Dev 分支更新 v2.3-dev.1 (v11.35-dev.1)] 徹底消除左側邊欄底部晶體星碑（#gemini-hakimi-sidebar-art）上下邊緣的矩形硬截斷交界線：1) 為 #gemini-hakimi-sidebar-art 加入平滑多段垂直羽化遮罩（mask-image）；2) 為預烘焙礦物霧與景深碎晶畫布（buildAkMist）加入四向 Hermite 邊緣衰減與 destination-in 柔邊羽化，視差移動時也絕不露出矩形邊線。",
-    "en": "[Dev v2.3-dev.1 (v11.35-dev.1)] Eliminated the visible top/bottom rectangular clipping seam on the sidebar crystal monolith canvas (#gemini-hakimi-sidebar-art): 1) Added a smooth multi-stop vertical mask-image feather to #gemini-hakimi-sidebar-art; 2) Added smooth Hermite X/Y edge falloff and destination-in border feathering inside buildAkMist so mineral mist and DOF background shards dissolve cleanly to zero alpha even under mouse parallax.",
-    "ja": "[Dev v2.3-dev.1 (v11.35-dev.1)] 左サイドバー下部のクリスタル彫刻（#gemini-hakimi-sidebar-art）上下端に現れていた矩形の境界線を完全解消：1) #gemini-hakimi-sidebar-art に滑らかな多段縦フェザー（mask-image）を追加；2) buildAkMist の鉱物ミスト・背景結晶に四方向 Hermite 減衰と destination-in ぼかしを適用し、パララックス移動時でも矩形端が出ないよう修正。",
-    "ko": "[Dev v2.3-dev.1 (v11.35-dev.1)] 왼쪽 사이드바 하단 크리스탈 조형물(#gemini-hakimi-sidebar-art) 상하단의 사각형 경계선을 완전히 제거했습니다: 1) #gemini-hakimi-sidebar-art에 부드러운 다단 수직 페더 마스크(mask-image) 추가; 2) buildAkMist 미스트·배경 조각 캔버스에 4방향 Hermite 감쇠 및 destination-in 페더링을 적용해 마우스 패럴랙스 시에도 경계선이 드러나지 않도록 수정."
+    "zh-CN": "[Dev 分支更新 v2.3-dev.2 (v11.35-dev.2)] 合入并加固 PR #26（Windows 窗口遮挡休眠与覆盖→最小化清理、lockfile 门控减少闲时 PowerShell 扫描并保留 3 分钟自定义目录兜底与 8 秒退出确认、崩溃后失效心跳、侧边栏静止晶体精灵缓存回收），并修复 6 项社区 Bug（#20–#25）：1) 新壁纸公告改用去重并集数组 dismissedWpAnnounceIds + 伴侣进程级会话关闭同步，修复 Windows/macOS/内嵌宿主点击穿透残留与在途请求竞态（#20/#21/#25）；2) Windows 反馈 Bug 改用 PowerShell Start-Process（env 传参）+ rundll32 兜底替代 explorer.exe，移除需权限的 labels= 参数、诊断 JSON 与日志留存本地剪贴板/预览/导出、增强常见凭证与含空格路径脱敏及安全 Unicode 截断，并完善 5 语言提示与手动链接兜底（#21/#22/#24）；3) 思考档位动画仅对可归属当前模型的信任用户交互触发（过滤未归属/跨模型/触发器/合成/无变化点击与会话切换），修复首帧 prevWinState.effort 报错（#21/#22）；4) 侧边面板最大化及还原过渡隐藏被覆盖分屏，对齐注入/CDP 输入框、缓存缩放回调与浏览器洞可见性判定（#23）。",
+    "zh-TW": "[Dev 分支更新 v2.3-dev.2 (v11.35-dev.2)] 併入並加固 PR #26（Windows 視窗遮擋休眠與覆蓋→最小化清理、lockfile 門控減少閒置 PowerShell 掃描並保留 3 分鐘自訂目錄備援與 8 秒退出確認、當機後心跳失效、側邊欄靜止晶體精靈快取回收），並修復 6 項社群 Bug（#20–#25）：1) 新桌布公告改用去重聯集 dismissedWpAnnounceIds 與跨視窗會話關閉同步，修復 Windows/macOS/內嵌宿主點擊穿透殘留（#20/#21/#25）；2) Windows 回報 Bug 改用 PowerShell Start-Process（env 傳參）+ rundll32 備援取代 explorer.exe，移除需權限的 labels=、診斷資料留存本機並強化常見憑證/路徑脫敏與 Unicode 安全截斷，完善 5 語言提示與手動連結備援（#21/#22/#24）；3) 思考強度動畫僅對可歸屬目前模型的信任操作觸發並修復首幀 prevWinState.effort 錯誤（#21/#22）；4) 側邊面板最大化與還原過渡隱藏被覆蓋分屏，對齊注入/CDP 與瀏覽器洞可見性判定（#23）。",
+    "en": "[Dev v2.3-dev.2 (v11.35-dev.2)] Merged & hardened PR #26 (Windows occluded-window sleep with covered→minimized cleanup & offset region check, lockfile-gated PowerShell scanning with 3-min custom-profile fallback & 8s exit confirmation, crash-safe heartbeat invalidation, resting sidebar sprite cache disposal) and fixed Issues #20–#25: 1) Union dismissedWpAnnounceIds + companion-wide session dismissal + Windows/macOS/embedded hit-test invalidation (#20/#21/#25); 2) Replaced explorer.exe with PowerShell Start-Process (env URL) + rundll32 fallback, removed permission-gated labels=, kept full diagnostics/logs local to clipboard/preview/export, hardened common credential/spaced-path redaction & surrogate-safe truncation, and added 5-language status & manual fallback UI (#21/#22/#24); 3) Scoped thinking-effort animations to trusted, model-attributed changes on the active model & conversation (ignoring unattributed/cross-model/trigger/synthetic/no-op clicks & conversation switches) and fixed initial prevWinState.effort TypeError (#21/#22); 4) Hid overlaid/restoring split panes on side-panel maximize and aligned injected/CDP composer, resize-callback & browser-hole visibility (#23).",
+    "ja": "[Dev v2.3-dev.2 (v11.35-dev.2)] PR #26（Windows 隠蔽時スリープと覆い→最小化解放、lockfile による PowerShell スキャン削減＋3分周期カスタム設定補完＋8秒終了確認、クラッシュ時ハートビート失効、サイドバー静止スプライト解放）を取り込み、Issue #20〜#25 を修正：1) 新壁紙通知の和集合管理 dismissedWpAnnounceIds＋全ウィンドウ共有セッション終了＋クリック透過残留修正（#20/#21/#25）；2) Windows URL 起動を PowerShell Start-Process（環境変数渡し）＋rundll32 へ変更し labels= 削除・診断情報のローカル保持・主要な秘匿値/パス匿名化と安全な Unicode 切り詰め・5言語文言と手動リンク改善（#21/#22/#24）；3) 思考強度アニメを現モデルへ帰属確認できた信頼済み操作のみに限定し初回 prevWinState.effort 例外を修正（#21/#22）；4) サイドパネル最大化・復元時の背面分屏非表示と注入/CDP/ブラウザ穴の可視性判定整合（#23）。",
+    "ko": "[Dev v2.3-dev.2 (v11.35-dev.2)] PR #26(Windows 가림 절전 및 가림→최소화 정리, lockfile 기반 PowerShell 스캔 절감·3분 커스텀 프로필 폴백·8초 종료 확인, 크래시 시 하트비트 무효화, 사이드바 정지 스프라이트 캐시 정리) 병합·보강 및 Issue #20~#25 수정: 1) 중복 제거 dismissedWpAnnounceIds + 전체 창 세션 닫기 동기화 + 클릭 투과 잔류 수정(#20/#21/#25); 2) explorer.exe를 PowerShell Start-Process(env 전달)+rundll32로 교체, labels= 제거, 진단·로그 로컬 유지, 주요 비밀값/공백 경로 마스킹 및 안전한 Unicode 자르기, 5개 언어 안내와 수동 링크 개선(#21/#22/#24); 3) 사고 강도 애니메이션을 현재 모델로 귀속이 확인된 신뢰 사용자 조작으로만 제한하고 초기 prevWinState.effort 오류 수정(#21/#22); 4) 사이드 패널 최대화·복원 시 가려진 분할 페인 숨김 및 주입/CDP/브라우저 홀 가시성 판정 정렬(#23)."
   }
 }
