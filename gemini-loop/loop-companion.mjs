@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.35-dev.2";
+const VERSION = "11.35-dev.3";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -2955,7 +2955,7 @@ function shutdownCompanionAndPet(reason = "auto-exit") {
   } catch {}
   if (IS_WIN) {
     try {
-      execFileSync("powershell.exe", stopPetArgs(PORT), {
+      execFileSync("powershell.exe", [...stopPetArgs(PORT), "-RestoreHiddenAgy"], {
         windowsHide: true, stdio: "ignore", timeout: 5000,
       });
     } catch {}
@@ -4538,6 +4538,25 @@ function invalidatePetHostPing(deadPid = 0) {
   }
 }
 
+function hasLiveWindowsTrayHostSync() {
+  if (!IS_WIN || USE_EMBEDDED_PET || userExplicitlyQuitPetHost) return false;
+  if (nativePetChild?.pid && nativePetChild.exitCode === null && nativePetChild.signalCode === null) return true;
+  if (
+    lastPetHostPing.at > 0 &&
+    Date.now() - lastPetHostPing.at < 15000 &&
+    (!lastPetHostPing.pid || !deadPetHostPids.has(lastPetHostPing.pid))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function hasLiveWindowsTrayHost() {
+  if (!IS_WIN || USE_EMBEDDED_PET || userExplicitlyQuitPetHost) return false;
+  if (hasLiveWindowsTrayHostSync()) return true;
+  return nativePetRunning();
+}
+
 function macPetPattern() {
   return "^/usr/bin/osascript -l JavaScript " + escapeRegExp(PET_SCRIPT_PATH) + "$";
 }
@@ -5087,6 +5106,7 @@ function createHttpServer() {
           autoExitWithAgy: Boolean(currentPrefs.autoExitWithAgy),
           winCloseToTray: currentPrefs.winCloseToTray !== false,
           winCloseAsk: currentPrefs.winCloseAsk !== false,
+          winTrayHostAvailable: hasLiveWindowsTrayHostSync(),
           agyTrayCmd: pendingAgyTrayCmd && Date.now() - pendingAgyTrayCmd.ts < 15000 ? pendingAgyTrayCmd : null,
           splashMode: VALID_SPLASH_MODES.includes(currentPrefs.splashMode) ? currentPrefs.splashMode : (currentPrefs.splashEnabled === false ? "off" : "full"),
           splashEnabled: currentPrefs.splashMode ? currentPrefs.splashMode !== "off" : currentPrefs.splashEnabled !== false,
@@ -5985,6 +6005,14 @@ function createHttpServer() {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
         const action = reqUrl.pathname === "/api/agy-restore-from-tray" ? "restore" : "hide";
+        if (action === "hide") {
+          const trayHostAvailable = await hasLiveWindowsTrayHost();
+          if (!trayHostAvailable) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, trayHostAvailable: false, reason: "no-tray-host", action }));
+            return;
+          }
+        }
         const cmdPayload = {
           action,
           title: typeof body?.title === "string" ? body.title.slice(0, 260) : "",
@@ -5999,7 +6027,7 @@ function createHttpServer() {
           ts: cmdPayload.ts,
         });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, seq: cmdPayload.seq, action }));
+        res.end(JSON.stringify({ ok: true, trayHostAvailable: true, seq: cmdPayload.seq, action }));
         return;
       }
       res.writeHead(405, { "Content-Type": "application/json" });
@@ -23983,14 +24011,35 @@ ${getSplashScriptSource()}
     winClosePendingBtn = null;
   }
 
+  function fallbackMinimizeAgyWindow() {
+    try {
+      if (window.electronNative && typeof window.electronNative.minimize === "function") {
+        window.electronNative.minimize();
+        return;
+      }
+    } catch {}
+    try {
+      document
+        .querySelector('[data-testid="window-control-minimize"], .monaco-workbench .part.titlebar .window-controls-container .window-minimize')
+        ?.click?.();
+    } catch {}
+  }
+
   function triggerHideAgyToTray(showBalloon) {
     fetch("http://127.0.0.1:${PORT}/api/agy-hide-to-tray", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: document.title || "", notify: showBalloon !== false }),
-    }).catch(() => {
-      try { window.electronNative?.minimize?.(); } catch {}
-    });
+    })
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
+      .then((d) => {
+        if (!d || d.ok !== true || d.trayHostAvailable === false) {
+          fallbackMinimizeAgyWindow();
+        }
+      })
+      .catch(() => {
+        fallbackMinimizeAgyWindow();
+      });
   }
 
   function triggerRealAgyClose() {

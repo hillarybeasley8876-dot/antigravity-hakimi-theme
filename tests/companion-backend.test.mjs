@@ -879,7 +879,7 @@ test("adaptive wallpaper transcoder, smooth cross-fade switching, and Win/Mac hi
   const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
   assert.match(winCs, /SetProcessWorkingSetSize/);
   assert.match(winCs, /TrimWorkingSetAsync\(\)/);
-  assert.match(winCs, /_wv2MaxPrivateMb = _gpuAcceleration \? 760 : 520/);
+  assert.match(winCs, /_wv2MaxPrivateMb = ComputeAdaptiveWv2MaxMb\(_gpuAcceleration\)/);
   assert.match(winCs, /int targetMs = active \? 8 : 33;/);
   assert.match(winCs, /HidePetWindow\(\)[\s\S]{0,420}_fastTimer\.Stop\(\)/);
 
@@ -2407,7 +2407,7 @@ test("Windows Antigravity minimize-to-tray on close persists prefs, exposes tray
   assert.match(winCs, /private bool HideAntigravityWindowToTray\(/);
   assert.match(winCs, /private void RestoreAllTrayHiddenAntigravityWindows\(\)/);
   assert.match(winCs, /private bool HasTrayHiddenAntigravityWindow\(\)/);
-  assert.match(winCs, /if \(HasTrayHiddenAntigravityWindow\(\)\)\s*\{\s*FocusAntigravityMainWindow\(\);/);
+  assert.match(winCs, /if \(HasTrayHiddenAntigravityWindow\(\)\)\s*\{\s*_lastTrayRestoreAgyMs = NowMs\(\);\s*FocusAntigravityMainWindow\(\);/);
   assert.match(winCs, /else if \(type == "hideAgyToTray"\)/);
   assert.match(winCs, /_lastTrayBalloonKind == "tray_minimized"/);
 
@@ -2438,21 +2438,32 @@ test("Windows Antigravity minimize-to-tray on close persists prefs, exposes tray
   assert.equal(h1.winCloseToTray, true);
   assert.equal(h1.winCloseAsk, false);
 
-  const hideRes = await fetch(base + "/api/agy-hide-to-tray", {
+  // Embedded test companion has no Windows native tray host -> must report trayHostAvailable=false & not queue stale hide cmd
+  const hideNoHostRes = await fetch(base + "/api/agy-hide-to-tray", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title: "Antigravity Test Window", notify: true }),
   });
-  assert.equal(hideRes.status, 200);
-  const hideJson = await hideRes.json();
-  assert.equal(hideJson.ok, true);
-  assert.equal(hideJson.action, "hide");
-  assert.ok(hideJson.seq >= 1);
-
+  assert.equal(hideNoHostRes.status, 200);
+  const hideNoHostJson = await hideNoHostRes.json();
+  assert.equal(hideNoHostJson.ok, false);
+  assert.equal(hideNoHostJson.trayHostAvailable, false);
+  assert.equal(hideNoHostJson.reason, "no-tray-host");
   const h2 = await (await fetch(base + "/health")).json();
-  assert.equal(h2.agyTrayCmd?.action, "hide");
-  assert.equal(h2.agyTrayCmd?.title, "Antigravity Test Window");
-  assert.equal(h2.agyTrayCmd?.seq, hideJson.seq);
+  assert.equal(h2.winTrayHostAvailable, false);
+  assert.equal(h2.agyTrayCmd, null);
+
+  // Restore command always succeeds so recovery paths remain unconditional
+  const restoreRes = await fetch(base + "/api/agy-restore-from-tray", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  assert.equal(restoreRes.status, 200);
+  const restoreJson = await restoreRes.json();
+  assert.equal(restoreJson.ok, true);
+  assert.equal(restoreJson.action, "restore");
+  assert.ok(restoreJson.seq >= 1);
   assert.doesNotMatch(run.errors(), /Uncaught exception/);
 });
 
@@ -3574,4 +3585,93 @@ test("Issue #23: maximized side panel hides overlaid/restoring panes and unifies
   assert.match(lcSrc, /const btn = composer \? findVisibleModelSelector\(composer\) : null;/);
   assert.match(lcSrc, /if \(!composer\) \{\s*if \(existing\) cleanupComposerPeek\(\);\s*return;\s*\}/);
   assert.match(lcSrc, /"data-split-overlaid",\s*"data-split-transition",\s*"data-side-panel-maximized"/);
+});
+
+test("Windows tray-close resilience, double-click debounce, tray-hidden occlusion sleep, stop-script rescue & DPI-adaptive WebView2 watchdog", async t => {
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const stopPs1 = fs.readFileSync(path.join(source, "stop-windows.ps1"), "utf8");
+
+  // 1) Tray-close live-host verification & renderer fallback minimize (no dead × button when pet host quit/embedded)
+  assert.match(lcSrc, /function hasLiveWindowsTrayHostSync\(\)/);
+  assert.match(lcSrc, /async function hasLiveWindowsTrayHost\(\)/);
+  assert.match(lcSrc, /winTrayHostAvailable: hasLiveWindowsTrayHostSync\(\)/);
+  assert.match(lcSrc, /if \(action === "hide"\) \{\s*const trayHostAvailable = await hasLiveWindowsTrayHost\(\);\s*if \(!trayHostAvailable\)/);
+  assert.match(lcSrc, /function fallbackMinimizeAgyWindow\(\)/);
+  assert.match(lcSrc, /if \(!d \|\| d\.ok !== true \|\| d\.trayHostAvailable === false\) \{\s*fallbackMinimizeAgyWindow\(\);/);
+
+  // 2) stop-windows.ps1 & shutdownCompanionAndPet rescue SW_HIDE tray-hidden Antigravity windows (while skipping hot-restarts)
+  assert.match(stopPs1, /\[switch\]\$RestoreHiddenAgy/);
+  assert.match(stopPs1, /function Restore-TrayHiddenAntigravityWindows/);
+  assert.match(stopPs1, /Chrome_WidgetWin_1/);
+  assert.match(stopPs1, /\$shouldRestoreHidden = \$RestoreHiddenAgy -or \(-not \$PetOnly -and \$Reason -ne "script-restart"\)/);
+  assert.match(lcSrc, /\[\.\.\.stopPetArgs\(PORT\), "-RestoreHiddenAgy"\]/);
+
+  // 3) DPI & 2K/4K resolution-adaptive WebView2 memory watchdog + 3-strike confirmation + active-interaction deferral
+  assert.match(winCs, /private int ComputeAdaptiveWv2MaxMb\(bool gpuAccel\)/);
+  assert.match(winCs, /maxPixels >= 3840L \* 2160L/);
+  assert.match(winCs, /maxPixels >= 2560L \* 1440L/);
+  assert.match(winCs, /_wv2MaxPrivateMb = ComputeAdaptiveWv2MaxMb\(_gpuAcceleration\);/);
+  assert.match(winCs, /strike=" \+ _memHighStrikes \+ "\/3\)"\)/);
+  assert.match(winCs, /bool userInteracting = _nativeDragging \|\| _dragArmed \|\| _isPanelOpen \|\| _wandActive \|\| _wasInsideWin;/);
+  assert.match(winCs, /Deferring WebView2 memory self-restart while user is actively interacting/);
+
+  // 4) NotifyIcon double-click debounce prevents Click #2 from accidentally hiding pet right after restoring Antigravity
+  assert.match(winCs, /private long _lastTrayRestoreAgyMs = 0;/);
+  assert.match(winCs, /else if \(NowMs\(\) - _lastTrayRestoreAgyMs >= 650\)\s*\{\s*TogglePetFromTray\(\);/);
+
+  // 5) Tray-hidden (SW_HIDE) Antigravity triggers PR #26 occlusion sleep + instant 0ms sync on hide, restore & unlock
+  assert.match(winCs, /PruneTrayHiddenAgyHwnds\(\);\s*bool hasTrayHidden = _trayHiddenAgyHwnds\.Count > 0;/);
+  assert.match(winCs, /return \(sawAgy \|\| hasTrayHidden\) && !seen;/);
+  assert.match(winCs, /Minimized Antigravity window to Windows system tray[\s\S]{0,180}_agyCoverCheckedAt = 0;\s*SyncAgyCoverage\(\);/);
+  assert.match(winCs, /if \(wasHiddenInTray\)\s*\{\s*_lastTrayRestoreAgyMs = NowMs\(\);[\s\S]{0,360}_agyCoverCheckedAt = 0;\s*SyncAgyCoverage\(\);/);
+
+  // 6) Live native-Windows companion test: /api/agy-hide-to-tray succeeds while mock native pet lives & rejects once pet exits
+  if (process.platform === "win32") {
+    const port = await unusedPort(t);
+    const run = isolatedCompanion(t, port, { PET_HOST_MODE: "native" });
+    const base = "http://127.0.0.1:" + port;
+    let health;
+    for (let i = 0; i < 100 && !health; i++) {
+      await delay(40);
+      health = await probeCompanion(port);
+    }
+    assert.equal(health?.pid, run.child.pid, run.errors());
+    // Wait until mock native pet spawns (or ping via X-Hakimi-Pet)
+    for (let i = 0; i < 50 && !health.winTrayHostAvailable; i++) {
+      await delay(50);
+      health = await (await fetch(base + "/health")).json();
+    }
+    assert.equal(health.winTrayHostAvailable, true, "native Windows companion with live pet child must report winTrayHostAvailable=true");
+
+    const hideLive = await (await fetch(base + "/api/agy-hide-to-tray", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Antigravity Live Tray Window", notify: true }),
+    })).json();
+    assert.equal(hideLive.ok, true);
+    assert.equal(hideLive.trayHostAvailable, true);
+    assert.equal(hideLive.action, "hide");
+    assert.ok(hideLive.seq >= 1);
+
+    const hLive = await (await fetch(base + "/health")).json();
+    assert.equal(hLive.agyTrayCmd?.action, "hide");
+    assert.equal(hLive.agyTrayCmd?.title, "Antigravity Live Tray Window");
+    assert.equal(hLive.agyTrayCmd?.seq, hideLive.seq);
+
+    // Simulate user quitting pet host via /api/pet-toggle quitHost=true -> tray hide must immediately refuse
+    await fetch(base + "/api/pet-toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visible: false, quitHost: true }),
+    });
+    const hideAfterQuit = await (await fetch(base + "/api/agy-hide-to-tray", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Antigravity After Quit", notify: true }),
+    })).json();
+    assert.equal(hideAfterQuit.ok, false);
+    assert.equal(hideAfterQuit.trayHostAvailable, false);
+    assert.equal(hideAfterQuit.reason, "no-tray-host");
+  }
 });
