@@ -273,6 +273,9 @@ namespace HakimiFloatingPetWin
     static class Native
     {
         public const int GWL_EXSTYLE = -20;
+        public const int GWL_STYLE = -16;
+        public const long WS_CAPTION = 0x00C00000L;
+        public const int DWMWA_CLOAKED = 14;
         public const long WS_EX_TOPMOST = 0x00000008L;
         public const long WS_EX_TRANSPARENT = 0x00000020L;
         public const long WS_EX_TOOLWINDOW = 0x00000080L;
@@ -349,6 +352,21 @@ namespace HakimiFloatingPetWin
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+        public static extern int DwmGetWindowAttributeInt(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint pcrKey, out byte pbAlpha, out uint pdwFlags);
+
+        [DllImport("user32.dll")]
+        public static extern int GetWindowRgnBox(IntPtr hWnd, out RECT lprc);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref uint lpdwSize);
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
@@ -922,6 +940,7 @@ namespace HakimiFloatingPetWin
         private volatile bool _winCloseAsk = true;
         private readonly List<IntPtr> _trayHiddenAgyHwnds = new List<IntPtr>();
         private long _lastHandledAgyTraySeq = 0;
+        private long _lastTrayRestoreAgyMs = 0;
         private string _lastTrayBalloonKind = "relaunch";
         private DateTime _lastPrefsWriteUtc = DateTime.MinValue;
         private NotifyIcon _trayIcon = null;
@@ -1021,7 +1040,7 @@ namespace HakimiFloatingPetWin
             _petProcessFailedHandler = new ActionProcessFailedHandler(OnPetProcessFailed);
             _panelProcessFailedHandler = new ActionProcessFailedHandler(OnPanelProcessFailed);
 
-            _wv2MaxPrivateMb = _gpuAcceleration ? 760 : 520;
+            _wv2MaxPrivateMb = ComputeAdaptiveWv2MaxMb(_gpuAcceleration);
             try
             {
                 string rawMaxMb = Environment.GetEnvironmentVariable("HAKIMI_WIN_WV2_MAX_MB");
@@ -1032,6 +1051,7 @@ namespace HakimiFloatingPetWin
                 }
             }
             catch { }
+            Log("WebView2 memory watchdog limit=" + _wv2MaxPrivateMb + " MB (gpu=" + _gpuAcceleration + ")");
 
             try
             {
@@ -1364,9 +1384,10 @@ namespace HakimiFloatingPetWin
                     {
                         if (HasTrayHiddenAntigravityWindow())
                         {
+                            _lastTrayRestoreAgyMs = NowMs();
                             FocusAntigravityMainWindow();
                         }
-                        else
+                        else if (NowMs() - _lastTrayRestoreAgyMs >= 650)
                         {
                             TogglePetFromTray();
                         }
@@ -1376,6 +1397,7 @@ namespace HakimiFloatingPetWin
                 {
                     if (e.Button == MouseButtons.Left && HasTrayHiddenAntigravityWindow())
                     {
+                        _lastTrayRestoreAgyMs = NowMs();
                         FocusAntigravityMainWindow();
                     }
                 };
@@ -1947,6 +1969,9 @@ namespace HakimiFloatingPetWin
                 NotifyPetHostSuspended(true);
                 if (_petCtrl != null) { try { _petCtrl.put_IsVisible(false); } catch { } }
                 if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(false); } catch { } }
+                _agyCoverForeground = IntPtr.Zero;
+                _agyCoverCheckedAt = 0;
+                SyncAgyCoverage(); // locked or going to sleep: nobody can see Antigravity either
             }
             else
             {
@@ -1954,6 +1979,9 @@ namespace HakimiFloatingPetWin
                 if (_panelCtrl != null && _isPanelOpen) { try { _panelCtrl.put_IsVisible(true); } catch { } }
                 NotifyPetHostSuspended(!_isShowingOnScreen || _isOrbMode);
                 if (_isShowingOnScreen || _isPanelOpen) UpdateFastTimerPace(true);
+                _agyCoverForeground = IntPtr.Zero;
+                _agyCoverCheckedAt = 0;
+                SyncAgyCoverage();
             }
         }
 
@@ -2062,6 +2090,30 @@ namespace HakimiFloatingPetWin
             return totalBytes;
         }
 
+        private int ComputeAdaptiveWv2MaxMb(bool gpuAccel)
+        {
+            double scale = 1.0;
+            long maxPixels = 0;
+            try
+            {
+                if (_petWin != null && _petWin.IsHandleCreated)
+                {
+                    scale = Math.Max(scale, Native.GetDpiScale(_petWin.Handle));
+                }
+                foreach (Screen sc in Screen.AllScreens)
+                {
+                    long px = (long)sc.Bounds.Width * sc.Bounds.Height;
+                    if (px > maxPixels) maxPixels = px;
+                }
+            }
+            catch { }
+            double factor = Math.Max(1.0, Math.Min(1.75, scale));
+            if (maxPixels >= 3840L * 2160L) factor = Math.Max(factor, 1.55);
+            else if (maxPixels >= 2560L * 1440L) factor = Math.Max(factor, 1.25);
+            int baseMb = gpuAccel ? 900 : 720;
+            return (int)Math.Round(baseMb * factor);
+        }
+
         private void CheckWebViewMemoryWatchdog()
         {
             if (_internalDisposing || _memCheckInFlight || _hostPowerSuspended) return;
@@ -2081,8 +2133,9 @@ namespace HakimiFloatingPetWin
                     if (totalMb >= _wv2MaxPrivateMb)
                     {
                         _memHighStrikes += 1;
-                        Log("WARN: WebView2 subtree private memory=" + totalMb + " MB (limit=" + _wv2MaxPrivateMb + " MB, strike=" + _memHighStrikes + "/2)");
-                        if (_memHighStrikes >= 2)
+                        long hardLeakMb = (long)Math.Round(_wv2MaxPrivateMb * 1.5);
+                        Log("WARN: WebView2 subtree private memory=" + totalMb + " MB (limit=" + _wv2MaxPrivateMb + " MB, strike=" + _memHighStrikes + "/3)");
+                        if (_memHighStrikes >= 3 || totalMb >= hardLeakMb)
                         {
                             try
                             {
@@ -2090,10 +2143,15 @@ namespace HakimiFloatingPetWin
                                 {
                                     _petWin.BeginInvoke((MethodInvoker)delegate
                                     {
-                                        if (!_nativeDragging && !_internalDisposing)
+                                        if (_internalDisposing) return;
+                                        bool userInteracting = _nativeDragging || _dragArmed || _isPanelOpen || _wandActive || _wasInsideWin;
+                                        if (userInteracting && totalMb < hardLeakMb)
                                         {
-                                            ScheduleCleanSelfRestart("WebView2 memory watchdog (" + totalMb + " MB)");
+                                            _memHighStrikes = 2;
+                                            Log("Deferring WebView2 memory self-restart while user is actively interacting (" + totalMb + " MB).");
+                                            return;
                                         }
+                                        ScheduleCleanSelfRestart("WebView2 memory watchdog (" + totalMb + " MB)");
                                     });
                                 }
                             }
@@ -2401,7 +2459,7 @@ namespace HakimiFloatingPetWin
             if (!_lastIgnoresMouse && IsLeftButtonDown()) return;
             string trimmed = resultJson.Trim();
             if (trimmed == "1") SetWinIgnoresMouse(false);
-            else if (trimmed == "0") SetWinIgnoresMouse(true);
+            else if (trimmed == "0" || trimmed == "2") SetWinIgnoresMouse(true);
         }
 
         private bool ComputeWindowsComposerSnapZone(out RECT zone)
@@ -3780,6 +3838,9 @@ namespace HakimiFloatingPetWin
             if (!_trayHiddenAgyHwnds.Contains(target)) _trayHiddenAgyHwnds.Add(target);
             Log("Minimized Antigravity window to Windows system tray (hwnd=" + target + ").");
             UpdateTrayMenuText();
+            _agyCoverForeground = IntPtr.Zero;
+            _agyCoverCheckedAt = 0;
+            SyncAgyCoverage();
 
             if (showBalloon && _trayIcon != null)
             {
@@ -3817,6 +3878,12 @@ namespace HakimiFloatingPetWin
                         Native.ShowWindow(h, Native.SW_SHOW);
                         if (Native.IsIconic(h)) Native.ShowWindow(h, Native.SW_RESTORE);
                     }
+                }
+                if (list.Count > 0 && !_internalDisposing)
+                {
+                    _agyCoverForeground = IntPtr.Zero;
+                    _agyCoverCheckedAt = 0;
+                    SyncAgyCoverage();
                 }
             }
             catch { }
@@ -3953,10 +4020,14 @@ namespace HakimiFloatingPetWin
 
             if (wasHiddenInTray)
             {
+                _lastTrayRestoreAgyMs = NowMs();
                 Native.ShowWindow(agyHwnd, Native.SW_SHOW);
                 _trayHiddenAgyHwnds.Remove(agyHwnd);
                 if (wasIconic || Native.IsIconic(agyHwnd)) Native.ShowWindow(agyHwnd, Native.SW_RESTORE);
                 UpdateTrayMenuText();
+                _agyCoverForeground = IntPtr.Zero;
+                _agyCoverCheckedAt = 0;
+                SyncAgyCoverage();
             }
             else if (wasIconic)
             {
@@ -4398,6 +4469,7 @@ namespace HakimiFloatingPetWin
                 req.AllowAutoRedirect = false;
                 req.Timeout = timeoutMs;
                 req.ReadWriteTimeout = timeoutMs;
+                req.Headers["X-Hakimi-Pet"] = _myPid.ToString(CultureInfo.InvariantCulture);
                 // ReadWriteTimeout applies to each read separately. Bound the whole probe too.
                 using (var deadline = new System.Threading.Timer(delegate { try { req.Abort(); } catch { } },
                     null, timeoutMs, Timeout.Infinite))
@@ -4789,6 +4861,164 @@ namespace HakimiFloatingPetWin
             }
         }
 
+        #region Can anybody see Antigravity?
+
+        // Antigravity starts Chromium with occlusion tracking disabled, so its window keeps drawing at full rate behind
+        // other windows. This walks the window stack from the top and subtracts everything opaque that lies above it.
+        // The rules for "opaque" follow Chromium's own native_window_occlusion_tracker_win.cc.
+        private readonly Dictionary<uint, bool> _agyPidCache = new Dictionary<uint, bool>();
+        private long _agyPidCacheAt;
+        private bool _agyCovered;
+        private long _agyCoverPostedAt;
+        private long _agyCoverCheckedAt;
+        private IntPtr _agyCoverForeground;
+
+        private bool IsAgyProcess(uint pid)
+        {
+            long now = NowMs();
+            if (now - _agyPidCacheAt > 20000) { _agyPidCache.Clear(); _agyPidCacheAt = now; }
+            bool hit;
+            if (_agyPidCache.TryGetValue(pid, out hit)) return hit;
+            hit = false;
+            IntPtr h = Native.OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h != IntPtr.Zero)
+            {
+                try
+                {
+                    var name = new StringBuilder(1024);
+                    uint len = 1024;
+                    hit = Native.QueryFullProcessImageName(h, 0, name, ref len) &&
+                        name.ToString().EndsWith("\\Antigravity.exe", StringComparison.OrdinalIgnoreCase);
+                }
+                finally { Native.CloseHandle(h); }
+            }
+            _agyPidCache[pid] = hit;
+            return hit;
+        }
+
+        private static bool TryGetVisibleBounds(IntPtr h, out RECT r)
+        {
+            if (Native.DwmGetWindowAttribute(h, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0 &&
+                !Native.GetWindowRect(h, out r)) return false;
+            return r.Width > 0 && r.Height > 0;
+        }
+
+        private static bool FillsItsMonitor(IntPtr h, RECT r)
+        {
+            var mi = new MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            IntPtr mon = Native.MonitorFromWindow(h, Native.MONITOR_DEFAULTTONEAREST);
+            if (mon == IntPtr.Zero || !Native.GetMonitorInfo(mon, ref mi)) return false;
+            return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+        }
+
+        private static bool HidesWhatIsBelow(IntPtr h, IntPtr foreground, RECT r)
+        {
+            long ex = Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64();
+            if ((ex & (Native.WS_EX_TRANSPARENT | Native.WS_EX_TOOLWINDOW)) != 0) return false;
+            if ((ex & Native.WS_EX_LAYERED) != 0)
+            {
+                uint key, flags; byte alpha;
+                if (!Native.GetLayeredWindowAttributes(h, out key, out alpha, out flags)) return false;
+                if ((flags & 1) != 0 || ((flags & 2) != 0 && alpha < 255)) return false;
+            }
+            RECT box;
+            int rgnType = Native.GetWindowRgnBox(h, out box);
+            // 0 = ERROR (no custom region = normal full rect), 1 = NULLREGION (empty), 2 = SIMPLEREGION (rect), 3 = COMPLEXREGION
+            if (rgnType == 1 || rgnType == 3) return false;
+            if (rgnType == 2 && (box.Left > 4 || box.Top > 4 || box.Right < r.Width - 4 || box.Bottom < r.Height - 4)) return false;
+            long style = Native.GetWindowLongPtr(h, Native.GWL_STYLE).ToInt64();
+            if ((style & Native.WS_CAPTION) == Native.WS_CAPTION) return true;
+            // No title bar: menus, overlays, tooltips... only a game or a video in full screen really hides things.
+            return h == foreground && FillsItsMonitor(h, r);
+        }
+
+        private static void Subtract(List<RECT> left, RECT c)
+        {
+            for (int i = left.Count - 1; i >= 0; i--)
+            {
+                RECT a = left[i];
+                int l = Math.Max(a.Left, c.Left), t = Math.Max(a.Top, c.Top), r = Math.Min(a.Right, c.Right), b = Math.Min(a.Bottom, c.Bottom);
+                if (l >= r || t >= b) continue;
+                left.RemoveAt(i);
+                AddPiece(left, a.Left, a.Top, a.Right, t);
+                AddPiece(left, a.Left, b, a.Right, a.Bottom);
+                AddPiece(left, a.Left, t, l, b);
+                AddPiece(left, r, t, a.Right, b);
+            }
+        }
+
+        private static void AddPiece(List<RECT> list, int l, int t, int r, int b)
+        {
+            if (r - l < 12 || b - t < 12) return; // slivers from rounded corners and shadows
+            list.Add(new RECT { Left = l, Top = t, Right = r, Bottom = b });
+        }
+
+        private bool ComputeAgyCovered(IntPtr foreground)
+        {
+            var covers = new List<RECT>();
+            bool sawAgy = false, seen = false;
+            int vx = Native.GetSystemMetrics(76), vy = Native.GetSystemMetrics(77); // SM_XVIRTUALSCREEN...
+            int vr = vx + Native.GetSystemMetrics(78), vb = vy + Native.GetSystemMetrics(79);
+            PruneTrayHiddenAgyHwnds();
+            bool hasTrayHidden = _trayHiddenAgyHwnds.Count > 0;
+            Native.EnumWindows(delegate(IntPtr h, IntPtr lp)
+            {
+                if (!Native.IsWindowVisible(h))
+                {
+                    if (!hasTrayHidden && Native.GetWindow(h, Native.GW_OWNER) == IntPtr.Zero &&
+                        Native.GetWindowTextLength(h) > 0 &&
+                        string.Equals(GetWindowClassSafe(h), "Chrome_WidgetWin_1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        uint hPid;
+                        Native.GetWindowThreadProcessId(h, out hPid);
+                        if (IsAgyProcess(hPid)) hasTrayHidden = true;
+                    }
+                    return true;
+                }
+                if (Native.IsIconic(h)) return true;
+                uint pid;
+                Native.GetWindowThreadProcessId(h, out pid);
+                if (pid == _myPid) return true;
+                RECT r;
+                if (!TryGetVisibleBounds(h, out r)) return true;
+                int cloaked;
+                bool isCloaked = Native.DwmGetWindowAttributeInt(h, Native.DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0;
+                if (r.Width >= 360 && r.Height >= 260 && Native.GetWindow(h, Native.GW_OWNER) == IntPtr.Zero && IsAgyProcess(pid))
+                {
+                    sawAgy = true;
+                    if (!isCloaked) // cloaked = on another virtual desktop
+                    {
+                        var rest = new List<RECT>();
+                        AddPiece(rest, Math.Max(r.Left, vx), Math.Max(r.Top, vy), Math.Min(r.Right, vr), Math.Min(r.Bottom, vb));
+                        for (int i = 0; i < covers.Count && rest.Count > 0; i++) Subtract(rest, covers[i]);
+                        if (rest.Count > 0) { seen = true; return false; }
+                    }
+                }
+                if (!isCloaked && HidesWhatIsBelow(h, foreground, r)) covers.Add(r);
+                return true;
+            }, IntPtr.Zero);
+            return (sawAgy || hasTrayHidden) && !seen;
+        }
+
+        private void SyncAgyCoverage()
+        {
+            if (!_cdpConnected) { _agyCovered = false; return; }
+            long now = NowMs();
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == _agyCoverForeground && now - _agyCoverCheckedAt < (_agyCovered ? 300 : 1000)) return;
+            _agyCoverForeground = fg;
+            _agyCoverCheckedAt = now;
+            bool covered = _hostPowerSuspended || ComputeAgyCovered(fg);
+            // Changes go out at once. A covered window is confirmed every 15 s, because pages forget it after 45 s.
+            if (covered == _agyCovered && (!covered || now - _agyCoverPostedAt < 15000)) return;
+            _agyCovered = covered;
+            _agyCoverPostedAt = now;
+            PostCompanion("/api/agy-covered", "{\"covered\":" + (covered ? "true" : "false") + ",\"ts\":" + now.ToString(CultureInfo.InvariantCulture) + "}");
+        }
+
+        #endregion
+
         private void SyncBindingTick()
         {
             try
@@ -4802,6 +5032,7 @@ namespace HakimiFloatingPetWin
                 SyncPrefsFileVisibility();
                 CheckCompanionLiveness();
                 CheckWebViewMemoryWatchdog();
+                SyncAgyCoverage();
                 if (_nativeDragging || _hostPowerSuspended) return;
 
                 if (!_boundToAgy)
@@ -5091,6 +5322,17 @@ namespace HakimiFloatingPetWin
                     int mh = (int)GetDouble(body, "h", 0);
                     string mhex = GetString(body, "hex");
                     DecodeAlphaMaskHex(mw, mh, mhex);
+                }
+                else if (type == "probeHit")
+                {
+                    bool hit = GetBool(body, "hit", false);
+                    _lastProbeMouseX = double.NaN;
+                    _lastProbeMouseY = double.NaN;
+                    _probeHitLastSent = 0;
+                    if (!hit && _wasInsideWin && !_nativeDragging && !_dragArmed && !_isOrbMode && !_wandActive && !IsLeftButtonDown())
+                    {
+                        SetWinIgnoresMouse(true);
+                    }
                 }
                 else if (type == "setWand")
                 {
