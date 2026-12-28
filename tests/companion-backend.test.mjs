@@ -3960,3 +3960,78 @@ test("Issue #27: Antigravity permission approval & ask_question prompts surface 
     }
   }
 });
+
+test("side-dock canvas aura, orbiting stars, pomodoro ring and egg FX align to Hakimi's bezel body axis", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.match(petHtml, /function getPetFxMetrics\(W\)/);
+  assert.match(petHtml, /const \{ cx: petCx, rxScale: petRxScale \} = getPetFxMetrics\(W\);/);
+  assert.match(petHtml, /const \{ cx: moteCx, rxScale: moteRx \} = getPetFxMetrics\(W\);/);
+  assert.match(petHtml, /curAura === "aurora_ring"[\s\S]{0,140}const cx = petCx, cy = H \* 0\.918, rx = W \* 0\.195 \* petRxScale/);
+  assert.match(petHtml, /curAura === "cyber_pulse"[\s\S]{0,200}const cx = petCx, cy = H \* 0\.56, rx = W \* 0\.225 \* petRxScale/);
+  assert.match(petHtml, /curAura === "royal_prism"[\s\S]{0,140}const cx = petCx, cy = H \* 0\.50, rx = W \* 0\.235 \* petRxScale/);
+  assert.match(petHtml, /curAura === "supernova_halo"[\s\S]{0,360}const cx = petCx, cy = H \* 0\.56;[\s\S]{0,320}H \* 0\.34 \* petRxScale, H \* 0\.34[\s\S]{0,360}W \* 0\.24 \* petRxScale/);
+  assert.match(petHtml, /curAura === "dimension_grid"[\s\S]{0,220}const cx = petCx, cy = H \* 0\.916, rx = W \* 0\.24 \* petRxScale/);
+  assert.match(petHtml, /curAura === "antigravity_god"[\s\S]{0,320}const cx = petCx, cy = H \* 0\.916;[\s\S]{0,260}\* petRxScale/);
+  assert.match(petHtml, /if \(pomoRemain > 0\)[\s\S]{0,180}const cx = petCx, cy = H \* 0\.926, rx = W \* 0\.215 \* petRxScale/);
+  assert.match(petHtml, /const eggShiftX = petCx - W \* 0\.5;[\s\S]{0,120}bgFxCtx\.translate\(eggShiftX, 0\);[\s\S]{0,80}fxCtx\.translate\(eggShiftX, 0\);/);
+
+  const fnMatch = petHtml.match(/function getPetFxMetrics\(W\) \{[\s\S]*?\n    \}/);
+  assert.ok(fnMatch, "Could not extract getPetFxMetrics");
+  const evalMetrics = (state) => {
+    const ctx = vm.createContext({
+      mode: state.mode,
+      sideDockState: state.sideDockState || { edge: "" },
+      sideDockSnapAnim: state.sideDockSnapAnim || { active: false },
+      lastRenderOffX: state.lastRenderOffX ?? 0,
+      sideDetachEdge: state.sideDetachEdge || "",
+      sidePeekFrameIdx: state.sidePeekFrameIdx ?? 48,
+      SIDE_PEEK_META: { detachStart: 48 },
+    });
+    return vm.runInContext(`${fnMatch[0]}\ngetPetFxMetrics(${state.W || 360});`, ctx);
+  };
+
+  const rest = evalMetrics({ mode: "rest", W: 360 });
+  assert.equal(rest.cx, 180);
+  assert.equal(rest.cxFrac, 0.5);
+  assert.equal(rest.rxScale, 1.0);
+
+  const leftDock = evalMetrics({ mode: "sidedock", sideDockState: { edge: "left" }, W: 360 });
+  assert.equal(leftDock.cx, 144);
+  assert.equal(leftDock.cxFrac, 0.4);
+  assert.equal(leftDock.rxScale, 0.76);
+
+  const rightDock = evalMetrics({ mode: "sidedock", sideDockState: { edge: "right" }, W: 360 });
+  assert.equal(rightDock.cx, 216);
+  assert.equal(rightDock.cxFrac, 0.6);
+  assert.equal(rightDock.rxScale, 0.76);
+
+  const leftSnap = evalMetrics({
+    mode: "sidedock",
+    sideDockState: { edge: "left" },
+    sideDockSnapAnim: { active: true },
+    lastRenderOffX: 12.5,
+    W: 360,
+  });
+  assert.equal(leftSnap.cx, 156.5);
+  assert.equal(leftSnap.rxScale, 0.76);
+
+  const detachMid = evalMetrics({
+    mode: "sidedetach",
+    sideDetachEdge: "left",
+    sidePeekFrameIdx: 52,
+    W: 360,
+  });
+  assert.ok(Math.abs(detachMid.cx - 162) < 1e-6);
+  assert.ok(Math.abs(detachMid.cxFrac - 0.45) < 1e-6);
+  assert.ok(Math.abs(detachMid.rxScale - 0.88) < 1e-6);
+
+  const detachEnd = evalMetrics({
+    mode: "sidedetach",
+    sideDetachEdge: "right",
+    sidePeekFrameIdx: 56,
+    W: 360,
+  });
+  assert.ok(Math.abs(detachEnd.cx - 180) < 1e-6);
+  assert.ok(Math.abs(detachEnd.cxFrac - 0.5) < 1e-6);
+  assert.ok(Math.abs(detachEnd.rxScale - 1.0) < 1e-6);
+});

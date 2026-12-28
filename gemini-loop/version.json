@@ -1,7 +1,7 @@
 {
-  "version": "11.36-dev.1",
+  "version": "11.36-dev.2",
   "versionEpoch": 1,
-  "displayVersion": "2.4-dev.1",
+  "displayVersion": "2.4-dev.2",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.3",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-27T22:10:00+08:00",
+  "updatedAt": "2026-12-28T14:00:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.4-dev.1 (v11.36-dev.1)] 修复社区 Issue #27 与 #28：1) 实时识别并区分 Antigravity「请求权限授权」与「有问题要问你」两种等待状态（#27）：升级 DOM 监测覆盖输入框上方停靠卡片、权限弹窗与当前回合内联审批按钮（含最小化/遮挡休眠时的低频探测与转录兜底），桌宠与趴猫均实时切换为等待确认动画、播放提醒音并弹出专属状态气泡（🔐 请求你的权限授权… / ❓ 有问题想问你…，5 语言本地化、琥珀金/薰衣草紫专属色点，休眠中也会即时唤醒）；2) 彻底修复 Windows 桌宠动作起止过渡闪半透明（#28，感谢 @kokoJesee 逐帧定位）：新增 Canvas2D `plus-lighter` → `lighter` 合成回退探测修复 Edge WebView2 中点透底，调整 `commitClipState` 与 `enterSideDockMode` 截屏→卸载顺序并立即补帧唤醒循环，并将待机立绘 `restImg`/`drowsyImg`/`sleepImg` 改为同步解码。",
-    "zh-TW": "[Dev 分支更新 v2.4-dev.1 (v11.36-dev.1)] 修復社群 Issue #27 與 #28：1) 即時辨識並區分 Antigravity「請求權限授權」與「有問題想問你」兩種等待狀態（#27）：升級 DOM 偵測涵蓋輸入框上方卡片、權限彈窗與當前回合內聯審批按鈕（含休眠低頻偵測與轉錄備援），桌寵與趴貓皆即時切換等待動畫、播放提示音並顯示專屬氣泡（5 語言支援）；2) 徹底修復 Windows 桌寵動作起止過渡閃半透明（#28，感謝 @kokoJesee）：新增 Canvas2D `plus-lighter` → `lighter` 合成回退、修正 `commitClipState` / `enterSideDockMode` 截圖順序並立即補幀喚醒迴圈、待機立繪改為同步解碼。",
-    "en": "[Dev v2.4-dev.1 (v11.36-dev.1)] Fixed Issues #27 and #28: 1) Real-time detection & distinct pet display for Antigravity 'Requesting permission' and 'Has a question for you' states (#27): expanded DOM watcher to inspect composer-docked interactive cards, permission dialogs, and inline approval controls (even while minimized/covered, plus transcript fallback), showing distinct amber/violet bubbles, alert chimes, and work_wait animation across desktop pet & composer peek in all 5 languages; 2) Fixed Windows pet action start/end semi-transparent flash (#28, thanks @kokoJesee): added Canvas2D `plus-lighter` → `lighter` composite fallback for Edge WebView2, fixed `commitClipState`/`enterSideDockMode` snapshot-before-reset ordering with immediate canvas repaint + `wakeLoopNow()`, and set `decoding = 'sync'` on resting sprites.",
-    "ja": "[Dev v2.4-dev.1 (v11.36-dev.1)] Issue #27・#28 を修正：1) Antigravity の「権限リクエスト中」と「質問待ち」の 2 状態をリアルタイムに識別して桌寵・入力欄ペットへ専用表示（#27）：入力欄上部のカード・権限ダイアログ・最新ターン内の承認ボタンとトランスクリプトを監視し、専用バブル・通知音・待機アニメを 5 言語で即時表示；2) Windows でモーション開始・終了時に一瞬半透明になる不具合を修正（#28、@kokoJesee 氏に感謝）：Canvas2D `plus-lighter` → `lighter` フォールバック、`commitClipState`/`enterSideDockMode` のスナップショット順序修正＋即時再描画・`wakeLoopNow()`、待機画像の同期デコード化を実施。",
-    "ko": "[Dev v2.4-dev.1 (v11.36-dev.1)] Issue #27·#28 수정: 1) Antigravity의 '권한 승인 요청'과 '질문 있음' 두 대기 상태를 실시간 구분 표시(#27): 입력창 상단 카드·권한 대화상자·최신 턴 승인 버튼과 트랜스크립트까지 감지해 데스크톱 펫·입력창 펫 모두 전용 말풍선·알림음·대기 모션(5개 언어)으로 즉시 표시; 2) Windows 펫 모션 시작·종료 시 반투명 깜빡임 수정(#28, @kokoJesee 감사): Edge WebView2용 Canvas2D `plus-lighter` → `lighter` 폴백 추가, `commitClipState`/`enterSideDockMode` 스냅샷 순서 수정 및 즉시 보정 렌더·`wakeLoopNow()`, 대기 스프라이트 동기 디코딩 적용."
+    "zh-CN": "[Dev 分支更新 v2.4-dev.2 (v11.36-dev.2)] 修复吸附侧边栏时旋转星星/光环轴心偏移问题：新增 `getPetFxMetrics(W)` 动态对齐 `side_peek.webp`（v5-hug64）的真实身体重心（左吸附 `0.40 * W` / 右吸附 `0.60 * W`、轨道水平半径缩放 `0.76`，并在 `sidedetach` 跳离帧 `48..56` 平滑过渡回 `0.50 * W`，且同步跟随吸附回弹位移 `lastRenderOffX`）；全量 8 套 Canvas 光环（含 Lv.15 心流脉冲三星环绕）、番茄钟 3D 底部光环、彩蛋特效层以及待机氛围星尘微粒均已严格居中于哈基米本体。",
+    "zh-TW": "[Dev 分支更新 v2.4-dev.2 (v11.36-dev.2)] 修復吸附側邊欄時旋轉星星／光環軸心偏移問題：新增 `getPetFxMetrics(W)` 動態對齊 `side_peek.webp`（v5-hug64）的真實身體重心（左吸附 `0.40 * W`／右吸附 `0.60 * W`、軌道半徑縮放 `0.76`，`sidedetach` 跳離幀 `48..56` 平滑回歸 `0.50 * W`，並跟隨吸附回彈位移 `lastRenderOffX`）；全量 8 套 Canvas 光環（含 Lv.15 心流脈衝三星環繞）、番茄鐘 3D 底部光環、彩蛋特效層與待機星塵微粒皆已居中對齊哈基米本體。",
+    "en": "[Dev v2.4-dev.2 (v11.36-dev.2)] Fixed side-dock rotating star / aura axis offset: added `getPetFxMetrics(W)` to track Hakimi's true body centroid in `side_peek.webp` (`0.40 * W` left-docked / `0.60 * W` right-docked, `0.76` horizontal orbit scale, smooth interpolation back to `0.50 * W` during `sidedetach` frames `48..56`, plus live `lastRenderOffX` snap-anim tracking); all 8 Canvas auras (including Lv.15 Cyber Pulse orbiting stars), the 3D Pomodoro floor ring, Easter egg FX overlays, and ambient aura motes now stay centered on Hakimi.",
+    "ja": "[Dev v2.4-dev.2 (v11.36-dev.2)] サイド吸着時に回転する星／オーラの軸がずれる問題を修正：`getPetFxMetrics(W)` を追加し、`side_peek.webp`（v5-hug64）の実際の重心（左吸着 `0.40 * W`／右吸着 `0.60 * W`、軌道半径スケール `0.76`、`sidedetach` フレーム `48..56` で `0.50 * W` へ補間、`lastRenderOffX` のスナップ揺れにも追従）へ全 8 種の Canvas オーラ・ポモドーロ 3D リング・イースターエッグ演出・待機星屑パーティクルを正確に揃えました。",
+    "ko": "[Dev v2.4-dev.2 (v11.36-dev.2)] 사이드 도킹 시 회전 별/오라 축이 어긋나는 문제를 수정: `getPetFxMetrics(W)`를 추가하여 `side_peek.webp`(v5-hug64)의 실제 신체 중심(좌측 `0.40 * W` / 우측 `0.60 * W`, 궤도 가로 배율 `0.76`, `sidedetach` 프레임 `48..56`에서 `0.50 * W`로 부드럽게 복귀, `lastRenderOffX` 스냅 반동 추적)에 맞춰 8종 Canvas 오라·뽀모도로 3D 링·이스터에그 오버레이·대기 별가루 파티클을 모두 하키미 본체 중앙에 정렬했습니다."
   }
 }

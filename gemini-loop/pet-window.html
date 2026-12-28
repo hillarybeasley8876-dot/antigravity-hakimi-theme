@@ -5347,6 +5347,28 @@
       }
     }
 
+    // Compute Hakimi's true horizontal body axis & orbital radius scale in canvas coordinates.
+    // In side_peek.webp (v5-hug64), Hakimi hugs the left bezel at x=[0.270..0.563]*W with body centroid at 0.400*W
+    // (mirrored to 0.600*W on the right edge); during sidedetach (frames 48..56) she hops back to 0.500*W.
+    function getPetFxMetrics(W) {
+      let cxFrac = 0.5;
+      let rxScale = 1.0;
+      let snapDx = 0;
+      if (mode === "sidedock" && (sideDockState.edge === "left" || sideDockState.edge === "right")) {
+        cxFrac = sideDockState.edge === "left" ? 0.40 : 0.60;
+        rxScale = 0.76;
+        if (sideDockSnapAnim.active && typeof lastRenderOffX === "number" && Number.isFinite(lastRenderOffX)) {
+          snapDx = lastRenderOffX;
+        }
+      } else if (mode === "sidedetach" && (sideDetachEdge === "left" || sideDetachEdge === "right")) {
+        const prog = Math.max(0, Math.min(1, (sidePeekFrameIdx - SIDE_PEEK_META.detachStart) / 8));
+        const startFrac = sideDetachEdge === "left" ? 0.40 : 0.60;
+        cxFrac = startFrac + (0.5 - startFrac) * prog;
+        rxScale = 0.76 + 0.24 * prog;
+      }
+      return { cx: W * cxFrac + snapDx, cxFrac, rxScale };
+    }
+
     function renderFx(now, curAura) {
       const hasEgg = Boolean(activeEggFx.kind && now < activeEggFx.until);
       if (activeEggFx.kind && !hasEgg) activeEggFx.kind = "";
@@ -5372,6 +5394,7 @@
         lastFxAt = 0;
         return;
       }
+      const { cx: petCx, rxScale: petRxScale } = getPetFxMetrics(W);
       const fxStep = lastFxAt > 0 && now > lastFxAt ? Math.max(0.5, Math.min(3.5, (now - lastFxAt) / 16.6667)) : 1;
       lastFxAt = now;
 
@@ -5379,7 +5402,7 @@
       if (hasCanvasAura) {
         const t = now / 1000;
         if (curAura === "aurora_ring") {
-          const cx = W * 0.5, cy = H * 0.918, rx = W * 0.195, ry = H * 0.038;
+          const cx = petCx, cy = H * 0.918, rx = W * 0.195 * petRxScale, ry = H * 0.038;
           const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
           bgFxCtx.save();
           bgFxCtx.strokeStyle = `rgba(110, 231, 183, ${(0.22 + pulse * 0.18).toFixed(2)})`;
@@ -5398,7 +5421,7 @@
         } else if (curAura === "cyber_pulse") {
           const isWorking = currentWorkState && currentWorkState !== "idle";
           const spd = isWorking ? 2.6 : 1.15;
-          const cx = W * 0.5, cy = H * 0.56, rx = W * 0.225, ry = H * 0.068;
+          const cx = petCx, cy = H * 0.56, rx = W * 0.225 * petRxScale, ry = H * 0.068;
           for (let i = 0; i < 3; i++) {
             const a = ((t * spd + (i * Math.PI * 2) / 3) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
             const isFront = Math.sin(a) >= 0;
@@ -5412,7 +5435,7 @@
             c.restore();
           }
         } else if (curAura === "royal_prism") {
-          const cx = W * 0.5, cy = H * 0.50, rx = W * 0.235, ry = H * 0.14;
+          const cx = petCx, cy = H * 0.50, rx = W * 0.235 * petRxScale, ry = H * 0.14;
           for (let i = 0; i < 4; i++) {
             const a = ((t * 0.95 + (i * Math.PI) / 2) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
             const isFront = Math.sin(a) >= 0;
@@ -5437,11 +5460,11 @@
           }
         } else if (curAura === "supernova_halo") {
           // Lv.60 Supernova Cantor: soft volumetric cyan-sakura breathing nebula glow behind Hakimi + twinkling outer starlight (ZERO bare wire circles!)
-          const cx = W * 0.5, cy = H * 0.56;
+          const cx = petCx, cy = H * 0.56;
           const pulse = 0.5 + 0.5 * Math.sin(t * 2.0);
           bgFxCtx.save();
           bgFxCtx.globalAlpha = 0.72 + pulse * 0.28;
-          drawCachedFloorBloom(bgFxCtx, "supernova", cx, cy, H * 0.34, H * 0.34, [
+          drawCachedFloorBloom(bgFxCtx, "supernova", cx, cy, H * 0.34 * petRxScale, H * 0.34, [
             [0, "rgba(103, 232, 249, 0.26)"],
             [0.52, "rgba(244, 168, 220, 0.18)"],
             [1, "rgba(196, 181, 253, 0)"],
@@ -5449,7 +5472,7 @@
           bgFxCtx.restore();
           for (let k = 0; k < 4; k++) {
             const a = t * 0.75 + (k * Math.PI) / 2;
-            const sx = cx + Math.cos(a) * W * 0.24;
+            const sx = cx + Math.cos(a) * W * 0.24 * petRxScale;
             const sy = cy + Math.sin(a) * H * 0.16;
             const tw = 0.45 + 0.55 * Math.sin(t * 3.4 + k * 1.7);
             const c = Math.sin(a) >= 0 ? fxCtx : bgFxCtx;
@@ -5460,7 +5483,7 @@
           }
         } else if (curAura === "dimension_grid") {
           // Lv.80 Dimension Weaver: luminous 3D holographic floor sanctuary + 6 diamond nodes
-          const cx = W * 0.5, cy = H * 0.916, rx = W * 0.24, ry = H * 0.048;
+          const cx = petCx, cy = H * 0.916, rx = W * 0.24 * petRxScale, ry = H * 0.048;
           drawCachedFloorBloom(bgFxCtx, "dimgrid", cx, cy, rx, ry, [
             [0, "rgba(103, 232, 249, 0.16)"],
             [0.6, "rgba(196, 181, 253, 0.08)"],
@@ -5490,10 +5513,10 @@
           });
         } else if (curAura === "antigravity_god" || curAura === "astral_sovereign" || curAura === "eternal_genesis") {
           // Ground-level 3D Depth-Split Astral Sanctuary Pedestal (soft radial floor bloom + crisp concentric star rings, ZERO floating head wire!)
-          const cx = W * 0.5, cy = H * 0.916;
+          const cx = petCx, cy = H * 0.916;
           const isMax = curAura === "eternal_genesis";
           const isSov = curAura === "astral_sovereign";
-          const rx = W * (isMax ? 0.245 : isSov ? 0.232 : 0.218);
+          const rx = W * (isMax ? 0.245 : isSov ? 0.232 : 0.218) * petRxScale;
           const ry = H * 0.045;
           const pulse = 0.5 + 0.5 * Math.sin(t * 2.0);
 
@@ -5540,7 +5563,7 @@
       // 1. Focus Pomodoro 3D depth-split luminous floor ring (back half behind legs/boots, front half in front of soles)
       if (pomoRemain > 0) {
         const frac = Math.min(1, pomoRemain / pomoTotalMs);
-        const cx = W / 2, cy = H * 0.926, rx = W * 0.215, ry = H * 0.044;
+        const cx = petCx, cy = H * 0.926, rx = W * 0.215 * petRxScale, ry = H * 0.044;
 
         // Soft starlight floor sanctuary aura strictly behind Hakimi
         bgFxCtx.save();
@@ -5623,6 +5646,11 @@
         bgFxCtx.globalAlpha = Math.max(0, fade);
         fxCtx.save();
         fxCtx.globalAlpha = Math.max(0, fade);
+        const eggShiftX = petCx - W * 0.5;
+        if (eggShiftX) {
+          bgFxCtx.translate(eggShiftX, 0);
+          fxCtx.translate(eggShiftX, 0);
+        }
 
         if (k === "zerog" || k === "antigravity") {
           const cx = W / 2, cy = H * 0.54;
@@ -9860,15 +9888,16 @@
       }
       if (prefs.gpuAcceleration !== false && prefs.perfAuraParticles === "full" && now - lastAuraMoteAt > (curBfLoop ? 320 : 1200)) {
         lastAuraMoteAt = now;
+        const { cx: moteCx, rxScale: moteRx } = getPetFxMetrics(W);
         if (curBfLoop && curBfLoop.kind === "zoomie") {
-          spawnBurst(W * (0.4 + Math.random() * 0.2), H * (0.4 + Math.random() * 0.35), 1, ["#67e8f9", "#a5b4fc"], "star4");
+          spawnBurst(moteCx + (Math.random() - 0.5) * W * 0.20 * moteRx, H * (0.4 + Math.random() * 0.35), 1, ["#67e8f9", "#a5b4fc"], "star4");
         } else if (curBfLoop && curBfLoop.kind === "float") {
-          spawnBurst(W * (0.38 + Math.random() * 0.24), H * 0.78, 1, ["#f9a8d4", "#ddd6fe", "#bae6fd"], "bokeh");
+          spawnBurst(moteCx + (Math.random() - 0.5) * W * 0.24 * moteRx, H * 0.78, 1, ["#f9a8d4", "#ddd6fe", "#bae6fd"], "bokeh");
         } else if ((curBfLoop && curBfLoop.kind === "resonance") || isPeakResonance(prefs.care)) {
-          pushFxParticle({ x: W * (0.36 + Math.random() * 0.28), y: H * (0.62 + Math.random() * 0.22), vx: (Math.random() - 0.5) * 0.25, vy: -0.45 - Math.random() * 0.25, r: 3.1, alpha: 0.72, decay: 0.009, color: Math.random() < 0.5 ? "#fde68a" : "#6ee7b7", shape: "star4", rot: 0, vrot: 0.04, glyph: "", passive: true }, true);
+          pushFxParticle({ x: moteCx + (Math.random() - 0.5) * W * 0.28 * moteRx, y: H * (0.62 + Math.random() * 0.22), vx: (Math.random() - 0.5) * 0.25, vy: -0.45 - Math.random() * 0.25, r: 3.1, alpha: 0.72, decay: 0.009, color: Math.random() < 0.5 ? "#fde68a" : "#6ee7b7", shape: "star4", rot: 0, vrot: 0.04, glyph: "", passive: true }, true);
         } else if (effAuraLoop !== "none") {
           const cols = effAuraLoop === "antigravity_god" ? ["#fde68a", "#f9a8d4"] : ["#bae6fd", "#f5a6d8"];
-          pushFxParticle({ x: W * (0.38 + Math.random() * 0.24), y: H * (0.65 + Math.random() * 0.22), vx: (Math.random() - 0.5) * 0.2, vy: -0.35 - Math.random() * 0.25, r: 2.8, alpha: 0.60, decay: 0.008, color: cols[Math.random() < 0.5 ? 0 : 1], shape: "star4", rot: 0, vrot: 0.03, glyph: "", passive: true }, true);
+          pushFxParticle({ x: moteCx + (Math.random() - 0.5) * W * 0.24 * moteRx, y: H * (0.65 + Math.random() * 0.22), vx: (Math.random() - 0.5) * 0.2, vy: -0.35 - Math.random() * 0.25, r: 2.8, alpha: 0.60, decay: 0.008, color: cols[Math.random() < 0.5 ? 0 : 1], shape: "star4", rot: 0, vrot: 0.03, glyph: "", passive: true }, true);
         }
       }
 
