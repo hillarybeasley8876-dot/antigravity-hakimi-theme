@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.36-dev.3";
+const VERSION = "11.36-dev.4";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -17827,10 +17827,29 @@ function buildInjectionScript(
           sheetFiles.length * framesPerSheet
         );
         const fps = Number(meta?.fps) || Number(root.fps) || (isCompact ? 10.5 : 12.13);
-        const sxOff = Math.round(fw * (80 / 600));
-        const syOff = Math.round(fh * (3 / 400));
-        const sw = Math.round(fw * (440 / 600));
-        const sh = Math.round(fh * (259 / 400));
+        const rawScale = Number(meta?.renderScale);
+        const rScale = Number.isFinite(rawScale) && rawScale >= 0.5 && rawScale <= 2.0 ? rawScale : 1;
+        const rawOx = Number(meta?.renderOffsetX);
+        const rOx = Number.isFinite(rawOx) && Math.abs(rawOx) <= 0.5 ? rawOx : 0;
+        const rawOy = Number(meta?.renderOffsetY);
+        const rOy = Number.isFinite(rawOy) && Math.abs(rawOy) <= 0.6 ? rawOy : 0;
+        const vx0 = 80 / 600, vy0 = 3 / 400, vw0 = 440 / 600, vh0 = 259 / 400;
+        const su0 = 0.5 + (vx0 - 0.5 - rOx) / rScale;
+        const su1 = 0.5 + (vx0 + vw0 - 0.5 - rOx) / rScale;
+        const sv0 = (vy0 - rOy) / rScale;
+        const sv1 = (vy0 + vh0 - rOy) / rScale;
+        const cSu0 = Math.max(0, Math.min(1, su0));
+        const cSu1 = Math.max(cSu0, Math.min(1, su1));
+        const cSv0 = Math.max(0, Math.min(1, sv0));
+        const cSv1 = Math.max(cSv0, Math.min(1, sv1));
+        const sxOff = cSu0 * fw;
+        const syOff = cSv0 * fh;
+        const sw = Math.max(1, (cSu1 - cSu0) * fw);
+        const sh = Math.max(1, (cSv1 - cSv0) * fh);
+        const dstX = ((cSu0 - su0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
+        const dstY = ((cSv0 - sv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
+        const dstW = ((cSu1 - cSu0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
+        const dstH = ((cSv1 - cSv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
         const sustain = loop ? PEEK_SUSTAIN_RANGES[clipName] : null;
         const loopStart = sustain ? Math.min(sustain[0], totalFrames - 2) : 0;
         const loopEnd = sustain ? Math.min(sustain[1], totalFrames - 1) : totalFrames - 1;
@@ -17874,7 +17893,7 @@ function buildInjectionScript(
               const col = localIdx % cols;
               const row = (localIdx / cols) | 0;
               peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
-              peekCtx.drawImage(activeImg, col * fw + sxOff, row * fh + syOff, sw, sh, 0, 0, peekCvsW, peekCvsH);
+              peekCtx.drawImage(activeImg, col * fw + sxOff, row * fh + syOff, sw, sh, dstX, dstY, dstW, dstH);
             }
           }
           // Wake just before the next cel, retaining rAF alignment and immediate decode retries.

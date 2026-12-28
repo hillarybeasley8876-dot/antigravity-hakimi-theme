@@ -2509,7 +2509,14 @@ export async function installPack106FromUrl({
             const cur = localMan.clips[clipName];
             const nextMeta = (protectHigherLocalGen && cur && typeof cur.fps === "number")
               ? { ...meta, fps: cur.fps, duration: cur.duration ?? +(Number(meta.frames || 72) / cur.fps).toFixed(3) }
-              : meta;
+              : { ...meta };
+            if (cur) {
+              for (const rk of ["renderScale", "renderOffsetX", "renderOffsetY"]) {
+                if (typeof nextMeta[rk] !== "number" && typeof cur[rk] === "number" && Number.isFinite(cur[rk])) {
+                  nextMeta[rk] = cur[rk];
+                }
+              }
+            }
             const prevJson = cur ? JSON.stringify(cur) : "";
             if (prevJson !== JSON.stringify(nextMeta)) {
               localMan.clips[clipName] = nextMeta;

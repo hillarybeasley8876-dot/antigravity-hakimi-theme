@@ -1,7 +1,7 @@
 {
-  "version": "11.36-dev.3",
+  "version": "11.36-dev.4",
   "versionEpoch": 1,
-  "displayVersion": "2.4-dev.3",
+  "displayVersion": "2.4-dev.4",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.3",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip",
-  "updatedAt": "2026-12-28T15:10:00+08:00",
+  "updatedAt": "2026-12-28T16:10:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.4-dev.3 (v11.36-dev.3)] 全量 106 组动作 Neural HD 修复升级（wide-3x2-esrgan9 / 106-pack-v4）：基于 RTX 5070 Ti Real-ESRGAN 对全部 99 组上游 720p 24fps 源动作与 7 组精修覆盖动作（act_spin、turn、work_result、work_tool、act_code、play_magic_flower、sea_fu）完成去黑边/绿边色溢净化、半透明残影与杂点清理、边框零裁切重排版（39 组裁切动作 → 0，边像素 9595 → 0）及神经动漫超分，锐度均值提升约 90%~162%；已同步更新 40 张核心雪碧图与 antigravity-hakimi-106-pack-v4.zip 扩展包，旧缓存将自动无感刷新至 esrgan9。",
-    "zh-TW": "[Dev 分支更新 v2.4-dev.3 (v11.36-dev.3)] 全量 106 組動作 Neural HD 修復升級（wide-3x2-esrgan9 / 106-pack-v4）：以 RTX 5070 Ti Real-ESRGAN 對全部 99 組上游 720p 24fps 源動作與 7 組精修覆蓋動作完成去黑邊／綠邊色溢淨化、半透明殘影與雜點清理、邊框零裁切重排版（39 組裁切動作 → 0）及神經動漫超分，銳度均值提升約 90%~162%；已同步更新 40 張核心雪碧圖與 antigravity-hakimi-106-pack-v4.zip 擴充包。",
-    "en": "[Dev v2.4-dev.3 (v11.36-dev.3)] Full 106-action Neural HD remaster (wide-3x2-esrgan9 / 106-pack-v4): restored 99 upstream 720p 24fps VP9-Alpha sources + 7 studio-rebuilt overrides (act_spin, turn, work_result, work_tool, act_code, play_magic_flower, sea_fu) on RTX 5070 Ti with outward alpha-bleed decontamination, green-spill removal, ghost/debris purge, zero border clipping (39 clipped clips -> 0, 9595 -> 0 edge pixels), and Real-ESRGAN anime restoration (+90%~162% median sharpness); refreshed all 40 tracked core sheets and published antigravity-hakimi-106-pack-v4.zip with automatic cache refresh to esrgan9.",
-    "ja": "[Dev v2.4-dev.3 (v11.36-dev.3)] 全 106 アクション Neural HD リマスター（wide-3x2-esrgan9 / 106-pack-v4）：RTX 5070 Ti 上の Real-ESRGAN で上流 720p 24fps 99 種＋スタジオ再構築 7 種に対し、エッジ色滲み・グリーン溢れ除去、残影・ノイズ洗浄、枠切れゼロ補正（39 件 → 0 件）とアニメ超解像を実施（鮮鋭度 +90%〜162%）。コア 40 シートと antigravity-hakimi-106-pack-v4.zip を更新し、esrgan9 へ自動リフレッシュされます。",
-    "ko": "[Dev v2.4-dev.3 (v11.36-dev.3)] 전체 106종 액션 Neural HD 리마스터(wide-3x2-esrgan9 / 106-pack-v4): RTX 5070 Ti Real-ESRGAN으로 원본 720p 24fps 99종 + 스튜디오 재구축 7종에 외곽 색번짐/그린스필 제거, 잔상/노이즈 정리, 테두리 잘림 0px 보정(39종 → 0종) 및 애니 초해상 복원을 적용(선명도 +90%~162%). 코어 40시트와 antigravity-hakimi-106-pack-v4.zip을 갱신하며 esrgan9로 자동 새로고침됩니다."
+    "zh-CN": "[Dev 分支更新 v2.4-dev.4 (v11.36-dev.4)] 修复桌宠本体偶发消失（仅剩环绕星光粒子）与 106 组动作体型大小不一致问题：1) 桌面端与输入框趴姿统一按 rest.png 基准比例与脚底基线对全部 106 组 esrgan9 动画进行精准尺度与中心归一化（消除 12%~27% 缩放跳变及横移），并通过画布透明出血区避免宽道具边缘裁切；2) Windows WebView2 待机直绘统一画布，叠加锁屏/解锁/contextrestored 纹理自愈、解码超时与坏缓存剔除、缺帧回退待机及渲染异常隔离保护，杜绝猫猫消失。",
+    "zh-TW": "[Dev 分支更新 v2.4-dev.4 (v11.36-dev.4)] 修復桌寵本體偶發消失（僅剩環繞星光粒子）與 106 組動作體型大小不一致問題：1) 桌面端與輸入框趴姿統一依 rest.png 基準比例與腳底基線對全部 106 組 esrgan9 動畫進行精準尺度與中心歸一化（消除 12%~27% 縮放跳變及橫移），並透過畫布透明出血區避免寬道具邊緣裁切；2) Windows WebView2 待機直繪統一畫布，加上鎖屏／解鎖／contextrestored 紋理自癒、解碼逾時與壞快取剔除、缺幀回退待機及渲染異常隔離保護。",
+    "en": "[Dev v2.4-dev.4 (v11.36-dev.4)] Fix intermittent disappearing pet sprite (particles visible without Hakimi) and inconsistent cat size across 106 animations: 1) Added exact per-clip renderScale / renderOffsetX / renderOffsetY normalization against rest.png for all 106 esrgan9 animations (desktop pet + composer perch + alpha hit-testing + drag-to-rest crossfade) with transparent canvas overflow bleed so wide props stay unclipped; 2) Hardened Windows WebView2 rendering with unified canvas rest drawing, SessionLock/Unlock & contextrestored recovery, decode timeouts, safe blob caching, non-blank missing-sheet fallback, and sprite-draw error isolation.",
+    "ja": "[Dev v2.4-dev.4 (v11.36-dev.4)] 周囲の星パーティクルだけ残って本体が消える不具合と 106 種アニメーション間のサイズばらつきを修正：1) 全 106 種の esrgan9 クリップを rest.png の身長・足元基準へ厳密に正規化（デスクトップ・入力欄モード・当たり判定対応＋透明余白で小物切れ防止）；2) Windows WebView2 の待機描画を単一キャンバスへ統一し、ロック解除・contextrestored 復旧、デコードタイムアウト、欠落シート時の待機フォールバック、描画例外隔離を追加しました。",
+    "ko": "[Dev v2.4-dev.4 (v11.36-dev.4)] 별빛 파티클만 남고 캐릭터가 사라지는 버그와 106종 애니메이션 간 크기 불일치를 수정했습니다: 1) 전체 106종 esrgan9 클립을 rest.png 기준 키/발바닥 위치로 정밀 정규화(데스크톱·입력창 모드·히트테스트 반영 및 투명 여백으로 소품 잘림 방지); 2) Windows WebView2 대기 렌더링을 단일 캔버스로 통합하고 잠금 해제·contextrestored 복구, 디코드 타임아웃, 시트 누락 시 대기 폴백, 렌더링 예외 격리를 적용했습니다."
   }
 }

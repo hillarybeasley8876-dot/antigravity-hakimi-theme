@@ -4035,3 +4035,113 @@ test("side-dock canvas aura, orbiting stars, pomodoro ring and egg FX align to H
   assert.ok(Math.abs(detachEnd.cxFrac - 0.5) < 1e-6);
   assert.ok(Math.abs(detachEnd.rxScale - 1.0) < 1e-6);
 });
+
+test("106-action esrgan9 clip scale/baseline normalization keeps cat size uniform across desktop, composer peek, hit-testing, and pack installs", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
+
+  // 1) Manifest carries accurate normalization metadata for shrunk upstream clips while leaving 1:1 studio clips untouched
+  assert.equal(Object.keys(manifest.clips).length, 106);
+  assert.ok(manifest.clips.idle.renderScale > 1.10 && manifest.clips.idle.renderScale < 1.15, "idle must compensate ~1.13x shrinkage");
+  assert.ok(manifest.clips.play_gift.renderScale > 1.33 && manifest.clips.play_gift.renderScale < 1.40, "play_gift must compensate ~1.37x shrinkage");
+  assert.ok(manifest.clips.play_gift.renderOffsetY < -0.20, "play_gift must align feet back to rest baseline");
+  assert.ok(manifest.clips.work_wait.renderOffsetY < -0.10, "work_wait must lift feet back to rest baseline");
+  assert.ok(Math.abs(manifest.clips.eat_hotpot.renderOffsetX) > 0.08, "eat_hotpot must recenter Hakimi horizontally");
+  assert.equal(manifest.clips.work_tool.renderScale, undefined, "1:1 studio clip work_tool must stay unscaled");
+  assert.equal(manifest.clips.act_spin.renderScale, undefined, "1:1 studio clip act_spin must stay unscaled");
+
+  // 2) Extract & run getClipRenderBox in VM to verify exact normalized draw geometry
+  const fnMatch = petHtml.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/);
+  assert.ok(fnMatch, "getClipRenderBox must exist in pet-window.html");
+  const boxCtx = vm.createContext({ manifest });
+  const getBox = vm.runInContext(`${fnMatch[0]}\ngetClipRenderBox;`, boxCtx);
+
+  const toolBox = { ...getBox("work_tool", 360, 240) };
+  assert.deepEqual(toolBox, { s: 1, ox: 0, oy: 0, dx: 0, dy: 0, dw: 360, dh: 240 });
+
+  const giftBox = getBox("play_gift", 360, 240);
+  assert.ok(Math.abs(giftBox.s - manifest.clips.play_gift.renderScale) < 1e-6);
+  assert.ok(giftBox.dw > 480 && giftBox.dh > 320);
+  // Check that play_gift f0Bot (~0.903) maps right onto rest.png baseline (~0.952 * 240 = 228.5)
+  const giftFootY = giftBox.dy + 0.9033 * giftBox.dh;
+  assert.ok(Math.abs(giftFootY - 0.9521 * 240) < 2.0, `play_gift foot baseline must match rest.png (got ${giftFootY})`);
+
+  const hotpotBox = getBox("eat_hotpot", 360, 240);
+  const hotpotCx = hotpotBox.dx + 0.3978 * hotpotBox.dw;
+  assert.ok(Math.abs(hotpotCx - 0.4993 * 360) < 2.0, `eat_hotpot center must match rest.png (got ${hotpotCx})`);
+
+  // 3) Desktop pet uses padded overflow canvas + getClipRenderBox across clip render, drag->rest crossfade & alpha hit-testing
+  assert.match(petHtml, /context\.setTransform\(dpr, 0, 0, dpr, petPadX \* dpr, petPadTop \* dpr\);/);
+  assert.match(petHtml, /const dBox = getClipRenderBox\("drag", W, H\);/);
+  assert.match(petHtml, /const box = getClipRenderBox\(activeClip, W, H\);/);
+  assert.match(petHtml, /const invNx = \(nx - 0\.5 - box\.ox\) \/ box\.s \+ 0\.5;/);
+
+  // 4) Composer perch (loop-companion.mjs) normalizes crops through renderScale/OffsetX/OffsetY and updater preserves them
+  assert.match(lcSrc, /const rawScale = Number\(meta\?\.renderScale\);[\s\S]{0,1100}const dstX = \(\(cSu0 - su0\)/);
+  assert.match(upSrc, /for \(const rk of \["renderScale", "renderOffsetX", "renderOffsetY"\]\)/);
+});
+
+test("pet sprite rendering self-heals against vanished cat (Win WebView2 rest canvas, missing sheet fallback, closed bitmap, decode timeout, contextlost & NaN physics)", async () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Windows WebView2 renders rest directly on #pet-canvas (avoids DirectComposition promoted-<img> vanish after SessionLock)
+  assert.match(petHtml, /const still = !sleeping && mode === "rest" && !IS_WIN_WEBVIEW/);
+
+  // 2) isLiveDrawable rejects detached/closed 0-dim ImageBitmaps and unloaded HTMLImageElements
+  const liveMatch = petHtml.match(/function isLiveDrawable\(src\) \{[\s\S]*?\n    \}/);
+  assert.ok(liveMatch, "isLiveDrawable must exist");
+  const isLiveDrawable = vm.runInNewContext(`${liveMatch[0]}\nisLiveDrawable;`, {});
+  assert.equal(isLiveDrawable(null), false);
+  assert.equal(isLiveDrawable({ width: 0, height: 0 }), false, "closed/detached ImageBitmap must be rejected");
+  assert.equal(isLiveDrawable({ width: 720, height: 480 }), true);
+
+  // 3) Structural invariants for zero-vanish recovery:
+  //    - decodeBlobOffThread 6s worker timeout
+  //    - requestSheetBitmap caches blob only AFTER valid decode + evicts corrupt cached blob
+  //    - !curBmp falls back to drawRest(now) instead of returning with blank canvas
+  //    - loop() wraps sprite drawing in try/catch with fallback to restImg
+  //    - contextlost / contextrestored & resumeFromHostOrVisibility refresh bitmaps & transforms
+  //    - restImg/drowsyImg/sleepImg retry on load error
+  assert.match(petHtml, /const timer = setTimeout\(\(\) => \{[\s\S]{0,280}decodeWorker\?\.terminate\(\);[\s\S]{0,260}\}, 6000\);/);
+  assert.match(petHtml, /\/\/ Cache blob ONLY after confirming it decodes cleanly into a valid non-empty ImageBitmap/);
+  assert.match(petHtml, /\/\/ Never leave #pet-canvas completely invisible while waiting for a purged\/reloading sheet\s*if \(!canvasHasSpritePaint && !shownRest\) \{\s*drawRest\(now\);/);
+  assert.match(petHtml, /\/\/ Isolate any transient Canvas2D \/ detached-ImageBitmap exception so orbiting FX never outlive a vanished sprite!/);
+  assert.match(petHtml, /cEl\.addEventListener\("contextlost"/);
+  assert.match(petHtml, /cEl\.addEventListener\("contextrestored"/);
+  assert.match(petHtml, /function resumeFromHostOrVisibility\(\) \{[\s\S]{0,460}refreshRestBitmaps\(\);/);
+  assert.match(petHtml, /entry\.img\.addEventListener\("error"/);
+
+  // 4) Behavioral VM test: NaN physics poisoning self-recovers cleanly in drawTransformed without leaving NaN transforms
+  const ctx = { save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, drawImage() {}, setTransform() {}, clearRect() {} };
+  const canvas = { width: 360, height: 240, style: { removeProperty(k) { delete this[k]; } } };
+  const env = {
+    ctx, canvas, viewW: 360, viewH: 240, prefs: { care: {}, petShadow: false },
+    mode: "rest", activeClip: null, frameIdx: 0, facingLeft: false,
+    dragging: false, nativeDragActive: false, wandMode: false, catHovered: false, strollActive: false,
+    floatOffsetCur: 0, activeEggFx: {}, microFloatBlend: 0, clipXfade: {}, hasDrawnFrame: false,
+    paintedBitmap: null, paintedClip: null, paintedFrame: -1, paintedLeft: false,
+    contactShown: false, contactPaintedW: 0, contactPaintedH: 0, contactPaintedY: 9999,
+    compositeY: 0, IS_WIN_WEBVIEW: true, IS_PANEL_VIEW: false,
+    shownRest: null, restLayer: { isConnected: true, style: {}, replaceChildren() {} },
+    curRestSway: 0, curRestBreathY: 0, curRestBreathScaleY: 1,
+    performance: { now: () => 0 }, getActiveCareBuff() {}, getEffectiveAura() { return "none"; },
+    drawAccessoryBehind() {}, drawAccessoryFront() {}, curFrameCtx: { ...ctx },
+    prevFrameCanvas: canvas, curFrameCanvas: canvas, HAS_PLUS_LIGHTER: true,
+  };
+  const part = (a, b) => petHtml.slice(petHtml.indexOf(a), petHtml.indexOf(b, petHtml.indexOf(a)));
+  const draw = vm.runInNewContext(
+    part("let physLastNow", "function impulseJelly") +
+    part("function drawContactShadow", "function getClipRenderBox") +
+    "\n({ drawTransformed, poison: () => { squashX = NaN; squashY = NaN; tiltDeg = NaN; bodyOffX = NaN; bodyOffY = NaN; pivotNormY = NaN; } })",
+    env
+  );
+  draw.poison();
+  let drewSprite = false;
+  draw.drawTransformed(1000, () => { drewSprite = true; }, null, null);
+  assert.equal(drewSprite, true, "drawTransformed must still paint sprite after NaN spring poison");
+  assert.ok(Number.isFinite(env.lastRenderScaleX) && env.lastRenderScaleX === 1);
+  assert.ok(Number.isFinite(env.lastRenderScaleY) && env.lastRenderScaleY === 1);
+  assert.ok(Number.isFinite(env.lastRenderOffX) && Number.isFinite(env.lastRenderOffY));
+});

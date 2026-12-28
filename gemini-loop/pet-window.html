@@ -3012,6 +3012,10 @@
     let shownRest = null, restShadow = false, canvasHasSpritePaint = false;
     let viewW = 360;
     let viewH = 240;
+    let petPadX = 0;
+    let petPadTop = 0;
+    let petPadBot = 0;
+    let canvasDpr = 1;
     const PLUS_LIGHTER_OP = (() => {
       for (const op of ["plus-lighter", "lighter"]) {
         try {
@@ -6487,26 +6491,61 @@
     }
 
     // --- Canvas Sizing (cached via ResizeObserver — zero per-frame layout reflow!) ---
+    function syncCanvasTransforms() {
+      const dpr = canvasDpr || 1;
+      for (const context of [bgFxCtx, fxCtx]) {
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+      }
+      for (const context of [ctx, curFrameCtx]) {
+        context.setTransform(dpr, 0, 0, dpr, petPadX * dpr, petPadTop * dpr);
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+      }
+      prevFrameCtx.setTransform(1, 0, 0, 1, 0, 0);
+      prevFrameCtx.imageSmoothingEnabled = true;
+      prevFrameCtx.imageSmoothingQuality = "high";
+    }
+
     function syncCanvasSize() {
       const maxDpr = resolvePetMaxDpr();
       const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
       const w = Math.max(1, canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5));
       const h = Math.max(1, canvasBox.clientHeight || prefs.sizePx);
+      const stageW = Math.max(w, stageEl?.clientWidth || window.innerWidth || w);
+      const stageH = Math.max(h, stageEl?.clientHeight || window.innerHeight || h);
+      const boxTop = Number.isFinite(canvasBox?.offsetTop) ? canvasBox.offsetTop : 50;
+      const nextPadX = IS_PANEL_VIEW ? 0 : Math.max(0, Math.min(Math.round(w * 0.18), Math.floor((stageW - w) / 2)));
+      const nextPadTop = IS_PANEL_VIEW ? 0 : Math.max(0, Math.min(28, Math.floor(boxTop)));
+      const nextPadBot = IS_PANEL_VIEW ? 0 : Math.max(0, Math.min(48, Math.floor(Math.max(0, stageH - boxTop - h))));
       hoverBoxRect = null;
       viewW = w;
       viewH = h;
+      petPadX = nextPadX;
+      petPadTop = nextPadTop;
+      petPadBot = nextPadBot;
+      canvasDpr = dpr;
       const targetW = Math.round(w * dpr);
       const targetH = Math.round(h * dpr);
+      const petCssW = w + petPadX * 2;
+      const petCssH = h + petPadTop + petPadBot;
+      const petTargetW = Math.round(petCssW * dpr);
+      const petTargetH = Math.round(petCssH * dpr);
+      if (canvas?.style) {
+        canvas.style.left = `${-petPadX}px`;
+        canvas.style.top = `${-petPadTop}px`;
+        canvas.style.right = "auto";
+        canvas.style.bottom = "auto";
+        canvas.style.width = `${petCssW}px`;
+        canvas.style.height = `${petCssH}px`;
+      }
       let mainResized = false;
       for (const [c, context] of [
         [bgFxCanvas, bgFxCtx],
-        [canvas, ctx],
         [fxCanvas, fxCtx],
-        [prevFrameCanvas, prevFrameCtx],
-        [curFrameCanvas, curFrameCtx],
       ]) {
         if (c.width !== targetW || c.height !== targetH) {
-          if (c === canvas) mainResized = true;
           c.width = targetW;
           c.height = targetH;
           context.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -6514,6 +6553,18 @@
           context.imageSmoothingQuality = "high";
         }
       }
+      for (const [c, context] of [
+        [canvas, ctx],
+        [prevFrameCanvas, prevFrameCtx],
+        [curFrameCanvas, curFrameCtx],
+      ]) {
+        if (c.width !== petTargetW || c.height !== petTargetH) {
+          if (c === canvas) mainResized = true;
+          c.width = petTargetW;
+          c.height = petTargetH;
+        }
+      }
+      syncCanvasTransforms();
       if (mainResized) {
         starStampCache.clear();
         floorBloomCache.clear();
@@ -6523,7 +6574,29 @@
         resetCompositeMotion();
         clipXfade.active = false;
         hasDrawnFrame = false;
+        canvasHasSpritePaint = false;
       }
+    }
+    for (const cEl of [canvas, bgFxCanvas, fxCanvas, prevFrameCanvas, curFrameCanvas]) {
+      if (!cEl || typeof cEl.addEventListener !== "function") continue;
+      cEl.addEventListener("contextlost", (ev) => {
+        if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+        paintedClip = paintedBitmap = null;
+        hasDrawnFrame = false;
+        canvasHasSpritePaint = false;
+      });
+      cEl.addEventListener("contextrestored", () => {
+        starStampCache.clear();
+        floorBloomCache.clear();
+        paintedClip = paintedBitmap = null;
+        restShadow = !restShadow;
+        hasDrawnFrame = false;
+        canvasHasSpritePaint = false;
+        if (typeof resetCompositeMotion === "function") resetCompositeMotion();
+        syncCanvasTransforms();
+        if (typeof refreshRestBitmaps === "function") refreshRestBitmaps();
+        if (typeof wakeLoopNow === "function") wakeLoopNow();
+      });
     }
     window.addEventListener("resize", syncCanvasSize);
     if (typeof ResizeObserver === "function" && canvasBox) {
@@ -6903,26 +6976,53 @@
       }
     }
 
+    function isLiveDrawable(src) {
+      if (!src) return false;
+      if (typeof HTMLImageElement !== "undefined" && src instanceof HTMLImageElement) {
+        return Boolean(src.complete && src.naturalWidth > 0 && src.naturalHeight > 0);
+      }
+      return Boolean((src.width || src.naturalWidth || 0) > 0 && (src.height || src.naturalHeight || 0) > 0);
+    }
+
     function decodeBlobOffThread(blob) {
       if (!blob) return Promise.resolve(null);
       if (decodeWorker) {
         return new Promise((resolve) => {
           const id = ++decodeJobSeq;
-          // A failed worker transfer still has the original compressed blob.
-          decodeJobs.set(id, (bmp) => {
-            if (bmp) resolve(bmp);
-            else createImageBitmap(blob).then(resolve, () => resolve(null));
-          });
+          let settled = false;
+          const finish = (bmp) => {
+            if (settled) {
+              if (bmp && typeof bmp.close === "function") { try { bmp.close(); } catch {} }
+              return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            decodeJobs.delete(id);
+            if (isLiveDrawable(bmp)) resolve(bmp);
+            else {
+              if (bmp && typeof bmp.close === "function") { try { bmp.close(); } catch {} }
+              createImageBitmap(blob).then((fb) => resolve(isLiveDrawable(fb) ? fb : null), () => resolve(null));
+            }
+          };
+          const timer = setTimeout(() => {
+            if (settled) return;
+            try { decodeWorker?.terminate(); } catch {}
+            decodeWorker = null;
+            const pending = Array.from(decodeJobs.values());
+            decodeJobs.clear();
+            for (const fn of pending) fn(null);
+          }, 6000);
+          // A failed or timed-out worker transfer still has the original compressed blob.
+          decodeJobs.set(id, finish);
           try {
             decodeWorker.postMessage({ id, blob });
           } catch {
-            decodeJobs.delete(id);
-            createImageBitmap(blob).then(resolve).catch(() => resolve(null));
+            finish(null);
           }
         });
       }
       if (typeof createImageBitmap === "function") {
-        return createImageBitmap(blob).catch(() => null);
+        return createImageBitmap(blob).then((b) => (isLiveDrawable(b) ? b : null)).catch(() => null);
       }
       return Promise.resolve(null);
     }
@@ -7105,18 +7205,56 @@
       return sidePeekInflight;
     }
 
-    // Decode each still once. Keep Image as the immediate fallback if bitmap creation fails.
-    if (!IS_PANEL_VIEW) {
-      for (const [img, fn, assign] of [
-        [restImg, "rest.png", (b) => { restBitmap = b; }],
-        [drowsyImg, "drowsy.png", (b) => { drowsyBitmap = b; }],
-        [sleepImg, "sleep.png", (b) => { sleepBitmap = b; }],
-      ]) {
-        img.style.cssText = "position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform";
-        if (typeof createImageBitmap === "function") {
-          img.addEventListener("load", () => createImageBitmap(img).then(assign).catch(() => {}), { once: true });
+    // Decode each still once, with error retry & safe GPU-resume refresh so rest pose can never vanish.
+    const restPoseEntries = [
+      { img: restImg, fn: "rest.png", get: () => restBitmap, set: (b) => { restBitmap = b; }, retries: 0, timer: 0 },
+      { img: drowsyImg, fn: "drowsy.png", get: () => drowsyBitmap, set: (b) => { drowsyBitmap = b; }, retries: 0, timer: 0 },
+      { img: sleepImg, fn: "sleep.png", get: () => sleepBitmap, set: (b) => { sleepBitmap = b; }, retries: 0, timer: 0 },
+    ];
+    function refreshRestBitmapEntry(entry) {
+      if (IS_PANEL_VIEW || !entry || typeof createImageBitmap !== "function") return;
+      if (!entry.img.complete || !(entry.img.naturalWidth > 0)) return;
+      createImageBitmap(entry.img).then((nextBmp) => {
+        if (!isLiveDrawable(nextBmp)) return;
+        const prev = entry.get();
+        entry.set(nextBmp);
+        if (prev && prev !== nextBmp && typeof prev.close === "function") {
+          try { prev.close(); } catch {}
         }
-        img.src = BASE + "/sheets/" + fn + "?v=" + STATIC_SHEET_VER;
+        if (typeof wakeLoopNow === "function") wakeLoopNow();
+      }).catch(() => {});
+    }
+    function refreshRestBitmaps() {
+      if (IS_PANEL_VIEW) return;
+      for (const entry of restPoseEntries) {
+        if (entry.img.complete && entry.img.naturalWidth > 0) {
+          refreshRestBitmapEntry(entry);
+        } else if (!entry.timer) {
+          entry.retries = 0;
+          entry.img.src = BASE + "/sheets/" + entry.fn + "?v=" + STATIC_SHEET_VER + "&r=" + Date.now();
+        }
+      }
+    }
+    if (!IS_PANEL_VIEW) {
+      for (const entry of restPoseEntries) {
+        entry.img.style.cssText = "position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform";
+        entry.img.addEventListener("load", () => {
+          entry.retries = 0;
+          if (entry.timer) { clearTimeout(entry.timer); entry.timer = 0; }
+          refreshRestBitmapEntry(entry);
+        });
+        entry.img.addEventListener("error", () => {
+          if (entry.retries >= 6 || entry.timer) return;
+          entry.retries += 1;
+          const wait = Math.min(8000, 450 * Math.pow(2, entry.retries - 1));
+          entry.timer = setTimeout(() => {
+            entry.timer = 0;
+            if (!entry.img.naturalWidth) {
+              entry.img.src = BASE + "/sheets/" + entry.fn + "?v=" + STATIC_SHEET_VER + "&r=" + Date.now();
+            }
+          }, wait);
+        });
+        entry.img.src = BASE + "/sheets/" + entry.fn + "?v=" + STATIC_SHEET_VER;
       }
     }
 
@@ -7129,6 +7267,8 @@
     const sheetBitmaps = new Map(); // key "clip:sheetIdx" -> { bitmap, lastUsed, pinned }
     const sheetInflight = new Map(); // key -> Promise<ImageBitmap|null>
     const sheetBlobs = new Map(); // key -> Blob
+    const sheetFailState = new Map(); // key -> { at, count }
+    let missingCurBmpSince = 0;
     let mode = "rest";
     let activeClip = null;
     let currentWorkState = "idle";
@@ -7221,14 +7361,15 @@
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      // Keep mounted restLayer visible while suspended so a missed wake event never leaves a blank transparent window
+      // Keep mounted restLayer visible while suspended on macOS so a missed wake event never leaves a blank transparent window
       if (mode !== "rest") resetCompositeMotion();
       paintedBitmap = hitCacheSource = null;
       hitPixels = null;
       hoverBoxRect = null;
+      missingCurBmpSince = 0;
       cancelPendingTransition();
       clipXfade.active = false;
-      if (mode === "oneshot" || mode === "sidedetach") {
+      if (mode === "oneshot" || mode === "sidedetach" || mode === "stroll" || mode === "drag") {
         mode = "rest";
         activeClip = null;
         prevClip = null;
@@ -7239,6 +7380,19 @@
       purgeIdleSheetBitmaps(true);
     }
 
+    function resumeFromHostOrVisibility() {
+      lastAmbientAt = performance.now();
+      missingCurBmpSince = 0;
+      paintedBitmap = null;
+      // Force fresh DOM/canvas repaint on resume so Windows WebView2 DirectComposition never keeps a discarded GPU layer after SessionLock
+      resetCompositeMotion();
+      canvasHasSpritePaint = false;
+      restShadow = !restShadow;
+      syncCanvasTransforms();
+      refreshRestBitmaps();
+      ensureLoopRunning();
+    }
+
     window.__petSetHostSuspended = function (suspended) {
       const next = Boolean(suspended);
       if (next === hostSuspended) return;
@@ -7246,8 +7400,7 @@
       if (hostSuspended) {
         pauseLoopAndPurge("host");
       } else {
-        lastAmbientAt = performance.now();
-        ensureLoopRunning();
+        resumeFromHostOrVisibility();
       }
     };
 
@@ -7255,8 +7408,7 @@
       if (isRenderPaused()) {
         pauseLoopAndPurge("visibility");
       } else {
-        lastAmbientAt = performance.now();
-        ensureLoopRunning();
+        resumeFromHostOrVisibility();
       }
     });
 
@@ -7316,8 +7468,13 @@
 
     function getReadySheetBitmap(clipName, sheetIdx) {
       if (!clipName) return null;
-      const entry = sheetBitmaps.get(sheetKey(clipName, sheetIdx));
+      const key = sheetKey(clipName, sheetIdx);
+      const entry = sheetBitmaps.get(key);
       if (entry && entry.bitmap) {
+        if (!isLiveDrawable(entry.bitmap)) {
+          sheetBitmaps.delete(key);
+          return null;
+        }
         entry.lastUsed = performance.now();
         return entry.bitmap;
       }
@@ -7331,6 +7488,7 @@
       activeSheetCacheVer = targetVer;
       sheetBlobs.clear();
       sheetInflight.clear();
+      sheetFailState.clear();
       for (const [k, entry] of sheetBitmaps.entries()) {
         if (!forceAll && isSheetProtected(k)) continue;
         sheetBitmaps.delete(k);
@@ -7349,30 +7507,59 @@
       const reqVer = clipMeta?.ver ? `${baseVer}-${clipMeta.ver}` : baseVer;
       const key = sheetKey(clipName, sheetIdx);
       const existing = sheetBitmaps.get(key);
-      if (existing && existing.bitmap && existing.ver === reqVer) {
+      if (existing && isLiveDrawable(existing.bitmap) && existing.ver === reqVer) {
         existing.lastUsed = performance.now();
         return Promise.resolve(existing.bitmap);
       }
       if (sheetInflight.has(key)) return sheetInflight.get(key);
+      const failInfo = sheetFailState.get(key);
+      if (failInfo) {
+        const backoff = Math.min(4000, 350 * Math.pow(2, Math.min(4, failInfo.count - 1)));
+        if (performance.now() - failInfo.at < backoff) return Promise.resolve(null);
+      }
 
       const p = (async () => {
         try {
           let blob = sheetBlobs.get(key);
-          if (!blob || blob.__ver !== reqVer) {
+          let fromCache = Boolean(blob && blob.__ver === reqVer);
+          const fetchFreshBlob = async (cacheMode) => {
             const sheetVer = encodeURIComponent(reqVer);
-            const res = await fetch(`${BASE}/sheets/${file}?v=${sheetVer}`, { cache: "force-cache" });
+            const res = await fetch(`${BASE}/sheets/${file}?v=${sheetVer}`, { cache: cacheMode });
             if (!res.ok) return null;
-            blob = await res.blob();
-            try { blob.__ver = reqVer; } catch {}
-            if (sheetBlobs.size >= MAX_CACHED_BLOBS) {
-              for (const k of sheetBlobs.keys()) {
-                if (!PINNED_BLOBS.has(k)) { sheetBlobs.delete(k); break; }
-              }
-            }
-            sheetBlobs.set(key, blob);
+            const b = await res.blob();
+            try { b.__ver = reqVer; } catch {}
+            return b;
+          };
+          if (!fromCache) {
+            blob = await fetchFreshBlob("force-cache");
           }
-          const bmp = await decodeBlobOffThread(blob);
-          if (!bmp) return null;
+          if (!blob) {
+            const prevF = sheetFailState.get(key);
+            sheetFailState.set(key, { at: performance.now(), count: (prevF?.count || 0) + 1 });
+            return null;
+          }
+          let bmp = await decodeBlobOffThread(blob);
+          if (!isLiveDrawable(bmp) && fromCache) {
+            // Cached blob was truncated or corrupt — evict and retry once bypassing HTTP cache
+            sheetBlobs.delete(key);
+            blob = await fetchFreshBlob("reload");
+            bmp = blob ? await decodeBlobOffThread(blob) : null;
+          }
+          if (!isLiveDrawable(bmp)) {
+            if (bmp && typeof bmp.close === "function") { try { bmp.close(); } catch {} }
+            sheetBlobs.delete(key);
+            const prevF = sheetFailState.get(key);
+            sheetFailState.set(key, { at: performance.now(), count: (prevF?.count || 0) + 1 });
+            return null;
+          }
+          sheetFailState.delete(key);
+          // Cache blob ONLY after confirming it decodes cleanly into a valid non-empty ImageBitmap
+          if (sheetBlobs.size >= MAX_CACHED_BLOBS && !sheetBlobs.has(key)) {
+            for (const k of sheetBlobs.keys()) {
+              if (!PINNED_BLOBS.has(k)) { sheetBlobs.delete(k); break; }
+            }
+          }
+          sheetBlobs.set(key, blob);
           const curBaseVer = String(manifest?.layoutVersion || STATIC_SHEET_VER);
           const curClipVer = manifest?.clips?.[clipName]?.ver;
           const curReqVer = curClipVer ? `${curBaseVer}-${curClipVer}` : curBaseVer;
@@ -7393,6 +7580,9 @@
           evictLruSheets();
           return bmp;
         } catch {
+          sheetBlobs.delete(key);
+          const prevF = sheetFailState.get(key);
+          sheetFailState.set(key, { at: performance.now(), count: (prevF?.count || 0) + 1 });
           return null;
         } finally {
           sheetInflight.delete(key);
@@ -7403,7 +7593,8 @@
     }
 
     function snapshotCurrentCanvas(durationMs = 110) {
-      if (durationMs <= 0) {
+      const dur = Number.isFinite(durationMs) ? durationMs : 110;
+      if (dur <= 0) {
         clipXfade.active = false;
         return;
       }
@@ -7412,18 +7603,26 @@
         prevFrameCanvas.width = canvas.width;
         prevFrameCanvas.height = canvas.height;
       }
+      const dpr = canvasDpr || (viewW > 0 ? canvas.width / (viewW + petPadX * 2) : 1);
       prevFrameCtx.save();
       prevFrameCtx.setTransform(1, 0, 0, 1, 0, 0);
       prevFrameCtx.clearRect(0, 0, prevFrameCanvas.width, prevFrameCanvas.height);
-      if (contactShown) prevFrameCtx.drawImage(contactCanvas, 0, canvas.height - contactCanvas.height);
-      prevFrameCtx.drawImage(canvas, 0, compositeY * canvas.height / viewH);
-      if (shownRest) {
-        const dh = canvas.height * curRestBreathScaleY;
-        prevFrameCtx.drawImage(shownRest, curRestSway * canvas.width / viewW,
-          canvas.height - dh + curRestBreathY * canvas.height / viewH, canvas.width, dh);
+      if (contactShown) {
+        prevFrameCtx.drawImage(contactCanvas, Math.round(petPadX * dpr), Math.round((petPadTop + viewH) * dpr) - contactCanvas.height);
+      }
+      prevFrameCtx.drawImage(canvas, 0, compositeY * dpr);
+      if (shownRest && isLiveDrawable(shownRest)) {
+        const dh = viewH * curRestBreathScaleY;
+        prevFrameCtx.drawImage(
+          shownRest,
+          (petPadX + curRestSway) * dpr,
+          (petPadTop + viewH - dh + curRestBreathY) * dpr,
+          viewW * dpr,
+          dh * dpr
+        );
       }
       prevFrameCtx.restore();
-      clipXfade = { active: true, start: performance.now(), duration: Math.max(36, durationMs) };
+      clipXfade = { active: true, start: performance.now(), duration: Math.max(36, dur) };
     }
 
     function cancelPendingTransition() {
@@ -9135,12 +9334,16 @@
         contactShown = false;
         return;
       }
-      const strip = Math.ceil(canvas.height * 0.12);
-      const resized = contactCanvas.width !== canvas.width || contactCanvas.height !== strip;
+      const maxDpr = resolvePetMaxDpr();
+      const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
+      const boxW = Math.round(W * dpr);
+      const boxH = Math.round(H * dpr);
+      const strip = Math.ceil(boxH * 0.12);
+      const resized = contactCanvas.width !== boxW || contactCanvas.height !== strip;
       if (resized) {
-        contactCanvas.width = canvas.width;
+        contactCanvas.width = boxW;
         contactCanvas.height = strip;
-        contactCanvas.style.height = (strip * 100 / canvas.height) + "%";
+        contactCanvas.style.height = (strip * 100 / Math.max(1, boxH)) + "%";
         contactPaintedW = 0;
       }
       if (!contactShown) {
@@ -9148,16 +9351,14 @@
         contactCanvas.style.display = "block";
         contactShown = true;
       }
-      if (!resized && contactPaintedW === canvas.width && contactPaintedH === strip && Math.abs(y - contactPaintedY) < 1.5) {
+      if (!resized && contactPaintedW === boxW && contactPaintedH === strip && Math.abs(y - contactPaintedY) < 1.5) {
         return;
       }
-      const maxDpr = resolvePetMaxDpr();
-      const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
       contactCtx.setTransform(1, 0, 0, 1, 0, 0);
-      contactCtx.clearRect(0, 0, canvas.width, strip);
-      contactCtx.setTransform(dpr, 0, 0, dpr, 0, strip - canvas.height + y * dpr);
+      contactCtx.clearRect(0, 0, boxW, strip);
+      contactCtx.setTransform(dpr, 0, 0, dpr, 0, strip - boxH + y * dpr);
       drawContactShadow(contactCtx, W, H, y);
-      contactPaintedW = canvas.width;
+      contactPaintedW = boxW;
       contactPaintedH = strip;
       contactPaintedY = y;
     }
@@ -9180,6 +9381,9 @@
         }
         restShadow = shadow;
         if (typeof canvasHasSpritePaint !== "undefined") canvasHasSpritePaint = false;
+      }
+      if (shownRest && (shownRest.isConnected === false || restLayer.isConnected === false)) {
+        shownRest = null;
       }
       const dh = H * curRestBreathScaleY;
       img.style.transform = "translate3d(" + curRestSway + "px," + (H - dh + curRestBreathY) +
@@ -9427,16 +9631,25 @@
         bodyOffX += bodyVx * sdt;
         bodyOffY += bodyVy * sdt;
       }
-      squashX = Math.max(0.68, Math.min(1.40, squashX));
-      squashY = Math.max(0.65, Math.min(1.38, squashY));
-      tiltDeg = Math.max(-28, Math.min(28, tiltDeg));
-      bodyOffX = Math.max(-18, Math.min(18, bodyOffX));
-      bodyOffY = Math.max(-16, Math.min(16, bodyOffY));
+      squashX = Number.isFinite(squashX) ? Math.max(0.68, Math.min(1.40, squashX)) : 1.0;
+      squashY = Number.isFinite(squashY) ? Math.max(0.65, Math.min(1.38, squashY)) : 1.0;
+      if (!Number.isFinite(squashVx)) squashVx = 0;
+      if (!Number.isFinite(squashVy)) squashVy = 0;
+      tiltDeg = Number.isFinite(tiltDeg) ? Math.max(-28, Math.min(28, tiltDeg)) : 0;
+      if (!Number.isFinite(tiltVel)) tiltVel = 0;
+      bodyOffX = Number.isFinite(bodyOffX) ? Math.max(-18, Math.min(18, bodyOffX)) : 0;
+      bodyOffY = Number.isFinite(bodyOffY) ? Math.max(-16, Math.min(16, bodyOffY)) : 0;
+      if (!Number.isFinite(bodyVx)) bodyVx = 0;
+      if (!Number.isFinite(bodyVy)) bodyVy = 0;
+      if (!Number.isFinite(pivotNormY)) pivotNormY = 0.90;
       if (landAnim.active && now - landAnim.start < landAnim.dropDur) {
         pivotNormY = wantPivotY;
       } else {
         pivotNormY += (wantPivotY - pivotNormY) * (1 - Math.exp(-dtTotal * 18.0));
       }
+      if (!Number.isFinite(entScale) || entScale <= 0) entScale = 1.0;
+      if (!Number.isFinite(entY)) entY = 0;
+      if (!Number.isFinite(entAlpha) || entAlpha <= 0) entAlpha = 1.0;
 
       if (!dragging && !strollActive && Math.abs(wantFloatY - floatOffsetCur) >= 1) {
         floatOffsetCur += (wantFloatY - floatOffsetCur) * 0.14;
@@ -9511,7 +9724,7 @@
         Math.abs(totalRot) <= 0.04 && Math.abs(offXDraw) < 1e-7 &&
         Math.abs(bodyOffY) < 1e-7 && Math.abs(offYDraw) <= 1.11;
       const isSideDockedNow = typeof sideDockState !== "undefined" && Boolean(sideDockState && sideDockState.edge);
-      if (settled && still && mode === "rest" && !isSideDockedNow && !facingLeft && Math.abs(offYDraw) < 1e-7 && still.naturalWidth && still.naturalHeight) {
+      if (settled && still && mode === "rest" && !isSideDockedNow && !facingLeft && Math.abs(offYDraw) < 1e-7 && still.complete !== false && still.naturalWidth && still.naturalHeight) {
         compositeRestPose(still, W, H);
         return;
       }
@@ -9525,8 +9738,11 @@
         resetCompositeMotion();
       }
       paintedBitmap = null;
+      const padX = typeof petPadX === "number" ? petPadX : 0;
+      const padT = typeof petPadTop === "number" ? petPadTop : 0;
+      const padB = typeof petPadBot === "number" ? petPadBot : 0;
       const targetCtx = clipXfade.active ? curFrameCtx : ctx;
-      targetCtx.clearRect(0, 0, W, H);
+      targetCtx.clearRect(-padX, -padT, W + padX * 2, H + padT + padB);
       targetCtx.save();
       try {
         targetCtx.globalAlpha = entAlpha;
@@ -9558,7 +9774,7 @@
       }
 
       if (clipXfade.active) {
-        ctx.clearRect(0, 0, W, H);
+        ctx.clearRect(-padX, -padT, W + padX * 2, H + padT + padB);
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = HAS_PLUS_LIGHTER ? 1 - xfadeAlpha : Math.min(1, (1 - xfadeAlpha) * 1.45);
@@ -9580,10 +9796,32 @@
       hasDrawnFrame = true;
     }
 
+    function getClipRenderBox(clipName, W, H) {
+      const meta = clipName ? manifest?.clips?.[clipName] : null;
+      const rawS = Number(meta?.renderScale);
+      const s = Number.isFinite(rawS) && rawS >= 0.5 && rawS <= 2.0 ? rawS : 1;
+      const rawOx = Number(meta?.renderOffsetX);
+      const ox = Number.isFinite(rawOx) && Math.abs(rawOx) <= 0.5 ? rawOx : 0;
+      const rawOy = Number(meta?.renderOffsetY);
+      const oy = Number.isFinite(rawOy) && Math.abs(rawOy) <= 0.6 ? rawOy : 0;
+      return {
+        s,
+        ox,
+        oy,
+        dx: W * (0.5 - 0.5 * s + ox),
+        dy: H * oy,
+        dw: W * s,
+        dh: H * s,
+      };
+    }
+
     function pickRestPoseSource(now) {
-      const openSrc = restBitmap || (restImg.complete && restImg.naturalWidth ? restImg : null);
-      const halfSrc = drowsyBitmap || (drowsyImg.complete && drowsyImg.naturalWidth ? drowsyImg : null) || openSrc;
-      const closedSrc = sleepBitmap || (sleepImg.complete && sleepImg.naturalWidth ? sleepImg : null) || halfSrc;
+      if (restBitmap && !isLiveDrawable(restBitmap)) restBitmap = null;
+      if (drowsyBitmap && !isLiveDrawable(drowsyBitmap)) drowsyBitmap = null;
+      if (sleepBitmap && !isLiveDrawable(sleepBitmap)) sleepBitmap = null;
+      const openSrc = restBitmap || (isLiveDrawable(restImg) ? restImg : null);
+      const halfSrc = drowsyBitmap || (isLiveDrawable(drowsyImg) ? drowsyImg : null) || openSrc;
+      const closedSrc = sleepBitmap || (isLiveDrawable(sleepImg) ? sleepImg : null) || halfSrc;
       const nowEpoch = Date.now();
       if (nowEpoch < napUntil) {
         const sinceStart = nowEpoch - napStartAt;
@@ -9640,7 +9878,7 @@
       curRestSway = sway;
       curRestBreathY = breathY;
       curRestBreathScaleY = breathScaleY;
-      const still = !sleeping && mode === "rest"
+      const still = !sleeping && mode === "rest" && !IS_WIN_WEBVIEW
         ? (src === restBitmap || src === restImg ? restImg
           : src === drowsyBitmap || src === drowsyImg ? drowsyImg : sleepImg)
         : null;
@@ -9663,6 +9901,7 @@
               const eased = poseP * poseP * (3 - 2 * poseP);
               const dCol = dLocal % dCols;
               const dRow = Math.floor(dLocal / dCols);
+              const dBox = getClipRenderBox("drag", W, H);
               const usePlus = HAS_PLUS_LIGHTER && !hasBackLayerAccessory(prefs.care?.equippedAcc || "none");
               targetCtx.save();
               targetCtx.globalAlpha = baseAlpha * (usePlus ? 1 - eased : Math.min(1, (1 - eased) * 1.45));
@@ -9672,10 +9911,10 @@
                 dRow * dFh,
                 dFw,
                 dFh,
-                0,
-                0,
-                W,
-                H
+                dBox.dx,
+                dBox.dy,
+                dBox.dw,
+                dBox.dh
               );
               if (usePlus) {
                 targetCtx.globalCompositeOperation = typeof PLUS_LIGHTER_OP === "string" && PLUS_LIGHTER_OP ? PLUS_LIGHTER_OP : "lighter";
@@ -9835,6 +10074,7 @@
       const effAuraLoop = prefs.gpuAcceleration === false ? "none" : getEffectiveAura(prefs.care);
       const activeAuraLoop = prefs.perfAuraParticles === "off" ? "none" : effAuraLoop;
       renderFx(now, activeAuraLoop);
+      try {
 
       const W = viewW || Math.round(prefs.sizePx * 1.5);
       const H = viewH || prefs.sizePx;
@@ -10249,9 +10489,25 @@
       const curLocalIdx = frameIdx % perSheet;
       const curBmp = getReadySheetBitmap(activeClip, curSheetIdx);
       if (!curBmp) {
+        if (!missingCurBmpSince) missingCurBmpSince = now;
         requestSheetBitmap(activeClip, curSheetIdx);
+        const failInfo = sheetFailState.get(sheetKey(activeClip, curSheetIdx));
+        const timedOut = now - missingCurBmpSince > 1500 || (failInfo && failInfo.count >= 2);
+        if (timedOut && mode !== "workloop") {
+          missingCurBmpSince = 0;
+          transitionToRest(80);
+          drawRest(now);
+          return;
+        }
+        // Never leave #pet-canvas completely invisible while waiting for a purged/reloading sheet
+        if (!canvasHasSpritePaint && !shownRest) {
+          drawRest(now);
+        } else if (timedOut) {
+          drawRest(now);
+        }
         return;
       }
+      missingCurBmpSince = 0;
 
       // Only micro-blend subtle stationary breathing loops; fast turns/spins/walks render crisp discrete cel frames with zero double-image ghosting!
       const isSustainWrapStep = Boolean(
@@ -10279,6 +10535,7 @@
       drawTransformed(now, (targetCtx, W, H, baseAlpha) => {
         const col = curLocalIdx % clipCols;
         const row = Math.floor(curLocalIdx / clipCols);
+        const box = getClipRenderBox(activeClip, W, H);
         if (canBlend) {
           const prevSheetIdx = Math.floor(prevFrameIdx / perSheet);
           const prevLocalIdx = prevFrameIdx % perSheet;
@@ -10290,16 +10547,37 @@
             const pRow = Math.floor(prevLocalIdx / clipCols);
             targetCtx.save();
             targetCtx.globalAlpha = baseAlpha * (1 - eased);
-            targetCtx.drawImage(prevBmp, pCol * clipFw, pRow * clipFh, clipFw, clipFh, 0, 0, W, H);
+            targetCtx.drawImage(prevBmp, pCol * clipFw, pRow * clipFh, clipFw, clipFh, box.dx, box.dy, box.dw, box.dh);
             targetCtx.globalCompositeOperation = typeof PLUS_LIGHTER_OP === "string" && PLUS_LIGHTER_OP ? PLUS_LIGHTER_OP : "lighter";
             targetCtx.globalAlpha = baseAlpha * eased;
-            targetCtx.drawImage(curBmp, col * clipFw, row * clipFh, clipFw, clipFh, 0, 0, W, H);
+            targetCtx.drawImage(curBmp, col * clipFw, row * clipFh, clipFw, clipFh, box.dx, box.dy, box.dw, box.dh);
             targetCtx.restore();
             return;
           }
         }
-        targetCtx.drawImage(curBmp, col * clipFw, row * clipFh, clipFw, clipFh, 0, 0, W, H);
+        targetCtx.drawImage(curBmp, col * clipFw, row * clipFh, clipFw, clipFh, box.dx, box.dy, box.dw, box.dh);
       }, mode === "workloop" && !canBlend ? curBmp : null);
+      } catch {
+        // Isolate any transient Canvas2D / detached-ImageBitmap exception so orbiting FX never outlive a vanished sprite!
+        clipXfade.active = false;
+        paintedBitmap = null;
+        if (restBitmap && !isLiveDrawable(restBitmap)) restBitmap = null;
+        if (drowsyBitmap && !isLiveDrawable(drowsyBitmap)) drowsyBitmap = null;
+        if (sleepBitmap && !isLiveDrawable(sleepBitmap)) sleepBitmap = null;
+        if (sidePeekBitmap && !isLiveDrawable(sidePeekBitmap)) sidePeekBitmap = null;
+        if (activeClip) {
+          const mCur = manifest?.clips?.[activeClip];
+          const perCur = mCur?.framesPerSheet || manifest?.framesPerSheet || 48;
+          sheetBitmaps.delete(sheetKey(activeClip, Math.floor(frameIdx / perCur)));
+        }
+        try {
+          resetCompositeMotion();
+          if (isLiveDrawable(restImg)) {
+            syncCanvasTransforms();
+            drawRest(now);
+          }
+        } catch {}
+      }
     }
 
     // --- Quick Panel & Sync ---
@@ -14129,6 +14407,7 @@
       const cny = Math.max(0, Math.min(1, ny));
 
       let srcImg = null, sx = 0, sy = 0, sw = 0, sh = 0, key = "rest";
+      let sampleNx = cnx, sampleNy = cny;
       if ((mode === "sidedock" || mode === "sidedetach") && sidePeekBitmap) {
         const sdCols = SIDE_PEEK_META.cols;
         const sdFw = SIDE_PEEK_META.frameW;
@@ -14149,28 +14428,37 @@
         const lIdx = frameIdx % perSheet;
         const candidate = getReadySheetBitmap(activeClip, sIdx);
         if (candidate) {
-          srcImg = candidate;
-          sx = (lIdx % clipCols) * clipFw;
-          sy = Math.floor(lIdx / clipCols) * clipFh;
-          sw = clipFw;
-          sh = clipFh;
-          key = `${activeClip}:${frameIdx}`;
+          const box = getClipRenderBox(activeClip, 1, 1);
+          const invNx = (nx - 0.5 - box.ox) / box.s + 0.5;
+          const invNy = (ny - box.oy) / box.s;
+          if (invNx >= 0 && invNx <= 1 && invNy >= 0 && invNy <= 1) {
+            srcImg = candidate;
+            sx = (lIdx % clipCols) * clipFw;
+            sy = Math.floor(lIdx / clipCols) * clipFh;
+            sw = clipFw;
+            sh = clipFh;
+            sampleNx = invNx;
+            sampleNy = invNy;
+            key = `${activeClip}:${frameIdx}`;
+          }
         }
       }
-      const restSrc = restBitmap || (restImg.complete && restImg.naturalWidth ? restImg : null);
+      const restSrc = (restBitmap && isLiveDrawable(restBitmap) ? restBitmap : null) || (isLiveDrawable(restImg) ? restImg : null);
       if (!srcImg && restSrc) {
         srcImg = restSrc;
         sx = 0;
         sy = 0;
         sw = restSrc.width || restSrc.naturalWidth;
         sh = restSrc.height || restSrc.naturalHeight;
+        sampleNx = cnx;
+        sampleNy = cny;
         key = "rest";
       }
       if (!srcImg) {
         return cnx >= 0.35 && cnx <= 0.65 && cny >= 0.22 && cny <= 0.96;
       }
       try {
-        if (sampleHitAlpha(srcImg, sx, sy, sw, sh, key, cnx, cny, forgiving)) return true;
+        if (sampleHitAlpha(srcImg, sx, sy, sw, sh, key, sampleNx, sampleNy, forgiving)) return true;
         if (forgiving && mode === "sidedock" && sidePeekBitmap) {
           const sdCols = SIDE_PEEK_META.cols;
           const sdFw = SIDE_PEEK_META.frameW;
