@@ -1,20 +1,20 @@
 {
-  "version": "11.36-dev.2",
+  "version": "11.36-dev.3",
   "versionEpoch": 1,
-  "displayVersion": "2.4-dev.2",
+  "displayVersion": "2.4-dev.3",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.3",
   "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
   "releaseZipUrl": "",
   "codeZipUrl": "",
-  "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip",
-  "updatedAt": "2026-12-28T14:00:00+08:00",
+  "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip",
+  "updatedAt": "2026-12-28T15:10:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.4-dev.2 (v11.36-dev.2)] 修复吸附侧边栏时旋转星星/光环轴心偏移问题：新增 `getPetFxMetrics(W)` 动态对齐 `side_peek.webp`（v5-hug64）的真实身体重心（左吸附 `0.40 * W` / 右吸附 `0.60 * W`、轨道水平半径缩放 `0.76`，并在 `sidedetach` 跳离帧 `48..56` 平滑过渡回 `0.50 * W`，且同步跟随吸附回弹位移 `lastRenderOffX`）；全量 8 套 Canvas 光环（含 Lv.15 心流脉冲三星环绕）、番茄钟 3D 底部光环、彩蛋特效层以及待机氛围星尘微粒均已严格居中于哈基米本体。",
-    "zh-TW": "[Dev 分支更新 v2.4-dev.2 (v11.36-dev.2)] 修復吸附側邊欄時旋轉星星／光環軸心偏移問題：新增 `getPetFxMetrics(W)` 動態對齊 `side_peek.webp`（v5-hug64）的真實身體重心（左吸附 `0.40 * W`／右吸附 `0.60 * W`、軌道半徑縮放 `0.76`，`sidedetach` 跳離幀 `48..56` 平滑回歸 `0.50 * W`，並跟隨吸附回彈位移 `lastRenderOffX`）；全量 8 套 Canvas 光環（含 Lv.15 心流脈衝三星環繞）、番茄鐘 3D 底部光環、彩蛋特效層與待機星塵微粒皆已居中對齊哈基米本體。",
-    "en": "[Dev v2.4-dev.2 (v11.36-dev.2)] Fixed side-dock rotating star / aura axis offset: added `getPetFxMetrics(W)` to track Hakimi's true body centroid in `side_peek.webp` (`0.40 * W` left-docked / `0.60 * W` right-docked, `0.76` horizontal orbit scale, smooth interpolation back to `0.50 * W` during `sidedetach` frames `48..56`, plus live `lastRenderOffX` snap-anim tracking); all 8 Canvas auras (including Lv.15 Cyber Pulse orbiting stars), the 3D Pomodoro floor ring, Easter egg FX overlays, and ambient aura motes now stay centered on Hakimi.",
-    "ja": "[Dev v2.4-dev.2 (v11.36-dev.2)] サイド吸着時に回転する星／オーラの軸がずれる問題を修正：`getPetFxMetrics(W)` を追加し、`side_peek.webp`（v5-hug64）の実際の重心（左吸着 `0.40 * W`／右吸着 `0.60 * W`、軌道半径スケール `0.76`、`sidedetach` フレーム `48..56` で `0.50 * W` へ補間、`lastRenderOffX` のスナップ揺れにも追従）へ全 8 種の Canvas オーラ・ポモドーロ 3D リング・イースターエッグ演出・待機星屑パーティクルを正確に揃えました。",
-    "ko": "[Dev v2.4-dev.2 (v11.36-dev.2)] 사이드 도킹 시 회전 별/오라 축이 어긋나는 문제를 수정: `getPetFxMetrics(W)`를 추가하여 `side_peek.webp`(v5-hug64)의 실제 신체 중심(좌측 `0.40 * W` / 우측 `0.60 * W`, 궤도 가로 배율 `0.76`, `sidedetach` 프레임 `48..56`에서 `0.50 * W`로 부드럽게 복귀, `lastRenderOffX` 스냅 반동 추적)에 맞춰 8종 Canvas 오라·뽀모도로 3D 링·이스터에그 오버레이·대기 별가루 파티클을 모두 하키미 본체 중앙에 정렬했습니다."
+    "zh-CN": "[Dev 分支更新 v2.4-dev.3 (v11.36-dev.3)] 全量 106 组动作 Neural HD 修复升级（wide-3x2-esrgan9 / 106-pack-v4）：基于 RTX 5070 Ti Real-ESRGAN 对全部 99 组上游 720p 24fps 源动作与 7 组精修覆盖动作（act_spin、turn、work_result、work_tool、act_code、play_magic_flower、sea_fu）完成去黑边/绿边色溢净化、半透明残影与杂点清理、边框零裁切重排版（39 组裁切动作 → 0，边像素 9595 → 0）及神经动漫超分，锐度均值提升约 90%~162%；已同步更新 40 张核心雪碧图与 antigravity-hakimi-106-pack-v4.zip 扩展包，旧缓存将自动无感刷新至 esrgan9。",
+    "zh-TW": "[Dev 分支更新 v2.4-dev.3 (v11.36-dev.3)] 全量 106 組動作 Neural HD 修復升級（wide-3x2-esrgan9 / 106-pack-v4）：以 RTX 5070 Ti Real-ESRGAN 對全部 99 組上游 720p 24fps 源動作與 7 組精修覆蓋動作完成去黑邊／綠邊色溢淨化、半透明殘影與雜點清理、邊框零裁切重排版（39 組裁切動作 → 0）及神經動漫超分，銳度均值提升約 90%~162%；已同步更新 40 張核心雪碧圖與 antigravity-hakimi-106-pack-v4.zip 擴充包。",
+    "en": "[Dev v2.4-dev.3 (v11.36-dev.3)] Full 106-action Neural HD remaster (wide-3x2-esrgan9 / 106-pack-v4): restored 99 upstream 720p 24fps VP9-Alpha sources + 7 studio-rebuilt overrides (act_spin, turn, work_result, work_tool, act_code, play_magic_flower, sea_fu) on RTX 5070 Ti with outward alpha-bleed decontamination, green-spill removal, ghost/debris purge, zero border clipping (39 clipped clips -> 0, 9595 -> 0 edge pixels), and Real-ESRGAN anime restoration (+90%~162% median sharpness); refreshed all 40 tracked core sheets and published antigravity-hakimi-106-pack-v4.zip with automatic cache refresh to esrgan9.",
+    "ja": "[Dev v2.4-dev.3 (v11.36-dev.3)] 全 106 アクション Neural HD リマスター（wide-3x2-esrgan9 / 106-pack-v4）：RTX 5070 Ti 上の Real-ESRGAN で上流 720p 24fps 99 種＋スタジオ再構築 7 種に対し、エッジ色滲み・グリーン溢れ除去、残影・ノイズ洗浄、枠切れゼロ補正（39 件 → 0 件）とアニメ超解像を実施（鮮鋭度 +90%〜162%）。コア 40 シートと antigravity-hakimi-106-pack-v4.zip を更新し、esrgan9 へ自動リフレッシュされます。",
+    "ko": "[Dev v2.4-dev.3 (v11.36-dev.3)] 전체 106종 액션 Neural HD 리마스터(wide-3x2-esrgan9 / 106-pack-v4): RTX 5070 Ti Real-ESRGAN으로 원본 720p 24fps 99종 + 스튜디오 재구축 7종에 외곽 색번짐/그린스필 제거, 잔상/노이즈 정리, 테두리 잘림 0px 보정(39종 → 0종) 및 애니 초해상 복원을 적용(선명도 +90%~162%). 코어 40시트와 antigravity-hakimi-106-pack-v4.zip을 갱신하며 esrgan9로 자동 새로고침됩니다."
   }
 }

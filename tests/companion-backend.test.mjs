@@ -596,11 +596,11 @@ test("106-pack v2 cache-buster stamps and dev-branch pack lookup stay consistent
   const companionSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const updaterSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan8");
-  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan8";/);
-  assert.match(companionSrc, /\.pack106-esrgan8\.stamp/);
-  assert.match(updaterSrc, /\.pack106-esrgan8\.stamp/);
-  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v3\.zip$/);
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
+  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan9";/);
+  assert.match(companionSrc, /\.pack106-esrgan9\.stamp/);
+  assert.match(updaterSrc, /\.pack106-esrgan9\.stamp/);
+  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v4\.zip$/);
   assert.match(companionSrc, /branch:\s*activeBranch/);
   assert.ok(compareVersions(versionMeta.version, "11.31") > 0, `version ${versionMeta.version} should exceed 11.31`);
 });
@@ -2619,7 +2619,7 @@ test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan8");
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
   assert.equal(manifest.clips.work_tool.ver, "v2");
   assert.match(petHtml, /const reqVer = clipMeta\?\.ver \? `\$\{baseVer\}-\$\{clipMeta\.ver\}` : baseVer;/);
   assert.match(lcSrc, /const clipVer = clipKey \? \(peekManifestCache\?\.clips\?\.?\[clipKey\]\?\.ver \|\| ""\) : "";/);

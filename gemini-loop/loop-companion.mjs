@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.36-dev.2";
+const VERSION = "11.36-dev.3";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -924,7 +924,7 @@ const VALID_FESTIVAL_MODES = [
   "winter",
 ];
 const DEFAULT_PACK106_ZIP_URL =
-  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip";
+  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip";
 
 function normalizeLocalTargetPath(rawInput) {
   if (typeof rawInput !== "string") return "";
@@ -2841,14 +2841,14 @@ function emitPack106Status() {
   broadcastEvent("pack106-status", publicPack106Status());
 }
 
-const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan8.stamp");
+const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan9.stamp");
 function schedulePackRefresh() {
   setTimeout(() => {
     try {
       if (uninstallingPauseTick || updateRuntime.installing || pack106Runtime.installing) return;
       const dyn = buildDynamicSheetsManifest();
       if (dyn.pack106Installed && !fs.existsSync(PACK106_HD_STAMP)) {
-        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Studio HD (wide-3x2-esrgan8)...");
+        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Studio HD (wide-3x2-esrgan9)...");
         installPack106Archive().catch(() => {});
       }
     } catch {}
@@ -17724,8 +17724,8 @@ function buildInjectionScript(
     }
     const clipKey = fileName.endsWith(".webp") ? fileName.replace(/_[01]\.webp$/, "") : "";
     const clipVer = clipKey ? (peekManifestCache?.clips?.[clipKey]?.ver || "") : "";
-    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan8";
-    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan8";
+    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan9";
+    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan9";
     const cacheKey = fileName + "@" + assetVer;
     const cached = peekImgCache.get(cacheKey);
     if (cached && cached.complete && cached.naturalWidth > 0) {
