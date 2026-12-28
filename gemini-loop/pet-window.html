@@ -11224,6 +11224,7 @@
             wpPreviewFocusId = arg.wpId;
           }
           wpDropdownOpen = false;
+          if (activeTab === "settings") maybeSilentRefreshUpdate();
           renderQuickPanel();
         }
         return;
@@ -14074,7 +14075,10 @@
       let es;
       try { es = new EventSource(`${BASE}/api/events`); } catch { setTimeout(connectEvents, 2500); return; }
       es.addEventListener("cdp-status", (ev) => { try { updateCdpUi(JSON.parse(ev.data).connected); } catch {} });
-      es.addEventListener("panel-close", () => {
+      es.addEventListener("panel-close", (ev) => {
+        let d = null;
+        try { d = JSON.parse(ev.data); } catch {}
+        if (IS_PEEK_PANEL_HOST && (d?.scope === "native" || d?.sourceWindowId)) return;
         if (IS_PANEL_VIEW) setPanelOpen(false);
         else syncPanelOpenState(false);
       });

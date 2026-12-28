@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.36-dev.4";
+const VERSION = "11.36-dev.5";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -5994,8 +5994,11 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/api/panel-close") {
       if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const scope = body?.scope === "native" ? "native" : "all";
+        const sourceWindowId = typeof body?.sourceWindowId === "string" ? body.sourceWindowId.slice(0, 128) : "";
         panelIsOpen = false;
-        broadcastEvent("panel-close", { ts: Date.now() });
+        broadcastEvent("panel-close", { scope, sourceWindowId, ts: Date.now() });
         broadcastEvent("panel-state", { open: false, ts: Date.now() });
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -17508,7 +17511,11 @@ function buildInjectionScript(
         window.__ghAgvPanelOpen = false;
         if (typeof embeddedClosePanel === "function") embeddedClosePanel();
       }
-      fetch("http://127.0.0.1:${PORT}/api/panel-close", { method: "POST" }).catch(() => {});
+      fetch("http://127.0.0.1:${PORT}/api/panel-close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "native", sourceWindowId: WINDOW_ID }),
+      }).catch(() => {});
       openPeekPanel(true, { anchor: "sidebar", tab: "settings" });
     });
 
@@ -18404,7 +18411,17 @@ function buildInjectionScript(
         peekDodgeActive = false;
       }
     }
-    const hadHost = Boolean(peekPanelHost && peekPanelHost.isConnected);
+    if (agvPanelOpen) {
+      agvPanelOpen = false;
+      window.__ghAgvPanelOpen = false;
+      if (typeof embeddedClosePanel === "function") embeddedClosePanel();
+      fetch("http://127.0.0.1:${PORT}/api/panel-close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "native", sourceWindowId: WINDOW_ID }),
+      }).catch(() => {});
+    }
+    const hadHost = Boolean((peekPanelHost && peekPanelHost.isConnected) || document.getElementById(PEEK_PANEL_HOST_ID));
     const host = ensurePeekPanelHost(reqTab);
     host.dataset.ghAnchor = reqAnchor;
     if (hadHost && reqTab) {
@@ -20061,12 +20078,18 @@ function buildInjectionScript(
           if (typeof d?.open === "boolean") {
             agvPanelOpen = d.open;
             window.__ghAgvPanelOpen = agvPanelOpen;
+            if (d.open && peekPanelOpen) closePeekPanel(false);
           }
         } catch {}
       });
-      sidebarEs.addEventListener("panel-close", () => {
+      sidebarEs.addEventListener("panel-close", (ev) => {
+        let d = null;
+        try { d = JSON.parse(ev.data); } catch {}
         agvPanelOpen = false;
         window.__ghAgvPanelOpen = false;
+        if (typeof embeddedClosePanel === "function") embeddedClosePanel();
+        if (d?.scope === "native") return;
+        if (d?.sourceWindowId && d.sourceWindowId === WINDOW_ID) return;
         closePeekPanel(false);
       });
       sidebarEs.onerror = () => {
@@ -23919,7 +23942,11 @@ function buildInjectionScript(
       agvPanelOpen = false;
       window.__ghAgvPanelOpen = false;
       if (typeof embeddedClosePanel === "function") embeddedClosePanel();
-      fetch("http://127.0.0.1:${PORT}/api/panel-close", { method: "POST" }).catch(() => {});
+      fetch("http://127.0.0.1:${PORT}/api/panel-close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "native", sourceWindowId: WINDOW_ID }),
+      }).catch(() => {});
     }
   };
   document.addEventListener("pointerdown", onAgyPointerDown, true);

@@ -4145,3 +4145,84 @@ test("pet sprite rendering self-heals against vanished cat (Win WebView2 rest ca
   assert.ok(Number.isFinite(env.lastRenderScaleY) && env.lastRenderScaleY === 1);
   assert.ok(Number.isFinite(env.lastRenderOffX) && Number.isFinite(env.lastRenderOffY));
 });
+
+test("sidebar settings gear button does not self-close via /api/panel-close SSE broadcast", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Structural invariants: sidebar gear & pointerdown send scope:"native" + sourceWindowId;
+  //    sidebarEs & peek-hosted pet-window.html ignore native-scoped panel-close so opening never self-cancels,
+  //    while native/embedded panels still close and openTab("settings") refreshes update status.
+  assert.match(lcSrc, /cfgBtn\.addEventListener\("click",[\s\S]{0,700}scope:\s*"native",\s*sourceWindowId:\s*WINDOW_ID[\s\S]{0,220}openPeekPanel\(true,\s*\{\s*anchor:\s*"sidebar",\s*tab:\s*"settings"\s*\}\);/);
+  assert.match(lcSrc, /const hadHost = Boolean\(\(peekPanelHost && peekPanelHost\.isConnected\) \|\| document\.getElementById\(PEEK_PANEL_HOST_ID\)\);/);
+  assert.match(lcSrc, /sidebarEs\.addEventListener\("panel-close",\s*\(ev\)\s*=>\s*\{[\s\S]{0,360}if \(d\?\.scope === "native"\) return;[\s\S]{0,120}if \(d\?\.sourceWindowId && d\.sourceWindowId === WINDOW_ID\) return;[\s\S]{0,80}closePeekPanel\(false\);/);
+  assert.match(lcSrc, /sidebarEs\.addEventListener\("panel-state",\s*\(ev\)\s*=>\s*\{[\s\S]{0,260}if \(d\.open && peekPanelOpen\) closePeekPanel\(false\);/);
+  assert.match(petHtml, /es\.addEventListener\("panel-close",\s*\(ev\)\s*=>\s*\{[\s\S]{0,220}if \(IS_PEEK_PANEL_HOST && \(d\?\.scope === "native" \|\| d\?\.sourceWindowId\)\) return;/);
+  assert.match(petHtml, /else if \(cmd === "openTab"[\s\S]{0,360}if \(activeTab === "settings"\) maybeSilentRefreshUpdate\(\);/);
+
+  // 2) Live HTTP + SSE test against isolated companion server:
+  //    Verify /api/panel-close forwards scope:"native" + sourceWindowId, and empty-body POST defaults to scope:"all".
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const abortCtrl = new AbortController();
+  const sseRes = await fetch(base + "/api/events?client=workbench", { signal: abortCtrl.signal });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const decoder = new TextDecoder();
+  let sseBuf = "";
+  t.after(async () => {
+    try { abortCtrl.abort(); } catch {}
+    await reader.cancel().catch(() => {});
+  });
+
+  const waitEvent = async (eventName, predicate = () => true, timeoutMs = 4000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      let sep;
+      while ((sep = sseBuf.indexOf("\n\n")) !== -1) {
+        const frame = sseBuf.slice(0, sep);
+        sseBuf = sseBuf.slice(sep + 2);
+        let evType = "";
+        let dataLine = "";
+        for (const ln of frame.split(/\r?\n/)) {
+          if (ln.startsWith("event:")) evType = ln.slice(6).trim();
+          else if (ln.startsWith("data:")) dataLine += ln.slice(5).trim();
+        }
+        if (evType === eventName && dataLine) {
+          const parsed = JSON.parse(dataLine);
+          if (predicate(parsed)) return parsed;
+        }
+      }
+      const remaining = Math.max(20, deadline - Date.now());
+      const chunk = await Promise.race([
+        reader.read(),
+        new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remaining)),
+      ]);
+      if (chunk.timeout || chunk.done) break;
+      sseBuf += decoder.decode(chunk.value, { stream: true });
+    }
+    throw new Error(`Timed out waiting for SSE event "${eventName}"`);
+  };
+
+  // Native-scoped close from sidebar gear must preserve scope="native" and sourceWindowId
+  const nativeCloseRes = await fetch(base + "/api/panel-close", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "native", sourceWindowId: "win-test-sidebar" }),
+  });
+  assert.equal(nativeCloseRes.status, 200);
+  const nativeEv = await waitEvent("panel-close", (d) => d.sourceWindowId === "win-test-sidebar");
+  assert.equal(nativeEv.scope, "native");
+  assert.equal(nativeEv.sourceWindowId, "win-test-sidebar");
+
+  // Legacy empty-body POST must stay backwards-compatible and default to scope="all"
+  const legacyCloseRes = await fetch(base + "/api/panel-close", { method: "POST" });
+  assert.equal(legacyCloseRes.status, 200);
+  const legacyEv = await waitEvent("panel-close", (d) => d.scope === "all");
+  assert.equal(legacyEv.scope, "all");
+  assert.equal(legacyEv.sourceWindowId, "");
+
+  // Close SSE cleanly before companion shutdown in readyCompanion's after hook
+  await reader.cancel().catch(() => {});
+  abortCtrl.abort();
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});

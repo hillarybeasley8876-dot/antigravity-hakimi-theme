@@ -1,7 +1,7 @@
 {
-  "version": "11.36-dev.4",
+  "version": "11.36-dev.5",
   "versionEpoch": 1,
-  "displayVersion": "2.4-dev.4",
+  "displayVersion": "2.4-dev.5",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.3",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip",
-  "updatedAt": "2026-12-28T16:10:00+08:00",
+  "updatedAt": "2026-12-28T23:10:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.4-dev.4 (v11.36-dev.4)] 修复桌宠本体偶发消失（仅剩环绕星光粒子）与 106 组动作体型大小不一致问题：1) 桌面端与输入框趴姿统一按 rest.png 基准比例与脚底基线对全部 106 组 esrgan9 动画进行精准尺度与中心归一化（消除 12%~27% 缩放跳变及横移），并通过画布透明出血区避免宽道具边缘裁切；2) Windows WebView2 待机直绘统一画布，叠加锁屏/解锁/contextrestored 纹理自愈、解码超时与坏缓存剔除、缺帧回退待机及渲染异常隔离保护，杜绝猫猫消失。",
-    "zh-TW": "[Dev 分支更新 v2.4-dev.4 (v11.36-dev.4)] 修復桌寵本體偶發消失（僅剩環繞星光粒子）與 106 組動作體型大小不一致問題：1) 桌面端與輸入框趴姿統一依 rest.png 基準比例與腳底基線對全部 106 組 esrgan9 動畫進行精準尺度與中心歸一化（消除 12%~27% 縮放跳變及橫移），並透過畫布透明出血區避免寬道具邊緣裁切；2) Windows WebView2 待機直繪統一畫布，加上鎖屏／解鎖／contextrestored 紋理自癒、解碼逾時與壞快取剔除、缺幀回退待機及渲染異常隔離保護。",
-    "en": "[Dev v2.4-dev.4 (v11.36-dev.4)] Fix intermittent disappearing pet sprite (particles visible without Hakimi) and inconsistent cat size across 106 animations: 1) Added exact per-clip renderScale / renderOffsetX / renderOffsetY normalization against rest.png for all 106 esrgan9 animations (desktop pet + composer perch + alpha hit-testing + drag-to-rest crossfade) with transparent canvas overflow bleed so wide props stay unclipped; 2) Hardened Windows WebView2 rendering with unified canvas rest drawing, SessionLock/Unlock & contextrestored recovery, decode timeouts, safe blob caching, non-blank missing-sheet fallback, and sprite-draw error isolation.",
-    "ja": "[Dev v2.4-dev.4 (v11.36-dev.4)] 周囲の星パーティクルだけ残って本体が消える不具合と 106 種アニメーション間のサイズばらつきを修正：1) 全 106 種の esrgan9 クリップを rest.png の身長・足元基準へ厳密に正規化（デスクトップ・入力欄モード・当たり判定対応＋透明余白で小物切れ防止）；2) Windows WebView2 の待機描画を単一キャンバスへ統一し、ロック解除・contextrestored 復旧、デコードタイムアウト、欠落シート時の待機フォールバック、描画例外隔離を追加しました。",
-    "ko": "[Dev v2.4-dev.4 (v11.36-dev.4)] 별빛 파티클만 남고 캐릭터가 사라지는 버그와 106종 애니메이션 간 크기 불일치를 수정했습니다: 1) 전체 106종 esrgan9 클립을 rest.png 기준 키/발바닥 위치로 정밀 정규화(데스크톱·입력창 모드·히트테스트 반영 및 투명 여백으로 소품 잘림 방지); 2) Windows WebView2 대기 렌더링을 단일 캔버스로 통합하고 잠금 해제·contextrestored 복구, 디코드 타임아웃, 시트 누락 시 대기 폴백, 렌더링 예외 격리를 적용했습니다."
+    "zh-CN": "[Dev 分支更新 v2.4-dev.5 (v11.36-dev.5)] 修复左侧边栏「哈基米」设置齿轮按钮点击无反应的竞态问题：点击齿轮在打开侧边栏设置面板的同时会向 /api/panel-close 发送关闭桌面面板请求，此前全局 SSE panel-close 广播会立刻反杀刚打开的侧边栏设置面板（父窗口与面板 iframe 双重自闭）。现为 /api/panel-close 增加 scope=\"native\" 与 sourceWindowId 隔离，确保侧边栏齿轮一键秒开/收起并直达「设置」标签页，同时正常互斥关闭独立桌面桌宠面板。",
+    "zh-TW": "[Dev 分支更新 v2.4-dev.5 (v11.36-dev.5)] 修復左側邊欄「哈基米」設定齒輪按鈕點擊無反應的競態問題：點擊齒輪開啟側邊欄設定面板時會同步呼叫 /api/panel-close 關閉桌面面板，先前全域 SSE panel-close 廣播會在首幀繪製前立即關掉剛開啟的側邊欄面板。現已為 /api/panel-close 加入 scope=\"native\" 與 sourceWindowId 隔離，確保側邊欄齒輪一鍵開啟／收起並直達「設定」分頁，且與獨立桌面桌寵面板正常互斥。",
+    "en": "[Dev v2.4-dev.5 (v11.36-dev.5)] Fix unresponsive Hakimi sidebar settings gear button caused by a /api/panel-close SSE self-cancellation race: clicking the sidebar gear opened the peek settings panel while posting /api/panel-close to dismiss any native desktop pet panel, whose global SSE panel-close broadcast immediately closed the newly opened sidebar panel before first paint (via both parent sidebarEs and the peek iframe). Added scope=\"native\" and sourceWindowId isolation to /api/panel-close so clicking the gear reliably opens/toggles directly to the Settings tab while still dismissing native desktop pet panels.",
+    "ja": "[Dev v2.4-dev.5 (v11.36-dev.5)] 左サイドバーの「ハキミ」設定歯車ボタンをクリックしても反応しない競合不具合を修正：歯車クリック時に独立デスクトップパネルを閉じる目的で送信する /api/panel-close の SSE ブロードキャストが、直前に開いたサイドバー設定パネル自身を描画前に即座に閉じてしまっていました。/api/panel-close に scope=\"native\" と sourceWindowId の分離を導入し、歯車ボタンから確実に「設定」タブを開閉できるようにしました。",
+    "ko": "[Dev v2.4-dev.5 (v11.36-dev.5)] 왼쪽 사이드바 '하키미' 설정 톱니바퀴 버튼을 눌러도 반응이 없던 경합 버그를 수정했습니다: 톱니바퀴 클릭 시 데스크톱 패널을 닫기 위해 전송하던 /api/panel-close SSE 브로드캐스트가 방금 연 사이드바 설정 패널까지 첫 프레임 전에 즉시 닫아버리는 문제가 있었습니다. /api/panel-close 에 scope=\"native\" 및 sourceWindowId 격리를 적용해 톱니바퀴로 설정 탭을 안정적으로 열고 닫을 수 있게 했습니다."
   }
 }
