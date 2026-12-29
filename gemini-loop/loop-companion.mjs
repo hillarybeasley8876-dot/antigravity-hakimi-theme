@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.36-dev.5";
+const VERSION = "11.36-dev.6";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1706,11 +1706,12 @@ function updateLatestAgyWindowRect(raw, source = "cdp") {
   if (
     !focused &&
     latestAgyWindowRect &&
+    latestAgyWindowRect.visible !== false &&
     latestAgyWindowRect.focused &&
     windowId &&
     latestAgyWindowRect.windowId &&
     windowId !== latestAgyWindowRect.windowId &&
-    Date.now() - (latestAgyWindowRect.updatedAt || 0) < 2000
+    (!visible || Date.now() - (latestAgyWindowRect.updatedAt || 0) < 18000)
   ) {
     return latestAgyWindowRect;
   }
@@ -20107,11 +20108,82 @@ function buildInjectionScript(
   connectSidebarEvents();
 
   // --- Antigravity Live AI Task Watcher (DOM -> companion /api/work-state) ---
+  const TASK_IDLE_CONFIRM_MS = 2000;
+  const TASK_IDLE_CONFIRM_POLLS = 3;
+  const TASK_RUN_CONFIRM_MS = 700;
+  const TASK_POST_SWITCH_SETTLE_MS = 2500;
+  const TASK_POST_SWITCH_CONFIRM_MS = 1800;
   let wasRunning = false;
   let wasWaitingPrompt = false;
+  let runningConvKey = "";
+  let runningFirstSeenAt = 0;
+  let runningConsecutivePolls = 0;
+  let runningConfirmed = false;
+  let idleConfirmSince = 0;
+  let idleConfirmPolls = 0;
+  let lastObservedTaskConvKey = "";
+  let lastTaskConvSwitchAt = Date.now();
   let lastSentState = "";
   let lastSentAt = 0;
   let lastUserCancelAt = 0;
+
+  function readActiveTaskConversationKey(composer = null) {
+    const comp =
+      (composer && isEligibleComposer(composer) ? composer : null) ||
+      (typeof findActiveComposer === "function" ? findActiveComposer() : null);
+    const cid = typeof getActiveComposerConversationId === "function" ? getActiveComposerConversationId(comp) : "";
+    if (cid) return cid.slice(0, 96);
+    try {
+      const activeRow = document.querySelector(
+        '[data-testid="conversation-row-sidebar"][aria-current="page"], [data-testid="conversation-row-sidebar"][data-active="true"], [data-testid="conversation-row-sidebar"][data-selected="true"]'
+      );
+      if (activeRow && !isPeekOwnThemeEl(activeRow) && !isSplitPaneHidden(activeRow)) {
+        const rowId =
+          activeRow.getAttribute("data-conversation-id") ||
+          activeRow.getAttribute("data-cascade-id") ||
+          activeRow.getAttribute("data-id") ||
+          activeRow.getAttribute("href") ||
+          "";
+        if (rowId) return ("row:" + rowId).slice(0, 96);
+        const rowTxt = (activeRow.textContent || "").trim().replace(/\\s+/g, " ");
+        if (rowTxt) return ("row:" + rowTxt).slice(0, 96);
+      }
+    } catch {}
+    return String(location.pathname || "").slice(0, 96);
+  }
+
+  function resetDomTaskTracker(notifyIdle = false) {
+    const wasActiveSent =
+      lastSentState === "think" ||
+      lastSentState === "tool" ||
+      lastSentState === "result" ||
+      lastSentState === "wait" ||
+      lastSentState === "permission" ||
+      lastSentState === "question";
+    wasRunning = false;
+    wasWaitingPrompt = false;
+    runningConvKey = "";
+    runningFirstSeenAt = 0;
+    runningConsecutivePolls = 0;
+    runningConfirmed = false;
+    idleConfirmSince = 0;
+    idleConfirmPolls = 0;
+    if (notifyIdle && wasActiveSent) {
+      pushDomWorkState("idle", true);
+    }
+  }
+
+  function noteTaskConversationSwitch(nextKey = "") {
+    lastTaskConvSwitchAt = Date.now();
+    if (nextKey) lastObservedTaskConvKey = nextKey;
+    resetDomTaskTracker(true);
+  }
+
+  const onTaskLocationNav = () => {
+    noteTaskConversationSwitch(readActiveTaskConversationKey());
+  };
+  window.addEventListener("popstate", onTaskLocationNav);
+  window.addEventListener("hashchange", onTaskLocationNav);
 
   const onCancelBtnInteract = (ev) => {
     const btn =
@@ -20196,6 +20268,7 @@ function buildInjectionScript(
     ) {
       lastQuotaConvSwitchAt = Date.now();
       clearPendingEffortIntent();
+      noteTaskConversationSwitch();
     }
   };
   document.addEventListener("click", onConversationNavInteract, true);
@@ -23116,6 +23189,45 @@ function buildInjectionScript(
     return "";
   }
 
+  function findVisibleTaskSignal(root, selector, allowSleeping = false) {
+    if (!root || typeof root.querySelectorAll !== "function") return null;
+    const nodes = root.querySelectorAll(selector);
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (!el || isPeekOwnThemeEl(el) || isSplitPaneHidden(el)) continue;
+      if (isPromptNodeVisible(el, allowSleeping)) return el;
+    }
+    return null;
+  }
+
+  function hasOngoingSubtaskDomSignals(latestTurn, allowSleeping = false) {
+    if (findVisibleTaskSignal(document, 'button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]', allowSleeping)) {
+      return true;
+    }
+    if (latestTurn) {
+      if (
+        findVisibleTaskSignal(
+          latestTurn,
+          '[data-testid="tool-group-collapsible"] .animate-shimmer-text, [data-testid="thinking-collapsible-trigger"] .animate-shimmer-text, [data-status="running"], [data-state="running"], .animate-spin, [aria-busy="true"], [role="progressbar"]',
+          allowSleeping
+        )
+      ) {
+        return true;
+      }
+    }
+    const activeRows = document.querySelectorAll(
+      '[data-testid="conversation-row-sidebar"][aria-current="page"], [data-testid="conversation-row-sidebar"][data-active="true"], [data-testid="conversation-row-sidebar"][data-selected="true"]'
+    );
+    for (let i = 0; i < activeRows.length; i++) {
+      const row = activeRows[i];
+      if (!row || isPeekOwnThemeEl(row) || isSplitPaneHidden(row)) continue;
+      if (findVisibleTaskSignal(row, '.animate-spin, [data-status="running"], [data-state="running"], [role="progressbar"]', allowSleeping)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   let minimizedTaskPollSkip = 0;
   let taskAuxPollSeq = 0;
   function detectTaskState() {
@@ -23125,8 +23237,10 @@ function buildInjectionScript(
     if (workbenchSleeping) {
       // While minimized/hidden, skip heavy layout & UI mount scans; still poll active turn & pending prompts lightly
       if (!wasRunning && !wasWaitingPrompt && isWorkbenchMinimized()) return;
-      minimizedTaskPollSkip = (minimizedTaskPollSkip + 1) % 3;
-      if (minimizedTaskPollSkip !== 0) return;
+      if (!idleConfirmSince) {
+        minimizedTaskPollSkip = (minimizedTaskPollSkip + 1) % 3;
+        if (minimizedTaskPollSkip !== 0) return;
+      }
       if (isWorkbenchCovered()) holdEndlessAnimations();
     } else {
       const runSlowAux = taskAuxPollSeq === 0;
@@ -23145,30 +23259,87 @@ function buildInjectionScript(
         scanVisibleQuotaDom(false, modelSnapshot);
       }
     }
-    const cancelBtn = document.querySelector(
-      '[data-testid="input-cancel-button"], button.agy-stop-button, button[aria-label*="Cancel ("], button[aria-label*="取消 ("], button[aria-label*="Permissions cannot be changed while the agent is running"]'
-    );
-    const isRunning = Boolean(cancelBtn);
-    const latestTurn = isRunning || wasRunning ? document.querySelector('[data-turn-content="latest"]') : null;
+
+    const now = Date.now();
+    const curConvKey = readActiveTaskConversationKey(composer);
+    if (lastObservedTaskConvKey && curConvKey && curConvKey !== lastObservedTaskConvKey) {
+      noteTaskConversationSwitch(curConvKey);
+    } else if (!lastObservedTaskConvKey && curConvKey) {
+      lastObservedTaskConvKey = curConvKey;
+      lastTaskConvSwitchAt = now;
+      // First resolved conversation on mount / switch from blank path: never inherit running state across it
+      if (wasRunning && runningConvKey !== curConvKey) {
+        noteTaskConversationSwitch(curConvKey);
+      }
+    } else if (wasRunning && runningConvKey && curConvKey !== runningConvKey) {
+      noteTaskConversationSwitch(curConvKey);
+    }
+
+    const cancelSel =
+      '[data-testid="input-cancel-button"], button.agy-stop-button, button[aria-label*="Cancel ("], button[aria-label*="取消 ("], button[aria-label*="Permissions cannot be changed while the agent is running"]';
+    const cancelBtn =
+      (composer && findVisibleTaskSignal(composer, cancelSel, workbenchSleeping)) ||
+      findVisibleTaskSignal(document, cancelSel, workbenchSleeping);
+    const latestTurn =
+      findVisibleTaskSignal(document, '[data-turn-content="latest"]', workbenchSleeping) ||
+      document.querySelector('[data-turn-content="latest"]');
+    const ongoingSubtask = hasOngoingSubtaskDomSignals(latestTurn, workbenchSleeping);
+    const isRunning = Boolean(cancelBtn || ongoingSubtask);
 
     // Check active permission / question prompts FIRST (both composer-docked cards & live inline approval cards)
     const promptState = detectActivePromptState(composer, latestTurn, isRunning, workbenchSleeping);
     if (promptState) {
-      if (isRunning) wasRunning = true;
+      idleConfirmSince = 0;
+      idleConfirmPolls = 0;
+      if (isRunning) {
+        if (!wasRunning || runningConvKey !== curConvKey) {
+          wasRunning = true;
+          runningConvKey = curConvKey;
+          runningFirstSeenAt = now;
+          runningConsecutivePolls = 1;
+          runningConfirmed = false;
+        } else {
+          runningConsecutivePolls += 1;
+          const postSwitch = runningFirstSeenAt - lastTaskConvSwitchAt < TASK_POST_SWITCH_SETTLE_MS;
+          const needPolls = postSwitch ? 3 : 2;
+          const needMs = postSwitch ? TASK_POST_SWITCH_CONFIRM_MS : TASK_RUN_CONFIRM_MS;
+          if (runningConsecutivePolls >= needPolls && now - runningFirstSeenAt >= needMs) {
+            runningConfirmed = true;
+          }
+        }
+      }
       wasWaitingPrompt = true;
       pushDomWorkState(promptState);
       return;
     }
 
     if (isRunning) {
-      wasRunning = true;
+      idleConfirmSince = 0;
+      idleConfirmPolls = 0;
+      if (!wasRunning || runningConvKey !== curConvKey) {
+        wasRunning = true;
+        runningConvKey = curConvKey;
+        runningFirstSeenAt = now;
+        runningConsecutivePolls = 1;
+        runningConfirmed = false;
+      } else {
+        runningConsecutivePolls += 1;
+        const postSwitch = runningFirstSeenAt - lastTaskConvSwitchAt < TASK_POST_SWITCH_SETTLE_MS;
+        const needPolls = postSwitch ? 3 : 2;
+        const needMs = postSwitch ? TASK_POST_SWITCH_CONFIRM_MS : TASK_RUN_CONFIRM_MS;
+        if (runningConsecutivePolls >= needPolls && now - runningFirstSeenAt >= needMs) {
+          runningConfirmed = true;
+        }
+      }
       wasWaitingPrompt = false;
-      const subagentActive = Boolean(document.querySelector('button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]'));
+      const subagentActive = Boolean(
+        findVisibleTaskSignal(document, 'button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]', workbenchSleeping)
+      );
       const toolElapsedActive = Boolean(
-        latestTurn && latestTurn.querySelector('[data-testid="tool-group-elapsed"]')
+        latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-elapsed"]', workbenchSleeping)
       );
       const toolGroupShimmer = Boolean(
-        latestTurn && latestTurn.querySelector('[data-testid="tool-group-collapsible"] .animate-shimmer-text')
+        latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-collapsible"] .animate-shimmer-text', workbenchSleeping)
       );
       const thinkingTrigger = latestTurn
         ? latestTurn.querySelector('[data-testid="thinking-collapsible-trigger"]')
@@ -23186,7 +23357,7 @@ function buildInjectionScript(
         return Boolean(txt) && !/^Thinking\\b/i.test(txt);
       });
       let textToolHint = false;
-      if (!(subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer) && latestTurn) {
+      if (!(subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || ongoingSubtask) && latestTurn) {
         // Read at most the original 600-character tail, including direct text nodes.
         let tailText = "";
         const walker = document.createTreeWalker(latestTurn, NodeFilter.SHOW_TEXT);
@@ -23200,7 +23371,7 @@ function buildInjectionScript(
         );
       }
       const runningTool =
-        subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || textToolHint;
+        subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || textToolHint || (!cancelBtn && ongoingSubtask);
       if (runningTool) {
         pushDomWorkState("tool");
       } else if (thinkingShimmer) {
@@ -23216,15 +23387,31 @@ function buildInjectionScript(
     }
 
     if (wasRunning) {
-      wasRunning = false;
-      wasWaitingPrompt = false;
-      setTimeout(() => { scanVisibleQuotaDom(true); }, 1200);
-      scheduleSilentWeeklySync("turn-done", 2400, false);
-      if (Date.now() - lastUserCancelAt < 4500) {
+      if (now - lastUserCancelAt < 4500) {
         lastUserCancelAt = 0;
+        resetDomTaskTracker(false);
         pushDomWorkState("idle", true);
         return;
       }
+      // Never emit success for an unconfirmed 1-tick hydration flicker or across a conversation switch
+      const sameConv = runningConvKey === curConvKey && (Boolean(curConvKey) || now - lastTaskConvSwitchAt >= 3000);
+      if (!runningConfirmed || !sameConv) {
+        resetDomTaskTracker(true);
+        return;
+      }
+      // Require continuous idle across multiple polls (>= 2s) so subtask/subagent handoff gaps never chime prematurely
+      if (!idleConfirmSince) {
+        idleConfirmSince = now;
+        idleConfirmPolls = 1;
+        return;
+      }
+      idleConfirmPolls += 1;
+      if (idleConfirmPolls < TASK_IDLE_CONFIRM_POLLS || now - idleConfirmSince < TASK_IDLE_CONFIRM_MS) {
+        return;
+      }
+      resetDomTaskTracker(false);
+      setTimeout(() => { scanVisibleQuotaDom(true); }, 1200);
+      scheduleSilentWeeklySync("turn-done", 2400, false);
       const hasErr = Boolean(
         latestTurn &&
           latestTurn.querySelector('[data-status="error"], [data-state="error"], [role="alert"].text-destructive')
@@ -24441,6 +24628,8 @@ ${getSplashScriptSource()}
     document.removeEventListener("keydown", onModelEffortInteract, true);
     document.removeEventListener("click", onConversationNavInteract, true);
     document.removeEventListener("keydown", onConversationNavInteract, true);
+    window.removeEventListener("popstate", onTaskLocationNav);
+    window.removeEventListener("hashchange", onTaskLocationNav);
     if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
     if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
     document.removeEventListener("pointermove", onSpecMove);
@@ -25710,9 +25899,29 @@ async function maybeAutoExitWithAntigravity(preScan) {
 }
 
 // --- Fallback Live Task Watcher via Antigravity transcript.jsonl (strictly fallback when CDP is disconnected) ---
+const TRANSCRIPT_DONE_QUIET_MS = 2400;
+let lastWatchedFile = "";
 let lastWatchedStepKey = "";
+let activeTranscriptFile = "";
 let transcriptWasActive = false;
+let pendingTranscriptSuccess = null; // { file, stepKey, since }
+const announcedTranscriptDoneKeys = new Set();
 let transcriptSeeded = false;
+
+function rememberTranscriptDoneKey(stepKey) {
+  if (!stepKey) return;
+  announcedTranscriptDoneKeys.add(stepKey);
+  if (announcedTranscriptDoneKeys.size > 64) {
+    const oldest = announcedTranscriptDoneKeys.values().next().value;
+    if (oldest) announcedTranscriptDoneKeys.delete(oldest);
+  }
+}
+
+function clearTranscriptActivity() {
+  activeTranscriptFile = "";
+  transcriptWasActive = false;
+  pendingTranscriptSuccess = null;
+}
 
 function shouldPollTranscript() {
   return !uninstallingPauseTick && !(cdpConnected && verifiedTargetMap.size) && Date.now() - lastDomWorkAt >= 12000 &&
@@ -25730,24 +25939,49 @@ async function pollTranscriptTaskState() {
     transcriptPollInFlight = false;
   }
   if (!latest || !shouldPollTranscript()) return;
-  const { file: newestFile, mtimeMs: newestMtime, entry } = latest;
+  const {
+    file: newestFile,
+    mtimeMs: newestMtime,
+    entry,
+    hasRunningStep = false,
+    recentAsyncDispatch = false,
+    hasActiveSubagent = false,
+  } = latest;
   const stepKey = entry ? `${newestFile}:${entry.step_index ?? ""}:${entry.status ?? ""}:${entry.type ?? ""}` : "";
 
   if (!transcriptSeeded) {
     transcriptSeeded = true;
+    lastWatchedFile = newestFile;
     lastWatchedStepKey = stepKey;
     return;
   }
 
-  const ageMs = Date.now() - newestMtime;
+  const fileSwitched = Boolean(lastWatchedFile && newestFile !== lastWatchedFile);
+  if (fileSwitched) {
+    // Switching to another conversation file must never carry active completion state across files.
+    pendingTranscriptSuccess = null;
+    if (activeTranscriptFile && activeTranscriptFile !== newestFile) {
+      activeTranscriptFile = "";
+      transcriptWasActive = false;
+    }
+  }
+
+  const now = Date.now();
+  const ageMs = now - newestMtime;
   if (ageMs > 25000) {
-    transcriptWasActive = false;
+    clearTranscriptActivity();
+    lastWatchedFile = newestFile;
+    lastWatchedStepKey = stepKey;
     setWorkState("idle", "transcript");
     return;
   }
-  if (!entry) return;
+  if (!entry) {
+    lastWatchedFile = newestFile;
+    return;
+  }
 
   const isNewStep = stepKey !== lastWatchedStepKey;
+  const sameActiveFile = activeTranscriptFile === newestFile;
 
   const type = String(entry.type || "");
   const status = String(entry.status || "");
@@ -25761,47 +25995,81 @@ async function pollTranscriptTaskState() {
     toolCalls.some((t) => Boolean(t?.requires_approval || t?.waiting_for_approval || t?.status === "PENDING_APPROVAL" || t?.status === "WAITING"));
 
   if (needsApproval) {
+    activeTranscriptFile = newestFile;
     transcriptWasActive = true;
+    pendingTranscriptSuccess = null;
     setWorkState("permission", "transcript");
   } else if (type === "USER_INPUT") {
     if (ageMs < 15000) {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
+      pendingTranscriptSuccess = null;
       setWorkState("think", "transcript");
     }
   } else if (type === "PLANNER_RESPONSE") {
     const hasAsk = toolCalls.some((t) => /ask_question|request_user_input/i.test(String(t?.name || "")));
     if (status === "RUNNING") {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
+      pendingTranscriptSuccess = null;
       setWorkState(hasAsk ? "question" : toolCalls.length > 0 ? "tool" : "think", "transcript");
-    } else if (hasAsk && transcriptWasActive && ageMs < 25000) {
+    } else if (hasAsk && sameActiveFile && ageMs < 25000) {
+      pendingTranscriptSuccess = null;
       setWorkState("question", "transcript");
-    } else if (toolCalls.length > 0 && (isNewStep || transcriptWasActive) && ageMs < 8000) {
+    } else if (toolCalls.length > 0 && (isNewStep || sameActiveFile) && ageMs < 15000) {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
+      pendingTranscriptSuccess = null;
       setWorkState("tool", "transcript");
     } else if (status === "DONE") {
-      if (isNewStep && transcriptWasActive && ageMs < 12000) {
-        transcriptWasActive = false;
-        setWorkState("success", "transcript");
+      if ((hasRunningStep || recentAsyncDispatch || hasActiveSubagent) && (sameActiveFile || isNewStep) && ageMs < 25000) {
+        // Parent turn paused to wait on a running background command / subagent — overall task is still running!
+        activeTranscriptFile = newestFile;
+        transcriptWasActive = true;
+        pendingTranscriptSuccess = null;
+        setWorkState("tool", "transcript");
+      } else if (
+        sameActiveFile &&
+        !announcedTranscriptDoneKeys.has(stepKey) &&
+        (ageMs < 12000 || (pendingTranscriptSuccess && pendingTranscriptSuccess.stepKey === stepKey && ageMs < 18000))
+      ) {
+        if (!pendingTranscriptSuccess || pendingTranscriptSuccess.stepKey !== stepKey || pendingTranscriptSuccess.file !== newestFile) {
+          pendingTranscriptSuccess = { file: newestFile, stepKey, since: now };
+        } else if (now - pendingTranscriptSuccess.since >= TRANSCRIPT_DONE_QUIET_MS) {
+          rememberTranscriptDoneKey(stepKey);
+          clearTranscriptActivity();
+          setWorkState("success", "transcript");
+        }
       } else if (ageMs > 6000) {
-        transcriptWasActive = false;
+        clearTranscriptActivity();
         setWorkState("idle", "transcript");
       }
     }
   } else if (type === "GENERIC") {
-    if ((status === "ERROR" || status === "INVALID") && isNewStep && transcriptWasActive && ageMs < 12000) {
-      transcriptWasActive = false;
+    if ((status === "ERROR" || status === "INVALID") && isNewStep && sameActiveFile && ageMs < 12000) {
+      clearTranscriptActivity();
       setWorkState("error", "transcript");
-    } else if (status === "RUNNING") {
+    } else if (status === "RUNNING" || hasRunningStep) {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
+      pendingTranscriptSuccess = null;
       setWorkState("tool", "transcript");
-    } else if (status === "DONE" && transcriptWasActive && ageMs < 8000) {
+    } else if (status === "DONE" && sameActiveFile && ageMs < 8000) {
+      pendingTranscriptSuccess = null;
       setWorkState("think", "transcript");
     } else if (ageMs > 8000) {
-      transcriptWasActive = false;
+      clearTranscriptActivity();
       setWorkState("idle", "transcript");
     }
+  } else if (type === "SYSTEM_MESSAGE" && (sameActiveFile || isNewStep) && ageMs < 15000) {
+    // Subagent/background-task wakeup message resumed the parent conversation
+    activeTranscriptFile = newestFile;
+    transcriptWasActive = true;
+    pendingTranscriptSuccess = null;
+    setWorkState("think", "transcript");
   }
 
+  lastWatchedFile = newestFile;
   lastWatchedStepKey = stepKey;
 }
 

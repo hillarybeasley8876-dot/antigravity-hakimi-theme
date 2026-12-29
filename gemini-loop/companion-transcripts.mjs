@@ -17,18 +17,102 @@ async function visitTranscripts(root, visit) {
   await Promise.all(Array.from({ length: Math.min(8, dirs.length) }, worker));
 }
 
-async function readLastEntry(file, size) {
-  if (!size) return null;
+const ASYNC_DELEGATION_TOOL_RE = /^(?:invoke_subagent|swarm|run_workflow|schedule)$/i;
+
+async function readHeadIsSubagent(file) {
+  const handle = await fs.open(file, "r");
+  try {
+    const buf = Buffer.allocUnsafe(512);
+    const { bytesRead } = await handle.read(buf, 0, 512, 0);
+    if (!bytesRead) return false;
+    const text = buf.toString("utf8", 0, bytesRead);
+    const nl = text.indexOf("\n");
+    const firstLine = (nl >= 0 ? text.slice(0, nl) : text).trim();
+    if (!firstLine) return false;
+    if (nl >= 0 || bytesRead < 512) {
+      const first = JSON.parse(firstLine);
+      const type = String(first?.type || "");
+      const source = String(first?.source || "");
+      return type === "SYSTEM_MESSAGE" || (source === "SYSTEM" && type !== "USER_INPUT");
+    }
+    // Line 0 often exceeds 1KB (long prompts/system payloads); extract top-level metadata before "content".
+    const metaPrefix = firstLine.split(/"content"\s*:/)[0] || firstLine;
+    const typeMatch = metaPrefix.match(/"type"\s*:\s*"([^"]+)"/);
+    const sourceMatch = metaPrefix.match(/"source"\s*:\s*"([^"]+)"/);
+    if (typeMatch || sourceMatch) {
+      const type = typeMatch ? typeMatch[1] : "";
+      const source = sourceMatch ? sourceMatch[1] : "";
+      return type === "SYSTEM_MESSAGE" || (source === "SYSTEM" && type !== "USER_INPUT");
+    }
+    const bigBuf = Buffer.allocUnsafe(65536);
+    const { bytesRead: bigRead } = await handle.read(bigBuf, 0, 65536, 0);
+    const bigText = bigBuf.toString("utf8", 0, bigRead);
+    const bigNl = bigText.indexOf("\n");
+    const fullLine = (bigNl >= 0 ? bigText.slice(0, bigNl) : bigText).trim();
+    const first = JSON.parse(fullLine);
+    const type = String(first?.type || "");
+    const source = String(first?.source || "");
+    return type === "SYSTEM_MESSAGE" || (source === "SYSTEM" && type !== "USER_INPUT");
+  } catch {
+    return false;
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readTailInfo(file, size) {
+  if (!size) return { entry: null, hasRunningStep: false, recentAsyncDispatch: false };
   const handle = await fs.open(file, "r");
   try {
     for (let length = Math.min(size, 24576); ; length = Math.min(size, length * 2, 262144)) {
       const buf = Buffer.allocUnsafe(length);
       const { bytesRead } = await handle.read(buf, 0, length, size - length);
       const text = buf.toString("utf8", 0, bytesRead).trimEnd();
-      try {
-        return JSON.parse(text.slice(text.lastIndexOf("\n") + 1));
-      } catch {
-        if (length >= size || length >= 262144) return null;
+      const rawLines = text.split("\n");
+      // Drop potentially truncated leading partial line when reading a slice from mid-file.
+      const lines = length < size && rawLines.length > 1 ? rawLines.slice(1) : rawLines;
+      let lastEntry = null;
+      const tail = [];
+      for (let i = Math.max(0, lines.length - 10); i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        try {
+          const parsed = JSON.parse(line);
+          tail.push(parsed);
+          lastEntry = parsed;
+        } catch {
+          if (i === lines.length - 1) lastEntry = null;
+        }
+      }
+      if (lastEntry) {
+        // If we only parsed 1-2 lines from a mid-file slice and the file is larger, grow up to 128KB
+        // so preceding invoke_subagent/RUNNING entries aren't missed behind a large tool payload.
+        if (tail.length < 3 && length < size && length < 131072) {
+          continue;
+        }
+        const hasRunningStep = tail.some((e) => String(e?.status || "") === "RUNNING");
+        let recentAsyncDispatch = false;
+        const lastCalls = Array.isArray(lastEntry.tool_calls) ? lastEntry.tool_calls : [];
+        if (
+          String(lastEntry.type || "") === "PLANNER_RESPONSE" &&
+          String(lastEntry.status || "") === "DONE" &&
+          lastCalls.length === 0
+        ) {
+          const startIdx = Math.max(0, tail.length - 4);
+          for (let i = tail.length - 2; i >= startIdx; i--) {
+            const prev = tail[i];
+            if (String(prev?.type || "") === "USER_INPUT") break;
+            const prevCalls = Array.isArray(prev?.tool_calls) ? prev.tool_calls : [];
+            if (prevCalls.some((tc) => ASYNC_DELEGATION_TOOL_RE.test(String(tc?.name || "")))) {
+              recentAsyncDispatch = true;
+              break;
+            }
+          }
+        }
+        return { entry: lastEntry, hasRunningStep, recentAsyncDispatch };
+      }
+      if (length >= size || length >= 262144) {
+        return { entry: null, hasRunningStep: false, recentAsyncDispatch: false };
       }
     }
   } finally {
@@ -37,31 +121,101 @@ async function readLastEntry(file, size) {
 }
 
 export function createTranscriptReader(root) {
-  let latest, nextScanAt = 0, polling, stats, counting;
+  let latest, nextScanAt = 0, lastScanAt = 0, polling, stats, counting;
+  const subagentCache = new Map();
+  let lastSubagentActivityAt = 0;
+
+  async function isSubagentFile(file) {
+    if (subagentCache.has(file)) return subagentCache.get(file);
+    const flag = await readHeadIsSubagent(file);
+    if (subagentCache.size >= 256) subagentCache.clear();
+    subagentCache.set(file, flag);
+    return flag;
+  }
+
+  async function scanTranscriptDir() {
+    let bestFile;
+    let bestStat;
+    let newestSubagentMtime = 0;
+    await visitTranscripts(root, async (candidate, metadata) => {
+      const sub = await isSubagentFile(candidate);
+      if (sub) {
+        if (metadata.mtimeMs > newestSubagentMtime) newestSubagentMtime = metadata.mtimeMs;
+        return;
+      }
+      if (!bestStat || metadata.mtimeMs > bestStat.mtimeMs) {
+        bestFile = candidate;
+        bestStat = metadata;
+      }
+    });
+    if (newestSubagentMtime > lastSubagentActivityAt) {
+      lastSubagentActivityAt = newestSubagentMtime;
+    }
+    lastScanAt = Date.now();
+    // Rescan faster (1.5s < 2.4s transcript completion quiet window) while a conversation is active
+    // so newly created subagent transcripts are always discovered before an interim parent DONE can chime.
+    const activeParent = Boolean(bestStat && lastScanAt - bestStat.mtimeMs < 15000);
+    nextScanAt = lastScanAt + (activeParent ? 1500 : 3000);
+    return { file: bestFile, stat: bestStat };
+  }
 
   async function readLatest() {
     let file = latest?.file;
     let stat;
-    if (!file && Date.now() < nextScanAt) return null;
-    if (file && Date.now() < nextScanAt) stat = await fs.stat(file).catch(() => null);
+    let scannedNow = false;
+    const now = Date.now();
+    if (!file && now < nextScanAt) return null;
+    if (file && now < nextScanAt) stat = await fs.stat(file).catch(() => null);
     if (!stat) {
-      await visitTranscripts(root, (candidate, metadata) => {
-        if (!stat || metadata.mtimeMs > stat.mtimeMs) {
-          file = candidate;
-          stat = metadata;
-        }
-      });
-      // Keep sampling the active file at the original 800 ms cadence.
-      nextScanAt = Date.now() + 3000;
+      const scanned = await scanTranscriptDir();
+      file = scanned.file;
+      stat = scanned.stat;
+      scannedNow = true;
     }
     if (!stat) {
       latest = undefined;
       return null;
     }
-    const { mtimeMs, size } = stat;
-    if (latest?.file === file && latest.mtimeMs === mtimeMs && latest.size === size) return latest;
-    const entry = await readLastEntry(file, size);
-    latest = { file, mtimeMs, size, entry };
+    let { mtimeMs, size } = stat;
+    if (latest?.file === file && latest.mtimeMs === mtimeMs && latest.size === size) {
+      latest.hasActiveSubagent =
+        lastSubagentActivityAt > 0 &&
+        Date.now() - lastSubagentActivityAt < 8000 &&
+        lastSubagentActivityAt >= mtimeMs - 1500;
+      return latest;
+    }
+    let { entry, hasRunningStep, recentAsyncDispatch } = await readTailInfo(file, size);
+    const isCandidateDone =
+      String(entry?.type || "") === "PLANNER_RESPONSE" &&
+      String(entry?.status || "") === "DONE" &&
+      (!Array.isArray(entry?.tool_calls) || entry.tool_calls.length === 0) &&
+      !hasRunningStep &&
+      !recentAsyncDispatch;
+    // Before surfacing a fresh candidate completion on the fast-path stat, rescan once for newly spawned subagents
+    // (and any newer top-level transcript) that appeared after the last directory scan.
+    if (isCandidateDone && !scannedNow) {
+      const scanned = await scanTranscriptDir();
+      if (scanned.file && scanned.stat && (scanned.file !== file || scanned.stat.mtimeMs !== mtimeMs || scanned.stat.size !== size)) {
+        file = scanned.file;
+        stat = scanned.stat;
+        mtimeMs = stat.mtimeMs;
+        size = stat.size;
+        ({ entry, hasRunningStep, recentAsyncDispatch } = await readTailInfo(file, size));
+      }
+    }
+    const hasActiveSubagent =
+      lastSubagentActivityAt > 0 &&
+      Date.now() - lastSubagentActivityAt < 8000 &&
+      lastSubagentActivityAt >= mtimeMs - 1500;
+    latest = {
+      file,
+      mtimeMs,
+      size,
+      entry,
+      hasRunningStep,
+      recentAsyncDispatch,
+      hasActiveSubagent,
+    };
     return latest;
   }
 

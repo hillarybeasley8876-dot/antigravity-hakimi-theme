@@ -6595,6 +6595,10 @@
         if (typeof resetCompositeMotion === "function") resetCompositeMotion();
         syncCanvasTransforms();
         if (typeof refreshRestBitmaps === "function") refreshRestBitmaps();
+        if (typeof releaseSidePeekBitmap === "function") releaseSidePeekBitmap(false);
+        if (typeof sideDockState !== "undefined" && (sideDockState.edge || mode === "sidedock" || mode === "sidedetach") && typeof requestSidePeekBitmap === "function") {
+          requestSidePeekBitmap();
+        }
         if (typeof wakeLoopNow === "function") wakeLoopNow();
       });
     }
@@ -7095,6 +7099,7 @@
     let sidePeekBitmap = null;
     let sidePeekBlob = null;
     let sidePeekInflight = null;
+    let sidePeekLastFailAt = 0;
     let sidePeekFrameIdx = 0;
     let sidePeekPrevFrameIdx = 0;
     let sidePeekLastTick = 0;
@@ -7166,6 +7171,13 @@
       } catch {}
     }
 
+    function getLiveSidePeekBitmap() {
+      if (sidePeekBitmap && !isLiveDrawable(sidePeekBitmap)) {
+        sidePeekBitmap = null;
+      }
+      return sidePeekBitmap;
+    }
+
     function releaseSidePeekBitmap(clearBlob = false) {
       if (sidePeekBitmap && typeof sidePeekBitmap.close === "function") {
         try { sidePeekBitmap.close(); } catch {}
@@ -7176,8 +7188,12 @@
 
     function requestSidePeekBitmap() {
       if (IS_PANEL_VIEW) return Promise.resolve(null);
-      if (sidePeekBitmap) return Promise.resolve(sidePeekBitmap);
+      const liveBmp = getLiveSidePeekBitmap();
+      if (liveBmp) return Promise.resolve(liveBmp);
       if (sidePeekInflight) return sidePeekInflight;
+      if (sidePeekLastFailAt && performance.now() - sidePeekLastFailAt < 800) {
+        return Promise.resolve(null);
+      }
       const file = (manifest && typeof manifest.sidePeekFile === "string" && manifest.sidePeekFile) || SIDE_PEEK_META.file;
       const ver = encodeURIComponent(String((manifest && manifest.sidePeekVer) || SIDE_PEEK_META.ver || manifest?.layoutVersion || STATIC_SHEET_VER));
       sidePeekInflight = (async () => {
@@ -7185,18 +7201,37 @@
           let blob = sidePeekBlob;
           if (!blob) {
             const res = await fetch(`${BASE}/sheets/${file}?v=${ver}`, { cache: "force-cache" });
-            if (!res.ok) return null;
+            if (!res.ok) {
+              sidePeekLastFailAt = performance.now();
+              return null;
+            }
             blob = await res.blob();
             sidePeekBlob = blob;
           }
-          const bmp = await decodeBlobOffThread(blob);
-          if (!bmp) return null;
+          let bmp = await decodeBlobOffThread(blob);
+          if (!isLiveDrawable(bmp)) {
+            // Re-fetch once if a cached blob failed decode after sleep/context loss
+            sidePeekBlob = null;
+            const res2 = await fetch(`${BASE}/sheets/${file}?v=${ver}`, { cache: "no-store" });
+            if (res2.ok) {
+              const freshBlob = await res2.blob();
+              sidePeekBlob = freshBlob;
+              bmp = await decodeBlobOffThread(freshBlob);
+            }
+          }
+          if (!isLiveDrawable(bmp)) {
+            sidePeekLastFailAt = performance.now();
+            return null;
+          }
+          sidePeekLastFailAt = 0;
           sidePeekBitmap = bmp;
           if (sideDockState.edge) {
             publishSideDockAlphaMask(bmp, sideDockState.edge);
           }
+          if (typeof wakeLoopNow === "function") wakeLoopNow();
           return bmp;
         } catch {
+          sidePeekLastFailAt = performance.now();
           return null;
         } finally {
           sidePeekInflight = null;
@@ -7315,8 +7350,8 @@
       if (loopWakeTimer) {
         clearTimeout(loopWakeTimer);
         loopWakeTimer = 0;
-        if (!rafId) rafId = requestAnimationFrame(loop);
       }
+      if (!rafId) rafId = requestAnimationFrame(loop);
     }
 
     function touchUserActivity() {
@@ -7341,7 +7376,8 @@
         for (const k of Array.from(sheetBlobs.keys())) {
           if (!PINNED_BLOBS.has(k)) sheetBlobs.delete(k);
         }
-        releaseSidePeekBitmap(true);
+        // Keep compressed sidePeekBlob warm while side-docked so resume re-decodes instantly without vanishing
+        releaseSidePeekBitmap(!sideDockState.edge);
       } else if (!sideDockState.edge && mode !== "sidedetach") {
         releaseSidePeekBitmap(false);
       }
@@ -7390,6 +7426,9 @@
       restShadow = !restShadow;
       syncCanvasTransforms();
       refreshRestBitmaps();
+      if (sideDockState.edge || mode === "sidedock" || mode === "sidedetach") {
+        requestSidePeekBitmap();
+      }
       ensureLoopRunning();
     }
 
@@ -7657,7 +7696,8 @@
       }
       cancelPendingTransition();
       const hadCompositeRest = Boolean(shownRest);
-      const willFallbackRest = !sidePeekBitmap && mode !== "rest" && mode !== "sidedock";
+      const liveSidePeek = getLiveSidePeekBitmap();
+      const willFallbackRest = !liveSidePeek && mode !== "rest" && mode !== "sidedock";
       if (willFallbackRest) {
         snapshotCurrentCanvas(xfadeMs);
       }
@@ -7674,7 +7714,7 @@
       sideDetachEdge = "";
       facingLeft = sideDockState.edge === "right";
       const wantFrame = sideDockState.peeking ? SIDE_PEEK_META.peekStart : SIDE_PEEK_META.tuckedStart;
-      if (sidePeekBitmap) {
+      if (liveSidePeek) {
         if (mode !== "sidedock") {
           // Never crossfade restLayer onto mirrored side_peek (prevents ghosting); crisp elastic pop-in!
           clipXfade.active = false;
@@ -7685,7 +7725,7 @@
           sidePeekPrevFrameIdx = wantFrame;
           sidePeekLastTick = performance.now();
         }
-        publishSideDockAlphaMask(sidePeekBitmap, sideDockState.edge);
+        publishSideDockAlphaMask(liveSidePeek, sideDockState.edge);
         evictLruSheets();
         wakeLoopNow();
         return;
@@ -7719,7 +7759,7 @@
     }
 
     function enterSideDetachMode(prevEdge = "", forDrag = false) {
-      if (IS_PANEL_VIEW || !sidePeekBitmap) return false;
+      if (IS_PANEL_VIEW || !getLiveSidePeekBitmap()) return false;
       cancelPendingTransition();
       resetCompositeMotion();
       clipXfade.active = false;
@@ -7925,11 +7965,11 @@
         if (IS_PANEL_VIEW) return;
       }
       // While clinging to a side edge, keep the dedicated wall-cling/wave silhouette cohesive for pats & casual reactions
-      // (explicit Action Theater exactOnly clips still play on demand and smoothly return to side_peek when done)
-      if (!IS_PANEL_VIEW && sideDockState.edge && sidePeekBitmap && !opts.exactOnly && !wandMode) {
+      // even while side_peek.webp is decoding (explicit Action Theater exactOnly clips still play on demand).
+      if (!IS_PANEL_VIEW && sideDockState.edge && !opts.exactOnly && !wandMode) {
         enterSideDockMode(85);
         impulseJelly(0.10, -0.095, 0.88, -0.88);
-        if (sideDockState.peeking) {
+        if (sideDockState.peeking && getLiveSidePeekBitmap()) {
           sidePeekPrevFrameIdx = sidePeekFrameIdx;
           sidePeekFrameIdx = SIDE_PEEK_META.peekStart;
           sidePeekLastTick = performance.now();
@@ -8106,6 +8146,7 @@
         if (strollActive) stopStroll(true);
         facingLeft = nextEdge === "right";
         // Pre-warm side_peek.webp immediately even if drag is still finishing, so __petDragEnd enters sidedock with 0ms delay!
+        getLiveSidePeekBitmap();
         if (!sidePeekBitmap) requestSidePeekBitmap();
         if (edgeChanged) {
           const nowSd = performance.now();
@@ -9651,7 +9692,8 @@
       if (!Number.isFinite(entY)) entY = 0;
       if (!Number.isFinite(entAlpha) || entAlpha <= 0) entAlpha = 1.0;
 
-      if (!dragging && !strollActive && Math.abs(wantFloatY - floatOffsetCur) >= 1) {
+      const hasSideDock = typeof sideDockState !== "undefined" && Boolean(sideDockState && sideDockState.edge);
+      if (!dragging && !strollActive && !hasSideDock && Math.abs(wantFloatY - floatOffsetCur) >= 1) {
         floatOffsetCur += (wantFloatY - floatOffsetCur) * 0.14;
         if (Math.abs(wantFloatY - floatOffsetCur) < 0.6) floatOffsetCur = wantFloatY;
         postNative({ type: "floatOffset", x: 0, y: Math.round(floatOffsetCur) });
@@ -10248,7 +10290,8 @@
       }
 
       if (mode === "sidedetach") {
-        if (!sidePeekBitmap) {
+        const liveDetBmp = getLiveSidePeekBitmap();
+        if (!liveDetBmp) {
           sideDetachForDrag = false;
           sideDetachEdge = "";
           facingLeft = false;
@@ -10309,11 +10352,12 @@
       }
 
       if (mode === "sidedock") {
-        if (!sideDockState.edge || !sidePeekBitmap) {
+        const liveDockBmp = getLiveSidePeekBitmap();
+        if (!sideDockState.edge || !liveDockBmp) {
           if (!sideDockState.edge) {
             // CRITICAL: never call transitionToRest() mid-drag (it cancels in-flight pendingTransition for drag!)
             if (dragging || nativeDragActive || pendingTransition?.mode === "drag") {
-              if (sidePeekBitmap && enterSideDetachMode(facingLeft ? "right" : "left", true)) {
+              if (liveDockBmp && enterSideDetachMode(facingLeft ? "right" : "left", true)) {
                 return;
               }
               if (manifest?.clips?.drag && !pendingTransition) {
@@ -14412,7 +14456,7 @@
 
       let srcImg = null, sx = 0, sy = 0, sw = 0, sh = 0, key = "rest";
       let sampleNx = cnx, sampleNy = cny;
-      if ((mode === "sidedock" || mode === "sidedetach") && sidePeekBitmap) {
+      if ((mode === "sidedock" || mode === "sidedetach") && getLiveSidePeekBitmap()) {
         const sdCols = SIDE_PEEK_META.cols;
         const sdFw = SIDE_PEEK_META.frameW;
         const sdFh = SIDE_PEEK_META.frameH;

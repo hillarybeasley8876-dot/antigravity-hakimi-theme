@@ -138,6 +138,8 @@ function run() {
     );
     w.setMovableByWindowBackground(false);
     w.setAcceptsMouseMovedEvents(true);
+    try { w.setCanHide(false); } catch (e) {}
+    try { w.setHidesOnDeactivate(false); } catch (e) {}
     return w;
   }
 
@@ -1378,7 +1380,7 @@ function run() {
           }
           dragShakeDir = curDir;
         }
-        if (nowMs - lastEdgeNotifyAt > 2200) {
+        if (!dragMagnetEdge && nowMs - lastEdgeNotifyAt > 2200) {
           var edgeHit = "";
           if (ny >= clamped.maxY - 4) edgeHit = "top";
           else if (nx <= clamped.minX + 6) edgeHit = "left";
@@ -1922,7 +1924,7 @@ function run() {
     cdpConnected = next;
     if (!cdpConnected) {
       composerRectData = null;
-      cachedAgyTopRect = null;
+      if (!findAntigravityApp()) cachedAgyTopRect = null;
       dragSnapZone = null;
       if (dragNearComposer) {
         dragNearComposer = false;
@@ -1953,7 +1955,11 @@ function run() {
       lastPrefsMtimeSec = mSec;
       if (typeof p.boundToAgy === "boolean" && p.boundToAgy !== boundToAgy) {
         boundToAgy = p.boundToAgy;
-        clearSideDock();
+        if (sideDockEdge) {
+          dockToSideEdge("clear");
+        } else {
+          clearSideDock();
+        }
       }
       if (typeof p.gpuAcceleration === "boolean" && p.gpuAcceleration !== currentGpuAccel) {
         currentGpuAccel = p.gpuAcceleration;
@@ -2016,7 +2022,9 @@ function run() {
       if (!boundToAgy) {
         dockedOnce = true;
         if (isPetVisible || isOrbMode) {
-          if (!isShowingOnScreen) {
+          var winHiddenExternally = false;
+          try { winHiddenExternally = !Boolean(win.isVisible); } catch (e) {}
+          if (!isShowingOnScreen || winHiddenExternally) {
             win.orderFrontRegardless;
             if (isPanelOpen) panelWin.orderFrontRegardless;
             isShowingOnScreen = true;
@@ -2039,9 +2047,10 @@ function run() {
       var frontPid = frontApp ? frontApp.processIdentifier : -1;
       var agyHidden = agyRunning ? Boolean(agy.isHidden) : true;
       var isFrontOrPet = frontPid === agyPid || frontPid === myPid;
-      var agyRect = (agyRunning && !agyHidden && (isFrontOrPet || !dockedOnce))
+      var freshAgyRect = (agyRunning && !agyHidden && (isFrontOrPet || !dockedOnce))
         ? getAntigravityMainWindowAppKitRect(agyPid)
-        : lastAgyRect;
+        : null;
+      var agyRect = freshAgyRect || lastAgyRect;
 
       if (agyRunning && agyRect && !dockedOnce) {
         dockedOnce = true;
@@ -2065,22 +2074,27 @@ function run() {
           var dLeft = agyRect.x - lastAgyRect.x;
           var dRight = (agyRect.x + agyRect.w) - (lastAgyRect.x + lastAgyRect.w);
           var dBottom = agyRect.y - lastAgyRect.y;
-          if (Math.abs(dLeft) >= 1 || Math.abs(dRight) >= 1 || Math.abs(dBottom) >= 1) {
+          var dTop = (agyRect.y + agyRect.h) - (lastAgyRect.y + lastAgyRect.h);
+          if (Math.abs(dLeft) >= 1 || Math.abs(dRight) >= 1 || Math.abs(dBottom) >= 1 || Math.abs(dTop) >= 1) {
             var cur = win.frame;
-            var nx = cur.origin.x + dRight;
-            var ny = cur.origin.y + dBottom;
+            var curCenterX = cur.origin.x + cur.size.width * 0.5;
+            var curCenterY = cur.origin.y + cur.size.height * 0.5;
+            var dxAnchor = curCenterX < lastAgyRect.x + lastAgyRect.w * 0.5 ? dLeft : dRight;
+            var dyAnchor = curCenterY > lastAgyRect.y + lastAgyRect.h * 0.5 ? dTop : dBottom;
+            var nx = cur.origin.x + dxAnchor;
+            var ny = cur.origin.y + dyAnchor;
             if (!isOrbMode && sideDockEdge) {
               var curVfSync = getPetScreenVisibleFrame();
               var sbSync = getIdePetBoundsAppKit(agyRect, curVfSync, cur.size.width, cur.size.height);
               nx = getSideDockTargetX(sideDockEdge, sideDockPeeking, sbSync.minX, sbSync.maxX, cur.size.width);
-              ny = Math.max(sbSync.minY, Math.min(sbSync.maxY, cur.origin.y + dBottom));
+              ny = Math.max(sbSync.minY, Math.min(sbSync.maxY, cur.origin.y + dyAnchor));
               sideDockAnimX = Math.round(nx);
             }
             win.setFrameOrigin($.NSMakePoint(Math.round(nx), Math.round(ny)));
             savedFullOrigin = { x: Math.round(nx), y: Math.round(ny) };
             if (savedOrbOrigin) {
-              savedOrbOrigin.x += dRight;
-              savedOrbOrigin.y += dBottom;
+              savedOrbOrigin.x += dxAnchor;
+              savedOrbOrigin.y += dyAnchor;
             }
             if (strollSubX !== null) strollSubX = Math.round(nx);
             if (strollSubY !== null) strollSubY = Math.round(ny);
@@ -2094,7 +2108,9 @@ function run() {
 
       if (isPetVisible || isOrbMode) {
         var freshlyOpened = !lastAgyRunning && agyRunning;
-        if (!isShowingOnScreen) {
+        var winHiddenExternallyBound = false;
+        try { winHiddenExternallyBound = !Boolean(win.isVisible); } catch (e) {}
+        if (!isShowingOnScreen || winHiddenExternallyBound) {
           win.orderFrontRegardless;
           if (isPanelOpen) {
             positionPanelNearPet();
@@ -2400,7 +2416,7 @@ function run() {
                 evalPetJs("window.__petOnBoundary && window.__petOnBoundary('" + hitSide + "');");
               }
             } else if (type === "floatOffset") {
-              if (isOrbMode || nativeDragging) return;
+              if (isOrbMode || nativeDragging || sideDockEdge) return;
               var offY = Number(ObjC.unwrap(body.objectForKey("y"))) || 0;
               var offX = Number(ObjC.unwrap(body.objectForKey("x"))) || 0;
               var curVfF = getPetScreenVisibleFrame();
@@ -2437,7 +2453,11 @@ function run() {
               var nextBound = Boolean(ObjC.unwrap(body.objectForKey("bound")));
               if (nextBound !== boundToAgy) {
                 boundToAgy = nextBound;
-                clearSideDock();
+                if (sideDockEdge) {
+                  dockToSideEdge("clear");
+                } else {
+                  clearSideDock();
+                }
               }
               syncBindingTick();
             } else if (type === "dockSideEdge") {
@@ -2590,6 +2610,13 @@ function run() {
     var next = Boolean(suspended);
     if (hostPowerSuspended === next) return;
     hostPowerSuspended = next;
+    if (next && lastMotionMx <= -90000) {
+      try {
+        var mSeed = $.NSEvent.mouseLocation;
+        lastMotionMx = mSeed.x;
+        lastMotionMy = mSeed.y;
+      } catch (e) {}
+    }
     evalPetJs("if(typeof window.__petSetHostSuspended==='function'){window.__petSetHostSuspended(" + (next ? "true" : "false") + ");}");
     updateMotionTimer();
   }

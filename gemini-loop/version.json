@@ -1,7 +1,7 @@
 {
-  "version": "11.36-dev.5",
+  "version": "11.36-dev.6",
   "versionEpoch": 1,
-  "displayVersion": "2.4-dev.5",
+  "displayVersion": "2.4-dev.6",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.3",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip",
-  "updatedAt": "2026-12-28T23:10:00+08:00",
+  "updatedAt": "2026-12-29T10:00:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.4-dev.5 (v11.36-dev.5)] 修复左侧边栏「哈基米」设置齿轮按钮点击无反应的竞态问题：点击齿轮在打开侧边栏设置面板的同时会向 /api/panel-close 发送关闭桌面面板请求，此前全局 SSE panel-close 广播会立刻反杀刚打开的侧边栏设置面板（父窗口与面板 iframe 双重自闭）。现为 /api/panel-close 增加 scope=\"native\" 与 sourceWindowId 隔离，确保侧边栏齿轮一键秒开/收起并直达「设置」标签页，同时正常互斥关闭独立桌面桌宠面板。",
-    "zh-TW": "[Dev 分支更新 v2.4-dev.5 (v11.36-dev.5)] 修復左側邊欄「哈基米」設定齒輪按鈕點擊無反應的競態問題：點擊齒輪開啟側邊欄設定面板時會同步呼叫 /api/panel-close 關閉桌面面板，先前全域 SSE panel-close 廣播會在首幀繪製前立即關掉剛開啟的側邊欄面板。現已為 /api/panel-close 加入 scope=\"native\" 與 sourceWindowId 隔離，確保側邊欄齒輪一鍵開啟／收起並直達「設定」分頁，且與獨立桌面桌寵面板正常互斥。",
-    "en": "[Dev v2.4-dev.5 (v11.36-dev.5)] Fix unresponsive Hakimi sidebar settings gear button caused by a /api/panel-close SSE self-cancellation race: clicking the sidebar gear opened the peek settings panel while posting /api/panel-close to dismiss any native desktop pet panel, whose global SSE panel-close broadcast immediately closed the newly opened sidebar panel before first paint (via both parent sidebarEs and the peek iframe). Added scope=\"native\" and sourceWindowId isolation to /api/panel-close so clicking the gear reliably opens/toggles directly to the Settings tab while still dismissing native desktop pet panels.",
-    "ja": "[Dev v2.4-dev.5 (v11.36-dev.5)] 左サイドバーの「ハキミ」設定歯車ボタンをクリックしても反応しない競合不具合を修正：歯車クリック時に独立デスクトップパネルを閉じる目的で送信する /api/panel-close の SSE ブロードキャストが、直前に開いたサイドバー設定パネル自身を描画前に即座に閉じてしまっていました。/api/panel-close に scope=\"native\" と sourceWindowId の分離を導入し、歯車ボタンから確実に「設定」タブを開閉できるようにしました。",
-    "ko": "[Dev v2.4-dev.5 (v11.36-dev.5)] 왼쪽 사이드바 '하키미' 설정 톱니바퀴 버튼을 눌러도 반응이 없던 경합 버그를 수정했습니다: 톱니바퀴 클릭 시 데스크톱 패널을 닫기 위해 전송하던 /api/panel-close SSE 브로드캐스트가 방금 연 사이드바 설정 패널까지 첫 프레임 전에 즉시 닫아버리는 문제가 있었습니다. /api/panel-close 에 scope=\"native\" 및 sourceWindowId 격리를 적용해 톱니바퀴로 설정 탭을 안정적으로 열고 닫을 수 있게 했습니다."
+    "zh-CN": "[Dev 分支更新 v2.4-dev.6 (v11.36-dev.6)] 修复三项桌宠体验问题：1) 修复桌宠吸边贴靠在左侧（侧边栏左边缘左上角）时自动消失问题——补齐 side_peek 精灵位图存活性校验/上下文恢复重载/压缩缓存保活、修复 wakeLoopNow 停摆死锁、抑制吸边期间顶边彩蛋与 floatOffset 冲突、阻止 macOS 系统隐藏辅窗与次窗口可见性误覆盖，并统一 macOS/Windows 窗口自适应与可见性自愈；2) 修复子任务/子代理/后台命令阶段性完成时提前误报任务完成音效的问题——DOM 监听新增子代理/进行中工具/侧边栏运行态检测与 2s 连续空闲确认窗口，Transcript 兜底自动跳过子代理日志并识别后台 RUNNING 步骤与异步委派；3) 修复点进很久以前已完成的旧任务时重弹完成音效的问题——任务状态严格按会话 ID 隔离并在切换会话时立即清空，且增加切换后防抖确认屏蔽水合闪烁。",
+    "zh-TW": "[Dev 分支更新 v2.4-dev.6 (v11.36-dev.6)] 修復三項桌寵體驗問題：1) 修復桌寵吸邊貼靠在左側（側邊欄左邊緣左上角）時自動消失問題——補齊 side_peek 精靈點陣圖存活性校驗／上下文恢復重載／壓縮快取保活、修復 wakeLoopNow 停擺死鎖、抑制吸邊期間頂邊彩蛋與 floatOffset 衝突、防止 macOS 系統隱藏與次視窗可見性誤覆寫，並統一 macOS／Windows 視窗可見性自癒；2) 修復子任務／子代理／背景命令階段完成時提前誤報完成音效——DOM 監聽新增子代理與進行中訊號檢測及 2s 連續空閒確認，Transcript 備援自動過濾子代理日誌並辨識背景 RUNNING 步驟與非同步委派；3) 修復點進已完成很久的舊任務時重播完成音效——任務狀態嚴格依對話 ID 隔離並在切換對話時立即重置，同時屏蔽切換水合閃爍。",
+    "en": "[Dev v2.4-dev.6 (v11.36-dev.6)] Fix three desktop pet issues: 1) Prevent side-docked Hakimi on the left edge (top-left of the sidebar) from vanishing—add ImageBitmap liveness validation, context-restored reload, compressed blob retention, and wakeLoopNow restart for side_peek, suppress top-edge bonk/floatOffset conflicts while side-docked, disable macOS window auto-hide with external-visibility self-healing on macOS & Windows, and stop unfocused secondary windows from overwriting active window visibility; 2) Prevent premature completion chimes when a subtask/subagent/background command finishes while the overall task is still running—add ongoing subagent/tool/sidebar-spinner checks plus a 2s multi-poll idle confirmation in DOM watching, and skip subagent transcripts while detecting RUNNING steps & async delegations in transcript fallback; 3) Prevent replaying completion chimes when clicking into old completed conversations—scope DOM/transcript running trackers strictly per conversation/file, reset on conversation switches, and require stable post-switch running confirmation.",
+    "ja": "[Dev v2.4-dev.6 (v11.36-dev.6)] デスクトップペットの3つの不具合を修正：1) 左端（サイドバー左上付近）に吸着したハキミが自動で消える問題を修正——side_peek ビットマップの生存検証・コンテキスト復帰再読込・wakeLoopNow 復帰漏れ修正、吸着中の上端イースターエッグ/floatOffset 競合抑止、macOS/Windows のウィンドウ可視性自己修復と非フォーカス副ウィンドウによる誤上書き防止を実施；2) サブタスク／サブエージェント完了時に全体タスク未完了のまま完了効果音が誤鳴動する問題を修正——進行中サブエージェント・ツール検出と2秒間の連続アイドル確認を導入し、Transcript フォールバックでもサブエージェントログ除外と RUNNING／非同期委任判定を追加；3) 完了済みの古いタスクを開いた際に完了効果音が再再生される問題を修正——会話ID単位で実行状態を厳密に分離し、会話切替時の即時リセットとハイドレーション誤検知防止を実装しました。",
+    "ko": "[Dev v2.4-dev.6 (v11.36-dev.6)] 데스크톱 펫 3가지 버그를 수정했습니다: 1) 왼쪽 가장자리(사이드바 좌측 상단)에 흡착된 하키미가 자동으로 사라지는 문제 수정—side_peek 비트맵 생존 검증·컨텍스트 복구 재로딩·wakeLoopNow 재기동 보완, 흡착 중 상단 충돌/floatOffset 간섭 차단, macOS/Windows 창 가시성 자가 복구 및 비활성 보조 창의 가시성 덮어쓰기 방지; 2) 하위 작업/서브에이전트 완료 시 전체 작업이 끝나기 전에 완료 효과음이 먼저 울리는 문제 수정—진행 중 서브에이전트/도구 감지 및 2초 연속 유휴 확인을 추가하고, Transcript 폴백에서 서브에이전트 로그 제외 및 RUNNING/비동기 위임 상태를 식별; 3) 오래전에 완료된 작업을 클릭할 때 완료 효과음이 다시 울리는 문제 수정—대화 ID별 실행 상태 격리, 대화 전환 시 즉시 초기화, 하이드레이션 깜빡임 차단을 적용했습니다."
   }
 }

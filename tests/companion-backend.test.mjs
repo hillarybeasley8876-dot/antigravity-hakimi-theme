@@ -4226,3 +4226,561 @@ test("sidebar settings gear button does not self-close via /api/panel-close SSE 
   abortCtrl.abort();
   assert.doesNotMatch(run.errors(), /Uncaught exception/);
 });
+
+test("left-edge / top-left side-docked pet stays alive across bitmap loss, wakeLoopNow, context restore, hide-others & unfocused window reports", async (t) => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1) VM behavioral test: wakeLoopNow() must restart requestAnimationFrame even when loopWakeTimer === 0 && rafId === 0
+  const wakeMatch = petHtml.match(/function wakeLoopNow\(\) \{[\s\S]*?\n    \}/);
+  assert.ok(wakeMatch, "Could not extract wakeLoopNow from pet-window.html");
+  let rafCalls = 0;
+  let clearedTimer = null;
+  const wakeEnv = vm.createContext({
+    loopWakeTimer: 0,
+    rafId: 0,
+    isRenderPaused: () => false,
+    loop: () => {},
+    clearTimeout: (id) => { clearedTimer = id; },
+    requestAnimationFrame: (fn) => { rafCalls++; return rafCalls; },
+  });
+  vm.runInContext(`${wakeMatch[0]}\nwakeLoopNow();`, wakeEnv);
+  assert.equal(rafCalls, 1, "wakeLoopNow must start rAF when both loopWakeTimer and rafId are 0");
+  assert.equal(wakeEnv.rafId, 1);
+  // Calling again while rafId is already running must not double-schedule rAF
+  vm.runInContext("wakeLoopNow();", wakeEnv);
+  assert.equal(rafCalls, 1, "wakeLoopNow must not duplicate an already-scheduled rAF");
+  // When a throttled timer is pending, wakeLoopNow cancels it and starts rAF immediately
+  wakeEnv.loopWakeTimer = 99;
+  wakeEnv.rafId = 0;
+  vm.runInContext("wakeLoopNow();", wakeEnv);
+  assert.equal(clearedTimer, 99);
+  assert.equal(rafCalls, 2);
+
+  // 2) VM behavioral test: getLiveSidePeekBitmap clears detached/closed 0x0 ImageBitmaps
+  const liveMatch = petHtml.match(/function isLiveDrawable\(src\) \{[\s\S]*?\n    \}/);
+  const peekLiveMatch = petHtml.match(/function getLiveSidePeekBitmap\(\) \{[\s\S]*?\n    \}/);
+  assert.ok(liveMatch && peekLiveMatch, "Could not extract isLiveDrawable / getLiveSidePeekBitmap");
+  const bmpEnv = vm.createContext({ sidePeekBitmap: { width: 0, height: 0 } });
+  const closedRes = vm.runInContext(`${liveMatch[0]}\n${peekLiveMatch[0]}\ngetLiveSidePeekBitmap();`, bmpEnv);
+  assert.equal(closedRes, null, "Closed 0x0 sidePeekBitmap must be treated as dead");
+  assert.equal(bmpEnv.sidePeekBitmap, null, "Dead sidePeekBitmap reference must be cleared to null");
+  const validBmp = { width: 4800, height: 3200 };
+  bmpEnv.sidePeekBitmap = validBmp;
+  const validRes = vm.runInContext("getLiveSidePeekBitmap();", bmpEnv);
+  assert.equal(validRes, validBmp, "Valid 4800x3200 sidePeekBitmap must be preserved");
+
+  // 3) VM behavioral test: drawTransformed never emits floatOffset while side-docked
+  const postedNative = [];
+  const ctxStub = {
+    clearRect() {}, save() {}, restore() {}, translate() {}, rotate() {}, scale() {},
+    drawImage() {}, beginPath() {}, ellipse() {}, fill() {},
+    createRadialGradient: () => ({ addColorStop() {} }),
+  };
+  const canvasStub = { width: 360, height: 240, style: {} };
+  const dtEnv = {
+    ctx: ctxStub, canvas: canvasStub, viewW: 360, viewH: 240,
+    prefs: { care: {}, petShadow: false },
+    mode: "sidedock", activeClip: null, frameIdx: 0, facingLeft: false,
+    dragging: false, nativeDragActive: false, wandMode: false, catHovered: false, strollActive: false,
+    sideDockState: { edge: "left", peeking: false },
+    sideDockSnapAnim: { active: false },
+    sidePeekBitmap: { width: 4800, height: 3200 },
+    napUntil: 0,
+    floatOffsetCur: 0, activeEggFx: {}, microFloatBlend: 0, clipXfade: {}, hasDrawnFrame: false,
+    paintedBitmap: null, paintedClip: null, paintedFrame: -1, paintedLeft: false,
+    contactShown: false, contactPaintedW: 0, contactPaintedH: 0, contactPaintedY: 9999,
+    compositeY: 0, IS_WIN_WEBVIEW: false, IS_PANEL_VIEW: false,
+    shownRest: null, restLayer: { isConnected: true, style: {}, replaceChildren() {} },
+    curRestSway: 0, curRestBreathY: 0, curRestBreathScaleY: 1,
+    performance: { now: () => 1000 },
+    getActiveCareBuff: () => ({ kind: "float", remainMs: 8000 }),
+    getEffectiveAura: () => "none",
+    drawAccessoryBehind() {}, drawAccessoryFront() {},
+    curFrameCtx: { ...ctxStub }, prevFrameCanvas: canvasStub, curFrameCanvas: canvasStub, HAS_PLUS_LIGHTER: true,
+    postNative: (msg) => postedNative.push(msg),
+  };
+  const part = (a, b) => petHtml.slice(petHtml.indexOf(a), petHtml.indexOf(b, petHtml.indexOf(a)));
+  const drawMod = vm.runInNewContext(
+    part("let physLastNow", "function impulseJelly") +
+    part("function drawContactShadow", "function getClipRenderBox") +
+    "\n({ drawTransformed })",
+    dtEnv
+  );
+  drawMod.drawTransformed(1000, () => {}, null, null);
+  assert.equal(
+    postedNative.filter((m) => m.type === "floatOffset").length,
+    0,
+    "drawTransformed must not emit floatOffset while side-docked"
+  );
+
+  // 4) Structural & Win/Mac parity assertions for left-edge / top-left side-dock survival
+  assert.match(petHtml, /contextrestored[\s\S]{0,600}releaseSidePeekBitmap\(false\)[\s\S]{0,200}requestSidePeekBitmap\(\)/);
+  assert.match(petHtml, /releaseSidePeekBitmap\(!sideDockState\.edge\)/);
+  assert.match(petHtml, /if \(!IS_PANEL_VIEW && sideDockState\.edge && !opts\.exactOnly && !wandMode\)/);
+  assert.match(petHtml, /sidePeekBitmap = bmp;[\s\S]{0,360}wakeLoopNow\(\);/);
+
+  assert.match(macJs, /w\.setCanHide\(false\)/);
+  assert.match(macJs, /w\.setHidesOnDeactivate\(false\)/);
+  assert.match(macJs, /winHiddenExternally = !Boolean\(win\.isVisible\)/);
+  assert.match(macJs, /winHiddenExternallyBound = !Boolean\(win\.isVisible\)/);
+  assert.match(macJs, /if \(!dragMagnetEdge && nowMs - lastEdgeNotifyAt > 2200\)/);
+  assert.match(macJs, /if \(isOrbMode \|\| nativeDragging \|\| sideDockEdge\) return;/);
+  assert.match(macJs, /if \(!findAntigravityApp\(\)\) cachedAgyTopRect = null;/);
+  assert.match(macJs, /var dxAnchor = curCenterX < lastAgyRect\.x \+ lastAgyRect\.w \* 0\.5 \? dLeft : dRight;/);
+  assert.match(macJs, /var dyAnchor = curCenterY > lastAgyRect\.y \+ lastAgyRect\.h \* 0\.5 \? dTop : dBottom;/);
+
+  assert.match(winCs, /bool winHiddenExternally = _petWin\.IsHandleCreated && !Native\.IsWindowVisible\(_petWin\.Handle\);/);
+  assert.match(winCs, /bool winHiddenExternallyBound = _petWin\.IsHandleCreated && !Native\.IsWindowVisible\(_petWin\.Handle\);/);
+  assert.match(winCs, /if \(string\.IsNullOrEmpty\(_dragMagnetEdge\) && nowMs - _lastEdgeNotifyAt > 2200\)/);
+  assert.match(winCs, /if \(_isOrbMode \|\| _nativeDragging \|\| !string\.IsNullOrEmpty\(_sideDockEdge\)\) return;/);
+  assert.match(winCs, /int dxAnchor = curCenterX < _lastAgyRect\.Left \+ _lastAgyRect\.Width \/ 2 \? dLeft : dRight;/);
+  assert.match(winCs, /int dyAnchor = curCenterY < _lastAgyRect\.Top \+ _lastAgyRect\.Height \/ 2 \? dTop : dBottom;/);
+
+  // 5) VM behavioral test of updateLatestAgyWindowRect: unfocused hidden secondary window must NOT clobber focused visible window
+  const rectFnMatch = lcSrc.match(/function updateLatestAgyWindowRect\(raw, source = "cdp"\) \{[\s\S]*?\n\}/);
+  assert.ok(rectFnMatch, "Could not extract updateLatestAgyWindowRect");
+  let mockNow = 1_000_000;
+  const rectBroadcasts = [];
+  const rectEnv = vm.createContext({
+    latestAgyWindowRect: null,
+    Date: { now: () => mockNow },
+    broadcastEvent: (ev, data) => rectBroadcasts.push({ ev, data }),
+  });
+  vm.runInContext(rectFnMatch[0], rectEnv);
+  const rMain = vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-main", focused: true, visible: true, x: 0, y: 0, w: 1600, h: 1000 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rMain.windowId, "win-main");
+  assert.equal(rMain.visible, true);
+
+  // 15s later (> old 2s window, < 18s protection, and unfocused visible:false is ALWAYS ignored against a focused visible primary)
+  mockNow += 15000;
+  const rUnfocusedHidden = vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-aux", focused: false, visible: false, x: 100, y: 100, w: 900, h: 700 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rUnfocusedHidden.windowId, "win-main");
+  assert.equal(rUnfocusedHidden.visible, true);
+  assert.equal(rectEnv.latestAgyWindowRect.windowId, "win-main");
+  assert.equal(rectEnv.latestAgyWindowRect.visible, true);
+
+  // Even 30s later, an unfocused secondary window reporting visible:false must NOT hide the active primary window
+  mockNow += 20000;
+  vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-aux", focused: false, visible: false, x: 100, y: 100, w: 900, h: 700 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rectEnv.latestAgyWindowRect.windowId, "win-main");
+  assert.equal(rectEnv.latestAgyWindowRect.visible, true);
+  assert.equal(rectBroadcasts.length, 1, "Rejected unfocused secondary reports must not broadcast");
+
+  // Focused secondary window taking focus DOES take over normally
+  const rTakeover = vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-aux", focused: true, visible: true, x: 100, y: 100, w: 900, h: 700 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rTakeover.windowId, "win-aux");
+  assert.equal(rectBroadcasts.length, 2);
+});
+
+// Shared VM harness builder for detectTaskState() and pollTranscriptTaskState() behavioral tests
+function buildDomTaskWatcherHarness(lcSrc) {
+  const startA = lcSrc.indexOf("  const TASK_IDLE_CONFIRM_MS =");
+  const endA = lcSrc.indexOf("  // --- Passive Antigravity Active Model", startA);
+  const startB = lcSrc.indexOf("  function findVisibleTaskSignal(", endA);
+  const endB = lcSrc.indexOf("  // --- Cross-Platform Embedded Floating Pet", startB);
+  assert.ok(startA > 0 && endA > startA && startB > endA && endB > startB, "Could not slice DOM task watcher");
+  const slice = lcSrc.slice(startA, endA) + "\n" + lcSrc.slice(startB, endB);
+  // Build injection source via unescaping template literal sequences that appear in this slice
+  const code = slice
+    .replace(/\$\{PORT\}/g, "19829")
+    .replace(/\\\\b/g, "\\b")
+    .replace(/\\\\s/g, "\\s");
+
+  let nowMs = 10_000;
+  let activeConvId = "conv-alpha-1234";
+  let pathname = "/workbench.html";
+  const pushed = [];
+  const docState = {
+    cancelBtn: null,
+    subagentBtn: null,
+    latestTurn: null,
+    activeSidebarRow: null,
+    promptState: "",
+  };
+  const winListeners = new Map();
+  const docListeners = new Map();
+
+  const mkEl = ({ matches = [], queryMap = {}, attrs = {}, textContent = "" } = {}) => ({
+    isConnected: true,
+    textContent,
+    classList: { contains: (c) => matches.includes("." + c) },
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+    closest: (sel) => {
+      for (const tok of matches) {
+        if (sel.includes(tok)) return {};
+      }
+      return null;
+    },
+    querySelector: (sel) => {
+      for (const [k, v] of Object.entries(queryMap)) {
+        if (sel.includes(k)) return Array.isArray(v) ? v[0] || null : v;
+      }
+      return null;
+    },
+    querySelectorAll: (sel) => {
+      const out = [];
+      for (const [k, v] of Object.entries(queryMap)) {
+        if (sel.includes(k)) {
+          if (Array.isArray(v)) out.push(...v);
+          else if (v) out.push(v);
+        }
+      }
+      return out;
+    },
+  });
+
+  const composerEl = mkEl({
+    queryMap: {},
+  });
+  Object.defineProperty(composerEl, "querySelectorAll", {
+    value: (sel) => (sel.includes("input-cancel-button") && docState.cancelBtn ? [docState.cancelBtn] : []),
+  });
+
+  const env = vm.createContext({
+    Date: { now: () => nowMs },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    NodeFilter: { SHOW_TEXT: 4 },
+    location: { get pathname() { return pathname; } },
+    window: {
+      addEventListener: (t, fn) => winListeners.set(t, fn),
+      removeEventListener: (t) => winListeners.delete(t),
+      getSelection: () => "",
+      __ghSplashActive: false,
+    },
+    document: {
+      addEventListener: (t, fn) => docListeners.set(t, fn),
+      removeEventListener: (t) => docListeners.delete(t),
+      getElementById: () => ({ id: "ok" }),
+      createTreeWalker: () => ({ lastChild: () => null, previousNode: () => null }),
+      querySelector: (sel) => {
+        if (sel.includes('data-turn-content="latest"')) return docState.latestTurn;
+        if (sel.includes("conversation-row-sidebar")) return docState.activeSidebarRow;
+        return null;
+      },
+      querySelectorAll: (sel) => {
+        if (sel.includes("input-cancel-button")) return docState.cancelBtn ? [docState.cancelBtn] : [];
+        if (sel.includes("Stop subagent")) return docState.subagentBtn ? [docState.subagentBtn] : [];
+        if (sel.includes('data-turn-content="latest"')) return docState.latestTurn ? [docState.latestTurn] : [];
+        if (sel.includes("conversation-row-sidebar")) return docState.activeSidebarRow ? [docState.activeSidebarRow] : [];
+        return [];
+      },
+    },
+    instanceDisposed: false,
+    workbenchSleeping: false,
+    petDockMode: "desktop",
+    sidebarVisible: false,
+    SIDEBAR_CTRL_ID: "gh-sb",
+    COMPOSER_PEEK_ID: "gh-peek",
+    syncWorkbenchSleepState() {},
+    isWorkbenchMinimized: () => false,
+    isWorkbenchCovered: () => false,
+    holdEndlessAnimations() {},
+    ensureComposerObserver() {},
+    checkModelSelectorFast: () => null,
+    ensureSidebarControl() {},
+    findActiveComposer: () => composerEl,
+    isEligibleComposer: (c) => Boolean(c),
+    getActiveComposerConversationId: () => activeConvId,
+    ensureComposerPeek() {},
+    syncComposerPeekDodge() {},
+    syncCodexEffortSlider() {},
+    syncContextMeterDock() {},
+    reportComposerRect() {},
+    ensureSidebarArtMounted() {},
+    scanVisibleQuotaDom() {},
+    scheduleSilentWeeklySync() {},
+    isPeekOwnThemeEl: () => false,
+    isSplitPaneHidden: () => false,
+    isPromptNodeVisible: (el) => Boolean(el),
+    detectActivePromptState: () => docState.promptState,
+    WINDOW_ID: "win-test-dom",
+    fetch: async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      pushed.push({ state: body.state, source: body.source, windowId: body.windowId, at: nowMs });
+      return { ok: true };
+    },
+  });
+
+  vm.runInContext(code, env);
+  return {
+    env,
+    mkEl,
+    docState,
+    pushed,
+    setNow: (ms) => { nowMs = ms; },
+    advance: (ms) => { nowMs += ms; },
+    setConv: (id) => { activeConvId = id; },
+    setPath: (p) => { pathname = p; },
+    poll: () => vm.runInContext("detectTaskState()", env),
+    triggerNavSwitch: () => vm.runInContext("noteTaskConversationSwitch()", env),
+  };
+}
+
+function buildTranscriptPollHarness(lcSrc) {
+  const start = lcSrc.indexOf("const TRANSCRIPT_DONE_QUIET_MS =");
+  const sliceEnd = lcSrc.indexOf("\nif (CHECK_INJECTION_ONLY)", start);
+  assert.ok(start > 0 && sliceEnd > start, "Could not slice pollTranscriptTaskState");
+  const code = lcSrc.slice(start, sliceEnd);
+
+  let nowMs = 100_000;
+  let nextLatest = null;
+  const emitted = [];
+  const env = vm.createContext({
+    Date: { now: () => nowMs },
+    uninstallingPauseTick: false,
+    cdpConnected: false,
+    verifiedTargetMap: new Map(),
+    lastDomWorkAt: 0,
+    IS_WIN: false,
+    windowsAgyLockHeld: () => true,
+    lastConfirmedAgyProcAt: 100_000,
+    transcriptPollInFlight: false,
+    transcripts: { latest: async () => nextLatest },
+    setWorkState: (state, source) => { emitted.push({ state, source, at: nowMs }); },
+  });
+  vm.runInContext(code, env);
+  return {
+    emitted,
+    setNow: (ms) => { nowMs = ms; },
+    advance: (ms) => { nowMs += ms; },
+    setLatest: (v) => { nextLatest = v; },
+    poll: () => vm.runInContext("pollTranscriptTaskState()", env),
+  };
+}
+
+test("subtask, subagent & background command completion never prematurely fires task-done chime (DOM + transcript)", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1) DOM watcher: subtask handoff gap (<2s) must NOT emit "success"
+  {
+    const h = buildDomTaskWatcherHarness(lcSrc);
+    h.setConv("conv-main-1001");
+    h.docState.cancelBtn = h.mkEl();
+    h.setNow(20_000); h.poll();
+    h.advance(500); h.poll();
+    h.advance(500); h.poll(); // runningConfirmed = true (>=700ms, 3 polls)
+
+    // Brief 1.9s handoff gap (<2s) resets cleanly when parent resumes (two separate 1.9s gaps never accumulate!)
+    h.docState.cancelBtn = null;
+    h.advance(500); h.poll();
+    h.advance(700); h.poll();
+    h.advance(700); h.poll(); // 1400ms since first idle poll (<2000ms)
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Sub-2s subtask handoff gap must not emit success");
+
+    // Parent resumes -> resets idle confirmation timer completely
+    h.docState.cancelBtn = h.mkEl();
+    h.advance(500); h.poll();
+    h.docState.cancelBtn = null;
+    h.advance(500); h.poll();
+    h.advance(1000); h.poll(); // only 1000ms since new idle start
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Previous idle timer must reset once parent resumes");
+
+    // Multi-second (>3.5s, crossing 2s threshold!) cancelBtn absence while latestTurn spinner/running indicator stays live
+    h.docState.latestTurn = h.mkEl({ queryMap: { ".animate-spin": h.mkEl() } });
+    h.advance(1200); h.poll();
+    h.advance(1200); h.poll();
+    h.advance(1200); h.poll(); // 3600ms without cancelBtn!
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "3.6s gap with active latestTurn spinner must suppress success");
+    assert.equal(h.pushed.at(-1).state, "tool");
+    h.docState.latestTurn = null;
+
+    // Multi-second (>3s) cancelBtn absence while Stop subagent button is visible -> must keep emitting "tool"
+    h.docState.subagentBtn = h.mkEl();
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Active Stop subagent button must suppress success across >3s");
+    assert.equal(h.pushed.at(-1).state, "tool");
+
+    // Multi-second (>3s) cancelBtn absence while selected sidebar row spinner is active -> must keep emitting "tool"
+    h.docState.subagentBtn = null;
+    h.docState.activeSidebarRow = h.mkEl({ queryMap: { ".animate-spin": h.mkEl() } });
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Active sidebar spinner must suppress success across >3s");
+
+    // Overall task genuinely finishes (even if completed tool-group-elapsed remains in DOM!)
+    h.docState.activeSidebarRow = h.mkEl({ queryMap: {} });
+    h.docState.latestTurn = h.mkEl({ queryMap: { "tool-group-elapsed": h.mkEl() } });
+    h.advance(500); h.poll(); // idle poll 1 (since = t)
+    h.advance(1000); h.poll(); // idle poll 2 (1000ms < 2000ms)
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Must wait full 2s continuous idle confirmation");
+    h.advance(1100); h.poll(); // idle poll 3 (2100ms >= 2000ms) -> fires success!
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 1, "Genuine task completion must fire success once");
+    h.advance(1000); h.poll();
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 1, "Completion must not fire twice");
+  }
+
+  // 2) Real filesystem createTranscriptReader: discovers subagent created AFTER initial scan & detects RUNNING + invoke_subagent
+  {
+    const root = temporary(t);
+    const parentFile = path.join(root, "parent-conv", ".system_generated", "logs", "transcript.jsonl");
+    const subFile = path.join(root, "subagent-conv", ".system_generated", "logs", "transcript.jsonl");
+    fs.mkdirSync(path.dirname(parentFile), { recursive: true });
+    fs.mkdirSync(path.dirname(subFile), { recursive: true });
+
+    // Initial state: ONLY parentFile exists when reader performs its initial directory scan
+    fs.writeFileSync(parentFile, [
+      JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "build app" }),
+    ].join("\n") + "\n");
+    const reader = createTranscriptReader(root);
+    const got0 = await reader.latest();
+    assert.equal(got0.file, parentFile);
+    assert.equal(got0.hasActiveSubagent, false);
+
+    // AFTER initial scan (within the fast-path cache window!):
+    // Create a brand-new subagent transcript (>2KB line 0) AND append an interim parent DONE without invoke_subagent in tail.
+    fs.writeFileSync(subFile, [
+      JSON.stringify({ step_index: 0, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", content: "Task prompt ".repeat(220) }),
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Subagent finished." }),
+    ].join("\n") + "\n");
+    fs.appendFileSync(parentFile, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Interim status while child works..." }),
+    ].join("\n") + "\n");
+    const gotAfterSub = await reader.latest();
+    assert.equal(gotAfterSub.file, parentFile, "createTranscriptReader must keep parentFile selected over newer subagent");
+    assert.equal(gotAfterSub.hasActiveSubagent, true, "Newly created subagent after initial scan must be discovered immediately on candidate DONE");
+
+    // Parent invokes a subagent explicitly and prints an interim status line -> flags recentAsyncDispatch
+    fs.appendFileSync(parentFile, [
+      JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "invoke_subagent" }] }),
+      JSON.stringify({ step_index: 3, type: "GENERIC", status: "DONE" }),
+      JSON.stringify({ step_index: 4, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Waiting for subagent..." }),
+    ].join("\n") + "\n");
+    const got1 = await reader.latest();
+    assert.equal(got1.file, parentFile);
+    assert.equal(got1.recentAsyncDispatch, true, "Interim reply right after invoke_subagent must flag recentAsyncDispatch");
+    assert.equal(got1.hasActiveSubagent, true, "Recent subagent transcript write must flag hasActiveSubagent");
+
+    // Background command still RUNNING in parent tail before interim PLANNER_RESPONSE DONE
+    fs.appendFileSync(parentFile, [
+      JSON.stringify({ step_index: 5, type: "GENERIC", status: "RUNNING" }),
+      JSON.stringify({ step_index: 6, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Build running in background..." }),
+    ].join("\n") + "\n");
+    const got2 = await reader.latest();
+    assert.equal(got2.hasRunningStep, true, "Tail GENERIC RUNNING behind interim DONE must flag hasRunningStep");
+  }
+
+  // 3) Transcript fallback watcher: holds "tool" during subagent/RUNNING & requires quiet window before "success"
+  {
+    const th = buildTranscriptPollHarness(lcSrc);
+    const fParent = "/tmp/brain/parent/transcript.jsonl";
+    // Seed
+    th.setNow(100_000);
+    th.setLatest({ file: fParent, mtimeMs: 99_500, entry: { step_index: 0, type: "USER_INPUT", status: "DONE" } });
+    await th.poll();
+    // Active turn
+    th.advance(500);
+    th.setLatest({ file: fParent, mtimeMs: 100_400, entry: { step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "invoke_subagent" }] } });
+    await th.poll();
+    // Interim DONE with recentAsyncDispatch=true -> must stay "tool", NEVER "success"
+    th.advance(800);
+    th.setLatest({ file: fParent, mtimeMs: 101_200, entry: { step_index: 3, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [] }, recentAsyncDispatch: true, hasActiveSubagent: true });
+    await th.poll();
+    th.advance(3000);
+    await th.poll();
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 0, "Interim DONE with recentAsyncDispatch must not chime");
+
+    // Subagent wakes parent -> parent runs tool -> genuine final PLANNER_RESPONSE DONE
+    th.advance(1000);
+    th.setLatest({ file: fParent, mtimeMs: 105_200, entry: { step_index: 4, type: "SYSTEM_MESSAGE", status: "DONE" } });
+    await th.poll();
+    th.advance(800);
+    th.setLatest({ file: fParent, mtimeMs: 106_000, entry: { step_index: 5, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [] }, hasRunningStep: false, recentAsyncDispatch: false, hasActiveSubagent: false });
+    await th.poll(); // arms pendingTranscriptSuccess
+    th.advance(1500);
+    await th.poll(); // < 2400ms quiet window -> still waiting
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 0, "Must wait 2.4s quiet window before success");
+    th.advance(1100);
+    await th.poll(); // >= 2400ms -> emits success ONCE!
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 1, "Genuine parent completion must emit success once");
+    th.advance(1000);
+    await th.poll();
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 1, "Already-announced step must never double-fire");
+  }
+});
+
+test("clicking into an old completed conversation never replays completion chime (DOM + transcript)", async () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1) Switching from actively running Conv A to old completed Conv B (via convKey change) -> emits "idle", NEVER "success"
+  {
+    const h = buildDomTaskWatcherHarness(lcSrc);
+    h.setConv("conv-running-A");
+    h.docState.cancelBtn = h.mkEl();
+    h.setNow(30_000); h.poll();
+    h.advance(500); h.poll();
+    h.advance(500); h.poll(); // runningConfirmed = true on Conv A
+
+    // User clicks into old completed Conv B
+    h.setConv("conv-old-done-B");
+    h.docState.cancelBtn = null;
+    for (let i = 0; i < 8; i++) {
+      h.advance(800);
+      h.poll();
+    }
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Switching from running Conv A to old Conv B must never emit success");
+    assert.equal(h.pushed.at(-1).state, "idle", "Switching to idle Conv B must reset pet to idle");
+  }
+
+  // 2) Clicking from Home (empty convKey) or Conv A into old completed Conv B with 1-2 poll hydration flicker -> NEVER "success"
+  {
+    const h = buildDomTaskWatcherHarness(lcSrc);
+    h.setConv("");
+    h.setNow(60_000); h.poll(); // idle on Home for a while
+    h.advance(30_000); h.poll();
+
+    // User clicks into old completed Conv B; hydration briefly shows cancelBtn for 2 polls / 900ms (< 1800ms post-switch confirm)
+    h.triggerNavSwitch();
+    h.setConv("conv-old-archived-C");
+    h.docState.cancelBtn = h.mkEl();
+    h.advance(300); h.poll();
+    h.advance(600); h.poll();
+    // Hydration finishes, old conversation settles to idle
+    h.docState.cancelBtn = null;
+    for (let i = 0; i < 6; i++) {
+      h.advance(800);
+      h.poll();
+    }
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Hydration flicker on old completed conversation must never emit success");
+  }
+
+  // 3) Transcript fallback: switching from active File A to old completed File B must NEVER emit "success"
+  {
+    const th = buildTranscriptPollHarness(lcSrc);
+    const fA = "/tmp/brain/conv-A/transcript.jsonl";
+    const fB = "/tmp/brain/conv-old-B/transcript.jsonl";
+    th.setNow(200_000);
+    th.setLatest({ file: fA, mtimeMs: 199_500, entry: { step_index: 0, type: "USER_INPUT", status: "DONE" } });
+    await th.poll(); // seed
+    th.advance(500);
+    th.setLatest({ file: fA, mtimeMs: 200_400, entry: { step_index: 1, type: "PLANNER_RESPONSE", status: "RUNNING", tool_calls: [] } });
+    await th.poll(); // File A active
+
+    // Latest switches to old completed File B whose last entry is PLANNER_RESPONSE DONE (even with fresh mtime)
+    th.advance(500);
+    th.setLatest({ file: fB, mtimeMs: 200_900, entry: { step_index: 9, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [] } });
+    for (let i = 0; i < 6; i++) {
+      th.advance(1000);
+      await th.poll();
+    }
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 0, "Switching transcript files must never fire completion chime for old completed file");
+  }
+});

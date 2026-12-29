@@ -3327,7 +3327,7 @@ namespace HakimiFloatingPetWin
                         }
                         _dragShakeDir = curDir;
                     }
-                    if (nowMs - _lastEdgeNotifyAt > 2200)
+                    if (string.IsNullOrEmpty(_dragMagnetEdge) && nowMs - _lastEdgeNotifyAt > 2200)
                     {
                         string edgeHit = "";
                         if (ny <= minY + ScalePx(4, scale)) edgeHit = "top";
@@ -4316,7 +4316,8 @@ namespace HakimiFloatingPetWin
                     if (nextBound != _boundToAgy)
                     {
                         _boundToAgy = nextBound;
-                        ClearSideDock();
+                        if (!string.IsNullOrEmpty(_sideDockEdge)) DockToSideEdge("clear");
+                        else ClearSideDock();
                     }
                 }
                 if (obj.TryGetValue("autoExitWithAgy", out v) && v is bool)
@@ -5040,7 +5041,8 @@ namespace HakimiFloatingPetWin
                     _dockedOnce = true;
                     if (_isPetVisible || _isOrbMode)
                     {
-                        if (!_isShowingOnScreen)
+                        bool winHiddenExternally = _petWin.IsHandleCreated && !Native.IsWindowVisible(_petWin.Handle);
+                        if (!_isShowingOnScreen || winHiddenExternally)
                         {
                             ShowPetWindowNoActivate();
                             if (_isPanelOpen) ShowPanelWindow();
@@ -5098,14 +5100,19 @@ namespace HakimiFloatingPetWin
                 {
                     int dLeft = agyRect.Left - _lastAgyRect.Left;
                     int dRight = agyRect.Right - _lastAgyRect.Right;
+                    int dTop = agyRect.Top - _lastAgyRect.Top;
                     int dBottom = agyRect.Bottom - _lastAgyRect.Bottom;
-                    if (Math.Abs(dLeft) >= 1 || Math.Abs(dRight) >= 1 || Math.Abs(dBottom) >= 1)
+                    if (Math.Abs(dLeft) >= 1 || Math.Abs(dRight) >= 1 || Math.Abs(dTop) >= 1 || Math.Abs(dBottom) >= 1)
                     {
                         RECT cur;
                         if (Native.GetWindowRect(_petWin.Handle, out cur))
                         {
-                            int nx = cur.Left + dRight;
-                            int ny = cur.Top + dBottom;
+                            int curCenterX = cur.Left + cur.Width / 2;
+                            int curCenterY = cur.Top + cur.Height / 2;
+                            int dxAnchor = curCenterX < _lastAgyRect.Left + _lastAgyRect.Width / 2 ? dLeft : dRight;
+                            int dyAnchor = curCenterY < _lastAgyRect.Top + _lastAgyRect.Height / 2 ? dTop : dBottom;
+                            int nx = cur.Left + dxAnchor;
+                            int ny = cur.Top + dyAnchor;
                             if (!_isOrbMode && !string.IsNullOrEmpty(_sideDockEdge))
                             {
                                 double scSync = Native.GetDpiScale(_petWin.Handle);
@@ -5113,13 +5120,13 @@ namespace HakimiFloatingPetWin
                                 int sMinX, sMaxX, sMinY, sMaxY;
                                 GetIdePetBounds(agyRect, waSync, cur.Width, cur.Height, scSync, out sMinX, out sMaxX, out sMinY, out sMaxY);
                                 nx = GetSideDockTargetX(_sideDockEdge, _sideDockPeeking, sMinX, sMaxX, cur.Width, cur.Height, scSync);
-                                ny = Math.Max(sMinY, Math.Min(sMaxY, cur.Top + dBottom));
+                                ny = Math.Max(sMinY, Math.Min(sMaxY, cur.Top + dyAnchor));
                                 _sideDockAnimX = nx;
                             }
                             if (nx != cur.Left || ny != cur.Top) MovePetWindowOrigin(nx, ny);
                             _savedFullX = nx;
                             _savedFullY = ny;
-                            if (_hasSavedOrbPos) { _savedOrbX += dRight; _savedOrbY += dBottom; }
+                            if (_hasSavedOrbPos) { _savedOrbX += dxAnchor; _savedOrbY += dyAnchor; }
                             if (_hasStrollSub) { _strollSubX = nx; _strollSubY = ny; }
                             if (_isPanelOpen) PositionPanelNearPet();
                         }
@@ -5135,7 +5142,8 @@ namespace HakimiFloatingPetWin
                 if (_isPetVisible || _isOrbMode)
                 {
                     bool freshlyOpened = !_lastAgyRunning && agyRunning;
-                    if (!_isShowingOnScreen)
+                    bool winHiddenExternallyBound = _petWin.IsHandleCreated && !Native.IsWindowVisible(_petWin.Handle);
+                    if (!_isShowingOnScreen || winHiddenExternallyBound)
                     {
                         ShowPetWindowNoActivate();
                         if (_isPanelOpen) ShowPanelWindow();
@@ -5431,7 +5439,7 @@ namespace HakimiFloatingPetWin
                 }
                 else if (type == "floatOffset")
                 {
-                    if (_isOrbMode || _nativeDragging) return;
+                    if (_isOrbMode || _nativeDragging || !string.IsNullOrEmpty(_sideDockEdge)) return;
                     double offX = GetDouble(body, "x", 0);
                     double offY = GetDouble(body, "y", 0); // positive = UP
                     RECT ff;
@@ -5478,7 +5486,8 @@ namespace HakimiFloatingPetWin
                     if (nextBound != _boundToAgy)
                     {
                         _boundToAgy = nextBound;
-                        ClearSideDock();
+                        if (!string.IsNullOrEmpty(_sideDockEdge)) DockToSideEdge("clear");
+                        else ClearSideDock();
                     }
                     SyncBindingTick();
                 }
