@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { companionPort, createEventStreamHub, localRequestUrl, probeCompanion, readJsonBody, RequestError } from "./companion-http.mjs";
 import { acceptStartup, readShutdownMarker, stopPetArgs, trimAppendLog, writeCompanionShutdownMarker } from "./companion-lifecycle.mjs";
 import { cdpProbeAndMount, cdpSend, listTargets } from "./companion-cdp.mjs";
-import { createTranscriptReader } from "./companion-transcripts.mjs";
+import { createTranscriptReader, createBrainDirResolver, isUncPath } from "./companion-transcripts.mjs";
 import { VALID_BG_VIDEO_RES, createWallpaperTranscoder, normalizeScreenMetrics } from "./wallpaper-transcoder.mjs";
 import {
   compareVersions,
@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.36-dev.6";
+const VERSION = "11.36-dev.7";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -3248,7 +3248,27 @@ function formatCompactNum(val, unit = "tokens") {
   return String(Math.round(n));
 }
 
-const transcripts = createTranscriptReader(BRAIN_DIR);
+const brainDirResolver = createBrainDirResolver({
+  primaryBrainDir: BRAIN_DIR,
+  platform: process.platform,
+  getWslStatePaths: () => {
+    const out = [];
+    for (const portFile of DEVTOOLS_ACTIVE_PORT_FILES) {
+      if (portFile) out.push(path.join(path.dirname(portFile), "wsl_state.json"));
+    }
+    const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    out.push(path.join(appData, "Antigravity", "wsl_state.json"));
+    out.push(path.join(localAppData, "Antigravity", "wsl_state.json"));
+    return out;
+  },
+  wslUncPrefixes: process.env.HAKIMI_WSL_UNC_PREFIXES
+    ? process.env.HAKIMI_WSL_UNC_PREFIXES.split(path.delimiter).map((s) => s.trim()).filter(Boolean)
+    : undefined,
+  enableWslProbe: Boolean(process.env.HAKIMI_WSL_UNC_PREFIXES),
+});
+
+const transcripts = createTranscriptReader(() => brainDirResolver.resolve());
 
 // --- Antigravity Context Occupancy & Prompt-Cache Telemetry Engine ---
 // Maps every Antigravity default model (Consumer / Pro / Ultra / Enterprise / Legacy) to its
@@ -3636,21 +3656,82 @@ function applyTranscriptLineToContextState(st, rawLine) {
   }
 }
 
-function readConversationContextStats(cid) {
+async function statTranscriptWithGuard(filePath, uncTimeoutMs = 2500) {
+  const p = fs.promises.stat(filePath);
+  if (!isUncPath(filePath)) {
+    try {
+      const st = await p;
+      return st?.isFile() ? st : null;
+    } catch {
+      return null;
+    }
+  }
+  let timer = null;
+  let settled = false;
+  return await new Promise((resolve) => {
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(null);
+    }, uncTimeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+    p.then(
+      (st) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(st?.isFile() ? st : null);
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(null);
+      }
+    );
+  });
+}
+
+async function resolveConversationTranscriptPath(safeCid, cachedFilePath = "") {
+  if (cachedFilePath) {
+    const cachedStat = await statTranscriptWithGuard(cachedFilePath);
+    if (cachedStat) return { filePath: cachedFilePath, stat: cachedStat };
+  }
+  const dirs = await brainDirResolver.resolve();
+  const candidates = await Promise.all(
+    dirs.map(async (dir) => {
+      const tp = path.join(dir, safeCid, ".system_generated", "logs", "transcript.jsonl");
+      const stat = await statTranscriptWithGuard(tp);
+      return stat ? { filePath: tp, stat } : null;
+    })
+  );
+  let best = null;
+  for (const item of candidates) {
+    if (!item) continue;
+    if (!best || item.stat.mtimeMs > best.stat.mtimeMs) {
+      best = item;
+    }
+  }
+  return best;
+}
+
+async function readConversationContextStats(cid) {
   const safeCid = String(cid || "").trim();
   if (!/^[a-zA-Z0-9_-]{8,80}$/.test(safeCid)) return null;
-  const tp = path.join(BRAIN_DIR, safeCid, ".system_generated", "logs", "transcript.jsonl");
   try {
-    if (!fs.existsSync(tp)) return { state: createEmptyContextTranscriptState(), updatedAt: 0, fileExists: false };
-    const stat = fs.statSync(tp);
     const cached = contextTranscriptCache.get(safeCid);
-    if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+    const resolved = await resolveConversationTranscriptPath(safeCid, cached?.filePath || "");
+    if (!resolved) {
+      return { state: createEmptyContextTranscriptState(), updatedAt: 0, fileExists: false };
+    }
+    const { filePath: tp, stat } = resolved;
+    if (cached && cached.filePath === tp && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
       return { state: cached.state, updatedAt: stat.mtimeMs, fileExists: true };
     }
     let state;
     let startOffset = 0;
     let remainder = "";
-    if (cached && stat.size > cached.size && cached.parsedByteOffset <= stat.size) {
+    if (cached && cached.filePath === tp && stat.size > cached.size && cached.parsedByteOffset <= stat.size) {
       state = cached.state;
       startOffset = cached.parsedByteOffset;
       remainder = cached.remainder || "";
@@ -3661,14 +3742,14 @@ function readConversationContextStats(cid) {
     }
     const bytesToRead = stat.size - startOffset;
     if (bytesToRead > 0) {
-      const fd = fs.openSync(tp, "r");
+      const handle = await fs.promises.open(tp, "r");
       try {
         const CHUNK = 512 * 1024;
         const buf = Buffer.allocUnsafe(Math.min(CHUNK, bytesToRead));
         let pos = startOffset;
         while (pos < stat.size) {
           const want = Math.min(buf.length, stat.size - pos);
-          const n = fs.readSync(fd, buf, 0, want, pos);
+          const { bytesRead: n } = await handle.read(buf, 0, want, pos);
           if (n <= 0) break;
           pos += n;
           const text = remainder + buf.toString("utf8", 0, n);
@@ -3680,10 +3761,9 @@ function readConversationContextStats(cid) {
         }
         startOffset = pos;
       } finally {
-        try { fs.closeSync(fd); } catch {}
+        try { await handle.close(); } catch {}
       }
-      // If file ends without trailing newline and remainder is a complete JSON line, parse a copy without advancing remainder?
-      // Better: Antigravity always writes trailing \n per JSONL line; handle non-empty complete remainder safely:
+      // Antigravity always writes trailing \n per JSONL line; handle non-empty complete remainder safely:
       if (remainder.trim().startsWith("{") && remainder.trim().endsWith("}")) {
         applyTranscriptLineToContextState(state, remainder.trim());
         remainder = "";
@@ -3694,6 +3774,7 @@ function readConversationContextStats(cid) {
       if (oldestKey) contextTranscriptCache.delete(oldestKey);
     }
     contextTranscriptCache.set(safeCid, {
+      filePath: tp,
       mtimeMs: stat.mtimeMs,
       size: stat.size,
       parsedByteOffset: startOffset,
@@ -3702,6 +3783,7 @@ function readConversationContextStats(cid) {
     });
     return { state, updatedAt: stat.mtimeMs, fileExists: true };
   } catch {
+    contextTranscriptCache.delete(safeCid);
     return null;
   }
 }
@@ -3758,8 +3840,8 @@ function normalizeContextModelBaseKey(modelStr) {
   return s;
 }
 
-function buildContextUsagePayload(cid, requestedModel = "", switchMeta = null) {
-  const rec = readConversationContextStats(cid);
+async function buildContextUsagePayload(cid, requestedModel = "", switchMeta = null) {
+  const rec = await readConversationContextStats(cid);
   const st = rec?.state || createEmptyContextTranscriptState();
   const activeModelStr = String(requestedModel || "").trim() || st.lastModel || quotaRuntime.activeModel || "Gemini Neon";
   const lastPromptTokens = st.lastInputTokens + st.lastCacheReadTokens + st.lastCacheCreateTokens;
@@ -6437,7 +6519,7 @@ function createHttpServer() {
       const switched = reqUrl.searchParams.get("switched") === "1";
       const switchAtTurns = reqUrl.searchParams.get("switchAtTurns") ?? "";
       const switchAtCheckpoints = reqUrl.searchParams.get("switchAtCheckpoints") ?? "";
-      const payload = buildContextUsagePayload(cid, model, {
+      const payload = await buildContextUsagePayload(cid, model, {
         switched,
         switchAtTurns,
         switchAtCheckpoints,
@@ -6453,7 +6535,7 @@ function createHttpServer() {
       const model = String(body?.model || "").trim();
       currentPrefs.contextLimitOverrides = {};
       savePrefs(currentPrefs);
-      const payload = buildContextUsagePayload(cid, model);
+      const payload = await buildContextUsagePayload(cid, model);
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify(payload));
       return;

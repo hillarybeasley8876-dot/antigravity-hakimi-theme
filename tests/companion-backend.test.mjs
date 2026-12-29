@@ -17,7 +17,13 @@ import i18n from "../gemini-loop/i18n.js";
 import { acceptStartup, readShutdownMarker, trimAppendLog } from "../gemini-loop/companion-lifecycle.mjs";
 import { createEventStreamHub, localRequestUrl, probeCompanion } from "../gemini-loop/companion-http.mjs";
 import { listTargets, cdpSend, cdpProbeAndMount } from "../gemini-loop/companion-cdp.mjs";
-import { createTranscriptReader } from "../gemini-loop/companion-transcripts.mjs";
+import {
+  createTranscriptReader,
+  createBrainDirResolver,
+  sanitizeWslDistroName,
+  sanitizeWslUserName,
+  parseWslStateJson,
+} from "../gemini-loop/companion-transcripts.mjs";
 import { applyUpdateFromUrl, checkRemoteVersion, DEFAULT_REPO, compareVersions, copyTreeSafe, validateStagedUpdateTree } from "../gemini-loop/updater.mjs";
 
 const source = fileURLToPath(new URL("../gemini-loop/", import.meta.url));
@@ -4783,4 +4789,206 @@ test("clicking into an old completed conversation never replays completion chime
     }
     assert.equal(th.emitted.filter((e) => e.state === "success").length, 0, "Switching transcript files must never fire completion chime for old completed file");
   }
+});
+
+test("Issue #31: Windows WSL brain discovery validates wsl_state.json, falls back \\\\wsl.localhost -> \\\\wsl$, scans multi-root transcripts & restores /api/context-usage", async (t) => {
+  // 1) Distro / username allowlist & wsl_state.json parsing (rejects path traversal & disabled states)
+  assert.equal(sanitizeWslDistroName("Ubuntu"), "Ubuntu");
+  assert.equal(sanitizeWslDistroName("Ubuntu-24.04"), "Ubuntu-24.04");
+  assert.equal(sanitizeWslDistroName("Arch_WSL.1"), "Arch_WSL.1");
+  assert.equal(sanitizeWslDistroName("../Windows"), "");
+  assert.equal(sanitizeWslDistroName("Ubuntu\\..\\System32"), "");
+  assert.equal(sanitizeWslDistroName("Ubuntu/etc"), "");
+  assert.equal(sanitizeWslDistroName("Ubuntu 24"), "");
+  assert.equal(sanitizeWslDistroName(".hidden"), "");
+  assert.equal(sanitizeWslUserName("alice-dev_1"), "alice-dev_1");
+  assert.equal(sanitizeWslUserName(".."), "");
+  assert.equal(sanitizeWslUserName("alice/bob"), "");
+
+  assert.deepEqual(parseWslStateJson('\uFEFF{"distro":"Ubuntu"}'), { distro: "Ubuntu", user: "" });
+  assert.deepEqual(parseWslStateJson('{"distro":"Debian","username":"devuser"}'), { distro: "Debian", user: "devuser" });
+  assert.equal(parseWslStateJson('{"distro":"Ubuntu","enabled":false}'), null);
+  assert.equal(parseWslStateJson('{"distro":"Ubuntu","mode":"windows"}'), null);
+  assert.equal(parseWslStateJson('{"distro":"../evil"}'), null);
+  assert.equal(parseWslStateJson("not-json"), null);
+
+  // 2) Resolver: primary -> \\wsl.localhost -> \\wsl$ fallback, /home/<user> + /root, cache invalidation on wsl_state.json change
+  const sandbox = temporary(t);
+  const nativeBrain = path.join(sandbox, "win-home", ".gemini", "antigravity", "brain");
+  const wslLocalhost = path.join(sandbox, "unc-wsl-localhost");
+  const wslDollar = path.join(sandbox, "unc-wsl-dollar");
+  const agyProfile = path.join(sandbox, "appdata", "Antigravity");
+  const wslStateFile = path.join(agyProfile, "wsl_state.json");
+  fs.mkdirSync(nativeBrain, { recursive: true });
+  fs.mkdirSync(agyProfile, { recursive: true });
+
+  // Non-WSL case (no wsl_state.json): returns only native brain dir
+  let fakeNow = 10_000;
+  const resolver = createBrainDirResolver({
+    primaryBrainDir: nativeBrain,
+    platform: "win32",
+    getWslStatePaths: () => [wslStateFile],
+    wslUncPrefixes: [wslLocalhost, wslDollar],
+    preferredUser: "alice",
+    cacheTtlMs: 15000,
+    stateCheckTtlMs: 4000,
+    readEnv: false,
+    now: () => fakeNow,
+  });
+  assert.deepEqual(await resolver.resolve(), [nativeBrain]);
+
+  // Legacy Win10 fallback: \\wsl.localhost\Ubuntu does NOT exist, \\wsl$\Ubuntu\home\alice\.gemini\antigravity\brain DOES exist
+  const legacyBrain = path.join(wslDollar, "Ubuntu", "home", "alice", ".gemini", "antigravity", "brain");
+  fs.mkdirSync(legacyBrain, { recursive: true });
+  fs.writeFileSync(wslStateFile, JSON.stringify({ distro: "Ubuntu" }));
+  fakeNow += 5000; // past stateCheckTtlMs -> detects new wsl_state.json immediately
+  const dirsFallback = await resolver.resolve();
+  assert.deepEqual(dirsFallback, [nativeBrain, legacyBrain]);
+
+  // Modern Win11 primary: once \\wsl.localhost\Ubuntu is reachable, it takes precedence and does NOT duplicate \\wsl$
+  const modernAliceBrain = path.join(wslLocalhost, "Ubuntu", "home", "alice", ".gemini", "antigravity", "brain");
+  const modernRootBrain = path.join(wslLocalhost, "Ubuntu", "root", ".gemini", "antigravity", "brain");
+  fs.mkdirSync(modernAliceBrain, { recursive: true });
+  fs.mkdirSync(modernRootBrain, { recursive: true });
+  fakeNow += 20000; // past cacheTtlMs
+  const dirsModern = await resolver.resolve();
+  assert.deepEqual(dirsModern, [nativeBrain, modernAliceBrain, modernRootBrain]);
+
+  // Switching distro in wsl_state.json invalidates cache on next state check without waiting for full cacheTtlMs
+  const debianBrain = path.join(wslLocalhost, "Debian", "home", "bob", ".gemini", "antigravity", "brain");
+  fs.mkdirSync(debianBrain, { recursive: true });
+  fs.writeFileSync(wslStateFile, JSON.stringify({ distro: "Debian" }));
+  const bumped = new Date(Date.now() + 5000);
+  fs.utimesSync(wslStateFile, bumped, bumped);
+  fakeNow += 4500;
+  const dirsSwitched = await resolver.resolve();
+  assert.deepEqual(dirsSwitched, [nativeBrain, debianBrain]);
+
+  // Disabling WSL mode drops WSL brain dirs cleanly
+  fs.writeFileSync(wslStateFile, JSON.stringify({ distro: "Debian", enabled: false }));
+  const bumped2 = new Date(Date.now() + 10000);
+  fs.utimesSync(wslStateFile, bumped2, bumped2);
+  fakeNow += 4500;
+  assert.deepEqual(await resolver.resolve(), [nativeBrain]);
+
+  // Non-Windows platforms ignore wsl_state.json unless explicitly enabled
+  const macResolver = createBrainDirResolver({
+    primaryBrainDir: nativeBrain,
+    platform: "darwin",
+    getWslStatePaths: () => [wslStateFile],
+    wslUncPrefixes: [wslLocalhost],
+    readEnv: false,
+  });
+  assert.deepEqual(await macResolver.resolve(), [nativeBrain]);
+
+  // 3) Multi-root createTranscriptReader: picks newest across native + WSL and deduplicates today() across roots
+  const winCid = "conv-win-11111111";
+  const wslCid = "conv-wsl-22222222";
+  const winTranscript = path.join(nativeBrain, winCid, ".system_generated", "logs", "transcript.jsonl");
+  const wslTranscript = path.join(modernAliceBrain, wslCid, ".system_generated", "logs", "transcript.jsonl");
+  const dupTranscript = path.join(modernRootBrain, wslCid, ".system_generated", "logs", "transcript.jsonl");
+  fs.mkdirSync(path.dirname(winTranscript), { recursive: true });
+  fs.mkdirSync(path.dirname(wslTranscript), { recursive: true });
+  fs.mkdirSync(path.dirname(dupTranscript), { recursive: true });
+  fs.writeFileSync(winTranscript, JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }) + "\n");
+  const older = new Date(Date.now() - 10_000);
+  fs.utimesSync(winTranscript, older, older);
+  fs.writeFileSync(wslTranscript, [
+    JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }),
+    JSON.stringify({ step_index: 1, type: "USER_INPUT", status: "DONE" }),
+  ].join("\n") + "\n");
+  fs.writeFileSync(dupTranscript, JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }) + "\n");
+  fs.utimesSync(dupTranscript, older, older);
+
+  const multiReader = createTranscriptReader(() => [nativeBrain, modernAliceBrain, modernRootBrain]);
+  const latestRec = await multiReader.latest();
+  assert.equal(latestRec.file, wslTranscript, "multi-root reader must select newer WSL transcript over older Windows transcript");
+  const todayStats = await multiReader.today();
+  assert.equal(todayStats.conversations, 2, "today() must count native + WSL conversations and deduplicate identical cid across roots");
+  assert.equal(todayStats.turns, 3, "today() must aggregate turns across native + WSL using newest copy per cid");
+
+  // 4) Live isolated companion HTTP test: /api/context-usage & /api/quota read WSL transcript via wsl_state.json
+  const wslSimRoot = temporary(t);
+  const wslSimLocalhost = path.join(wslSimRoot, "wsl-localhost");
+  const wslSimDollar = path.join(wslSimRoot, "wsl-dollar");
+  const liveCid = "wsl-live-cid-98765432";
+  const liveWslTranscript = path.join(
+    wslSimLocalhost,
+    "Ubuntu",
+    "home",
+    "wslcoder",
+    ".gemini",
+    "antigravity",
+    "brain",
+    liveCid,
+    ".system_generated",
+    "logs",
+    "transcript.jsonl"
+  );
+  fs.mkdirSync(path.dirname(liveWslTranscript), { recursive: true });
+  const makeUsageLine = (stepIndex, inputTokens, cacheReadTokens, outputTokens) =>
+    JSON.stringify({
+      step_index: stepIndex,
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "Gemini Neon",
+      input_tokens: inputTokens,
+      cache_read_tokens: cacheReadTokens,
+      output_tokens: outputTokens,
+    });
+  fs.writeFileSync(
+    liveWslTranscript,
+    [
+      JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }),
+      makeUsageLine(1, 20000, 100000, 8000),
+    ].join("\n") + "\n"
+  );
+
+  // Write wsl_state.json inside APPDATA\Antigravity BEFORE starting the isolated companion
+  const testAppData = path.join(wslSimRoot, "appdata");
+  const isoAgyDir = path.join(testAppData, "Antigravity");
+  fs.mkdirSync(isoAgyDir, { recursive: true });
+  fs.writeFileSync(path.join(isoAgyDir, "wsl_state.json"), JSON.stringify({ distro: "Ubuntu" }));
+
+  const port = await unusedPort(t);
+  const run = isolatedCompanion(t, port, {
+    APPDATA: testAppData,
+    LOCALAPPDATA: testAppData,
+    HAKIMI_WSL_UNC_PREFIXES: [wslSimLocalhost, wslSimDollar].join(path.delimiter),
+  });
+
+  const base = "http://127.0.0.1:" + port;
+  let health;
+  for (let attempt = 0; attempt < 100 && !health; attempt++) {
+    await delay(40);
+    health = await probeCompanion(port);
+  }
+  assert.equal(health?.pid, run.child.pid, run.errors());
+
+  const ctx1 = await (await fetch(`${base}/api/context-usage?cid=${liveCid}&model=Gemini%20Neon`)).json();
+  assert.equal(ctx1.ok, true);
+  assert.equal(ctx1.hasData, true, "context-usage must find WSL transcript via wsl_state.json");
+  assert.equal(ctx1.usage.contextTokens, 128000);
+  assert.equal(ctx1.usage.usedPct, 25);
+  assert.equal(ctx1.cache.latestPct, 83.3);
+
+  // Append a new turn to WSL transcript and verify incremental async tail reading updates occupancy accurately
+  fs.appendFileSync(
+    liveWslTranscript,
+    [
+      JSON.stringify({ step_index: 2, type: "USER_INPUT", status: "DONE" }),
+      makeUsageLine(3, 16000, 224000, 16000),
+    ].join("\n") + "\n"
+  );
+  const ctx2 = await (await fetch(`${base}/api/context-usage?cid=${liveCid}&model=Gemini%20Neon`)).json();
+  assert.equal(ctx2.hasData, true);
+  assert.equal(ctx2.usage.contextTokens, 256000);
+  assert.equal(ctx2.usage.usedPct, 50);
+  assert.equal(ctx2.usage.turns, 2);
+
+  // Quota endpoint must also count today's WSL conversations/turns
+  const quotaRes = await (await fetch(`${base}/api/quota`)).json();
+  assert.equal(quotaRes?.todayConversations, 1, "quota todayConversations must include WSL conversations");
+  assert.equal(quotaRes?.todayTurns, 2, "quota todayTurns must include WSL turns");
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
 });
