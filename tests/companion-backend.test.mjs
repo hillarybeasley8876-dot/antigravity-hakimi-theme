@@ -4992,3 +4992,699 @@ test("Issue #31: Windows WSL brain discovery validates wsl_state.json, falls bac
   assert.equal(quotaRes?.todayTurns, 2, "quota todayTurns must include WSL turns");
   assert.doesNotMatch(run.errors(), /Uncaught exception/);
 });
+
+test("perched sidebar/composer pet never vanishes on conversation switch (full production mount/unmount, async images, dodge reconciliation, hung-load cap, covered wake & side-dock bubble race)", async () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Behavioral VM test: findActiveComposer() + readComposerRectViaCdp() reject offscreen & [inert] old composers and prefer focused/visible active composer
+  const selMatch = lcSrc.match(/const SPLIT_HIDDEN_CLOSEST_SELECTOR =[\s\S]*?const SPLIT_RESTORING_PANE_SELECTOR =[\s\S]*?;/);
+  const cdpExprMatch = lcSrc.match(/async function readComposerRectViaCdp\(\) \{[\s\S]*?const expr = `([\s\S]*?)`;/);
+  const visMatch = lcSrc.match(/function isSplitPaneHidden\(el\) \{[\s\S]*?function isEligibleComposer\(el\) \{[\s\S]*?\n  \}/);
+  const findCompMatch = lcSrc.match(/function findActiveComposer\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(selMatch && cdpExprMatch && visMatch && findCompMatch, "Could not extract composer selection helpers");
+
+  const splitVals = vm.runInNewContext(selMatch[0] + "\n({ SPLIT_HIDDEN_CLOSEST_SELECTOR, SPLIT_RESTORING_PANE_SELECTOR })");
+  const fillSplit = (s) =>
+    s
+      .replace(/\$\{JSON\.stringify\(SPLIT_HIDDEN_CLOSEST_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_HIDDEN_CLOSEST_SELECTOR))
+      .replace(/\$\{JSON\.stringify\(SPLIT_RESTORING_PANE_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_RESTORING_PANE_SELECTOR))
+      .replace(/\$\{PORT\}/g, "19829")
+      .replace(/\\\\s/g, "\\s")
+      .replace(/\\\\u200B/g, "\\u200B")
+      .replace(/\\\\w/g, "\\w")
+      .replace(/\\\\d/g, "\\d")
+      .replace(/\\\\\//g, "\\/");
+
+  const mkComp = (rect, closestTokens = [], hasFocus = false) => ({
+    tagName: "DIV",
+    isConnected: true,
+    parentElement: null,
+    getBoundingClientRect: () => rect,
+    closest: (sel) => {
+      for (const tok of closestTokens) {
+        if (sel.includes(tok)) return { tok };
+      }
+      return null;
+    },
+    contains: (node) => Boolean(hasFocus && node === activeChild),
+  });
+  const activeChild = { id: "active-editor" };
+  const offscreenOld = mkComp({ left: -900, top: 640, width: 420, height: 80, right: -480, bottom: 720 });
+  const inertOld = mkComp({ left: 40, top: 640, width: 420, height: 80, right: 460, bottom: 720 }, ["[inert]"]);
+  const ariaHiddenOld = mkComp({ left: 40, top: 640, width: 480, height: 80, right: 520, bottom: 720 }, ['aria-hidden="true"']);
+  const visibleInactive = mkComp({ left: 40, top: 640, width: 400, height: 80, right: 440, bottom: 720 });
+  const visibleFocused = mkComp({ left: 520, top: 660, width: 320, height: 70, right: 840, bottom: 730 }, [], true);
+
+  const mockDoc1 = {
+    hidden: false,
+    activeElement: activeChild,
+    querySelectorAll: (sel) =>
+      sel === ".surface-composer" ? [offscreenOld, inertOld, ariaHiddenOld, visibleInactive, visibleFocused] : [],
+  };
+  const winStub1 = { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 800, __ghWorkbenchSleeping: false };
+  const styleStub1 = () => ({ display: "block", visibility: "visible", opacity: "1" });
+
+  const chosenDom = vm.runInNewContext(fillSplit(visMatch[0] + "\n" + findCompMatch[0]) + "\nfindActiveComposer()", {
+    document: mockDoc1,
+    window: winStub1,
+    getComputedStyle: styleStub1,
+  });
+  assert.equal(chosenDom, visibleFocused, "findActiveComposer must skip offscreen/[inert], deprioritize aria-hidden, and prefer focused active composer");
+
+  const chosenCdp = vm.runInNewContext(fillSplit(cdpExprMatch[1]), {
+    document: mockDoc1,
+    window: winStub1,
+    getComputedStyle: styleStub1,
+  });
+  assert.equal(chosenCdp.visible, true);
+  assert.equal(chosenCdp.left, 520, "CDP composer probe must select the exact same focused active composer");
+
+  const deadDoc = { hidden: false, activeElement: null, querySelectorAll: () => [offscreenOld, inertOld] };
+  assert.equal(
+    vm.runInNewContext(fillSplit(visMatch[0] + "\n" + findCompMatch[0]) + "\nfindActiveComposer()", {
+      document: deadDoc,
+      window: winStub1,
+      getComputedStyle: styleStub1,
+    }),
+    null,
+    "Offscreen and [inert] composers must not be selected"
+  );
+
+  // 2) Full-production behavioral VM test covering all real functions (zero reconstructed mount tails!):
+  //    loadPeekAsset, drawPeekStill, stopPeekClip, playPeekClip, applyPeekWorkState, syncWorkbenchSleepState,
+  //    isPeekDodgeVisible, shouldComposerPeekDodge, syncComposerPeekDodge, scheduleComposerPeekConversationSync,
+  //    reconcilePeekPlayback, cleanupComposerPeek, and COMPLETE ensureComposerPeek!
+  const peekCoreStart = lcSrc.indexOf("  let peekWrapEl = null;");
+  const peekCoreEnd = lcSrc.indexOf("  // Parent-window WebAudio player", peekCoreStart);
+  const applyWorkStart = lcSrc.indexOf("  function applyPeekWorkState(state, meta = null)");
+  const applyWorkEnd = lcSrc.indexOf("  let peekNapUntil = 0;", applyWorkStart);
+  const sleepStart = lcSrc.indexOf("  function syncWorkbenchSleepState()");
+  const sleepEnd = lcSrc.indexOf("  function reportAgyWindowRect(", sleepStart);
+  const dodgeAndMountStart = lcSrc.indexOf("  let peekDodgeActive = false;");
+  const dodgeAndMountEnd = lcSrc.indexOf("  let sidebarEs = null;", dodgeAndMountStart);
+  assert.ok(
+    peekCoreStart > 0 && peekCoreEnd > peekCoreStart &&
+    applyWorkStart > 0 && applyWorkEnd > applyWorkStart &&
+    sleepStart > 0 && sleepEnd > sleepStart &&
+    dodgeAndMountStart > 0 && dodgeAndMountEnd > dodgeAndMountStart,
+    "Could not slice full production composer-peek subsystem"
+  );
+
+  let nowMs = 50_000;
+  let nextTimerId = 1;
+  let nextRafId = 1;
+  const timers = new Map();
+  const rafs = new Map();
+  const pendingImages = [];
+  let autoSettleMode = "manual"; // "manual" | "hang"
+  let drawLog = [];
+  let workbenchCovered = false;
+  let workbenchMinimized = false;
+
+  class MockEl {
+    constructor(tag, opts = {}) {
+      this.tagName = tag.toUpperCase();
+      this.id = opts.id || "";
+      this.className = opts.className || "";
+      this.children = [];
+      this.parentElement = null;
+      this.dataset = {};
+      this.attrs = { ...(opts.attrs || {}) };
+      this.width = 0;
+      this.height = 0;
+      this.innerHTML = "";
+      this.textContent = opts.textContent || "";
+      this._rect = opts.rect || { left: 400, top: 640, width: 460, height: 80, right: 860, bottom: 720 };
+      this._style = { display: "block", visibility: "visible", opacity: "1", pointerEvents: "auto", ...(opts.style || {}) };
+      this.style = {
+        props: {},
+        setProperty(k, v) { this.props[k] = v; },
+      };
+      this.classList = {
+        set: new Set(this.className ? this.className.split(/\s+/).filter(Boolean) : []),
+        add: (c) => this.classList.set.add(c),
+        remove: (c) => this.classList.set.delete(c),
+        toggle: (c, force) => {
+          const next = force === undefined ? !this.classList.set.has(c) : Boolean(force);
+          if (next) this.classList.set.add(c);
+          else this.classList.set.delete(c);
+          return next;
+        },
+        contains: (c) => this.classList.set.has(c),
+      };
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === docRoot) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    hasAttribute(k) { return k in this.attrs; }
+    addEventListener() {}
+    getBoundingClientRect() { return this._rect; }
+    matches(sel) {
+      if (sel.includes("#" + this.id) && this.id) return true;
+      for (const cls of this.classList.set) {
+        if (sel.includes("." + cls)) return true;
+      }
+      if (this.attrs.role && sel.includes(`[role="${this.attrs.role}"]`)) return true;
+      if (sel.includes("[inert]") && "inert" in this.attrs) return true;
+      if (sel.includes('[aria-hidden="true"]') && this.attrs["aria-hidden"] === "true") return true;
+      if (sel.includes('[data-split-overlaid="true"]') && this.attrs["data-split-overlaid"] === "true") return true;
+      if (sel.includes('[data-turn-content="latest"]') && this.attrs["data-turn-content"] === "latest") return true;
+      return false;
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    contains(node) {
+      let cur = node;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    appendChild(child) {
+      if (child.parentElement) child.remove();
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    remove() {
+      if (this.parentElement) {
+        this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+        this.parentElement = null;
+      }
+    }
+    _walk(out = []) {
+      for (const c of this.children) {
+        out.push(c);
+        c._walk(out);
+      }
+      return out;
+    }
+    querySelectorAll(sel) {
+      return this._walk().filter((n) => n.matches(sel));
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+    getContext() {
+      const cvs = this;
+      return {
+        setTransform() {},
+        clearRect() {},
+        drawImage: (img) => { drawLog.push({ canvas: cvs, src: img._src, at: nowMs }); },
+      };
+    }
+  }
+
+  const docRoot = new MockEl("body", { id: "root" });
+  const composerA = new MockEl("div", { className: "surface-composer", rect: { left: 400, top: 640, width: 460, height: 80, right: 860, bottom: 720 } });
+  const composerB = new MockEl("div", { className: "surface-composer", rect: { left: 400, top: 640, width: 460, height: 80, right: 860, bottom: 720 } });
+  docRoot.appendChild(composerA);
+
+  class AsyncMockImage {
+    constructor() {
+      this.complete = false;
+      this.naturalWidth = 0;
+      this._listeners = { load: [], error: [] };
+    }
+    addEventListener(type, fn) {
+      (this._listeners[type] || []).push(fn);
+    }
+    set src(val) {
+      this._src = val;
+      if (val) pendingImages.push(this);
+    }
+    get src() { return this._src; }
+    settleLoad(w = 720) {
+      this.complete = true;
+      this.naturalWidth = w;
+      const fns = this._listeners.load.splice(0);
+      for (const fn of fns) fn();
+    }
+    settleError() {
+      this.complete = false;
+      this.naturalWidth = 0;
+      const fns = this._listeners.error.splice(0);
+      for (const fn of fns) fn();
+    }
+  }
+  const settlePendingImages = (filter = () => true, mode = "load") => {
+    for (let i = pendingImages.length - 1; i >= 0; i--) {
+      const im = pendingImages[i];
+      if (!filter(im)) continue;
+      pendingImages.splice(i, 1);
+      if (mode === "error") im.settleError();
+      else im.settleLoad(im._src.endsWith(".webp") || im._src.includes(".webp?") ? 4800 : 720);
+    }
+  };
+  const stepRaf = (dt = 20) => {
+    nowMs += dt;
+    const batch = Array.from(rafs.entries());
+    rafs.clear();
+    for (const [, fn] of batch) fn(nowMs);
+  };
+  const runDueTimers = (advanceMs) => {
+    nowMs += advanceMs;
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const [id, rec] of Array.from(timers.entries())) {
+        if (rec.at <= nowMs) {
+          timers.delete(id);
+          rec.fn();
+          progressed = true;
+        }
+      }
+    }
+  };
+
+  const fullCode =
+    fillSplit(visMatch[0]) + "\n" +
+    fillSplit(lcSrc.slice(peekCoreStart, peekCoreEnd)) + "\n" +
+    fillSplit(lcSrc.slice(applyWorkStart, applyWorkEnd)) + "\n" +
+    fillSplit(findCompMatch[0]) + "\n" +
+    fillSplit(lcSrc.slice(sleepStart, sleepEnd)) + "\n" +
+    fillSplit(lcSrc.slice(dodgeAndMountStart, dodgeAndMountEnd)) + "\n" +
+    `globalThis.__api = {
+      ensureComposerPeek,
+      cleanupComposerPeek,
+      applyPeekWorkState,
+      playPeekClip,
+      stopPeekClip,
+      syncComposerPeekDodge,
+      shouldComposerPeekDodge,
+      syncWorkbenchSleepState,
+      scheduleComposerPeekConversationSync,
+      drawPeekStill,
+      getState: () => ({
+        peekWrapEl, peekCanvas, peekActiveClip, peekPendingWorkClip, peekPendingWorkClipAt,
+        peekHasPainted, peekDodgeActive, peekClipRaf, peekFrameTimer,
+        peekWorkState, workbenchSleeping, peekImgCache,
+      }),
+    };`;
+
+  const winObj = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    __ghKeepPeekPanelOnRemount: false,
+    __ghWpPeekSessionDismissed: true,
+    __ghSplashActive: false,
+    __ghWorkbenchSleeping: false,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: (el) => el?._style || { display: "block", visibility: "visible", opacity: "1", pointerEvents: "auto" },
+  };
+  const docObj = {
+    hidden: false,
+    body: docRoot,
+    documentElement: { dataset: {} },
+    activeElement: null,
+    addEventListener() {},
+    removeEventListener() {},
+    createElement: (tag) => new MockEl(tag),
+    getElementById: (id) => docRoot._walk().find((n) => n.id === id) || null,
+    querySelectorAll: (sel) => docRoot.querySelectorAll(sel),
+    querySelector: (sel) => docRoot.querySelector(sel),
+    elementsFromPoint: () => [],
+  };
+  const env = vm.createContext({
+    Date: { now: () => nowMs },
+    performance: { now: () => nowMs },
+    Image: AsyncMockImage,
+    setTimeout: (fn, delay = 0) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, at: nowMs + Math.max(0, Number(delay) || 0) });
+      return id;
+    },
+    clearTimeout: (id) => { timers.delete(id); },
+    requestAnimationFrame: (fn) => {
+      const id = nextRafId++;
+      rafs.set(id, fn);
+      return id;
+    },
+    cancelAnimationFrame: (id) => { rafs.delete(id); },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ cols: 8, frameW: 600, frameH: 400, framesPerSheet: 48, frames: 48, fps: 12, clips: {} }) }),
+    window: winObj,
+    document: docObj,
+    getComputedStyle: winObj.getComputedStyle,
+    COMPOSER_PEEK_ID: "gemini-hakimi-composer-peek",
+    COMPOSER_SNAP_ID: "gemini-hakimi-composer-snap",
+    SIDEBAR_CTRL_ID: "gh-sb",
+    SIDEBAR_STYLE_POP_ID: "gh-sb-pop",
+    CTX_DOCK_ID: "gh-ctx-dock",
+    CTX_POPOVER_ID: "gh-ctx-pop",
+    CODEX_SLIDER_ID: "gh-slider",
+    PEEK_PANEL_HOST_ID: "gh-peek-panel-host",
+    PEEK_TOAST_ID: "gh-peek-toast",
+    FILE_CTX_MENU_ID: "gh-file-menu",
+    PEEK_SHEETS_BASE: "http://127.0.0.1:19829/sheets/",
+    WINDOW_ID: "win-1",
+    BG_ENABLED: false,
+    WORK_I18N: {},
+    SIDEBAR_I18N: {},
+    sidebarLang: "zh-CN",
+    sidebarVisible: true,
+    sidebarUpdateState: {},
+    petDockMode: "composer",
+    petPerchPct: 50,
+    peekSizePx: 240,
+    peekPanelOpen: false,
+    peekPanelAnchor: "",
+    peekPanelHost: null,
+    peekToastTimer: null,
+    peekDragWinCleanup: null,
+    peekIsSliding: false,
+    peekCloseTimer: null,
+    peekHopTimer: null,
+    peekBubTimer: null,
+    peekBlinkTimer: null,
+    peekClipRaf: 0,
+    peekFrameTimer: null,
+    peekNapUntil: 0,
+    peekWorkState: "idle",
+    peekPatCount: 0,
+    peekQuotaRemain: null,
+    splashMode: "full",
+    lastPeekWorkSeq: 0,
+    workbenchSleeping: false,
+    workbenchMinimizedApplied: false,
+    instanceDisposed: false,
+    bgVideo: null,
+    artRaf: 0,
+    isWorkbenchUnseen: () => workbenchCovered || workbenchMinimized,
+    isWorkbenchMinimized: () => workbenchMinimized,
+    cancelArtSchedule() {},
+    disposeSidebarArtCaches() {},
+    releaseHeldAnimations() {},
+    ensureSidebarArtMounted() {},
+    scheduleBgFraming() {},
+    detectTaskState() {},
+    reportComposerRect() {},
+    cancelPeekFrame: () => {
+      if (env.peekClipRaf) { rafs.delete(env.peekClipRaf); env.peekClipRaf = 0; }
+      if (env.peekFrameTimer) { timers.delete(env.peekFrameTimer); env.peekFrameTimer = null; }
+    },
+    renderComposerSnapPreview() {},
+    closePeekPanel() {},
+    positionPeekPanel() {},
+    syncPeekPanelOrbState() {},
+    applyComposerPeekI18n() {},
+    schedulePeekBlink() {},
+    nudgeComposerPeekHop() {},
+    playPeekWav() {},
+    showPeekBubble() {},
+    dispatchToPeekEngine() {},
+    popOutComposerPet() {},
+    triggerThemeResonance() {},
+  });
+  vm.runInContext(fullCode, env);
+  const api = env.__api;
+  await new Promise((r) => setImmediate(r)); // flush ensurePeekManifest() .then chain completely
+
+  // (A) Mount on Conversation A with async rest.png delivery — proves real production ensureComposerPeek attaches wrap BEFORE drawPeekStill!
+  api.ensureComposerPeek(composerA);
+  const wrapA = docObj.getElementById("gemini-hakimi-composer-peek");
+  assert.ok(wrapA && wrapA.parentElement === composerA, "Production ensureComposerPeek must attach wrap to composerA");
+  assert.equal(drawLog.length, 0, "Async image has not settled yet");
+  settlePendingImages((im) => im._src.includes("rest.png"));
+  assert.equal(drawLog.length, 1, "Connected canvas must paint rest.png once async load settles");
+  assert.equal(api.getState().peekHasPainted, true);
+
+  // Start real work_tool clip via real playPeekClip() + async webp + real step() rAF!
+  api.applyPeekWorkState("tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool");
+  assert.ok(drawLog.at(-1).src.includes("work_tool_0.webp"), "Real playPeekClip must paint work_tool frame");
+
+  // (B) Codex P2 #2 + Stale Clip: React detaches composerA (while work_tool is running!) -> composerB mounts ->
+  //     conversation-switch timers fire -> stale peekActiveClip cleared, detached wrapA removed from composerA so reattaching composerA NEVER creates duplicate IDs!
+  composerA.remove();
+  runDueTimers(90); // real cel-pacing peekFrameTimer fires -> schedules step() rAF
+  stepRaf(20); // step() runs while disconnected -> clears peekActiveClip cleanly!
+  assert.equal(api.getState().peekActiveClip, null, "Disconnected step() must clear zombie peekActiveClip");
+  docRoot.appendChild(composerB);
+  env.peekWorkState = "idle";
+  drawLog = [];
+  api.scheduleComposerPeekConversationSync();
+  runDueTimers(70); // real 60ms conversation-switch timer fires!
+  const wrapB = docObj.getElementById("gemini-hakimi-composer-peek");
+  assert.ok(wrapB && wrapB.parentElement === composerB, "Conversation-switch timer must remount Hakimi on composerB");
+  assert.equal(drawLog.length, 1, "Cached rest.png must paint immediately on new conversationB canvas");
+  // Now simulate React reintroducing retained composerA alongside composerB -> wrapA was already stripped from composerA!
+  docRoot.appendChild(composerA);
+  assert.equal(docObj.querySelectorAll("#gemini-hakimi-composer-peek").length, 1, "Detached cleanup must remove retained wrapper so no duplicate IDs appear");
+  composerA.remove();
+
+  // (C) Codex P2 #1: Dodging wrapper temporarily detaches -> syncComposerPeekDodge resets flag -> React reattaches SAME wrapper ->
+  //     gh-peek-dodge class MUST be reconciled & removed so cat is visible (not stuck opacity:0)!
+  const activePopup = new MockEl("div", {
+    attrs: { role: "dialog" },
+    rect: { left: 420, top: 560, width: 320, height: 120, right: 740, bottom: 680 },
+  });
+  docRoot.appendChild(activePopup);
+  api.syncComposerPeekDodge(true, composerB);
+  assert.equal(wrapB.classList.contains("gh-peek-dodge"), true, "Overlapping visible dialog must engage dodge");
+  // React temporarily detaches composerB while dodging; syncComposerPeekDodge runs while detached
+  composerB.remove();
+  activePopup.remove();
+  api.syncComposerPeekDodge(true);
+  assert.equal(api.getState().peekDodgeActive, false);
+  // React reattaches same composerB (even if something re-added gh-peek-dodge before reuse!)
+  wrapB.classList.add("gh-peek-dodge");
+  docRoot.appendChild(composerB);
+  api.ensureComposerPeek(composerB);
+  assert.equal(wrapB.classList.contains("gh-peek-dodge"), false, "Reattached wrapper must never stay stuck with gh-peek-dodge when flag is false");
+
+  // (D) Codex P2 #3: Outgoing popup inside an opacity:0 ancestor must NOT trigger dodge!
+  const hiddenParent = new MockEl("div", {
+    rect: { left: 0, top: 0, width: 1200, height: 800, right: 1200, bottom: 800 },
+    style: { opacity: "0" },
+  });
+  const ghostPopup = new MockEl("div", {
+    attrs: { role: "dialog" },
+    rect: { left: 420, top: 560, width: 320, height: 120, right: 740, bottom: 680 },
+    style: { opacity: "1" },
+  });
+  hiddenParent.appendChild(ghostPopup);
+  docRoot.appendChild(hiddenParent);
+  api.syncComposerPeekDodge(true, composerB);
+  assert.equal(wrapB.classList.contains("gh-peek-dodge"), false, "Popup inside opacity:0 outgoing ancestor must never trigger dodge");
+  hiddenParent.remove();
+
+  // (E) Codex P2 #5: Transient detach + reattach of already-painted canvas resumes peekWorkState,
+  //     AND switching tool -> question while covered wakes directly into work_wait (NOT stale work_tool)!
+  api.applyPeekWorkState("tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  composerB.remove();
+  runDueTimers(90);
+  stepRaf(20); // clears peekActiveClip while peekHasPainted stays true
+  assert.equal(api.getState().peekActiveClip, null);
+  docRoot.appendChild(composerB);
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool", "Reattaching already-painted canvas while peekWorkState=tool must resume work_tool");
+
+  // Now cover workbench, switch tool -> question while covered, then uncover -> MUST wake into work_wait!
+  workbenchCovered = true;
+  api.syncWorkbenchSleepState();
+  api.applyPeekWorkState("question");
+  assert.equal(api.getState().peekActiveClip?.name, "work_wait");
+  workbenchCovered = false;
+  api.syncWorkbenchSleepState();
+  settlePendingImages((im) => im._src.includes("work_wait_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_wait", "Uncovering after tool->question change while covered must run work_wait, not stale work_tool");
+  assert.ok(drawLog.at(-1).src.includes("work_wait_0.webp"));
+
+  // (F) Codex P2 #4: Hung rest.png request must NOT accumulate listeners over 30 polls & recovers after 8s timeout!
+  api.applyPeekWorkState("idle");
+  api.getState().peekImgCache.clear();
+  env.peekHasPainted = false;
+  // Reset canvas paint flag cleanly via remount
+  composerB.remove();
+  api.ensureComposerPeek(null);
+  docRoot.appendChild(composerB);
+  drawLog = [];
+  api.ensureComposerPeek(composerB); // kicks off rest.png which we intentionally leave HUNG
+  const hungImg = pendingImages.find((im) => im._src.includes("rest.png"));
+  assert.ok(hungImg, "Hung rest.png request started");
+  for (let i = 0; i < 30; i++) {
+    nowMs += 200;
+    api.ensureComposerPeek(composerB);
+  }
+  assert.equal(hungImg._listeners.load.length, 1, "Single native load listener per Image — zero listener accumulation across 30 polls");
+  assert.equal(hungImg.__waiters.size, 1, "Deduplicated still waiter slot must stay size 1");
+  // Advance past 8s pending timeout -> hung request evicted and fresh retry paints cleanly!
+  nowMs += 3000;
+  api.ensureComposerPeek(composerB);
+  settlePendingImages((im) => im !== hungImg && im._src.includes("rest.png"));
+  assert.equal(drawLog.length, 1, "After 8s hung timeout, fresh rest.png retry must paint cleanly");
+  assert.equal(api.getState().peekHasPainted, true);
+
+  // (F2) Hung work-sheet request (work_tool_0.webp) must recover after 8s timeout (alreadyLoading must not block indefinitely!),
+  //      AND minimizing while a work-sheet request is in-flight must clear peekPendingWorkClip so restore resumes cleanly!
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  drawLog = [];
+  api.applyPeekWorkState("tool"); // work_tool_0.webp starts loading and stays HUNG
+  const hungWorkImg = pendingImages.find((im) => im._src.includes("work_tool_0.webp"));
+  assert.ok(hungWorkImg, "Hung work_tool_0.webp started");
+  assert.equal(api.getState().peekPendingWorkClip, "work_tool");
+  nowMs += 8500; // past 8s timeout!
+  api.ensureComposerPeek(composerB);
+  settlePendingImages((im) => im !== hungWorkImg && im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool", "Hung work_tool_0.webp must recover after 8s timeout");
+  assert.ok(drawLog.some((d) => d.src.includes("work_tool_0.webp")));
+
+  // Minimize mid-load of work_think_0.webp, then restore -> peekPendingWorkClip must be cleared on minimize so restore paints!
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  drawLog = [];
+  api.applyPeekWorkState("think");
+  assert.equal(api.getState().peekPendingWorkClip, "work_think");
+  workbenchMinimized = true;
+  api.syncWorkbenchSleepState();
+  assert.equal(api.getState().peekPendingWorkClip, "", "Minimize must clear peekPendingWorkClip");
+  workbenchMinimized = false;
+  api.syncWorkbenchSleepState();
+  settlePendingImages((im) => im._src.includes("work_think_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_think", "Restoring after mid-load minimize must start work_think cleanly");
+
+  // (F3) Intentional nap & active live one-shot animation must NOT be clobbered by ensureComposerPeek() while peekWorkState === "tool"!
+  //      Also verify hung work-sheet recovery after a one-shot finishes, and remounting during an intentional nap!
+  api.applyPeekWorkState("tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  api.playPeekClip("click_happy", false, false);
+  settlePendingImages((im) => im._src.includes("click_happy_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "click_happy");
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekPendingWorkClip, "", "Active live one-shot must not queue a competing work clip");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  assert.equal(api.getState().peekActiveClip?.name, "click_happy", "Active live one-shot clip must not be interrupted by reconciliation");
+
+  // One-shot finishes naturally while peekWorkState === "tool", then work_tool_0.webp hangs -> must recover after 8s timeout!
+  pendingImages.length = 0;
+  drawLog = [];
+  runDueTimers(4500); // advances past 48 frames @ 12fps (4000ms) -> fires peekFrameTimer -> schedules step()
+  stepRaf(20); // one-shot completes, clears peekClipRaf & peekActiveClip, calls applyPeekWorkState("tool")
+  const hungAfterOneshot = pendingImages.find((im) => im._src.includes("work_tool_0.webp"));
+  assert.ok(hungAfterOneshot, "Completed one-shot must kick off work_tool_0.webp");
+  assert.equal(api.getState().peekActiveClip, null, "Finished one-shot must clear peekActiveClip before loading work sheet");
+  assert.equal(api.getState().peekClipRaf, 0, "Finished one-shot must clear peekClipRaf");
+  nowMs += 8500;
+  api.ensureComposerPeek(composerB);
+  settlePendingImages((im) => im !== hungAfterOneshot && im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool", "Hung work sheet after finished one-shot must recover after 8s timeout");
+
+  // Intentional nap (30s remaining): both in-place reconcile AND full composer remount must preserve nap!
+  api.stopPeekClip(false);
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  env.peekWorkState = "tool";
+  env.peekNapUntil = nowMs + 30_000;
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekPendingWorkClip, "", "In-place reconcile during nap must not queue work_tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  assert.equal(api.getState().peekActiveClip, null, "Intentional nap must not be replaced by work_tool on reconciliation");
+  // Remount during intentional nap (conversation switch while napping): must stay asleep, NOT start work_tool!
+  composerB.remove();
+  api.ensureComposerPeek(null);
+  docRoot.appendChild(composerB);
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekPendingWorkClip, "", "Remount during intentional nap must not queue work_tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  assert.equal(api.getState().peekActiveClip, null, "Remount during intentional nap must keep Hakimi asleep");
+  env.peekNapUntil = 0;
+
+  // (G) Codex P2 #6: pet-window.html side-dock bitmap-loading race clears sticky work bubble on idle even while mode === "rest",
+  //     AND workloop idle transition preserves replacement non-work toast bubbles via workBubbleOwned!
+  const bubbleStart = petHtml.indexOf("    let workBubbleOwned = false;");
+  const bubbleEnd = petHtml.indexOf("    // --- Rich Canvas FX", bubbleStart);
+  const applyStart = petHtml.indexOf("    function applyWorkState(nextState, meta = {}) {");
+  const applyEnd = petHtml.indexOf("    // === Unified 51-Egg", applyStart);
+  assert.ok(bubbleStart > 0 && bubbleEnd > bubbleStart && applyStart > 0 && applyEnd > applyStart);
+  let bubbleShown = false;
+  let bubbleText = "";
+  const petEnv = vm.createContext({
+    Date: { now: () => 10_000 },
+    IS_PANEL_VIEW: false,
+    prefs: { showBubbles: true, petDockMode: "desktop", care: {} },
+    updateDialogEl: null,
+    bubbleTimer: null,
+    bubbleTextEl: {
+      set textContent(v) { bubbleText = v; },
+    },
+    bubbleEl: {
+      dataset: {},
+      classList: {
+        add: () => { bubbleShown = true; },
+        remove: () => { bubbleShown = false; },
+      },
+      removeAttribute() {},
+      setAttribute() {},
+    },
+    manifest: { clips: {} },
+    mode: "rest", // side_peek.webp still decoding!
+    sideDockState: { edge: "left", peeking: false },
+    pendingTransition: null,
+    landAnim: { active: false },
+    napUntil: 0,
+    currentWorkState: "idle",
+    lastHandledWorkSeq: 0,
+    desktopFloatingActive: true,
+    WORK_STATE_CONFIG: { tool: { clip: "work_tool", mode: "workloop", tone: "work", label: "工具运行中" } },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    touchUserActivity() {},
+    stopStroll() {},
+    tt: () => "工具运行中",
+    playSound() {},
+    enterSideDockMode() {},
+    impulseJelly() {},
+    transitionToRest() {},
+    playWorkLoop() {},
+    playClipOnce() {},
+    wakeFromNap() {},
+    relayToPerchedPet() {},
+    isPeekAuthoritative: () => false,
+    sendPetCmd() {},
+  });
+  vm.runInContext(
+    petHtml.slice(bubbleStart, bubbleEnd) +
+      "\n" +
+      petHtml.slice(applyStart, applyEnd) +
+      "\napplyWorkState('tool', { seq: 1 });",
+    petEnv
+  );
+  assert.equal(bubbleShown, true, "Work bubble shown while side_peek.webp is still loading (mode=rest)");
+  assert.equal(bubbleText, "工具运行中");
+  vm.runInContext("applyWorkState('idle', { seq: 2 });", petEnv);
+  assert.equal(bubbleShown, false, "Idle transition during side-dock bitmap-loading race must clear owned work bubble");
+  // Also verify non-work bubble (e.g. toast) is NOT clobbered by idle transition in BOTH rest and workloop modes!
+  petEnv.mode = "workloop";
+  vm.runInContext("showBubble('Toast hello', 'success', 3000); applyWorkState('idle', { seq: 3 });", petEnv);
+  assert.equal(bubbleShown, true, "Non-work replacement toast bubble must not be cleared by workloop idle transition");
+  assert.equal(bubbleText, "Toast hello");
+});

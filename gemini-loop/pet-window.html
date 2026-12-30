@@ -5058,6 +5058,7 @@
 
     // --- Bubble System ---
     let bubbleTimer = null;
+    let workBubbleOwned = false;
     function showBubble(text, tone = "", durationMs = 3600, skipPeekRelay = false) {
       if (IS_PANEL_VIEW) {
         if (!text) return;
@@ -5073,6 +5074,7 @@
       if (!skipPeekRelay && prefs.petDockMode === "composer" && text && (prefs.showBubbles !== false || tone === "work" || tone === "error" || tone === "egg")) {
         relayToPerchedPet({ bubble: text, tone, ms: durationMs });
       }
+      workBubbleOwned = false;
       if (updateDialogEl && updateDialogEl.classList.contains("show") && tone !== "error") {
         bubbleEl.classList.remove("show");
         bubbleEl.removeAttribute("data-tone");
@@ -8410,6 +8412,8 @@
       if (state === "idle") {
         if (mode === "workloop" || pendingTransition?.mode === "workloop") {
           transitionToRest(125);
+        }
+        if (workBubbleOwned) {
           showBubble("", "");
         }
         return;
@@ -8424,6 +8428,7 @@
       if (cfg.mode === "workloop") {
         if (cfg.sound && prev !== state && desktopFloatingActive) playSound(cfg.sound);
         showBubble(workLabel, cfg.tone, 0);
+        workBubbleOwned = true;
         if (sideDockState.edge) {
           enterSideDockMode(90);
           impulseJelly(0.05, -0.05, 0.42, -0.42);
