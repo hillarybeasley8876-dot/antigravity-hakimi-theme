@@ -6220,4 +6220,48 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.match(petHtml, /k === "hope_flower"/);
   assert.match(petHtml, /k === "gunjou_blue"/);
   assert.match(petHtml, /window\.__lastNapZzzAt/);
+
+  // Verify authentic 4-channel 8-bit NES chiptune engine (pulse25/pulse12/tri8/noise + WAV renderer + Peek parity + song interrupt)
+  const wavSb = { btoa: (s) => Buffer.from(s, "binary").toString("base64") };
+  vm.runInNewContext(
+    extract(petHtml, "const PURR_SCALE = [", "function synthPlay(") +
+    "\nglobalThis.OUT = { buildSynthTones, renderTonesToWavBase64 };",
+    wavSb
+  );
+  const chipSongs = [
+    "freesiaHopeMelody", "gunjouChorusSynth", "rainLoveMelody", "ikunBeat", "kungfuGong",
+    "rickrollSynth", "haruhikageMelody", "hakimiMambo", "senbonzakura8bit", "renai8bit",
+    "bluebird8bit", "butterfly8bit", "gokuraku8bit", "gurenge8bit", "unravel8bit",
+    "guyongzhe8bit", "yoru8bit", "uchiage8bit", "clock8bit", "daoxiang8bit",
+    "haoyunlai8bit", "bbbb8bit",
+  ];
+  for (const sfxName of chipSongs) {
+    const tones = wavSb.OUT.buildSynthTones(sfxName);
+    assert.ok(tones.length >= 40, `8-bit track '${sfxName}' should have rich multi-channel arrangement (got ${tones.length} events)`);
+    const waves = new Set(tones.map((t) => t[4]));
+    assert.ok(waves.has("pulse25"), `8-bit track '${sfxName}' must use NES 25% pulse lead`);
+    assert.ok(waves.has("tri8"), `8-bit track '${sfxName}' must use 4-bit quantized NES triangle bass`);
+    assert.ok(waves.has("noise"), `8-bit track '${sfxName}' must use LFSR noise percussion`);
+    const maxEnd = Math.max(...tones.map((t) => t[1] + t[2]));
+    assert.ok(maxEnd >= 4.0 && maxEnd <= 9.4, `8-bit track '${sfxName}' duration ${maxEnd.toFixed(2)}s must stay within 4.0..9.4s`);
+  }
+  const sampleWav = Buffer.from(wavSb.OUT.renderTonesToWavBase64(wavSb.OUT.buildSynthTones("freesiaHopeMelody")), "base64");
+  assert.equal(sampleWav.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(sampleWav.subarray(8, 12).toString("ascii"), "WAVE");
+  assert.ok(sampleWav.length > 200000, "renderTonesToWavBase64 must render full multi-second 8-bit WAV without 5s truncation");
+  assert.match(petHtml, /function stopActiveSongs\(/);
+  assert.match(petHtml, /osc\.onended = \(\) => \{ trackSet\.delete\(stopFn\); \};/);
+  assert.match(lcSrc, /function getPeekChipPulseWave\(/);
+  assert.match(lcSrc, /function stopPeekActiveSongs\(/);
+  assert.match(lcSrc, /osc\.onended = \(\) => \{ peekActiveSongStops\.delete\(stopFn\); \};/);
+
+  // Verify Rain Love × Jujutsu Kaisen crossover & zero hard rectangular FX canvas fills
+  assert.doesNotMatch(petHtml, /(?:bgFxCtx|fxCtx)\.fillRect\(\s*0\s*,\s*0\s*,\s*W\s*,\s*H\s*\)/, "pet FX overlays must never paint full-canvas fillRect(0,0,W,H) hard window edges");
+  assert.match(petHtml, /const drawSoftRadialWash = \(ctx, cx, cy, rx, ry, stops\) =>/);
+  assert.match(petHtml, /body:not\(\.side-docked\) #bg-fx-canvas/);
+  const petAliasMap = new Map(SPELL_ALIASES.map((s) => [s.kw, s.eggId]));
+  const agyCameoMap = new Map(AGY_CN_CAMEOS.map((s) => [s.kw, s.eggId]));
+  assert.ok(petAliasMap.get("怀玉玉折") === "rain_love" && agyCameoMap.get("怀玉玉折") === "rain_love", "rain_love must trigger on JJK Hidden Inventory keywords");
+  assert.equal(eggById.get("rain_love")?.kwClips?.["一滴滴清晰"], "play_flute");
+  assert.match(DB.pickAiCameo("rain_love", "雨爱"), /咒术回战|虚式|怀玉/);
 });

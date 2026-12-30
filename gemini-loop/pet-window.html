@@ -182,6 +182,10 @@
       pointer-events: none;
     }
     #bg-fx-canvas { z-index: 1; }
+    body:not(.side-docked) #bg-fx-canvas {
+      -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, rgba(0, 0, 0, 0.55) 86%, transparent 100%);
+      mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, rgba(0, 0, 0, 0.55) 86%, transparent 100%);
+    }
     #fx-canvas { z-index: 4; }
     #pet-canvas {
       z-index: 2;
@@ -3252,7 +3256,7 @@
       { id: "big_sleep_theory", cat: "spell", rarity: "epic", title: "大睡理论·把身体留给更强模型", hint: "输入 大睡理论 / 把身体留给更强的模型 / 技术通缩 / 大水理论 / 喝大水 …", desc: "AI 负责卷、人负责睡！奉行十点睡觉大睡理论与强者喝大水哲学，等更强模型上线", themeFx: "midnight", bonus: 12, clip: "act_nap", kwClips: { "大水理论": "play_watergun", "喝大水": "play_watergun", "强者喝大水": "play_watergun", "技术通缩": "txt_deep_think", "冯骥睡觉": "play_swing", "十点睡觉": "act_yawn", "睡觉等新模型": "work_wait" }, sfx: "sleepTheoryLullaby", fxKind: "sleep_theory", fxDur: 5800, popup: "💤 大睡理论 ON!!", line: "💤 牢记 2026 至高真理【大睡理论】：AI 负责卷、人负责睡，把更健康的身体留给下个月更强的模型！🌙☁️" },
       { id: "yip_man_ten", cat: "spell", rarity: "epic", title: "我要打十个·咏春猫拳", hint: "输入 我要打十个 / 打十个 / 叶问 / 咏春 / 还有谁 …", desc: "咏春叶问抱拳亮架！日字冲拳猫爪连打，一次单挑十个线上 Bug", themeFx: "gold", bonus: 12, clip: "play_shuttlecock", kwClips: { "咏春": "act_knock", "叶问": "act_knock", "咏春叶问": "act_knock", "佛山叶问": "act_knock", "还有谁": "move_run", "一起上吧": "play_juggle" }, sfx: "kungfuGong", fxKind: "kungfu", fxDur: 5600, popup: "🥋 我要打十个!!", line: "🥋 抱拳亮架——『咏春，哈基米！把这十个积压 Bug 一起放进来，我要打十个！！』👊⚡" },
       { id: "ikun_jntm", cat: "spell", rarity: "epic", title: "鸡你太美·练习两年半", hint: "输入 鸡你太美 / 只因你太美 / 只因 / 练习两年半 / 铁山靠 / 小黑子 …", desc: "练习时长两年半的反重力个人练习猫，唱跳 Rap 篮球与铁山靠舞台全开", themeFx: "konami", bonus: 12, clip: "play_idol_dance", kwClips: { "铁山靠": "act_knock", "唱跳rap篮球": "play_swing_dance", "小黑子": "click_tsundere", "你干嘛": "act_startled", "你干嘛哈哈哎哟": "act_startled", "食不食油饼": "sea_mooncake", "练习两年半": "play_juggle" }, sfx: "ikunBeat", fxKind: "ikun_stage", fxDur: 5800, popup: "🏀 鸡你太美!!", line: "🏀 全民制作人们大家好，我是练习时长两年半的反重力个人练习猫，喜欢唱、跳、Rap、写代码——鸡你太美！🎵✨" },
-      { id: "rain_love", cat: "spell", rarity: "epic", title: "雨爱·窗外的天气", hint: "输入 雨爱 / 窗外的天气 / 听雨 / 雨天emo / 下雨了 …", desc: "窗外的天气像你心忐忑不定，伴着细雨涟漪与电钢旋律治愈所有报错 emo", themeFx: "deepsea", bonus: 12, clip: "play_violin", kwClips: { "窗外的天气": "whisper_daydream", "雨天emo": "whisper_daydream", "下雨了": "whisper_daydream", "听雨": "sea_river_lantern", "屋檐下的雨": "sea_river_lantern", "雨爱二创": "play_flute" }, sfx: "rainLoveMelody", fxKind: "rain_love", fxDur: 5800, popup: "🌧️ 雨爱 · 听雨中", line: "🌧️ 窗外的天气，像你心忐忑不定♪ 如果代码报错让你有点 emo，就和哈基米一起听着《雨爱》等它放晴吧💙🎶" },
+      { id: "rain_love", cat: "spell", rarity: "epic", title: "雨爱·咒术回战名场面", hint: "输入 雨爱 / 窗外的天气 / 怀玉玉折 / 唯一的挚友 / 相信你只是怕伤害我 …", desc: "《雨爱》8-bit 副歌一响咒术 DNA 暴动！怀玉·玉折细雨配苍赫虚式「茈」星辉，防 2.5 腰斩护盾开启", themeFx: "deepsea", bonus: 12, clip: "play_violin", kwClips: { "窗外的天气": "whisper_daydream", "雨天emo": "whisper_daydream", "下雨了": "whisper_daydream", "听雨": "sea_river_lantern", "屋檐下的雨": "sea_river_lantern", "雨爱二创": "play_flute", "一滴滴清晰": "play_flute", "怀玉玉折": "play_gemini_stars", "唯一的挚友": "play_gemini_stars", "五夏": "play_gemini_stars", "相信你只是怕伤害我": "whisper_daydream", "涩谷事变": "play_pop_orb" }, sfx: "rainLoveMelody", fxKind: "rain_love", fxDur: 6400, popup: "🌧️ 雨爱 × 咒术DNA动了♪", line: "🌧️ 『窗外的天气，像你心忐忑不定♪』——《雨爱》8-bit 一响咒术回战 DNA 瞬间暴动！怀玉·玉折雨夜与六眼苍蓝星辉重映：这把重构会赢的🤞💙" },
       { id: "flower_of_hope", cat: "spell", rarity: "epic", title: "希望之花·不要停下来啊", hint: "输入 希望之花 / 不要停下来啊 / 团长 / 奥尔加 / 车夫 / freesia …", desc: "金色小苍兰花瓣纷飞、Freesia 前奏响起：只要不停下来，代码之路就会不断延伸！", themeFx: "sunset", bonus: 12, clip: "play_magic_flower", kwClips: { "不要停下来啊": "move_run", "不要停下来": "move_run", "团长": "act_startled", "团长你在干什么": "act_startled", "奥尔加": "move_run", "车夫": "play_car", "道路就会不断延伸": "move_run" }, sfx: "freesiaHopeMelody", fxKind: "hope_flower", fxDur: 5800, popup: "🌼 不要停下来啊!!", line: "🌼 希望の花、繋いだ絆が♪ ——『团长你在干什么啊团长！！』『所以啊…千万不要停下来啊（指 git commit）！！』🏃‍♂️✨" },
       { id: "gunjou_blue", cat: "spell", rarity: "epic", title: "群青·哈基米大合唱", hint: "输入 群青 / gunjou / yoasobi / 蓝色时期 / 哈基米群青 …", desc: "群青色星海与电音大合唱响彻桌面！把喜欢的事全力以赴画进星辰里", themeFx: "twinstar", bonus: 12, clip: "play_idol_dance", kwClips: { "蓝色时期": "act_note", "yoasobi": "play_swing_dance", "群青二创": "play_violin", "哈基米群青": "play_swing_dance", "群青合唱": "act_hum" }, sfx: "gunjouChorusSynth", fxKind: "gunjou_blue", fxDur: 5800, popup: "💙 啊～群青合唱!!", line: "💙 啊——啊——啊——♪ 群青色笔触泼满整片星海！别怕被嘲笑，把你喜欢的代码全力以赴写到发光吧🎨✨" },
       { id: "bilibili_2026_meta", cat: "spell", rarity: "rare", title: "懂你意思·热梗大乱炖", hint: "输入 懂你意思 / 老叟戏顽童 / 一穿四 / 汗流浃背 / 退退退 / 科目三 / 真香 …", desc: "收录 B 站年度弹幕『懂你意思』、老叟戏顽童、汗流浃背了老弟、退退退与真香全套名梗", themeFx: "gold", bonus: 10, clip: "play_swing_dance", kwClips: { "懂你意思": "act_curtsy", "老叟戏顽童": "play_gomoku", "一穿四": "fireworks", "一串四": "eat_tanghulu", "汗流浃背": "act_fan", "汗流浃背了老弟": "act_fan", "退退退": "act_knock", "恐龙抗狼": "play_animals", "鼠鼠我呀": "act_squish", "急急国王": "move_run", "真香": "eat_hotpot", "真香定律": "eat_hotpot" }, sfx: "hakimiMambo", fxKind: "aiparty", fxDur: 5600, popup: "🤝 懂你意思!!", line: "🤝 眼神交汇一秒确认共识——『懂你意思！』多余的话不用说了，这波默契直接拉满✨🔥" },
@@ -3674,6 +3678,12 @@
       { kw: "雨爱", eggId: "rain_love" },
       { kw: "窗外的天气", eggId: "rain_love" },
       { kw: "像你心忐忑不定", eggId: "rain_love" },
+      { kw: "相信你只是怕伤害我", eggId: "rain_love" },
+      { kw: "一滴滴清晰", eggId: "rain_love" },
+      { kw: "怀玉玉折", eggId: "rain_love" },
+      { kw: "唯一的挚友", eggId: "rain_love" },
+      { kw: "五夏", eggId: "rain_love" },
+      { kw: "涩谷事变", eggId: "rain_love" },
       { kw: "雨天emo", eggId: "rain_love" },
       { kw: "听雨", eggId: "rain_love" },
       { kw: "杨丞琳", eggId: "rain_love" },
@@ -4961,33 +4971,223 @@
 
     let activeSynthAc = null;
     let activeSynthBaseT0 = 0;
-    function playTone(freq, startOffset, dur, gainPeak = 0.075, type = "sine", freqEnd = null) {
+    const activeSongStops = new Set();
+    const chipWaveCache = new WeakMap();
+    const chipNoiseCache = new WeakMap();
+
+    function getChipPulseWave(ac, duty) {
+      let map = chipWaveCache.get(ac);
+      if (!map) {
+        map = new Map();
+        chipWaveCache.set(ac, map);
+      }
+      if (map.has(duty)) return map.get(duty);
+      const N = 24;
+      const real = new Float32Array(N + 1);
+      const imag = new Float32Array(N + 1);
+      for (let n = 1; n <= N; n++) {
+        real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * duty);
+      }
+      const pw = ac.createPeriodicWave(real, imag, { disableNormalization: false });
+      map.set(duty, pw);
+      return pw;
+    }
+
+    function getChipNoiseBuffer(ac) {
+      let buf = chipNoiseCache.get(ac);
+      if (buf) return buf;
+      const sr = ac.sampleRate || 44100;
+      const len = Math.floor(sr * 0.45);
+      buf = ac.createBuffer(1, len, sr);
+      const ch = buf.getChannelData(0);
+      // Deterministic 15-bit NES 2A03 LFSR stepped white noise
+      let lfsr = 0x7fff;
+      for (let i = 0; i < len; i++) {
+        if ((i & 3) === 0) {
+          const bit = (lfsr ^ (lfsr >> 1)) & 1;
+          lfsr = (lfsr >> 1) | (bit << 14);
+        }
+        ch[i] = (lfsr & 1) ? 0.8 : -0.8;
+      }
+      chipNoiseCache.set(ac, buf);
+      return buf;
+    }
+
+    function stopActiveSongs() {
+      const fns = Array.from(activeSongStops);
+      activeSongStops.clear();
+      for (const fn of fns) {
+        try { fn(); } catch {}
+      }
+    }
+
+    function playTone(freq, startOffset, dur, gainPeak = 0.075, type = "sine", freqEnd = null, trackSet = null) {
+      if (!(freq > 20) || !(dur > 0.005)) return;
       const ac = activeSynthAc || getAudioCtx();
       if (!ac || ac.state !== "running") return;
       const base = activeSynthAc ? activeSynthBaseT0 : ac.currentTime + 0.014;
       const t0 = Math.max(ac.currentTime + 0.004, base + startOffset);
-      const osc = ac.createOscillator();
-      const gain = ac.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, t0);
-      if (freqEnd) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
       const scaledPeak = Math.min(0.16, gainPeak * 1.45);
+      const gain = ac.createGain();
+
+      if (type === "noise") {
+        const src = ac.createBufferSource();
+        src.buffer = getChipNoiseBuffer(ac);
+        src.loop = true;
+        const flt = ac.createBiquadFilter();
+        flt.type = freq >= 3600 ? "highpass" : "bandpass";
+        flt.frequency.setValueAtTime(Math.max(120, Math.min(12000, freq || 2400)), t0);
+        flt.Q.setValueAtTime(freq >= 3600 ? 0.8 : 1.4, t0);
+        const noiseEnd = t0 + Math.max(0.02, dur);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(scaledPeak, t0 + 0.003);
+        gain.gain.exponentialRampToValueAtTime(0.0001, noiseEnd);
+        src.connect(flt);
+        flt.connect(gain);
+        gain.connect(ac.destination);
+        if (trackSet) {
+          const stopFn = () => {
+            trackSet.delete(stopFn);
+            try { gain.gain.cancelScheduledValues(ac.currentTime); gain.gain.setValueAtTime(0.0001, ac.currentTime); } catch {}
+            try { src.stop(); } catch {}
+          };
+          trackSet.add(stopFn);
+          src.onended = () => { trackSet.delete(stopFn); };
+        }
+        src.start(t0);
+        src.stop(noiseEnd + 0.02);
+        return;
+      }
+
+      const osc = ac.createOscillator();
+      const isChip = type === "pulse25" || type === "pulse12" || type === "square" || type === "tri8";
+      if (type === "pulse25" && typeof ac.createPeriodicWave === "function") {
+        osc.setPeriodicWave(getChipPulseWave(ac, 0.25));
+      } else if (type === "pulse12" && typeof ac.createPeriodicWave === "function") {
+        osc.setPeriodicWave(getChipPulseWave(ac, 0.125));
+      } else if (type === "tri8") {
+        osc.type = "triangle";
+      } else {
+        osc.type = type === "pulse25" || type === "pulse12" ? "square" : type;
+      }
+      osc.frequency.setValueAtTime(freq, t0);
+      if (freqEnd && freqEnd > 20) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(scaledPeak, t0 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      if (isChip) {
+        // Authentic NES 8-bit crisp gate envelope (snappy 4ms attack -> smooth plateau -> crisp release)
+        const atk = Math.min(0.005, dur * 0.15);
+        const holdEnd = Math.min(t0 + dur - 0.001, Math.max(t0 + atk + 0.001, t0 + dur * 0.80));
+        gain.gain.linearRampToValueAtTime(scaledPeak, t0 + atk);
+        gain.gain.linearRampToValueAtTime(scaledPeak * 0.92, holdEnd);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      } else {
+        const atk = Math.min(0.015, dur * 0.35);
+        gain.gain.linearRampToValueAtTime(scaledPeak, t0 + atk);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      }
       osc.connect(gain);
       gain.connect(ac.destination);
+      if (trackSet) {
+        const stopFn = () => {
+          trackSet.delete(stopFn);
+          try { gain.gain.cancelScheduledValues(ac.currentTime); gain.gain.setValueAtTime(0.0001, ac.currentTime); } catch {}
+          try { osc.stop(); } catch {}
+        };
+        trackSet.add(stopFn);
+        osc.onended = () => { trackSet.delete(stopFn); };
+      }
       osc.start(t0);
       osc.stop(t0 + dur + 0.025);
     }
 
     const PURR_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const CHIP_SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    function chipHz(note) {
+      if (!note || note === "-") return 0;
+      const m = String(note).match(/^([A-G])([#b]?)(\d)$/);
+      if (!m) return 0;
+      const semi = CHIP_SEMI[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
+      const midi = (Number(m[3]) + 1) * 12 + semi;
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
 
     function buildSynthTones(kind, arg = 0) {
       const out = [];
       const add = (freq, startOffset, dur, gainPeak = 0.075, type = "sine", freqEnd = null) => {
         out.push([freq, startOffset, dur, gainPeak, type, freqEnd]);
       };
+      // Authentic 4-channel NES/Famicom 8-bit chiptune sequencer:
+      // pulse25 lead + pulse12 harmony/arp + tri8 octave bass + LFSR noise/kick drum groove!
+      const chipTrack = (bpm, lead, bass = [], opts = {}) => {
+        const beat = 60 / bpm;
+        const leadWave = opts.leadWave || "pulse25";
+        const leadGain = opts.leadGain || 0.036;
+        const bassGain = opts.bassGain || 0.044;
+        const gate = opts.gate || 0.84;
+        let t = 0;
+        for (const item of lead) {
+          const [n, b, g] = item;
+          const dur = b * beat;
+          const f = chipHz(n);
+          if (f > 20) {
+            add(f, t, Math.max(0.035, dur * (g || gate)), leadGain, leadWave);
+            if (opts.echo !== false) {
+              add(f, t + beat * 0.25, Math.max(0.03, dur * 0.55), leadGain * 0.26, "pulse12");
+            }
+          }
+          t += dur;
+        }
+        const totalBeats = t / beat;
+        if (Array.isArray(bass) && bass.length) {
+          let bt = 0;
+          for (const [n, b, chord] of bass) {
+            const dur = b * beat;
+            const f = chipHz(n);
+            if (f > 20) {
+              // Classic NES pumping 8th-note triangle bass (root -> octave)
+              const steps = Math.max(1, Math.round(b * 2));
+              const stepDur = dur / steps;
+              for (let s = 0; s < steps; s++) {
+                const bf = s % 2 === 1 && opts.octBass !== false ? f * 2 : f;
+                add(bf, bt + s * stepDur, stepDur * 0.82, bassGain, "tri8");
+              }
+            }
+            if (Array.isArray(chord) && chord.length) {
+              // Fast classic NES 16th-note pulse12 chord arpeggio!
+              const arpSteps = Math.max(2, Math.round(b * 4));
+              const arpDur = dur / arpSteps;
+              for (let a = 0; a < arpSteps; a++) {
+                const af = chipHz(chord[a % chord.length]);
+                if (af > 20) add(af, bt + a * arpDur, arpDur * 0.72, 0.015, "pulse12");
+              }
+            }
+            bt += dur;
+          }
+        }
+        if (opts.drums) {
+          const total8 = Math.floor(totalBeats * 2);
+          for (let i = 0; i < total8; i++) {
+            const dt = i * beat * 0.5;
+            if (opts.drums === "rock") {
+              if (i % 4 === 0 || i % 8 === 5) add(145, dt, 0.075, 0.050, "tri8", 46);
+              if (i % 4 === 2) add(1950, dt, 0.075, 0.024, "noise");
+              add(6200, dt, 0.028, 0.011, "noise");
+            } else if (opts.drums === "hiphop") {
+              if (i % 8 === 0 || i % 8 === 3 || i % 8 === 6) add(140, dt, 0.085, 0.055, "tri8", 42);
+              if (i % 4 === 2) add(1750, dt, 0.080, 0.026, "noise");
+              if (i % 2 === 1) add(6800, dt, 0.026, 0.012, "noise");
+            } else if (opts.drums === "ballad") {
+              if (i % 8 === 0) add(130, dt, 0.09, 0.042, "tri8", 48);
+              if (i % 8 === 4) add(2200, dt, 0.07, 0.018, "noise");
+              if (i % 2 === 0) add(6500, dt, 0.022, 0.008, "noise");
+            } else if (opts.drums === "martial") {
+              if (i % 2 === 0) add(155, dt, 0.09, 0.055, "tri8", 44);
+              if (i % 4 === 2 || i % 4 === 3) add(1600, dt, 0.065, 0.026, "noise");
+            }
+          }
+        }
+      };
+
       if (kind === "starChime") {
         add(1318.5, 0, 0.26, 0.06, "sine");
         add(1975.5, 0.06, 0.32, 0.05, "triangle");
@@ -5003,7 +5203,7 @@
         add(1174.66, 0.42, 1.0, 0.04, "sine");
       } else if (kind === "konamiFanfare") {
         [523.25, 659.25, 783.99, 987.77, 1046.5, 783.99, 1318.5, 1567.98].forEach((n, idx, arr) => {
-          add(n, idx * 0.075, idx === arr.length - 1 ? 0.55 : 0.18, 0.055, idx % 2 ? "triangle" : "sine");
+          add(n, idx * 0.075, idx === arr.length - 1 ? 0.55 : 0.18, 0.038, idx % 2 ? "pulse12" : "pulse25");
         });
       } else if (kind === "musicBoxMelody") {
         [
@@ -5033,7 +5233,7 @@
         add(1480, 0, 0.18, 0.05, "sine", 1960);
         add(1480, 0.26, 0.22, 0.045, "sine", 2100);
       } else if (kind === "matrixPulse") {
-        [440, 554.37, 659.25, 880, 659.25, 1108.73, 1318.5].forEach((f, i) => add(f, i * 0.055, 0.16, 0.04, "triangle"));
+        [440, 554.37, 659.25, 880, 659.25, 1108.73, 1318.5].forEach((f, i) => add(f, i * 0.055, 0.16, 0.036, "pulse25"));
       } else if (kind === "alarmSiren") {
         add(880, 0, 0.14, 0.055, "triangle", 620);
         add(940, 0.18, 0.16, 0.055, "triangle", 640);
@@ -5079,8 +5279,8 @@
         add(1567.98, 0, 0.16, 0.05, "sine", 2093.0);
         add(1760.0, 0.14, 0.22, 0.048, "sine", 2349.3);
       } else if (kind === "penguinCoin") {
-        add(987.77, 0, 0.12, 0.055, "sine");
-        add(1318.5, 0.08, 0.38, 0.058, "sine");
+        add(987.77, 0, 0.12, 0.055, "pulse25");
+        add(1318.5, 0.08, 0.38, 0.052, "pulse25");
       } else if (kind === "alpacaFuzz") {
         [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => add(f, i * 0.07, 0.26, 0.042, "triangle"));
       } else if (kind === "flashZip") {
@@ -5090,118 +5290,318 @@
       } else if (kind === "overclockSynth") {
         add(293.66, 0, 0.42, 0.042, "triangle", 587.33);
         [587.33, 783.99, 987.77, 1174.66, 1567.98, 1975.53].forEach((f, i) => {
-          add(f, 0.05 + i * 0.055, i === 5 ? 0.52 : 0.24, 0.048, i % 2 === 0 ? "sine" : "triangle");
+          add(f, 0.05 + i * 0.055, i === 5 ? 0.52 : 0.24, 0.036, i % 2 === 0 ? "pulse25" : "pulse12");
         });
       } else if (kind === "rickrollSynth") {
-        [
-          [587.33, 0.00, 0.13], [659.25, 0.13, 0.13], [698.46, 0.26, 0.13], [587.33, 0.39, 0.13],
-          [880.00, 0.53, 0.32], [880.00, 0.87, 0.32], [783.99, 1.21, 0.52],
-          [587.33, 1.80, 0.13], [659.25, 1.93, 0.13], [698.46, 2.06, 0.13], [587.33, 2.19, 0.13],
-          [783.99, 2.33, 0.32], [783.99, 2.67, 0.32], [698.46, 3.01, 0.48],
-        ].forEach(([f, t, d], idx) => {
-          add(f, t, d + 0.06, 0.052, idx % 2 === 0 ? "triangle" : "sine");
-          add(f * 0.5, t, d, 0.020, "sine");
-        });
+        // 8-bit NES《Never Gonna Give You Up》(114 BPM, F major)
+        chipTrack(114, [
+          ["D5", 0.25], ["E5", 0.25], ["F5", 0.25], ["D5", 0.25], ["A5", 0.75], ["A5", 0.75], ["G5", 1.5],
+          ["C5", 0.25], ["D5", 0.25], ["F5", 0.25], ["D5", 0.25], ["G5", 0.75], ["G5", 0.75], ["F5", 0.75], ["E5", 0.25], ["D5", 0.5],
+          ["C5", 0.25], ["D5", 0.25], ["F5", 0.25], ["D5", 0.25], ["F5", 1.0], ["G5", 0.5], ["E5", 0.75], ["D5", 0.25], ["C5", 0.5],
+          ["C5", 0.5], ["G5", 1.0], ["F5", 1.5],
+        ], [
+          ["Bb2", 2, ["Bb4", "D5", "F5"]], ["C3", 2, ["C5", "E5", "G5"]],
+          ["A2", 2, ["A4", "C5", "E5"]], ["D3", 2, ["D5", "F5", "A5"]],
+          ["Bb2", 2, ["Bb4", "D5", "F5"]], ["C3", 2, ["C5", "E5", "G5"]],
+          ["F2", 2.5, ["F4", "A4", "C5"]],
+        ], { drums: "rock" });
       } else if (kind === "haruhikageMelody") {
-        [
-          [659.25, 0.00, 0.28], [739.99, 0.26, 0.28], [830.61, 0.52, 0.42], [987.77, 0.94, 0.44],
-          [880.00, 1.40, 0.34], [830.61, 1.74, 0.34], [739.99, 2.08, 0.36], [659.25, 2.44, 0.65],
-        ].forEach(([f, t, d]) => {
-          add(f, t, d, 0.048, "sine");
-          add(f * 2, t + 0.01, d * 0.5, 0.014, "triangle");
-        });
+        // 8-bit NES《春日影》(MyGO!!!!!, 118 BPM)
+        chipTrack(118, [
+          ["E5", 0.5], ["F#5", 0.5], ["G#5", 1.0], ["B5", 1.0], ["A5", 0.5], ["G#5", 0.5],
+          ["F#5", 1.0], ["E5", 1.0], ["F#5", 0.5], ["G#5", 0.5], ["A5", 1.0],
+          ["G#5", 0.5], ["F#5", 0.5], ["E5", 0.5], ["D#5", 0.5], ["E5", 2.0],
+        ], [
+          ["E2", 2, ["E4", "G#4", "B4"]], ["B2", 2, ["B4", "D#5", "F#5"]],
+          ["C#3", 2, ["C#5", "E5", "G#5"]], ["A2", 2, ["A4", "C#5", "E5"]],
+          ["B2", 2, ["B4", "D#5", "F#5"]], ["E2", 2, ["E4", "G#4", "B4"]],
+        ], { drums: "ballad" });
       } else if (kind === "hakimiMambo") {
-        [
-          [783.99, 0.00, 0.14], [783.99, 0.16, 0.14], [880.00, 0.32, 0.16], [783.99, 0.50, 0.16],
-          [659.25, 0.68, 0.18], [783.99, 0.88, 0.20], [1046.50, 1.12, 0.46],
-        ].forEach(([f, t, d]) => {
-          add(f, t, d, 0.052, "triangle");
-          add(f * 1.5, t + 0.01, d * 0.6, 0.018, "sine");
-        });
+        // 8-bit NES《哈基米蜂蜜歌 × 诗歌剧曼波》(148 BPM)
+        chipTrack(148, [
+          ["G5", 0.5], ["G5", 0.5], ["A5", 0.5], ["G5", 0.5], ["E5", 0.5], ["G5", 0.5], ["C6", 1.0],
+          ["A5", 0.5], ["G5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 0.5], ["D5", 0.5], ["E5", 1.0],
+          ["G5", 0.5], ["G5", 0.5], ["A5", 0.5], ["B5", 0.5], ["C6", 0.5], ["B5", 0.5], ["A5", 0.5], ["G5", 0.5],
+          ["E5", 0.5], ["G5", 0.5], ["C6", 1.5],
+        ], [
+          ["C3", 2, ["C5", "E5", "G5"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["A2", 2, ["A4", "C5", "E5"]], ["F2", 2, ["F4", "A4", "C5"]],
+          ["C3", 2, ["C5", "E5", "G5"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["C3", 2.5, ["C5", "E5", "G5"]],
+        ], { drums: "rock" });
       } else if (kind === "swarmRush") {
-        // Accelerating Zerg/Swarm parallel agent dispatch arpeggio + Lock-In chord
         [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
-          add(f, i * 0.048, 0.14, 0.044, i % 2 === 0 ? "triangle" : "sine");
+          add(f, i * 0.048, 0.14, 0.036, i % 2 === 0 ? "pulse25" : "pulse12");
         });
-        add(523.25, 0.42, 0.48, 0.042, "sine");
-        add(783.99, 0.42, 0.48, 0.038, "triangle");
-        add(1046.5, 0.42, 0.56, 0.048, "sine");
-        add(1567.98, 0.46, 0.52, 0.042, "sine");
+        add(523.25, 0.42, 0.48, 0.036, "pulse25");
+        add(783.99, 0.42, 0.48, 0.030, "pulse12");
+        add(1046.5, 0.42, 0.56, 0.036, "square");
+        add(1567.98, 0.46, 0.52, 0.032, "pulse25");
       } else if (kind === "lobsterSnap") {
-        // Double playful claw snap + rising coral marimba triad
-        add(1480, 0, 0.06, 0.052, "triangle", 620);
-        add(1660, 0.12, 0.06, 0.052, "triangle", 720);
+        add(1480, 0, 0.06, 0.052, "pulse25", 620);
+        add(1660, 0.12, 0.06, 0.052, "pulse25", 720);
         [587.33, 739.99, 880, 1174.66].forEach((f, i) => {
-          add(f, 0.24 + i * 0.075, 0.28, 0.046, "sine");
+          add(f, 0.24 + i * 0.075, 0.28, 0.038, "pulse25");
         });
       } else if (kind === "dizzySlumpFx") {
-        // Vertigo spiral drop -> cute floor plop -> starry recovery chime
-        add(740, 0.00, 0.22, 0.052, "sine", 420);
-        add(600, 0.18, 0.24, 0.050, "sine", 310);
-        add(450, 0.38, 0.28, 0.048, "triangle", 190);
-        add(145, 0.62, 0.22, 0.068, "triangle", 78);
-        add(987.77, 0.90, 0.32, 0.036, "sine");
-        add(1174.66, 1.08, 0.36, 0.034, "sine");
+        // 8-bit classic retro vertigo drop -> NES floor thud -> 8-bit star twinkle
+        add(780, 0.00, 0.18, 0.042, "pulse25", 420);
+        add(640, 0.16, 0.18, 0.042, "pulse25", 310);
+        add(490, 0.32, 0.22, 0.042, "pulse25", 180);
+        add(150, 0.54, 0.18, 0.062, "tri8", 48);
+        add(1400, 0.54, 0.09, 0.026, "noise");
+        ["B5", "D6", "B5", "E6"].forEach((n, i) => add(chipHz(n), 0.78 + i * 0.12, 0.10, 0.028, "pulse12"));
       } else if (kind === "sleepTheoryLullaby") {
-        // Warm cozy music-box lullaby triad + sleepy shimmer
-        [
-          [523.25, 0.00, 0.52], [659.25, 0.28, 0.52], [783.99, 0.56, 0.58], [987.77, 0.88, 0.68],
-          [783.99, 1.32, 0.56], [659.25, 1.66, 0.60], [523.25, 2.02, 0.92],
-        ].forEach(([f, t, d]) => {
-          add(f, t, d, 0.042, "sine");
-          add(f * 0.5, t, d, 0.020, "triangle");
-        });
+        // 8-bit NES cozy Game Boy lullaby (92 BPM)
+        chipTrack(92, [
+          ["E5", 1.0], ["G5", 0.5], ["C6", 1.5], ["B5", 0.5], ["A5", 0.5],
+          ["G5", 1.5], ["E5", 0.5], ["F5", 0.5], ["E5", 0.5], ["D5", 1.0],
+          ["C5", 1.5], ["E5", 0.5], ["G5", 1.0], ["C6", 1.5],
+        ], [
+          ["C3", 2, ["C4", "E4", "G4"]], ["A2", 2, ["A3", "C4", "E4"]],
+          ["F2", 2, ["F3", "A3", "C4"]], ["G2", 2, ["G3", "B3", "D4"]],
+          ["C3", 2.5, ["C4", "E4", "G4"]],
+        ], { leadWave: "square", leadGain: 0.030, octBass: false, echo: false });
       } else if (kind === "kungfuGong") {
-        // Martial bronze gong + 5-hit Wing Chun wooden-dummy chain punches
-        add(196.0, 0.00, 0.95, 0.062, "triangle", 184.0);
-        add(293.66, 0.01, 0.72, 0.040, "sawtooth", 277.0);
-        add(587.33, 0.02, 0.55, 0.032, "sine", 540.0);
-        [0.34, 0.45, 0.56, 0.67, 0.79].forEach((t, i) => {
-          add(420 + i * 55, t, 0.075, 0.056, "square", 180 + i * 25);
-        });
-        add(880.0, 0.94, 0.48, 0.052, "triangle", 1174.66);
+        // 8-bit NES《叶问》主题曲 (Ip Man Theme, Kenji Kawai, F minor, 128 BPM)
+        add(174.61, 0.00, 0.55, 0.058, "tri8", 160);
+        add(1100, 0.00, 0.18, 0.028, "noise");
+        chipTrack(128, [
+          ["-", 0.75],
+          ["F4", 0.75], ["G4", 0.25], ["Ab4", 1.0], ["F4", 1.0],
+          ["C5", 1.0], ["Db5", 0.5], ["C5", 0.5], ["Bb4", 0.5], ["Ab4", 1.0],
+          ["F4", 0.75], ["G4", 0.25], ["Ab4", 0.5], ["Bb4", 0.5], ["C5", 0.5], ["Db5", 0.5], ["Eb5", 0.5], ["F5", 1.5],
+          ["F5", 0.5], ["Eb5", 0.5], ["Db5", 0.5], ["C5", 1.5],
+        ], [
+          ["F2", 3.75, ["F4", "Ab4", "C5"]], ["Db2", 3.5, ["Db4", "F4", "Ab4"]],
+          ["Eb2", 2.5, ["Eb4", "G4", "Bb4"]], ["F2", 3.5, ["F4", "Ab4", "C5"]],
+        ], { drums: "martial", octBass: true });
       } else if (kind === "ikunBeat") {
-        // Bouncy basketball funk beat + playful syncopated idol riff
-        [0.00, 0.28, 0.56, 0.84, 1.12, 1.40].forEach((t, i) => {
-          add(i % 2 === 0 ? 150 : 210, t, 0.11, 0.058, "triangle", 76);
-        });
-        [
-          [587.33, 0.14, 0.14], [698.46, 0.30, 0.14], [783.99, 0.46, 0.18], [698.46, 0.68, 0.14],
-          [880.00, 0.86, 0.22], [783.99, 1.12, 0.16], [1046.50, 1.32, 0.42],
-        ].forEach(([f, t, d], idx) => {
-          add(f, t, d, 0.050, idx % 2 === 0 ? "triangle" : "sine");
-        });
+        // 8-bit NES《只因你太美 (鸡你太美)》(126 BPM, A minor / C major hip-hop chiptune)
+        chipTrack(126, [
+          // 只因你太美 baby
+          ["E5", 0.25], ["G5", 0.25], ["A5", 0.5], ["C6", 0.75], ["-", 0.25], ["A5", 0.5], ["G5", 0.5], ["-", 0.5],
+          // 只因你太美 baby
+          ["E5", 0.25], ["G5", 0.25], ["A5", 0.5], ["C6", 0.75], ["-", 0.25], ["A5", 0.5], ["G5", 0.5], ["-", 0.5],
+          // 只因你实在是太美 baby
+          ["E5", 0.25], ["G5", 0.25], ["A5", 0.25], ["C6", 0.25], ["C6", 0.25], ["C6", 0.25], ["A5", 0.5], ["G5", 0.5], ["E5", 0.5], ["-", 0.5],
+          // 只因你太美 baby!
+          ["E5", 0.25], ["G5", 0.25], ["A5", 0.5], ["C6", 0.75], ["A5", 0.5], ["G5", 1.0],
+        ], [
+          ["A2", 3.5, ["A4", "C5", "E5"]], ["F2", 3.5, ["F4", "A4", "C5"]],
+          ["C3", 3.5, ["C5", "E5", "G5"]], ["G2", 3.25, ["G4", "B4", "D5"]],
+        ], { drums: "hiphop" });
       } else if (kind === "rainLoveMelody") {
-        // Dreamy melancholic raindrop electric-piano hook (inspired by《雨爱》)
-        [
-          [659.25, 0.00, 0.30], [783.99, 0.26, 0.30], [880.00, 0.52, 0.40], [783.99, 0.90, 0.30],
-          [659.25, 1.18, 0.36], [587.33, 1.52, 0.32], [659.25, 1.82, 0.48],
-          [783.99, 2.34, 0.28], [880.00, 2.60, 0.34], [987.77, 2.94, 0.55], [783.99, 3.48, 0.72],
-        ].forEach(([f, t, d]) => {
-          add(f, t, d, 0.044, "sine");
-          add(f * 2, t + 0.015, d * 0.45, 0.014, "triangle");
-        });
+        // 8-bit NES《雨爱》(杨丞琳, E major 副歌: 听雨的声音 一滴滴清晰 / 你的呼吸像雨滴 渗入我的爱里 — 咒术回战怀玉玉折名场面BGM, 102 BPM, ~7.6s)
+        chipTrack(102, [
+          // 听雨的声音 一滴滴清晰 (3 5 6 5 3 | 2 1 2 3 1)
+          ["G#5", 0.5], ["B5", 0.5], ["C#6", 0.5], ["B5", 0.5], ["G#5", 1.0],
+          ["F#5", 0.5], ["E5", 0.5], ["F#5", 0.5], ["G#5", 0.5], ["E5", 1.0],
+          // 你的呼吸像雨滴 渗入我的爱里 (3 5 6 5 3 2 1 | 2 3 5 3 2 1)
+          ["G#5", 0.5], ["B5", 0.5], ["C#6", 0.5], ["B5", 0.5], ["G#5", 0.5], ["F#5", 0.5], ["E5", 0.5],
+          ["F#5", 0.5], ["G#5", 0.5], ["B5", 0.5], ["G#5", 0.5], ["F#5", 0.5], ["E5", 1.0],
+        ], [
+          ["E2", 3, ["E4", "G#4", "B4"]], ["C#2", 3, ["C#4", "E4", "G#4"]],
+          ["A2", 3.5, ["A4", "C#5", "E5"]], ["B2", 2, ["B4", "D#5", "F#5"]],
+          ["E2", 1.5, ["E4", "G#4", "B4"]],
+        ], { drums: "ballad", leadGain: 0.036 });
       } else if (kind === "freesiaHopeMelody") {
-        // Soaring bittersweet《希望之花 (Freesia)》chorus synth lead + warm bass
-        [
-          [587.33, 0.00, 0.32], [659.25, 0.30, 0.30], [783.99, 0.58, 0.46], [880.00, 1.04, 0.44],
-          [783.99, 1.48, 0.32], [659.25, 1.80, 0.36], [587.33, 2.16, 0.48],
-          [659.25, 2.66, 0.34], [783.99, 2.98, 0.42], [987.77, 3.40, 0.68], [880.00, 4.06, 0.74],
-        ].forEach(([f, t, d], idx) => {
-          add(f, t, d, 0.050, "triangle");
-          if (idx % 2 === 0) add(f * 0.5, t, d * 1.15, 0.026, "sine");
-        });
+        // 8-bit NES《希望之花 (Freesia)》(铁血的奥尔芬斯 ED4, 原曲 A major: 希望の花 繋いだ絆が 今僕らの胸の中にあるから, 112 BPM, ~8.0s)
+        // Exact iconic chorus leap: ミ・シ・ラ・シ・ド#・ド# (E5-B5-A5-B5-C#6-C#6)
+        chipTrack(112, [
+          // 希-望-の-花〜 (ミ シ ラ シ ド# ド#)
+          ["E5", 0.5], ["B5", 0.5], ["A5", 0.5], ["B5", 0.5], ["C#6", 1.0], ["C#6", 1.0],
+          // 繋-い-だ-絆-が〜
+          ["B5", 0.5], ["A5", 0.5], ["B5", 0.5], ["C#6", 0.5], ["B5", 0.5], ["A5", 0.5], ["F#5", 1.0],
+          // 今 僕らの胸の中にあるから
+          ["E5", 0.5], ["B5", 0.5], ["A5", 0.5], ["B5", 0.5], ["C#6", 0.5], ["E6", 0.5], ["D6", 0.5], ["C#6", 0.5],
+          ["B5", 0.5], ["A5", 0.5], ["G#5", 0.5], ["A5", 1.5],
+        ], [
+          ["D3", 2, ["D4", "F#4", "A4"]], ["E3", 2, ["E4", "G#4", "B4"]],
+          ["C#3", 2, ["C#4", "E4", "G#4"]], ["F#2", 2, ["F#4", "A4", "C#5"]],
+          ["D3", 2, ["D4", "F#4", "A4"]], ["E3", 2, ["E4", "G#4", "B4"]],
+          ["A2", 3, ["A4", "C#5", "E5"]],
+        ], { drums: "ballad", leadGain: 0.036 });
       } else if (kind === "gunjouChorusSynth") {
-        // Radiant YOASOBI《群青》"Aa~ Ah-ah-ah~" soaring ultramarine chorus + sparkle arpeggio
-        [
-          [622.25, 0.00, 0.36], [698.46, 0.34, 0.22], [783.99, 0.56, 0.42],
-          [932.33, 1.00, 0.24], [783.99, 1.24, 0.24], [698.46, 1.48, 0.38],
-          [622.25, 1.90, 0.26], [783.99, 2.16, 0.26], [932.33, 2.42, 0.42],
-          [1046.50, 2.86, 0.32], [932.33, 3.18, 0.30], [783.99, 3.48, 0.68],
-        ].forEach(([f, t, d], idx) => {
-          add(f, t, d, 0.050, idx % 3 === 0 ? "triangle" : "sine");
-          add(f * 1.5, t + 0.01, d * 0.55, 0.016, "sine");
-        });
+        // 8-bit NES YOASOBI《群青 (Gunjou)》(135 BPM, 知らず知らず隠してた → 感じたままに描く 自分で選んだその色で)
+        chipTrack(135, [
+          // 知らず知らず隠してた (ミ レ ミ ラ シ ド シー)
+          ["E5", 0.25], ["D5", 0.25], ["E5", 0.25], ["A5", 0.25], ["B5", 0.5], ["C6", 0.5], ["B5", 0.75],
+          ["C6", 0.25], ["B5", 0.25], ["G5", 0.25], ["D5", 0.25], ["E5", 0.75], ["-", 0.5],
+          // 感じたままに描く (ラ ド ラ ド ド レ ミ ファ ミ ド レ ミ ファ)
+          ["A5", 0.5], ["C6", 0.5], ["A5", 0.5], ["C6", 0.25], ["C6", 0.25], ["D6", 0.5], ["E6", 0.5], ["F6", 0.5],
+          ["E6", 0.5], ["C6", 0.5], ["D6", 0.5], ["E6", 0.5], ["F6", 1.0],
+          // 自分で選んだその色で!
+          ["E6", 0.5], ["D6", 0.5], ["C6", 0.5], ["A5", 0.5], ["G5", 0.5], ["A5", 1.25],
+        ], [
+          ["F2", 2, ["F4", "A4", "C5"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["E2", 1, ["E4", "G4", "B4"]], ["A2", 2, ["A4", "C5", "E5"]],
+          ["F2", 2, ["F4", "A4", "C5"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["C3", 3.75, ["C5", "E5", "G5"]],
+        ], { drums: "rock" });
+      } else if (kind === "senbonzakura8bit") {
+        // 8-bit NES《千本樱》(154 BPM, E minor: E-G-A-A B-B-B-D E-A-G-B)
+        chipTrack(154, [
+          ["E5", 0.5], ["G5", 0.5], ["A5", 0.5], ["A5", 0.5], ["B5", 0.5], ["B5", 0.5], ["B5", 0.5], ["D6", 0.5],
+          ["E6", 0.5], ["A5", 0.5], ["G5", 0.5], ["B5", 1.5],
+          ["E5", 0.5], ["G5", 0.5], ["A5", 0.5], ["A5", 0.5], ["B5", 0.5], ["B5", 0.5], ["B5", 0.5], ["C6", 0.5],
+          ["B5", 0.5], ["A5", 0.5], ["G5", 0.5], ["E5", 1.5],
+        ], [
+          ["C3", 2, ["C4", "E4", "G4"]], ["D3", 2, ["D4", "F#4", "A4"]],
+          ["E3", 3, ["E4", "G4", "B4"]], ["C3", 2, ["C4", "E4", "G4"]],
+          ["D3", 2, ["D4", "F#4", "A4"]], ["E3", 3, ["E4", "G4", "B4"]],
+        ], { drums: "rock" });
+      } else if (kind === "renai8bit") {
+        // 8-bit NES《恋爱循环》(120 BPM, E-B-C-C B-E-E-E)
+        chipTrack(120, [
+          ["E5", 0.5], ["B5", 0.5], ["C6", 0.5], ["C6", 0.5], ["B5", 0.5], ["E5", 0.5], ["E5", 0.5], ["E5", 0.5],
+          ["B5", 0.5], ["C6", 0.5], ["C6", 0.5], ["B5", 0.5], ["E5", 0.5], ["G5", 0.5], ["E5", 1.0],
+          ["B5", 0.5], ["C6", 0.5], ["C6", 0.5], ["B5", 0.5], ["E5", 0.5], ["E5", 0.5], ["E5", 0.5], ["F5", 0.5],
+          ["E5", 0.5], ["C6", 0.5], ["G5", 1.0],
+        ], [
+          ["C3", 2, ["C4", "E4", "G4"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["A2", 2, ["A4", "C5", "E5"]], ["E2", 2, ["E4", "G4", "B4"]],
+          ["F2", 2, ["F4", "A4", "C5"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["C3", 2, ["C4", "E4", "G4"]],
+        ], { drums: "hiphop" });
+      } else if (kind === "bluebird8bit") {
+        // 8-bit NES《青鸟 (Blue Bird)》(152 BPM, F major: C-F-G A-G-F, C-F-G A-Bb-A Bb-C-C)
+        chipTrack(152, [
+          ["C5", 0.5], ["F5", 0.5], ["G5", 1.0], ["A5", 0.5], ["G5", 0.5], ["F5", 1.0],
+          ["C5", 0.5], ["F5", 0.5], ["G5", 1.0], ["A5", 0.5], ["Bb5", 0.5], ["A5", 0.5], ["Bb5", 0.5], ["C6", 1.0], ["C6", 1.0],
+          ["F5", 0.5], ["G5", 0.5], ["A5", 0.5], ["G5", 0.5], ["F5", 0.5], ["F5", 1.5],
+        ], [
+          ["Bb2", 2, ["Bb4", "D5", "F5"]], ["C3", 2, ["C5", "E5", "G5"]],
+          ["D3", 2, ["D5", "F5", "A5"]], ["Bb2", 2, ["Bb4", "D5", "F5"]],
+          ["C3", 2, ["C5", "E5", "G5"]], ["F2", 4, ["F4", "A4", "C5"]],
+        ], { drums: "rock" });
+      } else if (kind === "butterfly8bit") {
+        // 8-bit NES《Butter-Fly》(数码宝贝, 165 BPM, G-C-D E-F-E-D-C, D-E-F G-A-G-F-E)
+        chipTrack(165, [
+          ["G4", 0.5], ["C5", 0.5], ["D5", 0.5], ["E5", 1.0], ["F5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 1.0],
+          ["D5", 0.5], ["E5", 0.5], ["F5", 1.0], ["G5", 0.5], ["A5", 0.5], ["G5", 0.5], ["F5", 0.5], ["E5", 1.0],
+          ["C5", 0.5], ["D5", 0.5], ["E5", 0.5], ["F5", 0.5], ["G5", 0.5], ["A5", 0.5], ["B5", 0.5], ["C6", 1.5],
+        ], [
+          ["C3", 2.5, ["C4", "E4", "G4"]], ["G2", 2.5, ["G4", "B4", "D5"]],
+          ["F2", 2.5, ["F4", "A4", "C5"]], ["C3", 2.5, ["C4", "E4", "G4"]],
+          ["F2", 2, ["F4", "A4", "C5"]], ["G2", 1.5, ["G4", "B4", "D5"]], ["C3", 1.5, ["C5", "E5", "G5"]],
+        ], { drums: "rock" });
+      } else if (kind === "gokuraku8bit") {
+        // 8-bit NES《极乐净土》(GARNiDELiA, 132 BPM, B-C-D-D-D-C-B-A-B / G-A-B-B-A-G-A)
+        chipTrack(132, [
+          ["B5", 0.5], ["C6", 0.5], ["D6", 0.5], ["D6", 0.5], ["D6", 0.5], ["C6", 0.5], ["B5", 0.5], ["A5", 0.5], ["B5", 1.0],
+          ["G5", 0.5], ["A5", 0.5], ["B5", 0.5], ["B5", 0.5], ["A5", 0.5], ["G5", 0.5], ["A5", 1.0],
+          ["B5", 0.5], ["C6", 0.5], ["D6", 0.5], ["D6", 0.5], ["D6", 0.5], ["C6", 0.5], ["B5", 0.5], ["A5", 0.5], ["B5", 1.5],
+        ], [
+          ["G2", 2.5, ["G4", "B4", "D5"]], ["D3", 2.5, ["D4", "F#4", "A4"]],
+          ["E3", 2, ["E4", "G4", "B4"]], ["A2", 2, ["A4", "C5", "E5"]],
+          ["D3", 2.5, ["D4", "F#4", "A4"]], ["E3", 3, ["E4", "G4", "B4"]],
+        ], { drums: "rock" });
+      } else if (kind === "gurenge8bit") {
+        // 8-bit NES《红莲华》(LiSA, 136 BPM, E minor: G-A-B-C-D-E-D-B-A-G)
+        chipTrack(136, [
+          ["G5", 0.5], ["A5", 0.5], ["B5", 0.5], ["C6", 0.5], ["D6", 0.5], ["E6", 0.5], ["D6", 0.5], ["B5", 0.5], ["A5", 0.5], ["G5", 0.75],
+          ["E5", 0.5], ["G5", 0.5], ["A5", 0.5], ["B5", 0.5], ["D6", 0.5], ["C6", 0.5], ["B5", 0.5], ["A5", 1.0],
+          ["G5", 0.5], ["A5", 0.5], ["B5", 0.5], ["C6", 0.5], ["D6", 0.5], ["E6", 1.5],
+        ], [
+          ["C3", 2.5, ["C4", "E4", "G4"]], ["D3", 2.75, ["D4", "F#4", "A4"]],
+          ["E3", 2.25, ["E4", "G4", "B4"]], ["B2", 2.25, ["B4", "D#5", "F#5"]],
+          ["C3", 2, ["C4", "E4", "G4"]], ["E3", 2, ["E4", "G4", "B4"]],
+        ], { drums: "rock" });
+      } else if (kind === "unravel8bit") {
+        // 8-bit NES《Unravel》(Tokyo Ghoul, 136 BPM, G minor: F-D-C-D-C-Bb-A-Bb-A-F)
+        chipTrack(136, [
+          ["F4", 0.5], ["D5", 0.5], ["C5", 0.5], ["D5", 0.5], ["C5", 0.5], ["Bb4", 0.5], ["A4", 0.5], ["Bb4", 0.5], ["A4", 0.5], ["F4", 0.75],
+          ["F4", 0.5], ["D5", 0.5], ["C5", 0.5], ["Bb4", 0.5], ["Bb4", 0.5], ["A4", 0.5], ["Bb4", 0.5], ["F5", 1.0], ["A4", 1.0],
+          ["A4", 0.5], ["G4", 0.5], ["F4", 0.5], ["D4", 0.5], ["Bb5", 0.5], ["A5", 0.5], ["G5", 1.0],
+        ], [
+          ["Eb2", 2.5, ["Eb4", "G4", "Bb4"]], ["F2", 2.75, ["F4", "A4", "C5"]],
+          ["G2", 3, ["G4", "Bb4", "D5"]], ["D2", 2.5, ["D4", "F#4", "A4"]],
+          ["Eb2", 2, ["Eb4", "G4", "Bb4"]], ["G2", 2, ["G4", "Bb4", "D5"]],
+        ], { drums: "rock" });
+      } else if (kind === "guyongzhe8bit") {
+        // 8-bit NES《孤勇者》(陈奕迅, 108 BPM: 爱你孤身走暗巷 爱你不跪的模样)
+        chipTrack(108, [
+          ["A5", 0.5], ["G5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 0.5], ["D5", 0.5], ["E5", 0.5], ["G5", 1.0],
+          ["A5", 0.5], ["G5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 0.5], ["B4", 0.5], ["C5", 0.5], ["D5", 1.0],
+          ["E5", 0.5], ["D5", 0.5], ["E5", 0.5], ["D5", 0.5], ["E5", 0.5], ["G5", 0.5], ["E5", 1.0],
+        ], [
+          ["F2", 2.25, ["F4", "A4", "C5"]], ["G2", 2.25, ["G4", "B4", "D5"]],
+          ["E2", 2.25, ["E4", "G4", "B4"]], ["A2", 2.25, ["A4", "C5", "E5"]],
+          ["F2", 2, ["F4", "A4", "C5"]], ["A2", 2, ["A4", "C5", "E5"]],
+        ], { drums: "rock" });
+      } else if (kind === "yoru8bit") {
+        // 8-bit NES YOASOBI《夜に駆ける (夜驱)》(132 BPM syncopated piano/chiptune chorus)
+        chipTrack(132, [
+          ["G5", 0.5], ["A5", 0.5], ["C6", 0.5], ["D6", 0.5], ["G6", 0.75], ["G6", 0.75],
+          ["G5", 0.5], ["F5", 0.5], ["F5", 0.5], ["A5", 0.5], ["D6", 0.5], ["F5", 1.0],
+          ["C6", 0.5], ["A5", 0.5], ["D5", 0.5], ["G5", 0.5], ["C6", 0.5], ["G5", 0.5], ["F5", 0.5],
+          ["D6", 0.5], ["C6", 0.5], ["G5", 0.5], ["C6", 0.5], ["D6", 0.5], ["G6", 1.25],
+        ], [
+          ["F2", 2, ["F4", "A4", "C5"]], ["G2", 1.5, ["G4", "B4", "D5"]],
+          ["E2", 2, ["E4", "G4", "B4"]], ["A2", 1.5, ["A4", "C5", "E5"]],
+          ["D2", 2, ["D4", "F4", "A4"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["C3", 3.25, ["C5", "E5", "G5"]],
+        ], { drums: "rock" });
+      } else if (kind === "uchiage8bit") {
+        // 8-bit NES《打上花火》(102 BPM: パッと光って咲いた 花火を見ていた)
+        chipTrack(102, [
+          ["E5", 0.5], ["F5", 0.5], ["G5", 0.5], ["G5", 0.5], ["A5", 0.5], ["G5", 0.5], ["F5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 1.0],
+          ["D5", 0.5], ["E5", 0.5], ["F5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 0.5], ["D5", 1.5],
+          ["E5", 0.5], ["F5", 0.5], ["G5", 0.5], ["A5", 0.5], ["C6", 1.5],
+        ], [
+          ["F2", 2.5, ["F4", "A4", "C5"]], ["G2", 3, ["G4", "B4", "D5"]],
+          ["E2", 2, ["E4", "G4", "B4"]], ["A2", 2.5, ["A4", "C5", "E5"]],
+          ["C3", 3.5, ["C5", "E5", "G5"]],
+        ], { drums: "ballad" });
+      } else if (kind === "clock8bit") {
+        // 8-bit NES《反方向的钟》(周杰伦, 128 BPM: 穿梭时间的画面的钟 从反方向开始移动)
+        chipTrack(128, [
+          ["G5", 0.25], ["A5", 0.25], ["G5", 0.5], ["G5", 0.25], ["A5", 0.25], ["G5", 0.5],
+          ["G5", 0.25], ["A5", 0.25], ["G5", 0.5], ["G5", 0.25], ["A5", 0.25], ["G5", 0.5],
+          ["A5", 0.5], ["G5", 0.5], ["A5", 0.5], ["B5", 0.5], ["A5", 0.5], ["G5", 0.5], ["E5", 0.5], ["D5", 0.5],
+          ["D5", 0.5], ["E5", 0.5], ["C5", 0.5], ["C5", 0.5], ["D5", 0.5], ["E5", 0.5], ["G5", 1.5],
+        ], [
+          ["C3", 2, ["C4", "E4", "G4"]], ["B2", 2, ["B3", "D4", "G4"]],
+          ["A2", 2, ["A3", "C4", "E4"]], ["G2", 2, ["G3", "B3", "D4"]],
+          ["F2", 2, ["F3", "A3", "C4"]], ["G2", 2.5, ["G3", "B3", "D4"]],
+        ], { drums: "hiphop" });
+      } else if (kind === "daoxiang8bit") {
+        // 8-bit NES《稻香》(周杰伦, 108 BPM: 还记得你说家是唯一的城堡 随着稻香河流继续奔跑)
+        chipTrack(108, [
+          ["C5", 0.5], ["C5", 0.5], ["D5", 0.5], ["E5", 0.5], ["G5", 0.5], ["A5", 0.5], ["G5", 0.5], ["E5", 1.0],
+          ["D5", 0.5], ["D5", 0.5], ["E5", 0.5], ["G5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 0.5], ["A4", 1.0],
+          ["C5", 0.5], ["C5", 0.5], ["D5", 0.5], ["E5", 0.5], ["G5", 0.5], ["A5", 0.5], ["G5", 0.5], ["E5", 0.5],
+          ["D5", 0.5], ["C5", 1.25],
+        ], [
+          ["C3", 2.25, ["C4", "E4", "G4"]], ["G2", 2.25, ["G4", "B4", "D5"]],
+          ["A2", 2.25, ["A4", "C5", "E5"]], ["E2", 2.25, ["E4", "G4", "B4"]],
+          ["F2", 2.5, ["F4", "A4", "C5"]], ["C3", 3.25, ["C4", "E4", "G4"]],
+        ], { drums: "hiphop" });
+      } else if (kind === "haoyunlai8bit") {
+        // 8-bit NES《好运来》(138 BPM: 好运来祝你好运来 好运带来了喜和爱)
+        chipTrack(138, [
+          ["E5", 0.5], ["G5", 0.5], ["C6", 1.0], ["D6", 0.5], ["E6", 0.5], ["D6", 0.5], ["C6", 0.5],
+          ["A5", 0.5], ["C6", 0.5], ["G5", 1.0], ["G5", 0.5], ["A5", 0.5], ["C6", 0.5], ["D6", 0.5],
+          ["E5", 0.5], ["G5", 0.5], ["C6", 1.0], ["D6", 0.5], ["E6", 0.5], ["G6", 0.5], ["E6", 0.5],
+          ["D6", 0.5], ["C6", 0.5], ["C6", 1.5],
+        ], [
+          ["C3", 2, ["C4", "E4", "G4"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["A2", 2, ["A4", "C5", "E5"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["F2", 2, ["F4", "A4", "C5"]], ["G2", 2, ["G4", "B4", "D5"]],
+          ["C3", 2.5, ["C5", "E5", "G5"]],
+        ], { drums: "rock" });
+      } else if (kind === "bbbb8bit") {
+        // 8-bit NES《Bling-Bang-Bang-Born》(157 BPM bouncy staccato hook)
+        chipTrack(157, [
+          ["D5", 0.5], ["F5", 0.5], ["D5", 0.5], ["A5", 0.5], ["G5", 0.5], ["F5", 0.5], ["D5", 1.0],
+          ["D5", 0.5], ["F5", 0.5], ["D5", 0.5], ["Bb5", 0.5], ["A5", 0.5], ["G5", 0.5], ["F5", 1.0],
+          ["D5", 0.25], ["D5", 0.25], ["F5", 0.5], ["D5", 0.25], ["D5", 0.25], ["A5", 0.5], ["G5", 0.5], ["F5", 0.5], ["D5", 1.0],
+          ["A5", 0.5], ["G5", 0.5], ["F5", 0.5], ["E5", 0.5], ["D5", 1.5],
+        ], [
+          ["D2", 4, ["D4", "F4", "A4"]], ["Bb1", 4, ["Bb3", "D4", "F4"]],
+          ["G2", 4, ["G4", "Bb4", "D5"]], ["A2", 3.5, ["A4", "C#5", "E5"]],
+        ], { drums: "hiphop", gate: 0.72 });
       } else if (kind === "grandSymphony") {
         const seq = [523.25, 659.25, 783.99, 1046.5, 987.77, 1174.66, 1318.5, 1567.98, 1760, 2093];
         seq.forEach((f, i) => {
@@ -5217,34 +5617,71 @@
       const sr = 22050;
       let totalSec = 0.08;
       for (const t of tones) totalSec = Math.max(totalSec, t[1] + t[2] + 0.04);
-      const nSamples = Math.min(sr * 5, Math.max(256, Math.ceil(totalSec * sr)));
+      const nSamples = Math.min(Math.floor(sr * 9.5), Math.max(256, Math.ceil(totalSec * sr)));
       const mix = new Float32Array(nSamples);
       const TWO_PI = Math.PI * 2;
+      let sharedLfsr = 0x7fff;
       for (const [f0, off, dur, peak, type, f1] of tones) {
+        if (!(f0 > 20) || !(dur > 0.005)) continue;
         const startIdx = Math.max(0, Math.floor(off * sr));
         const len = Math.max(1, Math.floor(dur * sr));
         const endIdx = Math.min(nSamples, startIdx + len);
-        const atk = Math.max(1, Math.floor(0.015 * sr));
+        const isChip = type === "pulse25" || type === "pulse12" || type === "square" || type === "tri8";
+        const atk = Math.max(1, Math.floor((isChip || type === "noise" ? 0.004 : 0.015) * sr));
+        const holdEnd = Math.max(atk + 1, Math.floor(len * 0.80));
         let phase = 0;
-        const ratio = f1 && f1 > 0 ? Math.log(f1 / f0) : 0;
+        let hpOut = 0, hpPrevIn = 0, lpOut = 0;
+        const isHiHat = f0 >= 3600;
+        const hpAlpha = isHiHat ? 0.72 : 0.88;
+        const lpAlpha = isHiHat ? 0.85 : 0.42;
+        const ratio = f1 && f1 > 0 && f0 > 0 ? Math.log(f1 / f0) : 0;
         for (let i = startIdx; i < endIdx; i++) {
           const k = i - startIdx;
           const u = k / len;
-          const freq = ratio ? f0 * Math.exp(ratio * u) : f0;
-          phase += (TWO_PI * freq) / sr;
           let wave = 0;
-          if (type === "triangle") {
-            const p = (phase / TWO_PI) % 1;
-            wave = p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4;
-          } else if (type === "sawtooth") {
-            wave = 2 * ((phase / TWO_PI) % 1) - 1;
-          } else if (type === "square") {
-            wave = Math.sin(phase) >= 0 ? 0.75 : -0.75;
+          if (type === "noise") {
+            if ((k & 1) === 0) {
+              const bit = (sharedLfsr ^ (sharedLfsr >> 1)) & 1;
+              sharedLfsr = (sharedLfsr >> 1) | (bit << 14);
+            }
+            const raw = (sharedLfsr & 1) ? 0.80 : -0.80;
+            hpOut = hpAlpha * (hpOut + raw - hpPrevIn);
+            hpPrevIn = raw;
+            if (isHiHat) {
+              wave = hpOut;
+            } else {
+              lpOut += lpAlpha * (hpOut - lpOut);
+              wave = lpOut * 1.35;
+            }
           } else {
-            wave = Math.sin(phase);
+            const freq = ratio ? f0 * Math.exp(ratio * u) : f0;
+            phase += (TWO_PI * freq) / sr;
+            const p = (phase / TWO_PI) % 1;
+            if (type === "triangle" || type === "tri8") {
+              const rawTri = p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4;
+              // Authentic 4-bit NES quantized triangle steps for tri8
+              wave = type === "tri8" ? Math.round(rawTri * 7.5) / 7.5 : rawTri;
+            } else if (type === "sawtooth") {
+              wave = 2 * p - 1;
+            } else if (type === "pulse25") {
+              wave = p < 0.25 ? 0.72 : -0.72;
+            } else if (type === "pulse12") {
+              wave = p < 0.125 ? 0.72 : -0.72;
+            } else if (type === "square") {
+              wave = p < 0.5 ? 0.72 : -0.72;
+            } else {
+              wave = Math.sin(phase);
+            }
           }
-          const env = k < atk ? (k / atk) : Math.pow(0.001, (k - atk) / Math.max(1, len - atk));
-          mix[i] += wave * peak * env * 2.2;
+          let env;
+          if (k < atk) {
+            env = k / atk;
+          } else if (isChip) {
+            env = k < holdEnd ? 0.94 : 0.94 * Math.pow(0.001, (k - holdEnd) / Math.max(1, len - holdEnd));
+          } else {
+            env = Math.pow(0.001, (k - atk) / Math.max(1, len - atk));
+          }
+          mix[i] += wave * peak * env * 2.7;
         }
       }
       const buf = new ArrayBuffer(44 + nSamples * 2);
@@ -5263,7 +5700,7 @@
       writeStr(36, "data");
       dv.setUint32(40, nSamples * 2, true);
       for (let i = 0; i < nSamples; i++) {
-        const clamped = Math.max(-0.98, Math.min(0.98, mix[i]));
+        const clamped = Math.tanh(mix[i] * 1.05);
         dv.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
       }
       const u8 = new Uint8Array(buf);
@@ -5285,14 +5722,15 @@
       if (!tones.length) return;
       // On macOS WKWebView, ALWAYS synthesize & play via native AppKit NSSound (zero WebAudio stalls or volume collapse)!
       if (HAS_MAC_NATIVE_AUDIO) {
+        const isSong = tones.length >= 16;
         const cacheKey = kind === "purrNote" ? `${kind}:${Math.abs(arg) % PURR_SCALE.length}` : kind;
         if (nativeSynthSentKeys.has(cacheKey)) {
-          postNative({ type: "playWav", key: cacheKey, volume: 0.78 });
+          postNative({ type: "playWav", key: cacheKey, volume: 0.78, isSong });
         } else {
           const b64 = renderTonesToWavBase64(tones);
           if (b64) {
             nativeSynthSentKeys.add(cacheKey);
-            postNative({ type: "playWav", key: cacheKey, b64, volume: 0.78 });
+            postNative({ type: "playWav", key: cacheKey, b64, volume: 0.78, isSong });
           }
         }
         return;
@@ -5305,9 +5743,12 @@
       withReadyAudioCtx((readyAc) => {
         activeSynthAc = readyAc;
         activeSynthBaseT0 = readyAc.currentTime + 0.014;
+        const isSong = tones.length >= 16;
+        if (isSong) stopActiveSongs();
+        const trackSet = isSong ? activeSongStops : null;
         try {
           for (const [f, off, dur, peak, type, fEnd] of tones) {
-            playTone(f, off, dur, peak, type, fEnd);
+            playTone(f, off, dur, peak, type, fEnd, trackSet);
           }
         } catch {} finally {
           activeSynthAc = null;
@@ -5916,6 +6357,22 @@
           bgFxCtx.translate(eggShiftX, 0);
           fxCtx.translate(eggShiftX, 0);
         }
+        // Soft elliptical radial aura clamped strictly inside canvas bounds so NO Easter egg FX can ever show a hard rectangular window border!
+        const drawSoftRadialWash = (ctx, cx, cy, rx, ry, stops) => {
+          const actualCx = cx + eggShiftX;
+          const safeRx = Math.max(18, Math.min(rx, actualCx - 6, W - actualCx - 6));
+          const safeRy = Math.max(18, Math.min(ry, cy - 6, H - cy - 6));
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(safeRx, safeRy);
+          const g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1);
+          for (const [pos, col] of stops) g.addColorStop(pos, col);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, 1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        };
 
         if (k === "zerog" || k === "antigravity") {
           const cx = W / 2, cy = H * 0.54;
@@ -5986,14 +6443,13 @@
             fxCtx.fill();
           }
         } else if (k === "sleep_theory") {
-          // Dreamy aurora sleep cloud halo + crescent moon + rising Zzz bubbles
-          const cx = W * 0.5, cy = H * 0.54;
-          const g = bgFxCtx.createRadialGradient(cx, cy, 8, cx, cy, H * 0.52);
-          g.addColorStop(0, "rgba(129, 140, 248, 0.24)");
-          g.addColorStop(0.55, "rgba(186, 230, 253, 0.14)");
-          g.addColorStop(1, "rgba(129, 140, 248, 0)");
-          bgFxCtx.fillStyle = g;
-          bgFxCtx.fillRect(0, 0, W, H);
+          // Dreamy aurora sleep cloud halo (soft feathered ellipse, zero window border!) + crescent moon + rising Zzz bubbles
+          drawSoftRadialWash(bgFxCtx, W * 0.5, H * 0.52, W * 0.43, H * 0.43, [
+            [0, "rgba(129, 140, 248, 0.24)"],
+            [0.52, "rgba(186, 230, 253, 0.12)"],
+            [0.82, "rgba(129, 140, 248, 0.03)"],
+            [1, "rgba(129, 140, 248, 0)"],
+          ]);
           const mx = W * 0.72, my = H * 0.22 + Math.sin(elapsed * 2.1) * 3;
           fxCtx.save();
           fxCtx.shadowColor = "rgba(253, 230, 138, 0.72)";
@@ -6044,20 +6500,23 @@
             fxCtx.stroke();
           }
         } else if (k === "ikun_stage") {
-          // Dual sweeping idol spotlights + bouncing stylized glowing basketball
+          // Dual sweeping idol spotlights (soft top/bottom fade so zero hard rectangular edge) + bouncing stylized glowing basketball
           for (let i = 0; i < 2; i++) {
-            const ang = (i === 0 ? -0.34 : 0.34) + Math.sin(elapsed * 5.2 + i * 2.2) * 0.26;
+            const ang = (i === 0 ? -0.30 : 0.30) + Math.sin(elapsed * 5.2 + i * 2.2) * 0.22;
             bgFxCtx.save();
-            bgFxCtx.translate(i === 0 ? W * 0.20 : W * 0.80, 0);
+            bgFxCtx.translate(i === 0 ? W * 0.24 : W * 0.76, H * 0.06);
             bgFxCtx.rotate(ang);
-            const g = bgFxCtx.createLinearGradient(0, 0, 0, H);
-            g.addColorStop(0, i === 0 ? "rgba(192, 132, 252, 0.34)" : "rgba(253, 224, 71, 0.32)");
+            const beamH = H * 0.80;
+            const g = bgFxCtx.createLinearGradient(0, 0, 0, beamH);
+            g.addColorStop(0, "rgba(255,255,255,0)");
+            g.addColorStop(0.16, i === 0 ? "rgba(192, 132, 252, 0.30)" : "rgba(253, 224, 71, 0.28)");
+            g.addColorStop(0.75, i === 0 ? "rgba(192, 132, 252, 0.08)" : "rgba(253, 224, 71, 0.08)");
             g.addColorStop(1, "rgba(255,255,255,0)");
             bgFxCtx.fillStyle = g;
             bgFxCtx.beginPath();
             bgFxCtx.moveTo(-6, 0);
-            bgFxCtx.lineTo(-42, H);
-            bgFxCtx.lineTo(42, H);
+            bgFxCtx.lineTo(-38, beamH);
+            bgFxCtx.lineTo(38, beamH);
             bgFxCtx.lineTo(6, 0);
             bgFxCtx.closePath();
             bgFxCtx.fill();
@@ -6083,46 +6542,64 @@
           fxCtx.stroke();
           fxCtx.restore();
         } else if (k === "rain_love") {
-          // Atmospheric slanted sapphire/sakura rain streaks + shimmering ground puddle ripples
-          bgFxCtx.save();
-          const g = bgFxCtx.createLinearGradient(0, 0, 0, H);
-          g.addColorStop(0, "rgba(56, 189, 248, 0.16)");
-          g.addColorStop(1, "rgba(192, 132, 252, 0.06)");
-          bgFxCtx.fillStyle = g;
-          bgFxCtx.fillRect(0, 0, W, H);
-          bgFxCtx.restore();
+          // 《雨爱 × 咒术回战》怀玉·玉折雨夜 + 虚式「茈」(苍×赫) 柔边星晕（零硬边框！）+ 渐隐雨丝 + 涟漪
+          drawSoftRadialWash(bgFxCtx, W * 0.5, H * 0.52, W * 0.43, H * 0.42, [
+            [0, "rgba(139, 92, 246, 0.22)"],
+            [0.42, "rgba(56, 189, 248, 0.14)"],
+            [0.76, "rgba(99, 102, 241, 0.04)"],
+            [1, "rgba(56, 189, 248, 0)"],
+          ]);
+          // Orbiting Cursed Energy Azure「苍」& Crimson「赫」orbs converging into Hollow Purple「茈」
+          const jCx = W * 0.5, jCy = H * 0.50;
+          for (const [dir, col, glow] of [[1, "#38bdf8", "rgba(56, 189, 248, 0.55)"], [-1, "#fb7185", "rgba(251, 113, 133, 0.52)"]]) {
+            const ang = elapsed * 2.1 * dir + (dir > 0 ? 0 : Math.PI);
+            const ox = jCx + Math.cos(ang) * W * 0.22;
+            const oy = jCy + Math.sin(ang) * H * 0.11;
+            bgFxCtx.save();
+            const og = bgFxCtx.createRadialGradient(ox, oy, 1, ox, oy, 16);
+            og.addColorStop(0, col);
+            og.addColorStop(0.45, glow);
+            og.addColorStop(1, "rgba(139, 92, 246, 0)");
+            bgFxCtx.fillStyle = og;
+            bgFxCtx.beginPath();
+            bgFxCtx.arc(ox, oy, 16, 0, Math.PI * 2);
+            bgFxCtx.fill();
+            bgFxCtx.restore();
+          }
           fxCtx.save();
           fxCtx.lineCap = "round";
           for (let i = 0; i < 18; i++) {
-            const p = (elapsed * (1.35 + (i % 4) * 0.18) + i * 0.19) % 1;
-            const rx = W * (0.12 + ((i * 0.097) % 0.78)) - p * 22;
-            const ry = H * (0.04 + p * 0.86);
-            fxCtx.strokeStyle = i % 3 === 0 ? "rgba(249, 168, 212, 0.56)" : "rgba(125, 211, 252, 0.62)";
+            const p = (elapsed * (1.30 + (i % 4) * 0.16) + i * 0.19) % 1;
+            const edgeAlpha = Math.sin(p * Math.PI);
+            const rx = W * (0.18 + ((i * 0.089) % 0.66)) - p * 16;
+            const ry = H * (0.10 + p * 0.76);
+            fxCtx.strokeStyle = i % 3 === 0
+              ? `rgba(196, 181, 253, ${(edgeAlpha * 0.64).toFixed(2)})`
+              : `rgba(125, 211, 252, ${(edgeAlpha * 0.66).toFixed(2)})`;
             fxCtx.lineWidth = 1.3;
             fxCtx.beginPath();
             fxCtx.moveTo(rx, ry);
-            fxCtx.lineTo(rx - 4.5, ry + 14);
+            fxCtx.lineTo(rx - 4.2, ry + 13);
             fxCtx.stroke();
           }
           for (let j = 0; j < 3; j++) {
             const rp = (elapsed * 0.95 + j * 0.33) % 1;
-            const px = W * (0.32 + j * 0.18), py = H * 0.91;
-            fxCtx.strokeStyle = `rgba(186, 230, 253, ${((1 - rp) * 0.68).toFixed(2)})`;
+            const px = W * (0.34 + j * 0.16), py = H * 0.90;
+            fxCtx.strokeStyle = `rgba(186, 230, 253, ${((1 - rp) * 0.62).toFixed(2)})`;
             fxCtx.lineWidth = 1.25;
             fxCtx.beginPath();
-            fxCtx.ellipse(px, py, 6 + rp * 26, 2.2 + rp * 8.5, 0, 0, Math.PI * 2);
+            fxCtx.ellipse(px, py, 5 + rp * 22, 2.0 + rp * 7.2, 0, 0, Math.PI * 2);
             fxCtx.stroke();
           }
           fxCtx.restore();
         } else if (k === "hope_flower") {
-          // Golden sunset tragedy beam + drifting luminous freesia petals (希望之花)
-          const cx = W * 0.5, cy = H * 0.86;
-          const g = bgFxCtx.createRadialGradient(cx, cy, 8, cx, cy, H * 0.58);
-          g.addColorStop(0, "rgba(251, 191, 36, 0.34)");
-          g.addColorStop(0.5, "rgba(244, 114, 182, 0.18)");
-          g.addColorStop(1, "rgba(251, 146, 60, 0)");
-          bgFxCtx.fillStyle = g;
-          bgFxCtx.fillRect(0, 0, W, H);
+          // Golden sunset tragedy glow (soft elliptical feather, zero hard bottom edge!) + drifting luminous freesia petals (希望之花)
+          drawSoftRadialWash(bgFxCtx, W * 0.5, H * 0.62, W * 0.43, H * 0.35, [
+            [0, "rgba(251, 191, 36, 0.32)"],
+            [0.48, "rgba(244, 114, 182, 0.16)"],
+            [0.80, "rgba(251, 146, 60, 0.04)"],
+            [1, "rgba(251, 146, 60, 0)"],
+          ]);
           for (let i = 0; i < 12; i++) {
             const p = (elapsed * (0.36 + (i % 3) * 0.08) + i * 0.14) % 1;
             const px = W * (0.14 + ((i * 0.11 + p * 0.24) % 0.74)) + Math.sin(elapsed * 2.8 + i) * 10;
@@ -6140,14 +6617,14 @@
             fxCtx.restore();
           }
         } else if (k === "gunjou_blue") {
-          // Ultramarine cobalt-blue & electric cyan brush-stroke rings (YOASOBI 群青)
+          // Ultramarine cobalt-blue & electric cyan brush-stroke rings (YOASOBI 群青, soft feathered halo!)
           const cx = W * 0.5, cy = H * 0.50;
-          const g = bgFxCtx.createRadialGradient(cx, cy, 6, cx, cy, H * 0.54);
-          g.addColorStop(0, "rgba(37, 99, 235, 0.30)");
-          g.addColorStop(0.5, "rgba(56, 189, 248, 0.18)");
-          g.addColorStop(1, "rgba(29, 78, 216, 0)");
-          bgFxCtx.fillStyle = g;
-          bgFxCtx.fillRect(0, 0, W, H);
+          drawSoftRadialWash(bgFxCtx, cx, cy, W * 0.43, H * 0.43, [
+            [0, "rgba(37, 99, 235, 0.28)"],
+            [0.48, "rgba(56, 189, 248, 0.15)"],
+            [0.80, "rgba(29, 78, 216, 0.04)"],
+            [1, "rgba(29, 78, 216, 0)"],
+          ]);
           for (let r = 0; r < 2; r++) {
             const rot = (r === 0 ? 1 : -1) * elapsed * 1.6 + r * 1.1;
             fxCtx.save();
@@ -6332,22 +6809,25 @@
           drawFourPointStar(fxCtx, sx, sy, 8, elapsed * 5);
         } else if (k === "spotlight") {
           for (let i = 0; i < 2; i++) {
-            const ang = (i === 0 ? -0.35 : 0.35) + Math.sin(elapsed * 4.5 + i * 2) * 0.25;
-            fxCtx.save();
-            fxCtx.translate(i === 0 ? W * 0.22 : W * 0.78, 0);
-            fxCtx.rotate(ang);
-            const g = fxCtx.createLinearGradient(0, 0, 0, H);
-            g.addColorStop(0, i === 0 ? "rgba(147,197,253,0.34)" : "rgba(249,168,212,0.34)");
+            const ang = (i === 0 ? -0.30 : 0.30) + Math.sin(elapsed * 4.5 + i * 2) * 0.22;
+            bgFxCtx.save();
+            bgFxCtx.translate(i === 0 ? W * 0.24 : W * 0.76, H * 0.06);
+            bgFxCtx.rotate(ang);
+            const beamH = H * 0.80;
+            const g = bgFxCtx.createLinearGradient(0, 0, 0, beamH);
+            g.addColorStop(0, "rgba(255,255,255,0)");
+            g.addColorStop(0.16, i === 0 ? "rgba(147,197,253,0.30)" : "rgba(249,168,212,0.30)");
+            g.addColorStop(0.76, i === 0 ? "rgba(147,197,253,0.08)" : "rgba(249,168,212,0.08)");
             g.addColorStop(1, "rgba(255,255,255,0)");
-            fxCtx.fillStyle = g;
-            fxCtx.beginPath();
-            fxCtx.moveTo(-6, 0);
-            fxCtx.lineTo(-42, H);
-            fxCtx.lineTo(42, H);
-            fxCtx.lineTo(6, 0);
-            fxCtx.closePath();
-            fxCtx.fill();
-            fxCtx.restore();
+            bgFxCtx.fillStyle = g;
+            bgFxCtx.beginPath();
+            bgFxCtx.moveTo(-6, 0);
+            bgFxCtx.lineTo(-38, beamH);
+            bgFxCtx.lineTo(38, beamH);
+            bgFxCtx.lineTo(6, 0);
+            bgFxCtx.closePath();
+            bgFxCtx.fill();
+            bgFxCtx.restore();
           }
         } else if (k === "zen") {
           const cx = W * 0.5, cy = H * 0.56;
@@ -6391,18 +6871,9 @@
             drawFourPointStar(fxCtx, cx + Math.cos(a) * W * 0.22, cy + Math.sin(a) * H * 0.16, 7, a * 2);
           });
         } else if (k === "sunrise" || k === "sunset") {
-          const cx = W * 0.5, cy = H * 0.86;
-          const g = bgFxCtx.createRadialGradient(cx, cy, 8, cx, cy, H * 0.55);
-          if (k === "sunrise") {
-            g.addColorStop(0, "rgba(254, 240, 138, 0.36)");
-            g.addColorStop(0.5, "rgba(253, 186, 116, 0.16)");
-          } else {
-            g.addColorStop(0, "rgba(244, 114, 182, 0.34)");
-            g.addColorStop(0.5, "rgba(251, 146, 60, 0.16)");
-          }
-          g.addColorStop(1, "rgba(255,255,255,0)");
-          bgFxCtx.fillStyle = g;
-          bgFxCtx.fillRect(0, 0, W, H);
+          drawSoftRadialWash(bgFxCtx, W * 0.5, H * 0.62, W * 0.43, H * 0.35, k === "sunrise"
+            ? [[0, "rgba(254, 240, 138, 0.34)"], [0.5, "rgba(253, 186, 116, 0.14)"], [1, "rgba(255,255,255,0)"]]
+            : [[0, "rgba(244, 114, 182, 0.32)"], [0.5, "rgba(251, 146, 60, 0.14)"], [1, "rgba(255,255,255,0)"]]);
         } else if (k === "contract") {
           const cx = W * 0.5, cy = H * 0.45;
           for (let i = 0; i < 6; i++) {
@@ -6413,13 +6884,13 @@
             drawMiniHeart(fxCtx, hx, hy, 5.5);
           }
         } else if (k === "deepsea") {
-          const cx = W * 0.5, cy = H * 0.54;
-          const g = fxCtx.createRadialGradient(cx, cy, 8, cx, cy, H * 0.52);
-          g.addColorStop(0, "rgba(56, 189, 248, 0.24)");
-          g.addColorStop(0.55, "rgba(59, 130, 246, 0.12)");
-          g.addColorStop(1, "rgba(14, 165, 233, 0)");
-          fxCtx.fillStyle = g;
-          fxCtx.fillRect(0, 0, W, H);
+          const cx = W * 0.5, cy = H * 0.52;
+          drawSoftRadialWash(bgFxCtx, cx, cy, W * 0.43, H * 0.43, [
+            [0, "rgba(56, 189, 248, 0.24)"],
+            [0.52, "rgba(59, 130, 246, 0.11)"],
+            [0.82, "rgba(14, 165, 233, 0.03)"],
+            [1, "rgba(14, 165, 233, 0)"],
+          ]);
           for (let i = 0; i < 7; i++) {
             const phase = (elapsed * 0.55 + i * 0.17) % 1;
             const bx = cx + Math.sin(elapsed * 2.2 + i * 1.3) * W * (0.12 + (i % 3) * 0.06);
@@ -6519,14 +6990,13 @@
             drawFourPointStar(fxCtx, px, py, 6.8 + Math.sin(elapsed * 5 + i) * 1.4, a * 1.8);
           });
         } else if (k === "overclock") {
-          const cx = W * 0.5, cy = H * 0.36;
+          const cx = W * 0.5, cy = H * 0.38;
           const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
-          const g = fxCtx.createRadialGradient(cx, cy, 4, cx, cy, H * 0.38);
-          g.addColorStop(0, `rgba(253, 230, 138, ${(0.22 + pulse * 0.14).toFixed(2)})`);
-          g.addColorStop(0.52, "rgba(165, 180, 252, 0.14)");
-          g.addColorStop(1, "rgba(244, 114, 182, 0)");
-          fxCtx.fillStyle = g;
-          fxCtx.fillRect(0, 0, W, H);
+          drawSoftRadialWash(bgFxCtx, cx, cy, W * 0.40, H * 0.34, [
+            [0, `rgba(253, 230, 138, ${(0.22 + pulse * 0.14).toFixed(2)})`],
+            [0.52, "rgba(165, 180, 252, 0.13)"],
+            [1, "rgba(244, 114, 182, 0)"],
+          ]);
           for (const dir of [-1, 1]) {
             fxCtx.save();
             fxCtx.translate(cx, cy);
@@ -6576,14 +7046,13 @@
             fxCtx.restore();
           }
         } else if (k === "nvidia") {
-          const cx = W * 0.5, cy = H * 0.46;
+          const cx = W * 0.5, cy = H * 0.48;
           const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.8);
-          const g = fxCtx.createRadialGradient(cx, cy, 4, cx, cy, H * 0.40);
-          g.addColorStop(0, `rgba(118, 185, 0, ${(0.20 + pulse * 0.12).toFixed(2)})`);
-          g.addColorStop(0.55, "rgba(163, 230, 53, 0.10)");
-          g.addColorStop(1, "rgba(118, 185, 0, 0)");
-          fxCtx.fillStyle = g;
-          fxCtx.fillRect(0, 0, W, H);
+          drawSoftRadialWash(bgFxCtx, cx, cy, W * 0.41, H * 0.39, [
+            [0, `rgba(118, 185, 0, ${(0.20 + pulse * 0.12).toFixed(2)})`],
+            [0.54, "rgba(163, 230, 53, 0.10)"],
+            [1, "rgba(118, 185, 0, 0)"],
+          ]);
           fxCtx.save();
           fxCtx.translate(cx, cy);
           fxCtx.rotate(elapsed * 0.9);
@@ -6605,14 +7074,13 @@
             drawFourPointStar(fxCtx, px, py, 5.2, a * 1.5);
           }
         } else if (k === "lobster") {
-          const cx = W * 0.5, cy = H * 0.46;
+          const cx = W * 0.5, cy = H * 0.48;
           const snap = Math.abs(Math.sin(elapsed * 5.6));
-          const g = fxCtx.createRadialGradient(cx, cy, 4, cx, cy, H * 0.38);
-          g.addColorStop(0, `rgba(251, 113, 133, ${(0.22 + snap * 0.12).toFixed(2)})`);
-          g.addColorStop(0.55, "rgba(251, 146, 60, 0.12)");
-          g.addColorStop(1, "rgba(239, 68, 68, 0)");
-          fxCtx.fillStyle = g;
-          fxCtx.fillRect(0, 0, W, H);
+          drawSoftRadialWash(bgFxCtx, cx, cy, W * 0.40, H * 0.38, [
+            [0, `rgba(251, 113, 133, ${(0.22 + snap * 0.12).toFixed(2)})`],
+            [0.54, "rgba(251, 146, 60, 0.12)"],
+            [1, "rgba(239, 68, 68, 0)"],
+          ]);
           for (const side of [-1, 1]) {
             const ox = cx + side * W * 0.25;
             const oy = cy - H * 0.04 + Math.sin(elapsed * 4 + side) * 4;
@@ -9213,9 +9681,10 @@
         });
       } else if (eggId === "rain_love") {
         for (let i = 0; i < 5; i++) {
-          setTimeout(() => spawnBurst(W * (0.30 + (i % 4) * 0.14), H * 0.34, 4, ["#7dd3fc", "#bae6fd", "#f9a8d4"], "note"), i * 420);
+          setTimeout(() => spawnBurst(W * (0.30 + (i % 4) * 0.14), H * 0.34, 4, ["#38bdf8", "#c084fc", "#fb7185"], "note"), i * 420);
         }
-        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.24, "🌧️ 窗外的天气 · 雨爱♪", "#7dd3fc"), 280);
+        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.24, "🌧️ 雨爱 × 咒术回战♪", "#7dd3fc"), 260);
+        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.34, "🤞 怀玉·玉折 / 会赢的!", "#c4b5fd"), 760);
       } else if (eggId === "flower_of_hope") {
         ["🌼 希望之花!", "🏃 不要停下来啊!", "✨ 道路不断延伸"].forEach((txt, idx) => {
           setTimeout(() => {
@@ -9305,8 +9774,9 @@
         (kwHint === "你干嘛" || kwHint === "你干嘛哈哈哎哟") ? "🎤 你干嘛~哈哈哎哟!" :
         kwHint === "食不食油饼" ? "🥮 食不食油饼?!" :
         kwHint === "小黑子" ? "🐔 小黑子露出鸡脚!" :
-        (kwHint === "窗外的天气" || kwHint === "像你心忐忑不定") ? "🌧️ 窗外的天气♪" :
-        (kwHint === "雨爱二创" || kwHint === "听雨") ? "🎶 哈基米《雨爱》♪" :
+        (kwHint === "窗外的天气" || kwHint === "像你心忐忑不定" || kwHint === "相信你只是怕伤害我") ? "🌧️ 咒术DNA · 雨爱♪" :
+        (kwHint === "怀玉玉折" || kwHint === "唯一的挚友" || kwHint === "五夏" || kwHint === "涩谷事变") ? "🤞 怀玉·玉折 × 雨爱♪" :
+        (kwHint === "雨爱二创" || kwHint === "听雨" || kwHint === "一滴滴清晰") ? "🎶 雨爱 · 咒术名场面♪" :
         (kwHint === "不要停下来啊" || kwHint === "不要停下来" || kwHint === "道路就会不断延伸") ? "🏃 不要停下来啊!!" :
         (kwHint === "团长" || kwHint === "奥尔加" || kwHint === "团长你在干什么") ? "🌼 团长你在干什么啊!" :
         kwHint === "车夫" ? "🚗 铁血车夫发车!" :

@@ -179,15 +179,24 @@ function run() {
   var nativeWavDataCache = {};
   var nativeWavCacheKeys = [];
   var nativeActiveSounds = [];
-  function playNativeSoundData(nsData, vol) {
+  var nativeActiveSong = null;
+  function playNativeSoundData(nsData, vol, isSong) {
     if (!nsData) return false;
     try {
+      if (isSong && nativeActiveSong) {
+        try { nativeActiveSong.stop(); } catch (e) {}
+        nativeActiveSong = null;
+      }
       var snd = $.NSSound.alloc.initWithData(nsData);
       if (!snd) return false;
       var v = Math.max(0.02, Math.min(1.0, Number(vol) || 0.35));
       try { snd.setVolume(v); } catch (e) {}
       var ok = Boolean(snd.play);
       if (ok) {
+        if (isSong) nativeActiveSong = snd;
+        else if (nativeActiveSong) {
+          try { if (!nativeActiveSong.isPlaying) nativeActiveSong = null; } catch (e) { nativeActiveSong = null; }
+        }
         // Keep active NSSound refs alive until playback ends (prevents premature ARC release)
         var alive = [];
         for (var i = 0; i < nativeActiveSounds.length; i++) {
@@ -224,7 +233,7 @@ function run() {
     }
     return playNativeSoundData(cached, vol);
   }
-  function playNativeSoundWav(key, b64, vol) {
+  function playNativeSoundWav(key, b64, vol, isSong) {
     var cacheKey = key ? ("wav:" + String(key).slice(0, 64)) : "";
     var data = cacheKey ? nativeWavDataCache[cacheKey] : null;
     if (!data && b64 && typeof b64 === "string" && b64.length < 1800000) {
@@ -235,7 +244,7 @@ function run() {
         data = null;
       }
     }
-    return playNativeSoundData(data, vol);
+    return playNativeSoundData(data, vol, Boolean(isSong));
   }
   var savedFullOrigin = { x: initX, y: initY };
   var savedOrbOrigin = initialPrefs.orbPosMac ? { x: initialPrefs.orbPosMac.x, y: initialPrefs.orbPosMac.y } : null;
@@ -2552,10 +2561,12 @@ function run() {
               var wKey = "";
               var wB64 = "";
               var wVol = 0.72;
+              var wSong = false;
               try { wKey = String(ObjC.unwrap(body.objectForKey("key")) || ""); } catch (e) {}
               try { var rawB64 = body.objectForKey("b64"); if (rawB64) wB64 = String(ObjC.unwrap(rawB64) || ""); } catch (e) {}
               try { var rawWVol = body.objectForKey("volume"); if (rawWVol) wVol = Number(ObjC.unwrap(rawWVol)) || 0.72; } catch (e) {}
-              playNativeSoundWav(wKey, wB64, wVol);
+              try { var rawWSong = body.objectForKey("isSong"); if (rawWSong) wSong = Boolean(ObjC.unwrap(rawWSong)); } catch (e) {}
+              playNativeSoundWav(wKey, wB64, wVol, wSong);
             } else if (type === "quit") {
               try {
                 applyVisibility(false, false, false);

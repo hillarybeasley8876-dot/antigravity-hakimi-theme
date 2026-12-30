@@ -1,7 +1,7 @@
 {
-  "version": "11.37-dev.3",
+  "version": "11.37-dev.4",
   "versionEpoch": 1,
-  "displayVersion": "2.5-dev.3",
+  "displayVersion": "2.5-dev.4",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.4",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-30T18:05:00+08:00",
+  "updatedAt": "2026-12-30T18:50:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.5-dev.3 (v11.37-dev.3)] 全量 106 组桌宠动画双通道 4× 抗锯齿重制 + Nano Banana 3 重绘 + 热门梗/带梗神曲大扩容：1) RTX 5070 Ti 双通道 RGB+Alpha 4× Real-ESRGAN 抗锯齿去绿边重制全部 99 组原版动画及 64 帧侧边探头图（硬锯齿边缘 21%→0.0%），全量 88 组扩展动作由 450×300 全面升级为统一 600×400 高清并完成基准比例统一；2) 使用 Nano Banana 3 逐帧重绘 7 组糊图动作（act_code / work_tool / work_result / play_magic_flower / sea_fu / act_spin / turn），构建并发布 antigravity-hakimi-106-pack-v5.zip（esrgan10）；3) 新增 8 个星海彩蛋（增至 87 个）与 52 个迷你彩蛋咒语（增至 282 个、1,176+ 语录），完整做好「眩晕瘫坐」（3 阶段瘫坐物理+蚊香圈金星特效）与「大睡理论」（AI负责卷人负责睡+技术通缩/大水理论+漂浮 Zzz 梦境特效），新增「我要打十个」「鸡你太美」「雨爱」「希望之花」「群青」「懂你意思」及极乐净土/千本樱/恋爱循环/青鸟/红莲华/Butter-Fly/孤勇者/反方向的钟等带梗神曲与专属合成器旋律。",
-    "zh-TW": "[Dev 分支更新 v2.5-dev.3 (v11.37-dev.3)] 全量 106 組桌寵動畫雙通道 4× 抗鋸齒重製 + Nano Banana 3 重繪 + 熱門梗／帶梗神曲大擴容：1) RTX 5070 Ti 雙通道 RGB+Alpha 4× 抗鋸齒去綠邊重製全部 99 組原版動畫及 64 幀側邊探頭圖（硬鋸齒邊緣 21%→0.0%），全部 88 組擴展動作全面升級為統一 600×400 高清並統一比例；2) 以 Nano Banana 3 逐幀重繪 7 組模糊動作並發布 antigravity-hakimi-106-pack-v5.zip（esrgan10）；3) 新增 8 個星海彩蛋（共 87 個）與 52 個迷你咒語（共 282 個、1,176+ 語錄），深度打磨「眩暈癱坐」與「大睡理論」，收錄「我要打十個」「雞你太美」「雨愛」「希望之花」「群青」「懂你意思」及多首經典帶梗神曲與合成器旋律。",
-    "en": "[Dev v2.5-dev.3 (v11.37-dev.3)] Full 106-Animation Dual RGB+Alpha 4x AA Remaster + Nano Banana 3 Studio Redraws + Viral Meme & Song Expansion: 1) Rebuilt all 99 upstream animations + 64-frame side_peek via RTX 5070 Ti dual RGB+Alpha 4x Real-ESRGAN anti-aliasing & despill (hard-stepped edges 21% -> 0.0%), upgrading all 88 expansion clips from 450x300 to uniform 600x400 with rest.png scale calibration; 2) Redrew all 7 blurry studio clips (act_code, work_tool, work_result, play_magic_flower, sea_fu, act_spin, turn) with Nano Banana 3 and shipped antigravity-hakimi-106-pack-v5.zip (wide-3x2-esrgan10); 3) Expanded to 87 curated Easter eggs (+8) and 282 mini-spells (+52, 1,176+ lines), featuring physical Dizzy Slump (眩晕瘫坐), Big Sleep Theory (大睡理论) + rising Zzz nap FX, I Want To Fight Ten, 2.5-Year Trainee Basketball, Rain Love, Flower of Hope (Freesia), YOASOBI Gunjou, Bilibili 2026 memes, and iconic meme songs with custom synthesized melodies.",
-    "ja": "[Dev v2.5-dev.3 (v11.37-dev.3)] 全106モーション 4×デュアル抗ジャギー重製＋Nano Banana 3 描き直し＋最新ミーム＆ネタ曲大幅追加：1) 全99モーションと64フレーム端っこ覗きを RGB+Alpha 4×超解像でジャギー0.0%化・全88拡張を600×400統一解像度＆サイズ補正；2) 7本のスタジオモーションを Nano Banana 3 で新規描き直し、antigravity-hakimi-106-pack-v5.zip（esrgan10）を配信；3) イースターエッグ87種・ミニ呪文282種へ拡充。「めまいダウン（眩晕瘫坐）」「大睡理論」「10人相手してやる」「雨愛」「希望の花（フリージア）」「群青」ほか定番ネタ曲と専用シンセ旋律を追加しました。",
-    "ko": "[Dev v2.5-dev.3 (v11.37-dev.3)] 전체 106종 애니메이션 4× 듀얼 안티앨리어싱 리마스터 + Nano Banana 3 리드로우 + 최신 밈·명곡 대확장: 1) 원본 99종 및 64프레임 측면 빼꼼 시트를 RGB+Alpha 4× 초해상도로 계단현상 0.0% 달성 및 확장 88종을 600×400 균일 해상도·비율 보정; 2) 스튜디오 7종을 Nano Banana 3로 새로 그려 antigravity-hakimi-106-pack-v5.zip(esrgan10) 배포; 3) 이스터에그 87종·미니 주문 282종으로 확장하여 '어질어질 털썩(眩晕瘫坐)', '대수면 이론', '열 명 상대한다', '우애(雨愛)', '희망의 꽃', '군청(群青)' 등 최신 밈과 전용 신스 멜로디를 추가했습니다."
+    "zh-CN": "[Dev 分支更新 v2.5-dev.4 (v11.37-dev.4)] ① 升级原汁原味 4 声道 NES/FC 8-bit 芯片音乐合成引擎（25%/12.5% 占空比方波主音+分解和弦、4-bit 量化三角波贝斯、15-bit LFSR 噪声鼓点、切歌自动打断与 macOS 9.5s WAV 合成），将全部 22 首带梗神曲重编为可一听辨认的 8-bit 原曲副歌（希望之花 Freesia、YOASOBI 群青、雨爱、只因你太美、叶问主题曲、Rickroll、春日影、哈基米曼波、极乐净土、千本樱、恋爱循环、青鸟、红莲华、Butter-Fly、Unravel、孤勇者、夜に駆ける、打上花火、反方向的钟、稻香、好运来、Bling-Bang-Bang-Born）；② 《雨爱》联动《咒术回战》怀玉·玉折/五条悟×唯一挚友/虚式「茈」名场面台词与苍赫特效；③ 彻底消除所有桌宠彩蛋特效的矩形硬边缘（全量改为柔边椭圆径向星晕 + 外圈渐变羽化蒙版）。",
+    "zh-TW": "[Dev 分支更新 v2.5-dev.4 (v11.37-dev.4)] ① 升級原汁原味 4 聲道 NES/FC 8-bit 晶片音樂引擎，將全部 22 首帶梗神曲重編為 8-bit 原曲副歌（希望之花、群青、雨愛、只因你太美、葉問主題曲、Rickroll、春日影、極樂淨土、千本櫻、戀愛循環、青鳥、紅蓮華、Butter-Fly、Unravel、孤勇者、夜驅、打上花火、反方向的鐘、稻香、好運來等）；② 《雨愛》聯動《咒術迴戰》懷玉·玉折／五條悟×唯一摯友／虛式「茈」名場面台詞與蒼赫特效；③ 徹底消除所有桌寵彩蛋特效的矩形硬邊緣，改為柔邊橢圓星暈與羽化蒙版。",
+    "en": "[Dev v2.5-dev.4 (v11.37-dev.4)] (1) Upgraded synthesizer to an authentic 4-channel NES/Famicom 8-bit chiptune engine (25%/12.5% duty-cycle pulse lead & arps, 4-bit stepped triangle bass, 15-bit LFSR noise drums, clean song interruption & 9.5s macOS WAV rendering) and re-arranged all 22 meme & ACG tracks into recognizable 8-bit original chorus hooks synced across desktop & perched audio; (2) Connected Rain Love with Jujutsu Kaisen (Hidden Inventory / Gojo's Six Eyes / Azure & Crimson Hollow Purple FX & quotes across all 5 languages); (3) Eliminated all hard rectangular canvas window edges across every pet Easter egg overlay via clamped radial elliptical washes and outer feather masks.",
+    "ja": "[Dev v2.5-dev.4 (v11.37-dev.4)] ① 4チャンネル NES/FC 8-bit チップチューン音源を搭載し全22曲のネタ曲・アニソンを 8-bit 原曲サビへ全面アレンジ（希望の花フリージア、YOASOBI 群青・夜に駆ける、雨愛、葉問テーマ、Rickroll、春日影、極楽浄土、千本桜、恋愛サーキュレーション、ブルーバード、紅蓮華、Butter-Fly、Unravel、打上花火ほか）；② 《雨愛》を呪術廻戦（懐玉・玉折／五条悟＆蒼・赫 虚式「茈」）コラボ演出へ強化；③ すべてのデスクトップペット演出の矩形ハードエッジを柔らかい楕円ラジアルフェードへ刷新しました。",
+    "ko": "[Dev v2.5-dev.4 (v11.37-dev.4)] ① 정통 4채널 NES/FC 8-bit 칩튠 엔진을 탑재하고 22개 밈·명곡을 8-bit 원곡 후렴구로 전면 편곡(희망의 꽃 프리시아, YOASOBI 군청·밤을 달리다, 우애, 엽문 테마, 릭롤, 하루히카게, 극락정토, 천본앵, 연애 서큘레이션, 블루버드, 홍련화, Butter-Fly, Unravel, 쏘아올린 불꽃 등); ② 《우애(雨愛)》를 주술회전(회옥·옥절/고죠 사토루/창×혁 허식 「자」) 콜라보 연출로 업그레이드; ③ 모든 펫 이펙트의 딱딱한 사각 경계선을 부드러운 타원 페더링 글로우로 전면 개선했습니다."
   }
 }
