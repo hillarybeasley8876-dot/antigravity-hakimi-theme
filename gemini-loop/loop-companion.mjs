@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { companionPort, createEventStreamHub, localRequestUrl, probeCompanion, readJsonBody, RequestError } from "./companion-http.mjs";
 import { acceptStartup, readShutdownMarker, stopPetArgs, trimAppendLog, writeCompanionShutdownMarker } from "./companion-lifecycle.mjs";
 import { cdpProbeAndMount, cdpSend, listTargets } from "./companion-cdp.mjs";
-import { createTranscriptReader } from "./companion-transcripts.mjs";
+import { createTranscriptReader, createBrainDirResolver, isUncPath } from "./companion-transcripts.mjs";
 import { VALID_BG_VIDEO_RES, createWallpaperTranscoder, normalizeScreenMetrics } from "./wallpaper-transcoder.mjs";
 import {
   compareVersions,
@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.35";
+const VERSION = "11.36";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -924,7 +924,7 @@ const VALID_FESTIVAL_MODES = [
   "winter",
 ];
 const DEFAULT_PACK106_ZIP_URL =
-  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v3.zip";
+  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip";
 
 function normalizeLocalTargetPath(rawInput) {
   if (typeof rawInput !== "string") return "";
@@ -1130,7 +1130,7 @@ const VALID_ACCS = new Set(["none", "halo", "crown", "glasses", "wings", "orbit"
 const VALID_CARE_ITEMS = ["fish_jerky", "star_can", "nebula_coffee", "zero_g_drink", "catnip_ball", "aurora_musicbox", "royal_feast", "singularity_elixir"];
 const VALID_CARE_AURAS = new Set(["auto", "none", "stardust", "aurora_ring", "zero_g_idle", "cyber_pulse", "royal_prism", "antigravity_god", "astral_sovereign", "supernova_halo", "dimension_grid", "eternal_genesis"]);
 const VALID_CARE_BUFFS = new Set(["", "satiety", "zoomie", "float", "resonance"]);
-const VALID_WORK_STATES = new Set(["idle", "think", "tool", "wait", "result", "success", "error"]);
+const VALID_WORK_STATES = new Set(["idle", "think", "tool", "wait", "permission", "question", "result", "success", "error"]);
 
 function defaultPetBag() {
   return {
@@ -1706,11 +1706,12 @@ function updateLatestAgyWindowRect(raw, source = "cdp") {
   if (
     !focused &&
     latestAgyWindowRect &&
+    latestAgyWindowRect.visible !== false &&
     latestAgyWindowRect.focused &&
     windowId &&
     latestAgyWindowRect.windowId &&
     windowId !== latestAgyWindowRect.windowId &&
-    Date.now() - (latestAgyWindowRect.updatedAt || 0) < 2000
+    (!visible || Date.now() - (latestAgyWindowRect.updatedAt || 0) < 18000)
   ) {
     return latestAgyWindowRect;
   }
@@ -2841,14 +2842,14 @@ function emitPack106Status() {
   broadcastEvent("pack106-status", publicPack106Status());
 }
 
-const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan8.stamp");
+const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan9.stamp");
 function schedulePackRefresh() {
   setTimeout(() => {
     try {
       if (uninstallingPauseTick || updateRuntime.installing || pack106Runtime.installing) return;
       const dyn = buildDynamicSheetsManifest();
       if (dyn.pack106Installed && !fs.existsSync(PACK106_HD_STAMP)) {
-        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Studio HD (wide-3x2-esrgan8)...");
+        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Studio HD (wide-3x2-esrgan9)...");
         installPack106Archive().catch(() => {});
       }
     } catch {}
@@ -3247,7 +3248,27 @@ function formatCompactNum(val, unit = "tokens") {
   return String(Math.round(n));
 }
 
-const transcripts = createTranscriptReader(BRAIN_DIR);
+const brainDirResolver = createBrainDirResolver({
+  primaryBrainDir: BRAIN_DIR,
+  platform: process.platform,
+  getWslStatePaths: () => {
+    const out = [];
+    for (const portFile of DEVTOOLS_ACTIVE_PORT_FILES) {
+      if (portFile) out.push(path.join(path.dirname(portFile), "wsl_state.json"));
+    }
+    const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    out.push(path.join(appData, "Antigravity", "wsl_state.json"));
+    out.push(path.join(localAppData, "Antigravity", "wsl_state.json"));
+    return out;
+  },
+  wslUncPrefixes: process.env.HAKIMI_WSL_UNC_PREFIXES
+    ? process.env.HAKIMI_WSL_UNC_PREFIXES.split(path.delimiter).map((s) => s.trim()).filter(Boolean)
+    : undefined,
+  enableWslProbe: Boolean(process.env.HAKIMI_WSL_UNC_PREFIXES),
+});
+
+const transcripts = createTranscriptReader(() => brainDirResolver.resolve());
 
 // --- Antigravity Context Occupancy & Prompt-Cache Telemetry Engine ---
 // Maps every Antigravity default model (Consumer / Pro / Ultra / Enterprise / Legacy) to its
@@ -3635,21 +3656,82 @@ function applyTranscriptLineToContextState(st, rawLine) {
   }
 }
 
-function readConversationContextStats(cid) {
+async function statTranscriptWithGuard(filePath, uncTimeoutMs = 2500) {
+  const p = fs.promises.stat(filePath);
+  if (!isUncPath(filePath)) {
+    try {
+      const st = await p;
+      return st?.isFile() ? st : null;
+    } catch {
+      return null;
+    }
+  }
+  let timer = null;
+  let settled = false;
+  return await new Promise((resolve) => {
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(null);
+    }, uncTimeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+    p.then(
+      (st) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(st?.isFile() ? st : null);
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(null);
+      }
+    );
+  });
+}
+
+async function resolveConversationTranscriptPath(safeCid, cachedFilePath = "") {
+  if (cachedFilePath) {
+    const cachedStat = await statTranscriptWithGuard(cachedFilePath);
+    if (cachedStat) return { filePath: cachedFilePath, stat: cachedStat };
+  }
+  const dirs = await brainDirResolver.resolve();
+  const candidates = await Promise.all(
+    dirs.map(async (dir) => {
+      const tp = path.join(dir, safeCid, ".system_generated", "logs", "transcript.jsonl");
+      const stat = await statTranscriptWithGuard(tp);
+      return stat ? { filePath: tp, stat } : null;
+    })
+  );
+  let best = null;
+  for (const item of candidates) {
+    if (!item) continue;
+    if (!best || item.stat.mtimeMs > best.stat.mtimeMs) {
+      best = item;
+    }
+  }
+  return best;
+}
+
+async function readConversationContextStats(cid) {
   const safeCid = String(cid || "").trim();
   if (!/^[a-zA-Z0-9_-]{8,80}$/.test(safeCid)) return null;
-  const tp = path.join(BRAIN_DIR, safeCid, ".system_generated", "logs", "transcript.jsonl");
   try {
-    if (!fs.existsSync(tp)) return { state: createEmptyContextTranscriptState(), updatedAt: 0, fileExists: false };
-    const stat = fs.statSync(tp);
     const cached = contextTranscriptCache.get(safeCid);
-    if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+    const resolved = await resolveConversationTranscriptPath(safeCid, cached?.filePath || "");
+    if (!resolved) {
+      return { state: createEmptyContextTranscriptState(), updatedAt: 0, fileExists: false };
+    }
+    const { filePath: tp, stat } = resolved;
+    if (cached && cached.filePath === tp && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
       return { state: cached.state, updatedAt: stat.mtimeMs, fileExists: true };
     }
     let state;
     let startOffset = 0;
     let remainder = "";
-    if (cached && stat.size > cached.size && cached.parsedByteOffset <= stat.size) {
+    if (cached && cached.filePath === tp && stat.size > cached.size && cached.parsedByteOffset <= stat.size) {
       state = cached.state;
       startOffset = cached.parsedByteOffset;
       remainder = cached.remainder || "";
@@ -3660,14 +3742,14 @@ function readConversationContextStats(cid) {
     }
     const bytesToRead = stat.size - startOffset;
     if (bytesToRead > 0) {
-      const fd = fs.openSync(tp, "r");
+      const handle = await fs.promises.open(tp, "r");
       try {
         const CHUNK = 512 * 1024;
         const buf = Buffer.allocUnsafe(Math.min(CHUNK, bytesToRead));
         let pos = startOffset;
         while (pos < stat.size) {
           const want = Math.min(buf.length, stat.size - pos);
-          const n = fs.readSync(fd, buf, 0, want, pos);
+          const { bytesRead: n } = await handle.read(buf, 0, want, pos);
           if (n <= 0) break;
           pos += n;
           const text = remainder + buf.toString("utf8", 0, n);
@@ -3679,10 +3761,9 @@ function readConversationContextStats(cid) {
         }
         startOffset = pos;
       } finally {
-        try { fs.closeSync(fd); } catch {}
+        try { await handle.close(); } catch {}
       }
-      // If file ends without trailing newline and remainder is a complete JSON line, parse a copy without advancing remainder?
-      // Better: Antigravity always writes trailing \n per JSONL line; handle non-empty complete remainder safely:
+      // Antigravity always writes trailing \n per JSONL line; handle non-empty complete remainder safely:
       if (remainder.trim().startsWith("{") && remainder.trim().endsWith("}")) {
         applyTranscriptLineToContextState(state, remainder.trim());
         remainder = "";
@@ -3693,6 +3774,7 @@ function readConversationContextStats(cid) {
       if (oldestKey) contextTranscriptCache.delete(oldestKey);
     }
     contextTranscriptCache.set(safeCid, {
+      filePath: tp,
       mtimeMs: stat.mtimeMs,
       size: stat.size,
       parsedByteOffset: startOffset,
@@ -3701,6 +3783,7 @@ function readConversationContextStats(cid) {
     });
     return { state, updatedAt: stat.mtimeMs, fileExists: true };
   } catch {
+    contextTranscriptCache.delete(safeCid);
     return null;
   }
 }
@@ -3757,8 +3840,8 @@ function normalizeContextModelBaseKey(modelStr) {
   return s;
 }
 
-function buildContextUsagePayload(cid, requestedModel = "", switchMeta = null) {
-  const rec = readConversationContextStats(cid);
+async function buildContextUsagePayload(cid, requestedModel = "", switchMeta = null) {
+  const rec = await readConversationContextStats(cid);
   const st = rec?.state || createEmptyContextTranscriptState();
   const activeModelStr = String(requestedModel || "").trim() || st.lastModel || quotaRuntime.activeModel || "Gemini Neon";
   const lastPromptTokens = st.lastInputTokens + st.lastCacheReadTokens + st.lastCacheCreateTokens;
@@ -4333,6 +4416,8 @@ function broadcastEvent(eventName, payload) {
 }
 
 const WORK_STATE_PRIORITY = {
+  permission: 6,
+  question: 6,
   wait: 5,
   tool: 4,
   think: 3,
@@ -4861,19 +4946,42 @@ async function readComposerRectViaCdp() {
           }
         }
       } catch {}
+      if (el.closest("[inert]")) return true;
       const r = el.getBoundingClientRect();
-      return r.width <= 120 || r.height <= 20;
+      if (r.width <= 120 || r.height <= 20) return true;
+      const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
+      const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
+      const vw = Number(window.innerWidth) || 0;
+      const vh = Number(window.innerHeight) || 0;
+      if (vw > 0 && vh > 0 && (rRight <= 8 || r.left >= vw - 8 || rBottom <= 8 || r.top >= vh - 8)) return true;
+      return false;
     };
     if (document.hidden || window.__ghWorkbenchSleeping) return { visible: false };
     const list = document.querySelectorAll(".surface-composer");
     let sc = null;
+    let scScore = -1;
     let maxPanelSc = null;
+    const vwPick = Number(window.innerWidth) || 0;
+    const vhPick = Number(window.innerHeight) || 0;
+    const activeEl = typeof document.activeElement !== "undefined" ? document.activeElement : null;
     for (let i = 0; i < list.length; i++) {
-      if (isHidden(list[i])) continue;
-      if (!maxPanelSc && list[i].closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) {
-        maxPanelSc = list[i];
+      const el = list[i];
+      if (isHidden(el)) continue;
+      if (!maxPanelSc && el.closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) {
+        maxPanelSc = el;
       }
-      if (!sc) sc = list[i];
+      const r = el.getBoundingClientRect();
+      const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
+      const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
+      const visW = vwPick > 0 ? Math.max(0, Math.min(vwPick, rRight) - Math.max(0, r.left)) : r.width;
+      const visH = vhPick > 0 ? Math.max(0, Math.min(vhPick, rBottom) - Math.max(0, r.top)) : r.height;
+      let score = visW * visH;
+      if (activeEl && typeof el.contains === "function" && el.contains(activeEl)) score += 1e9;
+      if (!el.closest('[aria-hidden="true"]')) score += 1e8;
+      if (score > scScore) {
+        scScore = score;
+        sc = el;
+      }
     }
     sc = maxPanelSc || sc;
     if (!sc || document.hidden || window.__ghWorkbenchSleeping) return { visible: false };
@@ -5992,8 +6100,11 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/api/panel-close") {
       if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const scope = body?.scope === "native" ? "native" : "all";
+        const sourceWindowId = typeof body?.sourceWindowId === "string" ? body.sourceWindowId.slice(0, 128) : "";
         panelIsOpen = false;
-        broadcastEvent("panel-close", { ts: Date.now() });
+        broadcastEvent("panel-close", { scope, sourceWindowId, ts: Date.now() });
         broadcastEvent("panel-state", { open: false, ts: Date.now() });
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -6431,7 +6542,7 @@ function createHttpServer() {
       const switched = reqUrl.searchParams.get("switched") === "1";
       const switchAtTurns = reqUrl.searchParams.get("switchAtTurns") ?? "";
       const switchAtCheckpoints = reqUrl.searchParams.get("switchAtCheckpoints") ?? "";
-      const payload = buildContextUsagePayload(cid, model, {
+      const payload = await buildContextUsagePayload(cid, model, {
         switched,
         switchAtTurns,
         switchAtCheckpoints,
@@ -6447,7 +6558,7 @@ function createHttpServer() {
       const model = String(body?.model || "").trim();
       currentPrefs.contextLimitOverrides = {};
       savePrefs(currentPrefs);
-      const payload = buildContextUsagePayload(cid, model);
+      const payload = await buildContextUsagePayload(cid, model);
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify(payload));
       return;
@@ -7920,6 +8031,7 @@ function buildInjectionScript(
   let peekWorkState = ${JSON.stringify(currentWorkState || "idle")};
   let peekQuotaRemain = null;
   const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
+  const WORK_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].work])))};
   let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
   let sidebarUpdateState = ${JSON.stringify(publicUpdateStatus())};
   let BG_URL = "http://127.0.0.1:${PORT}/theme/bg.jpg?v=${assetVersion}";
@@ -15125,8 +15237,17 @@ function buildInjectionScript(
 
   function isEligibleComposer(el) {
     if (!el || el.isConnected === false || isElementOverlaidOrHidden(el)) return false;
+    if (typeof el.closest === "function" && el.closest("[inert]")) return false;
     const r = el.getBoundingClientRect();
-    return r.width > 120 && r.height > 20;
+    if (r.width <= 120 || r.height <= 20) return false;
+    const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
+    const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
+    const vw = typeof window !== "undefined" ? Number(window.innerWidth) || 0 : 0;
+    const vh = typeof window !== "undefined" ? Number(window.innerHeight) || 0 : 0;
+    if (vw > 0 && vh > 0 && (rRight <= 8 || r.left >= vw - 8 || rBottom <= 8 || r.top >= vh - 8)) {
+      return false;
+    }
+    return true;
   }
 
   // Dynamic background reframing & pixel-exact see-through cutout for native Electron browserWcv holes ([data-browser-hole])
@@ -17505,7 +17626,11 @@ function buildInjectionScript(
         window.__ghAgvPanelOpen = false;
         if (typeof embeddedClosePanel === "function") embeddedClosePanel();
       }
-      fetch("http://127.0.0.1:${PORT}/api/panel-close", { method: "POST" }).catch(() => {});
+      fetch("http://127.0.0.1:${PORT}/api/panel-close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "native", sourceWindowId: WINDOW_ID }),
+      }).catch(() => {});
       openPeekPanel(true, { anchor: "sidebar", tab: "settings" });
     });
 
@@ -17614,11 +17739,14 @@ function buildInjectionScript(
   }
   let peekLastHopAt = 0;
   let peekPatCount = 0;
+  let peekWrapEl = null;
   let peekCanvas = null;
   let peekCtx = null;
   let peekCvsW = 264;
   let peekCvsH = 156;
   let peekActiveClip = null;
+  let peekHasPainted = false;
+  let peekConvSyncTimers = [];
   const peekImgCache = new Map();
 
   function getPeekMetrics() {
@@ -17689,6 +17817,7 @@ function buildInjectionScript(
         peekCanvas.width = bw;
         peekCanvas.height = bh;
         peekCtx.setTransform(2, 0, 0, 2, 0, 0);
+        peekHasPainted = false;
       }
       if (!peekActiveClip) drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
     }
@@ -17715,35 +17844,66 @@ function buildInjectionScript(
     txt_deep_think: [30, 42],
   };
 
-  function loadPeekAsset(fileName, cb, onErr) {
+  function loadPeekAsset(fileName, cb, onErr, slotKey = "") {
     if (fileName.endsWith(".webp")) {
       if (peekIdlePurgeTimer) { clearTimeout(peekIdlePurgeTimer); peekIdlePurgeTimer = null; }
     }
     const clipKey = fileName.endsWith(".webp") ? fileName.replace(/_[01]\.webp$/, "") : "";
     const clipVer = clipKey ? (peekManifestCache?.clips?.[clipKey]?.ver || "") : "";
-    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan8";
-    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan8";
+    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan9";
+    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan9";
     const cacheKey = fileName + "@" + assetVer;
+    const now = Date.now();
     const cached = peekImgCache.get(cacheKey);
     if (cached && cached.complete && cached.naturalWidth > 0) {
       if (cb) cb(cached);
       return cached;
     }
-    if (cached && cached.__failed) {
-      if (onErr) onErr();
-      return cached;
-    }
-    if (cached) {
-      if (cb) cached.addEventListener("load", () => cb(cached), { once: true });
-      if (onErr) cached.addEventListener("error", () => onErr(), { once: true });
-      return cached;
+    if (cached && cached.__failedAt) {
+      if (now - cached.__failedAt < 1500) {
+        if (onErr) onErr();
+        return cached;
+      }
+      peekImgCache.delete(cacheKey);
+    } else if (cached) {
+      // Bound pending-request lifetime (8s) so a hung network/IPC image load never blocks recovery forever.
+      if (cached.__startedAt && now - cached.__startedAt >= 8000) {
+        cached.__stale = true;
+        if (cached.__waiters) cached.__waiters.clear();
+        peekImgCache.delete(cacheKey);
+        try { cached.src = ""; } catch {}
+      } else {
+        if (cb || onErr) {
+          if (!cached.__waiters) cached.__waiters = new Map();
+          const key = slotKey || ("anon:" + (cached.__waiters.size % 8));
+          cached.__waiters.set(key, { cb, onErr });
+        }
+        return cached;
+      }
     }
     const im = new Image();
     im.decoding = "async";
-    if (cb) im.addEventListener("load", () => cb(im), { once: true });
+    im.__startedAt = now;
+    im.__waiters = new Map();
+    if (cb || onErr) {
+      im.__waiters.set(slotKey || "init", { cb, onErr });
+    }
+    im.addEventListener("load", () => {
+      if (im.__stale) return;
+      const waiters = im.__waiters ? Array.from(im.__waiters.values()) : [];
+      if (im.__waiters) im.__waiters.clear();
+      for (let i = 0; i < waiters.length; i++) {
+        try { waiters[i].cb && waiters[i].cb(im); } catch {}
+      }
+    }, { once: true });
     im.addEventListener("error", () => {
-      im.__failed = true;
-      if (onErr) onErr();
+      if (im.__stale) return;
+      im.__failedAt = Date.now();
+      const waiters = im.__waiters ? Array.from(im.__waiters.values()) : [];
+      if (im.__waiters) im.__waiters.clear();
+      for (let i = 0; i < waiters.length; i++) {
+        try { waiters[i].onErr && waiters[i].onErr(); } catch {}
+      }
     }, { once: true });
     im.src = PEEK_SHEETS_BASE + fileName + "?v=" + encodeURIComponent(assetVer);
     peekImgCache.set(cacheKey, im);
@@ -17751,20 +17911,42 @@ function buildInjectionScript(
   }
 
   function drawPeekStill(fileName) {
-    if (!peekCtx) return;
-    loadPeekAsset(fileName, (loaded) => {
-      if (!peekActiveClip && peekCtx) {
-        peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
-        peekCtx.drawImage(loaded, 96, 4, 528, 311, 0, 0, peekCvsW, peekCvsH);
-      }
-    });
+    if (!peekCtx || !peekCanvas?.isConnected) return;
+    const targetCtx = peekCtx;
+    const targetCanvas = peekCanvas;
+    loadPeekAsset(
+      fileName,
+      (loaded) => {
+        if (
+          !peekActiveClip &&
+          targetCtx === peekCtx &&
+          targetCanvas === peekCanvas &&
+          peekCanvas?.isConnected &&
+          loaded &&
+          loaded.complete &&
+          loaded.naturalWidth > 0
+        ) {
+          peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
+          peekCtx.drawImage(loaded, 96, 4, 528, 311, 0, 0, peekCvsW, peekCvsH);
+          peekHasPainted = true;
+        }
+      },
+      () => {
+        if (fileName !== "rest.png" && targetCanvas === peekCanvas && !peekActiveClip) {
+          drawPeekStill("rest.png");
+        }
+      },
+      "still"
+    );
   }
 
   let peekRequest = 0;
   let peekPendingWorkClip = "";
+  let peekPendingWorkClipAt = 0;
   function stopPeekClip(restoreRest = true) {
     peekRequest++;
     peekPendingWorkClip = "";
+    peekPendingWorkClipAt = 0;
     cancelPeekFrame();
     peekActiveClip = null;
     if (restoreRest) {
@@ -17800,19 +17982,35 @@ function buildInjectionScript(
   function playPeekClip(clipName, loop = false, isWorkClip = false) {
     if (!peekCtx || !document.getElementById(COMPOSER_PEEK_ID)) return;
     const request = ++peekRequest;
-    peekPendingWorkClip = isWorkClip ? clipName : "";
-    if (isWorkbenchMinimized()) {
+    if (isWorkbenchMinimized() || workbenchSleeping) {
+      peekPendingWorkClip = "";
+      peekPendingWorkClipAt = 0;
       peekActiveClip = loop ? { name: clipName, sheet: null, loop: true, deferred: true } : null;
       return;
     }
+    peekPendingWorkClip = isWorkClip ? clipName : "";
+    peekPendingWorkClipAt = isWorkClip ? Date.now() : 0;
     const launchWithManifest = () => {
-      if (request !== peekRequest || !peekCtx || !document.getElementById(COMPOSER_PEEK_ID) || workbenchSleeping) return;
+      if (request !== peekRequest || !peekCtx || !document.getElementById(COMPOSER_PEEK_ID) || workbenchSleeping) {
+        if (request === peekRequest) {
+          peekPendingWorkClip = "";
+          peekPendingWorkClipAt = 0;
+        }
+        return;
+      }
       const root = peekManifestCache || {};
       const meta = root?.clips?.[clipName] || null;
       const sheetFiles = Array.isArray(meta?.files) && meta.files.length > 0 ? meta.files : [clipName + "_0.webp"];
       const startWith = (sheet0) => {
-        if (request !== peekRequest || !peekCtx || !peekCanvas?.isConnected || workbenchSleeping) return;
+        if (request !== peekRequest || !peekCtx || !peekCanvas?.isConnected || workbenchSleeping) {
+          if (request === peekRequest) {
+            peekPendingWorkClip = "";
+            peekPendingWorkClipAt = 0;
+          }
+          return;
+        }
         peekPendingWorkClip = "";
+        peekPendingWorkClipAt = 0;
         cancelPeekFrame();
         const isCompact = sheet0.naturalWidth > 0 && sheet0.naturalWidth <= 4200;
         const cols = Number(meta?.cols) || Number(root.cols) || (isCompact ? 9 : 8);
@@ -17824,10 +18022,29 @@ function buildInjectionScript(
           sheetFiles.length * framesPerSheet
         );
         const fps = Number(meta?.fps) || Number(root.fps) || (isCompact ? 10.5 : 12.13);
-        const sxOff = Math.round(fw * (80 / 600));
-        const syOff = Math.round(fh * (3 / 400));
-        const sw = Math.round(fw * (440 / 600));
-        const sh = Math.round(fh * (259 / 400));
+        const rawScale = Number(meta?.renderScale);
+        const rScale = Number.isFinite(rawScale) && rawScale >= 0.5 && rawScale <= 2.0 ? rawScale : 1;
+        const rawOx = Number(meta?.renderOffsetX);
+        const rOx = Number.isFinite(rawOx) && Math.abs(rawOx) <= 0.5 ? rawOx : 0;
+        const rawOy = Number(meta?.renderOffsetY);
+        const rOy = Number.isFinite(rawOy) && Math.abs(rawOy) <= 0.6 ? rawOy : 0;
+        const vx0 = 80 / 600, vy0 = 3 / 400, vw0 = 440 / 600, vh0 = 259 / 400;
+        const su0 = 0.5 + (vx0 - 0.5 - rOx) / rScale;
+        const su1 = 0.5 + (vx0 + vw0 - 0.5 - rOx) / rScale;
+        const sv0 = (vy0 - rOy) / rScale;
+        const sv1 = (vy0 + vh0 - rOy) / rScale;
+        const cSu0 = Math.max(0, Math.min(1, su0));
+        const cSu1 = Math.max(cSu0, Math.min(1, su1));
+        const cSv0 = Math.max(0, Math.min(1, sv0));
+        const cSv1 = Math.max(cSv0, Math.min(1, sv1));
+        const sxOff = cSu0 * fw;
+        const syOff = cSv0 * fh;
+        const sw = Math.max(1, (cSu1 - cSu0) * fw);
+        const sh = Math.max(1, (cSv1 - cSv0) * fh);
+        const dstX = ((cSu0 - su0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
+        const dstY = ((cSv0 - sv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
+        const dstW = ((cSu1 - cSu0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
+        const dstH = ((cSv1 - cSv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
         const sustain = loop ? PEEK_SUSTAIN_RANGES[clipName] : null;
         const loopStart = sustain ? Math.min(sustain[0], totalFrames - 2) : 0;
         const loopEnd = sustain ? Math.min(sustain[1], totalFrames - 1) : totalFrames - 1;
@@ -17842,6 +18059,11 @@ function buildInjectionScript(
         const step = (now) => {
           if (peekActiveClip !== clip || !peekCtx || !peekCanvas?.isConnected) {
             peekClipRaf = 0;
+            if (peekActiveClip === clip && (!peekCtx || !peekCanvas?.isConnected)) {
+              peekActiveClip = null;
+              peekPendingWorkClip = "";
+              peekPendingWorkClipAt = 0;
+            }
             return;
           }
           if (workbenchSleeping || document.hidden) {
@@ -17852,7 +18074,15 @@ function buildInjectionScript(
           const elapsed = (now - clip.startedAt) / 1000;
           const rawIdx = Math.floor(elapsed * fps);
           if (!clip.loop && rawIdx >= totalFrames) {
-            if (peekWorkState && peekWorkState !== "idle" && peekWorkState !== "success" && peekWorkState !== "error") {
+            peekClipRaf = 0;
+            peekActiveClip = null;
+            if (
+              Date.now() >= peekNapUntil &&
+              peekWorkState &&
+              peekWorkState !== "idle" &&
+              peekWorkState !== "success" &&
+              peekWorkState !== "error"
+            ) {
               applyPeekWorkState(peekWorkState);
             } else {
               stopPeekClip(true);
@@ -17871,7 +18101,8 @@ function buildInjectionScript(
               const col = localIdx % cols;
               const row = (localIdx / cols) | 0;
               peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
-              peekCtx.drawImage(activeImg, col * fw + sxOff, row * fh + syOff, sw, sh, 0, 0, peekCvsW, peekCvsH);
+              peekCtx.drawImage(activeImg, col * fw + sxOff, row * fh + syOff, sw, sh, dstX, dstY, dstW, dstH);
+              peekHasPainted = true;
             }
           }
           // Wake just before the next cel, retaining rAF alignment and immediate decode retries.
@@ -17889,9 +18120,18 @@ function buildInjectionScript(
         peekClipRaf = requestAnimationFrame(step);
       };
       const fallbackClip = clipName.startsWith("move_") ? "move_step" : "click_happy";
-      loadPeekAsset(sheetFiles[0], startWith, () => {
-        if (request === peekRequest && clipName !== fallbackClip) playPeekClip(fallbackClip, loop, isWorkClip);
-      });
+      loadPeekAsset(
+        sheetFiles[0],
+        startWith,
+        () => {
+          if (request === peekRequest) {
+            peekPendingWorkClip = "";
+            peekPendingWorkClipAt = 0;
+            if (clipName !== fallbackClip) playPeekClip(fallbackClip, loop, isWorkClip);
+          }
+        },
+        "clip"
+      );
     };
     if (peekManifestCache) launchWithManifest();
     else ensurePeekManifest().then(launchWithManifest);
@@ -18089,13 +18329,29 @@ function buildInjectionScript(
       think: { clip: "work_think", loop: true },
       tool: { clip: "work_tool", loop: true },
       wait: { clip: "work_wait", loop: true, sound: "alert" },
+      permission: { clip: "work_wait", loop: true, sound: "alert", bubble: true },
+      question: { clip: "work_wait", loop: true, sound: "alert", bubble: true },
       result: { clip: "work_result", loop: true },
       success: { clip: "work_success", loop: false, sound: "palm" },
       error: { clip: "work_error", loop: false, sound: "hiss" },
     };
     const cfg = map[peekWorkState];
     if (cfg) {
-      if (!peekActiveClip || peekActiveClip.name !== cfg.clip || Boolean(peekActiveClip.loop) !== Boolean(cfg.loop)) {
+      const alreadyLoading = Boolean(
+        peekPendingWorkClip && peekPendingWorkClip === cfg.clip && Date.now() - peekPendingWorkClipAt < 8000
+      );
+      const clipStalled = Boolean(
+        peekActiveClip && !workbenchSleeping && !document.hidden && (peekActiveClip.deferred || (!peekClipRaf && !peekFrameTimer))
+      );
+      if (
+        !alreadyLoading &&
+        (
+          !peekActiveClip ||
+          clipStalled ||
+          peekActiveClip.name !== cfg.clip ||
+          Boolean(peekActiveClip.loop) !== Boolean(cfg.loop)
+        )
+      ) {
         playPeekClip(cfg.clip, cfg.loop, true);
       }
       if (
@@ -18107,12 +18363,20 @@ function buildInjectionScript(
         sidebarVisible
       ) {
         const isOwnerWin = meta.activeWindowId ? meta.activeWindowId === WINDOW_ID : Boolean(document.hasFocus && document.hasFocus());
-        if (isOwnerWin && (peekWorkState !== "wait" || prevState !== "wait")) {
+        const isWaitFamily = peekWorkState === "wait" || peekWorkState === "permission" || peekWorkState === "question";
+        if (isOwnerWin && (!isWaitFamily || prevState !== peekWorkState)) {
           playPeekWav(cfg.sound, 0.34);
+          if (cfg.bubble) {
+            const wLang = WORK_I18N[sidebarLang] || WORK_I18N["zh-CN"] || {};
+            const label = wLang[peekWorkState] || (peekWorkState === "permission" ? "🔐 请求你的权限授权…" : "❓ 有问题想问你…");
+            showPeekBubble(label, 6500, "work");
+          }
         }
       }
     } else if ((peekActiveClip && peekActiveClip.name.startsWith("work_")) || peekPendingWorkClip) {
       stopPeekClip(true);
+    } else if (!peekActiveClip && !peekHasPainted) {
+      drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
     }
   }
 
@@ -18374,7 +18638,17 @@ function buildInjectionScript(
         peekDodgeActive = false;
       }
     }
-    const hadHost = Boolean(peekPanelHost && peekPanelHost.isConnected);
+    if (agvPanelOpen) {
+      agvPanelOpen = false;
+      window.__ghAgvPanelOpen = false;
+      if (typeof embeddedClosePanel === "function") embeddedClosePanel();
+      fetch("http://127.0.0.1:${PORT}/api/panel-close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "native", sourceWindowId: WINDOW_ID }),
+      }).catch(() => {});
+    }
+    const hadHost = Boolean((peekPanelHost && peekPanelHost.isConnected) || document.getElementById(PEEK_PANEL_HOST_ID));
     const host = ensurePeekPanelHost(reqTab);
     host.dataset.ghAnchor = reqAnchor;
     if (hadHost && reqTab) {
@@ -18453,14 +18727,29 @@ function buildInjectionScript(
   function findActiveComposer() {
     const list = document.querySelectorAll(".surface-composer");
     if (!list.length) return null;
-    let firstVisible = null;
+    let best = null;
+    let bestScore = -1;
+    const vw = typeof window !== "undefined" ? Number(window.innerWidth) || 0 : 0;
+    const vh = typeof window !== "undefined" ? Number(window.innerHeight) || 0 : 0;
+    const activeEl = typeof document.activeElement !== "undefined" ? document.activeElement : null;
     for (let i = 0; i < list.length; i++) {
       const el = list[i];
       if (!isEligibleComposer(el)) continue;
       if (el.closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) return el;
-      if (!firstVisible) firstVisible = el;
+      const r = el.getBoundingClientRect();
+      const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
+      const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
+      const visW = vw > 0 ? Math.max(0, Math.min(vw, rRight) - Math.max(0, r.left)) : r.width;
+      const visH = vh > 0 ? Math.max(0, Math.min(vh, rBottom) - Math.max(0, r.top)) : r.height;
+      let score = visW * visH;
+      if (activeEl && typeof el.contains === "function" && el.contains(activeEl)) score += 1e9;
+      if (!el.closest('[aria-hidden="true"]')) score += 1e8;
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+      }
     }
-    return firstVisible;
+    return best;
   }
 
   let peekDismissedUpdateVer = "";
@@ -18628,6 +18917,8 @@ function buildInjectionScript(
         document.documentElement.dataset.ghMinimized = "1";
         disposeSidebarArtCaches();
         peekRequest++;
+        if (typeof peekPendingWorkClip !== "undefined") peekPendingWorkClip = "";
+        if (typeof peekPendingWorkClipAt !== "undefined") peekPendingWorkClipAt = 0;
         purgePeekWebpSheets();
       } else if (!reallyMinimized && workbenchMinimizedApplied) {
         workbenchMinimizedApplied = false;
@@ -18648,10 +18939,21 @@ function buildInjectionScript(
       if (BG_ENABLED && !artRaf && !window.__ghSplashActive) {
         ensureSidebarArtMounted();
       }
+      if (
+        typeof sidebarVisible !== "undefined" &&
+        sidebarVisible &&
+        typeof petDockMode !== "undefined" &&
+        petDockMode === "composer" &&
+        typeof ensureComposerPeek === "function"
+      ) {
+        ensureComposerPeek();
+      }
       if (peekActiveClip && !peekActiveClip.loop) {
         peekActiveClip = null;
       }
-      if (peekActiveClip && peekActiveClip.loop && !peekClipRaf && document.getElementById(COMPOSER_PEEK_ID)) {
+      if (typeof reconcilePeekPlayback === "function") {
+        reconcilePeekPlayback();
+      } else if (peekActiveClip && peekActiveClip.loop && !peekClipRaf && document.getElementById(COMPOSER_PEEK_ID)) {
         const resumeName = peekActiveClip.name;
         peekActiveClip = null;
         playPeekClip(resumeName, true);
@@ -18828,13 +19130,16 @@ function buildInjectionScript(
     /^(?:(?:Submit|Skip|Proceed|Approve|Allow|Allow Once|Always Allow|Allow All|Accept|Accept All|Reject|Reject All|Deny|Decline|Confirm|Continue|Next|Back|Previous|Done|Run|Run Command|Other|Cancel|Yes|No)(?:$|\\s+(?:once|all|always|command|answer|answers|question|step|now|anyway)$|\\s*[（([#\\d].{0,12}$|[·:：\\/→>].{0,12}$)|(?:提交|跳过|跳過|继续|繼續|允许|允許|单次允许|單次允許|始终允许|始終允許|全部允许|全部允許|批准|接受|全部接受|拒绝|拒絕|全部拒绝|全部拒絕|确认|確認|下一步|上一步|完成|运行|運行|执行|執行|其他|取消|确定|確定|送信|スキップ|続行|許可|承認|拒否|確認|次へ|戻る|その他|제출|건너뛰기|계속|허용|승인|거부|확인|다음|이전|기타)(?:.{0,8}$))/i;
 
   function isPeekDodgeVisible(el) {
-    if (!el || !el.isConnected) return false;
+    if (!el || !el.isConnected || isElementOverlaidOrHidden(el)) return false;
     try {
       const r = el.getBoundingClientRect();
       if (!r || r.width < 10 || r.height < 10) return false;
-      const cs = window.getComputedStyle(el);
-      if (!cs || cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0.05) {
-        return false;
+      let cur = el;
+      for (let depth = 0; cur && depth < 24; depth++, cur = cur.parentElement) {
+        const cs = window.getComputedStyle(cur);
+        if (!cs || cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0.05) {
+          return false;
+        }
       }
       return true;
     } catch {
@@ -18968,8 +19273,11 @@ function buildInjectionScript(
     }
 
     // 3. Interactive AI option / question / approval controls inside the latest conversation turn near the composer band
-    const latestTurn = document.querySelector('[data-turn-content="latest"]');
-    if (latestTurn) {
+    const latestTurn =
+      (typeof findVisibleTaskSignal === "function"
+        ? findVisibleTaskSignal(document, '[data-turn-content="latest"]', false)
+        : null) || document.querySelector('[data-turn-content="latest"]');
+    if (latestTurn && !isSplitPaneHidden(latestTurn)) {
       const formCtrls = latestTurn.querySelectorAll(
         'input:not([type="hidden"]), textarea, select, [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked]'
       );
@@ -19062,6 +19370,9 @@ function buildInjectionScript(
     const wrap = document.getElementById(COMPOSER_PEEK_ID);
     if (!wrap) {
       peekDodgeActive = false;
+      if (peekWrapEl) {
+        try { peekWrapEl.classList.remove("gh-peek-dodge"); } catch {}
+      }
       if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
       return;
     }
@@ -19072,20 +19383,26 @@ function buildInjectionScript(
     const needDodge = shouldComposerPeekDodge(wrap, composer);
     if (needDodge) {
       if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
-      if (!peekDodgeActive) {
+      if (!peekDodgeActive || !wrap.classList.contains("gh-peek-dodge")) {
         peekDodgeActive = true;
         if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
         wrap.classList.remove("gh-peek-open");
         wrap.classList.add("gh-peek-dodge");
       }
-    } else if (peekDodgeActive) {
-      if (!peekDodgeClearTimer) {
+    } else if (peekDodgeActive || wrap.classList.contains("gh-peek-dodge")) {
+      if (!peekDodgeActive) {
+        // Class drifted out of sync (e.g. React detached then reattached the same wrapper): clear immediately.
+        wrap.classList.remove("gh-peek-dodge");
+      } else if (!peekDodgeClearTimer) {
         peekDodgeClearTimer = setTimeout(() => {
           peekDodgeClearTimer = null;
           const w2 = document.getElementById(COMPOSER_PEEK_ID);
           const c2 = findActiveComposer();
           if (!w2) {
             peekDodgeActive = false;
+            if (peekWrapEl) {
+              try { peekWrapEl.classList.remove("gh-peek-dodge"); } catch {}
+            }
             return;
           }
           if (!shouldComposerPeekDodge(w2, c2)) {
@@ -19118,6 +19435,79 @@ function buildInjectionScript(
   document.addEventListener("pointerup", onPeekDodgeInteract, true);
   document.addEventListener("keydown", onPeekDodgeInteract, true);
 
+  function clearComposerPeekConvSyncTimers() {
+    for (let i = 0; i < peekConvSyncTimers.length; i++) {
+      clearTimeout(peekConvSyncTimers[i]);
+    }
+    peekConvSyncTimers.length = 0;
+  }
+
+  function scheduleComposerPeekConversationSync() {
+    if (instanceDisposed || !sidebarVisible || petDockMode !== "composer") return;
+    clearComposerPeekConvSyncTimers();
+    const delays = [60, 240, 650];
+    for (let i = 0; i < delays.length; i++) {
+      const tid = setTimeout(() => {
+        if (instanceDisposed || workbenchSleeping || !sidebarVisible || petDockMode !== "composer") return;
+        const comp = findActiveComposer();
+        ensureComposerPeek(comp);
+        if (comp) syncComposerPeekDodge(true, comp);
+      }, delays[i]);
+      peekConvSyncTimers.push(tid);
+    }
+  }
+
+  function reconcilePeekPlayback() {
+    if (workbenchSleeping || document.hidden || !peekCanvas?.isConnected || !peekCtx) return;
+    if (Date.now() < peekNapUntil) {
+      if (!peekActiveClip && !peekHasPainted) drawPeekStill("sleep.png");
+      return;
+    }
+    const activeLiveOneshot = Boolean(
+      peekActiveClip && !peekActiveClip.loop && !peekActiveClip.deferred && (peekClipRaf || peekFrameTimer)
+    );
+    if (activeLiveOneshot) return;
+    if (peekWorkState && peekWorkState !== "idle" && peekWorkState !== "success" && peekWorkState !== "error") {
+      applyPeekWorkState(peekWorkState);
+      return;
+    }
+    if (peekWorkState === "idle" && ((peekActiveClip && peekActiveClip.name.startsWith("work_")) || peekPendingWorkClip)) {
+      stopPeekClip(true);
+      return;
+    }
+    const clipStalled = Boolean(peekActiveClip && (peekActiveClip.deferred || (!peekClipRaf && !peekFrameTimer)));
+    if (clipStalled) {
+      if (peekActiveClip.loop) {
+        const resumeClip = peekActiveClip.name;
+        peekActiveClip = null;
+        playPeekClip(resumeClip, true, false);
+      } else {
+        stopPeekClip(true);
+      }
+    } else if (!peekActiveClip && !peekHasPainted) {
+      drawPeekStill("rest.png");
+    }
+  }
+
+  function hasStaleComposerPeekState() {
+    return Boolean(
+      peekWrapEl ||
+      peekCanvas ||
+      peekCtx ||
+      peekActiveClip ||
+      peekPendingWorkClip ||
+      peekClipRaf ||
+      peekFrameTimer ||
+      peekBlinkTimer ||
+      peekCloseTimer ||
+      peekHopTimer ||
+      peekDodgeActive ||
+      peekDodgeClearTimer ||
+      peekDodgeCheckTimer ||
+      peekDragWinCleanup
+    );
+  }
+
   function cleanupComposerPeek() {
     renderComposerSnapPreview(false);
     if (!window.__ghKeepPeekPanelOnRemount && !(peekPanelOpen && peekPanelAnchor === "sidebar")) {
@@ -19136,25 +19526,56 @@ function buildInjectionScript(
     if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
     if (peekDodgeCheckTimer) { clearTimeout(peekDodgeCheckTimer); peekDodgeCheckTimer = null; }
     peekDodgeActive = false;
+    peekHasPainted = false;
     stopPeekClip(false);
     if (peekCanvas) {
       try { peekCanvas.width = 0; peekCanvas.height = 0; } catch {}
     }
     peekCanvas = null;
     peekCtx = null;
-    document.getElementById(COMPOSER_PEEK_ID)?.remove();
+    // Remove the retained wrapper even if React detached its parent subtree (prevents duplicate IDs on reattach!).
+    if (peekWrapEl) {
+      try { peekWrapEl.classList.remove("gh-peek-dodge"); } catch {}
+      try { peekWrapEl.remove(); } catch {}
+      peekWrapEl = null;
+    }
+    if (typeof document.querySelectorAll === "function") {
+      const stray = document.querySelectorAll("#" + COMPOSER_PEEK_ID);
+      for (let i = 0; i < stray.length; i++) {
+        try { stray[i].remove(); } catch {}
+      }
+    } else {
+      document.getElementById(COMPOSER_PEEK_ID)?.remove();
+    }
   }
 
   function ensureComposerPeek(composer = undefined) {
+    if (typeof document.querySelectorAll === "function") {
+      const allPeeks = document.querySelectorAll("#" + COMPOSER_PEEK_ID);
+      if (allPeeks.length > 1) {
+        const keep = peekWrapEl && Array.prototype.includes.call(allPeeks, peekWrapEl) ? peekWrapEl : allPeeks[allPeeks.length - 1];
+        for (let i = 0; i < allPeeks.length; i++) {
+          if (allPeeks[i] !== keep) {
+            try { allPeeks[i].remove(); } catch {}
+          }
+        }
+      }
+    }
     const existing = document.getElementById(COMPOSER_PEEK_ID);
     if (!sidebarVisible || petDockMode !== "composer") {
       if (
         existing ||
+        hasStaleComposerPeekState() ||
         ((peekPanelHost || document.getElementById(PEEK_PANEL_HOST_ID)) && !(peekPanelOpen && peekPanelAnchor === "sidebar"))
       ) {
         cleanupComposerPeek();
       }
       return;
+    }
+    // React unmounts the old .surface-composer on conversation switch without calling cleanupComposerPeek(),
+    // which would leave peekActiveClip/timers/dodge state dirty and block drawPeekStill("rest.png") on the new canvas!
+    if (!existing && hasStaleComposerPeekState()) {
+      cleanupComposerPeek();
     }
     if (composer === undefined) composer = findActiveComposer();
     if (!composer) {
@@ -19162,14 +19583,30 @@ function buildInjectionScript(
       return;
     }
     if (existing && existing.parentElement === composer) {
-      existing.style.setProperty("--gh-perch-pct", petPerchPct + "%");
-      applyPeekMetricsToEl(existing, true);
-      return;
+      const canvasAlive = Boolean(
+        peekCanvas &&
+        peekCanvas.isConnected &&
+        existing.contains(peekCanvas) &&
+        peekCtx &&
+        peekCanvas.width > 0 &&
+        peekCanvas.height > 0
+      );
+      if (canvasAlive) {
+        peekWrapEl = existing;
+        existing.style.setProperty("--gh-perch-pct", petPerchPct + "%");
+        applyPeekMetricsToEl(existing, true);
+        if (!peekDodgeActive && existing.classList.contains("gh-peek-dodge")) {
+          existing.classList.remove("gh-peek-dodge");
+        }
+        reconcilePeekPlayback();
+        return;
+      }
     }
-    if (existing) cleanupComposerPeek();
+    if (existing || hasStaleComposerPeekState()) cleanupComposerPeek();
 
     const wrap = document.createElement("div");
     wrap.id = COMPOSER_PEEK_ID;
+    peekWrapEl = wrap;
     wrap.setAttribute("data-gh-composer-peek", "1");
     wrap.style.setProperty("--gh-perch-pct", petPerchPct + "%");
     applyPeekMetricsToEl(wrap, false);
@@ -19215,13 +19652,6 @@ function buildInjectionScript(
     peekCanvas = cvs;
     peekCtx = ctx;
     catBtn.appendChild(cvs);
-
-    // Preload blink frames & draw resting frame
-    loadPeekAsset("drowsy.png");
-    loadPeekAsset("sleep.png");
-    drawPeekStill("rest.png");
-    schedulePeekBlink();
-    if (peekWorkState && peekWorkState !== "idle") applyPeekWorkState(peekWorkState);
 
     // Horizontal drag = silky rail-slide along composer top edge; vertical pull-off (>48px up / >58px down) = pop out to desktop; tap = pat; dblclick = pop out; right-click = panel
     let dragStartX = 0;
@@ -19645,6 +20075,11 @@ function buildInjectionScript(
     wrap.appendChild(updDialog);
     composer.appendChild(wrap);
     applyComposerPeekI18n();
+    loadPeekAsset("drowsy.png");
+    loadPeekAsset("sleep.png");
+    drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
+    schedulePeekBlink();
+    if (Date.now() >= peekNapUntil && peekWorkState && peekWorkState !== "idle") applyPeekWorkState(peekWorkState);
     syncComposerPeekDodge(true);
     if (peekPanelOpen) {
       positionPeekPanel();
@@ -20031,12 +20466,18 @@ function buildInjectionScript(
           if (typeof d?.open === "boolean") {
             agvPanelOpen = d.open;
             window.__ghAgvPanelOpen = agvPanelOpen;
+            if (d.open && peekPanelOpen) closePeekPanel(false);
           }
         } catch {}
       });
-      sidebarEs.addEventListener("panel-close", () => {
+      sidebarEs.addEventListener("panel-close", (ev) => {
+        let d = null;
+        try { d = JSON.parse(ev.data); } catch {}
         agvPanelOpen = false;
         window.__ghAgvPanelOpen = false;
+        if (typeof embeddedClosePanel === "function") embeddedClosePanel();
+        if (d?.scope === "native") return;
+        if (d?.sourceWindowId && d.sourceWindowId === WINDOW_ID) return;
         closePeekPanel(false);
       });
       sidebarEs.onerror = () => {
@@ -20054,10 +20495,85 @@ function buildInjectionScript(
   connectSidebarEvents();
 
   // --- Antigravity Live AI Task Watcher (DOM -> companion /api/work-state) ---
+  const TASK_IDLE_CONFIRM_MS = 2000;
+  const TASK_IDLE_CONFIRM_POLLS = 3;
+  const TASK_RUN_CONFIRM_MS = 700;
+  const TASK_POST_SWITCH_SETTLE_MS = 2500;
+  const TASK_POST_SWITCH_CONFIRM_MS = 1800;
   let wasRunning = false;
+  let wasWaitingPrompt = false;
+  let runningConvKey = "";
+  let runningFirstSeenAt = 0;
+  let runningConsecutivePolls = 0;
+  let runningConfirmed = false;
+  let idleConfirmSince = 0;
+  let idleConfirmPolls = 0;
+  let lastObservedTaskConvKey = "";
+  let lastTaskConvSwitchAt = Date.now();
   let lastSentState = "";
   let lastSentAt = 0;
   let lastUserCancelAt = 0;
+
+  function readActiveTaskConversationKey(composer = null) {
+    const comp =
+      (composer && isEligibleComposer(composer) ? composer : null) ||
+      (typeof findActiveComposer === "function" ? findActiveComposer() : null);
+    const cid = typeof getActiveComposerConversationId === "function" ? getActiveComposerConversationId(comp) : "";
+    if (cid) return cid.slice(0, 96);
+    try {
+      const activeRow = document.querySelector(
+        '[data-testid="conversation-row-sidebar"][aria-current="page"], [data-testid="conversation-row-sidebar"][data-active="true"], [data-testid="conversation-row-sidebar"][data-selected="true"]'
+      );
+      if (activeRow && !isPeekOwnThemeEl(activeRow) && !isSplitPaneHidden(activeRow)) {
+        const rowId =
+          activeRow.getAttribute("data-conversation-id") ||
+          activeRow.getAttribute("data-cascade-id") ||
+          activeRow.getAttribute("data-id") ||
+          activeRow.getAttribute("href") ||
+          "";
+        if (rowId) return ("row:" + rowId).slice(0, 96);
+        const rowTxt = (activeRow.textContent || "").trim().replace(/\\s+/g, " ");
+        if (rowTxt) return ("row:" + rowTxt).slice(0, 96);
+      }
+    } catch {}
+    return String(location.pathname || "").slice(0, 96);
+  }
+
+  function resetDomTaskTracker(notifyIdle = false) {
+    const wasActiveSent =
+      lastSentState === "think" ||
+      lastSentState === "tool" ||
+      lastSentState === "result" ||
+      lastSentState === "wait" ||
+      lastSentState === "permission" ||
+      lastSentState === "question";
+    wasRunning = false;
+    wasWaitingPrompt = false;
+    runningConvKey = "";
+    runningFirstSeenAt = 0;
+    runningConsecutivePolls = 0;
+    runningConfirmed = false;
+    idleConfirmSince = 0;
+    idleConfirmPolls = 0;
+    if (notifyIdle && wasActiveSent) {
+      pushDomWorkState("idle", true);
+    }
+  }
+
+  function noteTaskConversationSwitch(nextKey = "") {
+    lastTaskConvSwitchAt = Date.now();
+    if (nextKey) lastObservedTaskConvKey = nextKey;
+    resetDomTaskTracker(true);
+    if (typeof scheduleComposerPeekConversationSync === "function") {
+      scheduleComposerPeekConversationSync();
+    }
+  }
+
+  const onTaskLocationNav = () => {
+    noteTaskConversationSwitch(readActiveTaskConversationKey());
+  };
+  window.addEventListener("popstate", onTaskLocationNav);
+  window.addEventListener("hashchange", onTaskLocationNav);
 
   const onCancelBtnInteract = (ev) => {
     const btn =
@@ -20142,6 +20658,7 @@ function buildInjectionScript(
     ) {
       lastQuotaConvSwitchAt = Date.now();
       clearPendingEffortIntent();
+      noteTaskConversationSwitch();
     }
   };
   document.addEventListener("click", onConversationNavInteract, true);
@@ -22899,16 +23416,221 @@ function buildInjectionScript(
   window.addEventListener("scroll", closeFileCtxMenu, true);
   window.addEventListener("blur", closeFileCtxMenu);
 
+  const PROMPT_PERMISSION_STRONG_RE =
+    /^(?:Allow|Allow\\s+Once|Allow\\s+Always|Always\\s+Allow|Allow\\s+All|Allow\\s+This\\s+(?:Conversation|Session|Workspace|Domain|Origin|Command|Site|Tool)|Approve|Approve\\s+All|Accept\\s+All|Proceed|Run\\s+Command|Always\\s+Run|Grant|Trust|允许|允許|允许一次|允許一次|单次允许|單次允許|始终允许|始終允許|总是允许|總是允許|本次会话允许|本次對話允許|全部允许|全部允許|批准|全部接受|同意并继续|同意並繼續|运行命令|運行命令|始终运行|始終運行|許可|常に許可|1回のみ許可|承認|허용|항상\\s*허용|한\\s*번만\\s*허용|승인)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Alt\\+|Ctrl\\+|Shift\\+|Cmd\\+|Enter\\b|Tab\\b|·|:|：|→|>))/i;
+  const PROMPT_PERMISSION_SOFT_RE =
+    /^(?:Run|Accept|Confirm|Continue|Execute|Yes|运行|運行|执行|執行|接受|确认|確認|继续|繼續|同意|确定|確定|実行|続行|確認|실행|계속|확인)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Alt\\+|Ctrl\\+|Shift\\+|Cmd\\+|Enter\\b|Tab\\b|·|:|：|→|>))/i;
+  const PROMPT_REJECT_RE =
+    /^(?:Deny|Reject|Reject\\s+All|Decline|Cancel|Don't\\s+Allow|Do\\s+Not\\s+Allow|Disallow|Block|Abort|Ask\\s+Every\\s+Time|Always\\s+Ask|No|拒绝|拒絕|全部拒绝|全部拒絕|不允许|不允許|取消|中止|每次询问|每次詢問|拒否|キャンセル|거부|취소)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Esc\\b|Alt\\+|Ctrl\\+|Shift\\+|·|:|：|→|>))/i;
+  const PROMPT_QUESTION_SUBMIT_RE =
+    /^(?:Submit|Submit\\s+Answers?|Send\\s+Answers?|Answer|Skip|Skip\\s+Question|Next|Next\\s+Question|Other|Custom\\s+Answer|提交|提交回答|发送回答|發送回答|跳过|跳過|跳过问题|跳過問題|下一步|下一题|下一題|其他|自定义|自訂|送信|スキップ|次へ|その他|제출|건너뛰기|다음|기타)(?:$|\\s*(?:[（(\\[⌘⌃⌥⇧↵⏎]|Alt\\+|Ctrl\\+|Shift\\+|Enter\\b|·|:|：|→|>))/i;
+  const PROMPT_QUESTION_HEADER_RE =
+    /(?:Question\\s+\\d+\\s*(?:of|\\/)\\s*\\d+|Select\\s+(?:an\\s+option|one|all\\s+that\\s+apply)|Choose\\s+an\\s+option|Waiting\\s+for\\s+your\\s+(?:answer|input|response)|问题\\s*\\d+\\s*\\/\\s*\\d+|请选择|請選擇|等待你的回答|请回答|質問\\s*\\d+|選択してください|질문\\s*\\d+|선택해\\s*주세요)/i;
+  const PROMPT_PERMISSION_HEADER_RE =
+    /(?:Run\\s+command\\?|Allow\\s+(?:this\\s+)?(?:command|tool|action|access|browser|navigation|agent|mcp)|Permission\\s+(?:required|request)|Approve\\s+(?:command|plan|tool|action)|Waiting\\s+for\\s+(?:approval|permission|confirmation)|needs?\\s+your\\s+(?:permission|approval)|需要你的(?:权限|授權|授权|批准|确认|確認)|请求(?:权限|授權|授权)|是否允许|是否允許|执行命令|執行命令|运行命令|運行命令|権限(?:の確認|リクエスト)|許可しますか|권한\\s*(?:요청|승인)|허용하시겠습니까)/i;
+  const PROMPT_IGNORED_BTN_RE =
+    /^(?:Copy|Copied|Copy\\s+code|Retry|Regenerate|Good\\s+response|Bad\\s+response|Thumbs\\s+up|Thumbs\\s+down|Scroll\\s+to\\s+bottom|Edit|View|Open|Diff|Close|Expand|Collapse|Send|Stop|复制|已复制|复制代码|重试|重新生成|赞|踩|展开|收起|关闭|发送|停止)$/i;
+
+  function isPromptNodeVisible(el, allowSleeping = false) {
+    if (!el || !el.isConnected) return false;
+    if (isPeekOwnThemeEl(el) || isSplitPaneHidden(el)) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0.05)) {
+        return false;
+      }
+      if (!allowSleeping) {
+        const r = el.getBoundingClientRect();
+        if (!r || r.width < 8 || r.height < 8) return false;
+      }
+      return true;
+    } catch {
+      return !allowSleeping;
+    }
+  }
+
+  function isPromptIgnoredButton(el) {
+    if (!el || !el.closest) return true;
+    if (isPeekOwnThemeEl(el) || isPeekControlDisabled(el) || isSplitPaneHidden(el)) return true;
+    if (
+      el.closest(
+        '[data-testid="thinking-collapsible-trigger"], [data-testid="pane-title-bar"], [data-testid="pane-titlebar-toolbar"], [data-main-content-header], [data-testid="input-cancel-button"], button.agy-stop-button, .surface-composer, pre, code'
+      )
+    ) {
+      return true;
+    }
+    const label = readPeekControlLabel(el);
+    if (!label || label.length > 64) return true;
+    if (PROMPT_IGNORED_BTN_RE.test(label)) return true;
+    return false;
+  }
+
+  function classifyPromptContainer(container, { allowSleeping = false, requireStrongForDialog = false } = {}) {
+    if (!isPromptNodeVisible(container, allowSleeping)) return "";
+    let hasChoiceControls = false;
+    const choiceEls = container.querySelectorAll(
+      'input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked]'
+    );
+    for (const fc of choiceEls) {
+      if (isPeekOwnThemeEl(fc) || isPeekControlDisabled(fc) || isSplitPaneHidden(fc)) continue;
+      if (fc.closest('.surface-composer, .monaco-editor, [data-testid="pane-title-bar"]')) continue;
+      if (isPromptNodeVisible(fc, allowSleeping)) {
+        hasChoiceControls = true;
+        break;
+      }
+    }
+
+    let hasStrongPerm = false;
+    let hasSoftPerm = false;
+    let hasReject = false;
+    let hasQuestionSubmit = false;
+    let choiceRowCount = 0;
+    const btns = container.querySelectorAll('button, [role="button"]');
+    for (const b of btns) {
+      if (isPromptIgnoredButton(b) || !isPromptNodeVisible(b, allowSleeping)) continue;
+      const lbl = readPeekControlLabel(b);
+      if (PROMPT_PERMISSION_STRONG_RE.test(lbl)) {
+        hasStrongPerm = true;
+      } else if (PROMPT_PERMISSION_SOFT_RE.test(lbl)) {
+        hasSoftPerm = true;
+      }
+      if (PROMPT_REJECT_RE.test(lbl)) {
+        hasReject = true;
+      }
+      if (PROMPT_QUESTION_SUBMIT_RE.test(lbl)) {
+        hasQuestionSubmit = true;
+      }
+      if (!allowSleeping && !PROMPT_PERMISSION_STRONG_RE.test(lbl) && !PROMPT_PERMISSION_SOFT_RE.test(lbl) && !PROMPT_REJECT_RE.test(lbl) && !PROMPT_QUESTION_SUBMIT_RE.test(lbl)) {
+        const br = b.getBoundingClientRect();
+        if (br && br.width >= 100 && br.height >= 26 && br.height <= 96 && lbl.length >= 2) {
+          choiceRowCount++;
+        }
+      }
+    }
+
+    if (!hasChoiceControls && !hasStrongPerm && !hasSoftPerm && !hasQuestionSubmit) return "";
+
+    const rawText = String(container.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 480);
+    const hasQuestionHeader = PROMPT_QUESTION_HEADER_RE.test(rawText);
+    const hasPermHeader = PROMPT_PERMISSION_HEADER_RE.test(rawText);
+
+    if (
+      (hasChoiceControls && (hasQuestionSubmit || hasQuestionHeader || choiceRowCount >= 2)) ||
+      (hasQuestionSubmit && (hasQuestionHeader || choiceRowCount >= 2))
+    ) {
+      return "question";
+    }
+    if (requireStrongForDialog) {
+      if (hasStrongPerm || (hasSoftPerm && hasReject && hasPermHeader)) return "permission";
+      return "";
+    }
+    if (hasStrongPerm || (hasSoftPerm && (hasReject || hasPermHeader))) {
+      return "permission";
+    }
+    return "";
+  }
+
+  function detectActivePromptState(composer, latestTurn, isRunning, allowSleeping = false) {
+    // 1. Composer-docked interactive cards above .surface-composer (ask_question cards & permission approval banners)
+    const activeComp = composer || findActiveComposer();
+    if (activeComp && activeComp.isConnected) {
+      const compRect = allowSleeping ? null : activeComp.getBoundingClientRect();
+      let cur = activeComp;
+      for (let depth = 0; depth < 3 && cur && cur.parentElement && cur.parentElement !== document.body; depth++) {
+        const parent = cur.parentElement;
+        for (const sib of parent.children) {
+          if (sib === cur || sib.contains(activeComp) || activeComp.contains(sib) || isPeekOwnThemeEl(sib)) continue;
+          if (sib.querySelector('[data-turn-content]')) continue;
+          if (!isPromptNodeVisible(sib, allowSleeping)) continue;
+          if (compRect && compRect.width >= 120 && compRect.height >= 20) {
+            const sr = sib.getBoundingClientRect();
+            if (
+              sr.width < 140 ||
+              sr.height < 32 ||
+              sr.height > window.innerHeight * 0.78 ||
+              sr.bottom < compRect.top - 160 ||
+              sr.bottom > compRect.top + 32 ||
+              sr.top >= compRect.top - 4
+            ) {
+              continue;
+            }
+          }
+          const hit = classifyPromptContainer(sib, { allowSleeping });
+          if (hit) return hit;
+        }
+        cur = parent;
+      }
+    }
+
+    // 2. Visible permission / question modal dialogs (excluding command palette / hover cards / own modals)
+    const dialogs = document.querySelectorAll('[role="alertdialog"], [role="dialog"]:not([data-hover-card-popup]):not([cmdk-dialog])');
+    for (const dlg of dialogs) {
+      if (isPeekOwnThemeEl(dlg) || !isPromptNodeVisible(dlg, allowSleeping)) continue;
+      const hit = classifyPromptContainer(dlg, { allowSleeping, requireStrongForDialog: true });
+      if (hit) return hit;
+    }
+
+    // 3. Inline pending tool/command approval or question cards inside latestTurn (only while agent turn is active)
+    if (isRunning && latestTurn && latestTurn.isConnected) {
+      const hit = classifyPromptContainer(latestTurn, { allowSleeping });
+      if (hit) return hit;
+    }
+
+    return "";
+  }
+
+  function findVisibleTaskSignal(root, selector, allowSleeping = false) {
+    if (!root || typeof root.querySelectorAll !== "function") return null;
+    const nodes = root.querySelectorAll(selector);
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (!el || isPeekOwnThemeEl(el) || isSplitPaneHidden(el)) continue;
+      if (isPromptNodeVisible(el, allowSleeping)) return el;
+    }
+    return null;
+  }
+
+  function hasOngoingSubtaskDomSignals(latestTurn, allowSleeping = false) {
+    if (findVisibleTaskSignal(document, 'button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]', allowSleeping)) {
+      return true;
+    }
+    if (latestTurn) {
+      if (
+        findVisibleTaskSignal(
+          latestTurn,
+          '[data-testid="tool-group-collapsible"] .animate-shimmer-text, [data-testid="thinking-collapsible-trigger"] .animate-shimmer-text, [data-status="running"], [data-state="running"], .animate-spin, [aria-busy="true"], [role="progressbar"]',
+          allowSleeping
+        )
+      ) {
+        return true;
+      }
+    }
+    const activeRows = document.querySelectorAll(
+      '[data-testid="conversation-row-sidebar"][aria-current="page"], [data-testid="conversation-row-sidebar"][data-active="true"], [data-testid="conversation-row-sidebar"][data-selected="true"]'
+    );
+    for (let i = 0; i < activeRows.length; i++) {
+      const row = activeRows[i];
+      if (!row || isPeekOwnThemeEl(row) || isSplitPaneHidden(row)) continue;
+      if (findVisibleTaskSignal(row, '.animate-spin, [data-status="running"], [data-state="running"], [role="progressbar"]', allowSleeping)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   let minimizedTaskPollSkip = 0;
   let taskAuxPollSeq = 0;
   function detectTaskState() {
     if (instanceDisposed || window.__ghSplashActive) return;
     syncWorkbenchSleepState();
+    let composer = null;
     if (workbenchSleeping) {
-      // While minimized/hidden, skip all 10 DOM layout & UI mount scans; only poll active cancel button lightly if an agent turn was running
-      if (!wasRunning && isWorkbenchMinimized()) return;
-      minimizedTaskPollSkip = (minimizedTaskPollSkip + 1) % 3;
-      if (minimizedTaskPollSkip !== 0) return;
+      // While minimized/hidden, skip heavy layout & UI mount scans; still poll active turn & pending prompts lightly
+      if (!wasRunning && !wasWaitingPrompt && isWorkbenchMinimized()) return;
+      if (!idleConfirmSince) {
+        minimizedTaskPollSkip = (minimizedTaskPollSkip + 1) % 3;
+        if (minimizedTaskPollSkip !== 0) return;
+      }
       if (isWorkbenchCovered()) holdEndlessAnimations();
     } else {
       const runSlowAux = taskAuxPollSeq === 0;
@@ -22916,8 +23638,22 @@ function buildInjectionScript(
       ensureComposerObserver(runSlowAux);
       const modelSnapshot = checkModelSelectorFast();
       if (runSlowAux || !document.getElementById(SIDEBAR_CTRL_ID)) ensureSidebarControl();
-      const composer = runSlowAux || petDockMode === "composer" ? findActiveComposer() : null;
-      if (runSlowAux || (sidebarVisible && petDockMode === "composer" && !document.getElementById(COMPOSER_PEEK_ID))) ensureComposerPeek(composer);
+      composer = runSlowAux || petDockMode === "composer" ? findActiveComposer() : null;
+      const existingPeek = sidebarVisible && petDockMode === "composer" ? document.getElementById(COMPOSER_PEEK_ID) : null;
+      const peekNeedsHeal = Boolean(
+        sidebarVisible &&
+        petDockMode === "composer" &&
+        (
+          !existingPeek ||
+          (composer && existingPeek.parentElement !== composer) ||
+          !peekCanvas?.isConnected ||
+          !peekHasPainted ||
+          (!peekDodgeActive && existingPeek.classList.contains("gh-peek-dodge")) ||
+          (peekActiveClip && !peekActiveClip.deferred && !peekClipRaf && !peekFrameTimer) ||
+          (!peekActiveClip && peekWorkState && peekWorkState !== "idle" && peekWorkState !== "success" && peekWorkState !== "error")
+        )
+      );
+      if (runSlowAux || peekNeedsHeal) ensureComposerPeek(composer);
       if (petDockMode === "composer") syncComposerPeekDodge(false, composer);
       if (runSlowAux) {
         syncCodexEffortSlider(composer);
@@ -22927,31 +23663,87 @@ function buildInjectionScript(
         scanVisibleQuotaDom(false, modelSnapshot);
       }
     }
-    const cancelBtn = document.querySelector(
-      '[data-testid="input-cancel-button"], button.agy-stop-button, button[aria-label*="Cancel ("], button[aria-label*="取消 ("], button[aria-label*="Permissions cannot be changed while the agent is running"]'
-    );
-    const isRunning = Boolean(cancelBtn);
-    const latestTurn = isRunning || wasRunning ? document.querySelector('[data-turn-content="latest"]') : null;
 
-    if (isRunning) {
-      wasRunning = true;
-      if (latestTurn) {
-        const btns = Array.from(latestTurn.querySelectorAll("button"));
-        const waitingApproval = btns.some((b) => {
-          const t = (b.textContent || "").trim();
-          return /^(Proceed|Approve|Allow|Submit|Reject|Confirm|Accept|Allow Once|Always Allow|继续|允许|批准|提交)$/i.test(t);
-        });
-        if (waitingApproval) {
-          pushDomWorkState("wait");
-          return;
+    const now = Date.now();
+    const curConvKey = readActiveTaskConversationKey(composer);
+    if (lastObservedTaskConvKey && curConvKey && curConvKey !== lastObservedTaskConvKey) {
+      noteTaskConversationSwitch(curConvKey);
+    } else if (!lastObservedTaskConvKey && curConvKey) {
+      lastObservedTaskConvKey = curConvKey;
+      lastTaskConvSwitchAt = now;
+      // First resolved conversation on mount / switch from blank path: never inherit running state across it
+      if (wasRunning && runningConvKey !== curConvKey) {
+        noteTaskConversationSwitch(curConvKey);
+      }
+    } else if (wasRunning && runningConvKey && curConvKey !== runningConvKey) {
+      noteTaskConversationSwitch(curConvKey);
+    }
+
+    const cancelSel =
+      '[data-testid="input-cancel-button"], button.agy-stop-button, button[aria-label*="Cancel ("], button[aria-label*="取消 ("], button[aria-label*="Permissions cannot be changed while the agent is running"]';
+    const cancelBtn =
+      (composer && findVisibleTaskSignal(composer, cancelSel, workbenchSleeping)) ||
+      findVisibleTaskSignal(document, cancelSel, workbenchSleeping);
+    const latestTurn =
+      findVisibleTaskSignal(document, '[data-turn-content="latest"]', workbenchSleeping) ||
+      document.querySelector('[data-turn-content="latest"]');
+    const ongoingSubtask = hasOngoingSubtaskDomSignals(latestTurn, workbenchSleeping);
+    const isRunning = Boolean(cancelBtn || ongoingSubtask);
+
+    // Check active permission / question prompts FIRST (both composer-docked cards & live inline approval cards)
+    const promptState = detectActivePromptState(composer, latestTurn, isRunning, workbenchSleeping);
+    if (promptState) {
+      idleConfirmSince = 0;
+      idleConfirmPolls = 0;
+      if (isRunning) {
+        if (!wasRunning || runningConvKey !== curConvKey) {
+          wasRunning = true;
+          runningConvKey = curConvKey;
+          runningFirstSeenAt = now;
+          runningConsecutivePolls = 1;
+          runningConfirmed = false;
+        } else {
+          runningConsecutivePolls += 1;
+          const postSwitch = runningFirstSeenAt - lastTaskConvSwitchAt < TASK_POST_SWITCH_SETTLE_MS;
+          const needPolls = postSwitch ? 3 : 2;
+          const needMs = postSwitch ? TASK_POST_SWITCH_CONFIRM_MS : TASK_RUN_CONFIRM_MS;
+          if (runningConsecutivePolls >= needPolls && now - runningFirstSeenAt >= needMs) {
+            runningConfirmed = true;
+          }
         }
       }
-      const subagentActive = Boolean(document.querySelector('button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]'));
+      wasWaitingPrompt = true;
+      pushDomWorkState(promptState);
+      return;
+    }
+
+    if (isRunning) {
+      idleConfirmSince = 0;
+      idleConfirmPolls = 0;
+      if (!wasRunning || runningConvKey !== curConvKey) {
+        wasRunning = true;
+        runningConvKey = curConvKey;
+        runningFirstSeenAt = now;
+        runningConsecutivePolls = 1;
+        runningConfirmed = false;
+      } else {
+        runningConsecutivePolls += 1;
+        const postSwitch = runningFirstSeenAt - lastTaskConvSwitchAt < TASK_POST_SWITCH_SETTLE_MS;
+        const needPolls = postSwitch ? 3 : 2;
+        const needMs = postSwitch ? TASK_POST_SWITCH_CONFIRM_MS : TASK_RUN_CONFIRM_MS;
+        if (runningConsecutivePolls >= needPolls && now - runningFirstSeenAt >= needMs) {
+          runningConfirmed = true;
+        }
+      }
+      wasWaitingPrompt = false;
+      const subagentActive = Boolean(
+        findVisibleTaskSignal(document, 'button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]', workbenchSleeping)
+      );
       const toolElapsedActive = Boolean(
-        latestTurn && latestTurn.querySelector('[data-testid="tool-group-elapsed"]')
+        latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-elapsed"]', workbenchSleeping)
       );
       const toolGroupShimmer = Boolean(
-        latestTurn && latestTurn.querySelector('[data-testid="tool-group-collapsible"] .animate-shimmer-text')
+        latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-collapsible"] .animate-shimmer-text', workbenchSleeping)
       );
       const thinkingTrigger = latestTurn
         ? latestTurn.querySelector('[data-testid="thinking-collapsible-trigger"]')
@@ -22969,7 +23761,7 @@ function buildInjectionScript(
         return Boolean(txt) && !/^Thinking\\b/i.test(txt);
       });
       let textToolHint = false;
-      if (!(subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer) && latestTurn) {
+      if (!(subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || ongoingSubtask) && latestTurn) {
         // Read at most the original 600-character tail, including direct text nodes.
         let tailText = "";
         const walker = document.createTreeWalker(latestTurn, NodeFilter.SHOW_TEXT);
@@ -22983,7 +23775,7 @@ function buildInjectionScript(
         );
       }
       const runningTool =
-        subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || textToolHint;
+        subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || textToolHint || (!cancelBtn && ongoingSubtask);
       if (runningTool) {
         pushDomWorkState("tool");
       } else if (thinkingShimmer) {
@@ -22999,19 +23791,42 @@ function buildInjectionScript(
     }
 
     if (wasRunning) {
-      wasRunning = false;
-      setTimeout(() => { scanVisibleQuotaDom(true); }, 1200);
-      scheduleSilentWeeklySync("turn-done", 2400, false);
-      if (Date.now() - lastUserCancelAt < 4500) {
+      if (now - lastUserCancelAt < 4500) {
         lastUserCancelAt = 0;
+        resetDomTaskTracker(false);
         pushDomWorkState("idle", true);
         return;
       }
+      // Never emit success for an unconfirmed 1-tick hydration flicker or across a conversation switch
+      const sameConv = runningConvKey === curConvKey && (Boolean(curConvKey) || now - lastTaskConvSwitchAt >= 3000);
+      if (!runningConfirmed || !sameConv) {
+        resetDomTaskTracker(true);
+        return;
+      }
+      // Require continuous idle across multiple polls (>= 2s) so subtask/subagent handoff gaps never chime prematurely
+      if (!idleConfirmSince) {
+        idleConfirmSince = now;
+        idleConfirmPolls = 1;
+        return;
+      }
+      idleConfirmPolls += 1;
+      if (idleConfirmPolls < TASK_IDLE_CONFIRM_POLLS || now - idleConfirmSince < TASK_IDLE_CONFIRM_MS) {
+        return;
+      }
+      resetDomTaskTracker(false);
+      setTimeout(() => { scanVisibleQuotaDom(true); }, 1200);
+      scheduleSilentWeeklySync("turn-done", 2400, false);
       const hasErr = Boolean(
         latestTurn &&
           latestTurn.querySelector('[data-status="error"], [data-state="error"], [role="alert"].text-destructive')
       );
       pushDomWorkState(hasErr ? "error" : "success", true);
+      return;
+    }
+
+    if (wasWaitingPrompt) {
+      wasWaitingPrompt = false;
+      pushDomWorkState("idle", true);
       return;
     }
 
@@ -23718,7 +24533,11 @@ function buildInjectionScript(
       agvPanelOpen = false;
       window.__ghAgvPanelOpen = false;
       if (typeof embeddedClosePanel === "function") embeddedClosePanel();
-      fetch("http://127.0.0.1:${PORT}/api/panel-close", { method: "POST" }).catch(() => {});
+      fetch("http://127.0.0.1:${PORT}/api/panel-close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "native", sourceWindowId: WINDOW_ID }),
+      }).catch(() => {});
     }
   };
   document.addEventListener("pointerdown", onAgyPointerDown, true);
@@ -24213,8 +25032,11 @@ ${getSplashScriptSource()}
     document.removeEventListener("keydown", onModelEffortInteract, true);
     document.removeEventListener("click", onConversationNavInteract, true);
     document.removeEventListener("keydown", onConversationNavInteract, true);
+    window.removeEventListener("popstate", onTaskLocationNav);
+    window.removeEventListener("hashchange", onTaskLocationNav);
     if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
     if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
+    clearComposerPeekConvSyncTimers();
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);
     document.removeEventListener("keydown", onKonamiKey, true);
@@ -25482,9 +26304,29 @@ async function maybeAutoExitWithAntigravity(preScan) {
 }
 
 // --- Fallback Live Task Watcher via Antigravity transcript.jsonl (strictly fallback when CDP is disconnected) ---
+const TRANSCRIPT_DONE_QUIET_MS = 2400;
+let lastWatchedFile = "";
 let lastWatchedStepKey = "";
+let activeTranscriptFile = "";
 let transcriptWasActive = false;
+let pendingTranscriptSuccess = null; // { file, stepKey, since }
+const announcedTranscriptDoneKeys = new Set();
 let transcriptSeeded = false;
+
+function rememberTranscriptDoneKey(stepKey) {
+  if (!stepKey) return;
+  announcedTranscriptDoneKeys.add(stepKey);
+  if (announcedTranscriptDoneKeys.size > 64) {
+    const oldest = announcedTranscriptDoneKeys.values().next().value;
+    if (oldest) announcedTranscriptDoneKeys.delete(oldest);
+  }
+}
+
+function clearTranscriptActivity() {
+  activeTranscriptFile = "";
+  transcriptWasActive = false;
+  pendingTranscriptSuccess = null;
+}
 
 function shouldPollTranscript() {
   return !uninstallingPauseTick && !(cdpConnected && verifiedTargetMap.size) && Date.now() - lastDomWorkAt >= 12000 &&
@@ -25502,68 +26344,137 @@ async function pollTranscriptTaskState() {
     transcriptPollInFlight = false;
   }
   if (!latest || !shouldPollTranscript()) return;
-  const { file: newestFile, mtimeMs: newestMtime, entry } = latest;
+  const {
+    file: newestFile,
+    mtimeMs: newestMtime,
+    entry,
+    hasRunningStep = false,
+    recentAsyncDispatch = false,
+    hasActiveSubagent = false,
+  } = latest;
   const stepKey = entry ? `${newestFile}:${entry.step_index ?? ""}:${entry.status ?? ""}:${entry.type ?? ""}` : "";
 
   if (!transcriptSeeded) {
     transcriptSeeded = true;
+    lastWatchedFile = newestFile;
     lastWatchedStepKey = stepKey;
     return;
   }
 
-  const ageMs = Date.now() - newestMtime;
+  const fileSwitched = Boolean(lastWatchedFile && newestFile !== lastWatchedFile);
+  if (fileSwitched) {
+    // Switching to another conversation file must never carry active completion state across files.
+    pendingTranscriptSuccess = null;
+    if (activeTranscriptFile && activeTranscriptFile !== newestFile) {
+      activeTranscriptFile = "";
+      transcriptWasActive = false;
+    }
+  }
+
+  const now = Date.now();
+  const ageMs = now - newestMtime;
   if (ageMs > 25000) {
-    transcriptWasActive = false;
+    clearTranscriptActivity();
+    lastWatchedFile = newestFile;
+    lastWatchedStepKey = stepKey;
     setWorkState("idle", "transcript");
     return;
   }
-  if (!entry) return;
+  if (!entry) {
+    lastWatchedFile = newestFile;
+    return;
+  }
 
   const isNewStep = stepKey !== lastWatchedStepKey;
+  const sameActiveFile = activeTranscriptFile === newestFile;
 
   const type = String(entry.type || "");
   const status = String(entry.status || "");
   const toolCalls = Array.isArray(entry.tool_calls) ? entry.tool_calls : [];
+  const needsApproval =
+    status === "WAITING" ||
+    status === "PENDING_APPROVAL" ||
+    status === "REQUIRES_APPROVAL" ||
+    type === "PERMISSION_REQUEST" ||
+    Boolean(entry.requires_approval || entry.waiting_for_approval) ||
+    toolCalls.some((t) => Boolean(t?.requires_approval || t?.waiting_for_approval || t?.status === "PENDING_APPROVAL" || t?.status === "WAITING"));
 
-  if (type === "USER_INPUT") {
+  if (needsApproval) {
+    activeTranscriptFile = newestFile;
+    transcriptWasActive = true;
+    pendingTranscriptSuccess = null;
+    setWorkState("permission", "transcript");
+  } else if (type === "USER_INPUT") {
     if (ageMs < 15000) {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
+      pendingTranscriptSuccess = null;
       setWorkState("think", "transcript");
     }
   } else if (type === "PLANNER_RESPONSE") {
-    const hasAsk = toolCalls.some((t) => String(t?.name || "").includes("ask_question"));
+    const hasAsk = toolCalls.some((t) => /ask_question|request_user_input/i.test(String(t?.name || "")));
     if (status === "RUNNING") {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
-      setWorkState(hasAsk ? "wait" : toolCalls.length > 0 ? "tool" : "think", "transcript");
-    } else if (hasAsk && transcriptWasActive && ageMs < 25000) {
-      setWorkState("wait", "transcript");
-    } else if (toolCalls.length > 0 && (isNewStep || transcriptWasActive) && ageMs < 8000) {
+      pendingTranscriptSuccess = null;
+      setWorkState(hasAsk ? "question" : toolCalls.length > 0 ? "tool" : "think", "transcript");
+    } else if (hasAsk && sameActiveFile && ageMs < 25000) {
+      pendingTranscriptSuccess = null;
+      setWorkState("question", "transcript");
+    } else if (toolCalls.length > 0 && (isNewStep || sameActiveFile) && ageMs < 15000) {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
+      pendingTranscriptSuccess = null;
       setWorkState("tool", "transcript");
     } else if (status === "DONE") {
-      if (isNewStep && transcriptWasActive && ageMs < 12000) {
-        transcriptWasActive = false;
-        setWorkState("success", "transcript");
+      if ((hasRunningStep || recentAsyncDispatch || hasActiveSubagent) && (sameActiveFile || isNewStep) && ageMs < 25000) {
+        // Parent turn paused to wait on a running background command / subagent — overall task is still running!
+        activeTranscriptFile = newestFile;
+        transcriptWasActive = true;
+        pendingTranscriptSuccess = null;
+        setWorkState("tool", "transcript");
+      } else if (
+        sameActiveFile &&
+        !announcedTranscriptDoneKeys.has(stepKey) &&
+        (ageMs < 12000 || (pendingTranscriptSuccess && pendingTranscriptSuccess.stepKey === stepKey && ageMs < 18000))
+      ) {
+        if (!pendingTranscriptSuccess || pendingTranscriptSuccess.stepKey !== stepKey || pendingTranscriptSuccess.file !== newestFile) {
+          pendingTranscriptSuccess = { file: newestFile, stepKey, since: now };
+        } else if (now - pendingTranscriptSuccess.since >= TRANSCRIPT_DONE_QUIET_MS) {
+          rememberTranscriptDoneKey(stepKey);
+          clearTranscriptActivity();
+          setWorkState("success", "transcript");
+        }
       } else if (ageMs > 6000) {
-        transcriptWasActive = false;
+        clearTranscriptActivity();
         setWorkState("idle", "transcript");
       }
     }
   } else if (type === "GENERIC") {
-    if ((status === "ERROR" || status === "INVALID") && isNewStep && transcriptWasActive && ageMs < 12000) {
-      transcriptWasActive = false;
+    if ((status === "ERROR" || status === "INVALID") && isNewStep && sameActiveFile && ageMs < 12000) {
+      clearTranscriptActivity();
       setWorkState("error", "transcript");
-    } else if (status === "RUNNING") {
+    } else if (status === "RUNNING" || hasRunningStep) {
+      activeTranscriptFile = newestFile;
       transcriptWasActive = true;
+      pendingTranscriptSuccess = null;
       setWorkState("tool", "transcript");
-    } else if (status === "DONE" && transcriptWasActive && ageMs < 8000) {
+    } else if (status === "DONE" && sameActiveFile && ageMs < 8000) {
+      pendingTranscriptSuccess = null;
       setWorkState("think", "transcript");
     } else if (ageMs > 8000) {
-      transcriptWasActive = false;
+      clearTranscriptActivity();
       setWorkState("idle", "transcript");
     }
+  } else if (type === "SYSTEM_MESSAGE" && (sameActiveFile || isNewStep) && ageMs < 15000) {
+    // Subagent/background-task wakeup message resumed the parent conversation
+    activeTranscriptFile = newestFile;
+    transcriptWasActive = true;
+    pendingTranscriptSuccess = null;
+    setWorkState("think", "transcript");
   }
 
+  lastWatchedFile = newestFile;
   lastWatchedStepKey = stepKey;
 }
 

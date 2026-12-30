@@ -17,7 +17,13 @@ import i18n from "../gemini-loop/i18n.js";
 import { acceptStartup, readShutdownMarker, trimAppendLog } from "../gemini-loop/companion-lifecycle.mjs";
 import { createEventStreamHub, localRequestUrl, probeCompanion } from "../gemini-loop/companion-http.mjs";
 import { listTargets, cdpSend, cdpProbeAndMount } from "../gemini-loop/companion-cdp.mjs";
-import { createTranscriptReader } from "../gemini-loop/companion-transcripts.mjs";
+import {
+  createTranscriptReader,
+  createBrainDirResolver,
+  sanitizeWslDistroName,
+  sanitizeWslUserName,
+  parseWslStateJson,
+} from "../gemini-loop/companion-transcripts.mjs";
 import { applyUpdateFromUrl, checkRemoteVersion, DEFAULT_REPO, compareVersions, copyTreeSafe, validateStagedUpdateTree } from "../gemini-loop/updater.mjs";
 
 const source = fileURLToPath(new URL("../gemini-loop/", import.meta.url));
@@ -596,11 +602,11 @@ test("106-pack v2 cache-buster stamps and dev-branch pack lookup stay consistent
   const companionSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const updaterSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan8");
-  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan8";/);
-  assert.match(companionSrc, /\.pack106-esrgan8\.stamp/);
-  assert.match(updaterSrc, /\.pack106-esrgan8\.stamp/);
-  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v3\.zip$/);
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
+  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan9";/);
+  assert.match(companionSrc, /\.pack106-esrgan9\.stamp/);
+  assert.match(updaterSrc, /\.pack106-esrgan9\.stamp/);
+  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v4\.zip$/);
   assert.match(companionSrc, /branch:\s*activeBranch/);
   assert.ok(compareVersions(versionMeta.version, "11.31") > 0, `version ${versionMeta.version} should exceed 11.31`);
 });
@@ -2619,7 +2625,7 @@ test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan8");
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
   assert.equal(manifest.clips.work_tool.ver, "v2");
   assert.match(petHtml, /const reqVer = clipMeta\?\.ver \? `\$\{baseVer\}-\$\{clipMeta\.ver\}` : baseVer;/);
   assert.match(lcSrc, /const clipVer = clipKey \? \(peekManifestCache\?\.clips\?\.?\[clipKey\]\?\.ver \|\| ""\) : "";/);
@@ -3674,4 +3680,2011 @@ test("Windows tray-close resilience, double-click debounce, tray-hidden occlusio
     assert.equal(hideAfterQuit.trayHostAvailable, false);
     assert.equal(hideAfterQuit.reason, "no-tray-host");
   }
+});
+
+test("Issue #28: pet action start/end crossfade preserves shownRest snapshot, repaints canvas, wakes loop, sync-decodes rest poses, and falls back to Canvas2D lighter on Edge WebView2", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Inline scripts in pet-window.html compile cleanly
+  const scriptBlocks = [...petHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const [, code] of scriptBlocks) {
+    assert.doesNotThrow(() => new vm.Script(code, { filename: "pet-window-issue28.js" }));
+  }
+
+  // 2) PLUS_LIGHTER_OP probe falls back from "plus-lighter" (WebKit) to "lighter" (Edge WebView2 / Chromium)
+  const probeMatch = petHtml.match(/const PLUS_LIGHTER_OP = \(\(\) => \{[\s\S]*?const HAS_PLUS_LIGHTER = Boolean\(PLUS_LIGHTER_OP\);/);
+  assert.ok(probeMatch, "PLUS_LIGHTER_OP probe block must exist");
+  const runProbe = (acceptedOps) => {
+    let curOp = "source-over";
+    const ctxMock = {
+      get globalCompositeOperation() { return curOp; },
+      set globalCompositeOperation(v) { if (v === "source-over" || acceptedOps.includes(v)) curOp = v; },
+    };
+    const box = { ctx: ctxMock };
+    vm.runInNewContext(probeMatch[0] + "; globalThis.__out = { op: PLUS_LIGHTER_OP, has: HAS_PLUS_LIGHTER };", box);
+    return { op: box.__out.op, has: box.__out.has };
+  };
+  assert.deepEqual(runProbe(["plus-lighter", "lighter"]), { op: "plus-lighter", has: true }, "WebKit must prefer plus-lighter");
+  assert.deepEqual(runProbe(["lighter"]), { op: "lighter", has: true }, "Edge WebView2 must fall back to lighter");
+  assert.deepEqual(runProbe([]), { op: "", has: false }, "Unsupported canvas must report empty op & false");
+
+  // No hardcoded = "plus-lighter" assignments remain outside the probe array
+  const rawPlusAssigns = petHtml.match(/globalCompositeOperation\s*=\s*"plus-lighter"/g) || [];
+  assert.equal(rawPlusAssigns.length, 0, "all composite sites must use PLUS_LIGHTER_OP instead of hardcoded plus-lighter");
+
+  // 3) Simulate commitClipState from composite rest: snapshot MUST see shownRest BEFORE resetCompositeMotion, repaint prevFrameCanvas & wake loop
+  const commitMatch = petHtml.match(/function commitClipState\(nextMode, clipName, opts = \{\}\) \{[\s\S]*?\n    \}/);
+  assert.ok(commitMatch, "commitClipState must exist");
+  const events = [];
+  let drawnPrev = false;
+  const simCtx = {
+    shownRest: { id: "rest-img-node" },
+    facingLeft: false,
+    mode: "rest",
+    activeClip: null,
+    prevClip: null,
+    sideDetachForDrag: false,
+    sideDetachEdge: "",
+    frameIdx: 5,
+    prevFrameIdx: 4,
+    lastTick: 0,
+    lastAmbientAt: 0,
+    canvasHasSpritePaint: false,
+    clipXfade: { active: false },
+    canvas: { width: 360, height: 240 },
+    prevFrameCanvas: { width: 360, height: 240 },
+    manifest: { clips: {} },
+    performance: { now: () => 1234 },
+    ctx: {
+      save() {},
+      restore() {},
+      setTransform() {},
+      clearRect() { events.push("clearCanvas"); },
+      drawImage(img) { if (img === simCtx.prevFrameCanvas) { drawnPrev = true; events.push("paintPrev"); } },
+    },
+    snapshotCurrentCanvas(ms) {
+      events.push("snapshot:shownRest=" + Boolean(simCtx.shownRest) + ":" + ms);
+      simCtx.clipXfade = { active: true, start: 1234, duration: ms };
+    },
+    resetCompositeMotion() {
+      events.push("reset");
+      simCtx.shownRest = null;
+    },
+    impulseJelly() {},
+    evictLruSheets() {},
+    requestSheetBitmap() {},
+    wakeLoopNow() { events.push("wake"); },
+  };
+  vm.runInNewContext(commitMatch[0] + "; commitClipState('oneshot', 'click_wave', { xfadeMs: 90 });", simCtx);
+  assert.equal(events[0], "snapshot:shownRest=true:90", "snapshotCurrentCanvas must run while shownRest is still mounted");
+  assert.equal(events[1], "reset", "resetCompositeMotion must run AFTER snapshotCurrentCanvas");
+  assert.equal(drawnPrev, true, "prevFrameCanvas must be immediately repainted onto #pet-canvas after unmounting shownRest");
+  assert.equal(simCtx.canvasHasSpritePaint, true);
+  assert.equal(events.at(-1), "wake", "commitClipState must call wakeLoopNow()");
+
+  // 4) transitionToRest wakes loop, enterSideDockMode snapshots before reset on fallback, and rest/drowsy/sleep imgs use decoding='sync'
+  assert.match(petHtml, /function transitionToRest\(xfadeMs = 120\)[\s\S]{0,650}evictLruSheets\(\);\s*wakeLoopNow\(\);/);
+  assert.match(petHtml, /function enterSideDockMode\(xfadeMs = 100\)[\s\S]{0,420}if \(willFallbackRest\) \{\s*snapshotCurrentCanvas\(xfadeMs\);\s*\}\s*resetCompositeMotion\(\);/);
+  assert.match(petHtml, /restImg\.decoding = "sync";/);
+  assert.match(petHtml, /drowsyImg\.decoding = "sync";/);
+  assert.match(petHtml, /sleepImg\.decoding = "sync";/);
+});
+
+test("Issue #27: Antigravity permission approval & ask_question prompts surface live as distinct permission/question pet states (DOM + transcript + companion API + 5 languages)", async t => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Extract & execute DOM prompt classifier against realistic Antigravity permission, ask_question, normal turn & generic modal trees
+  const promptBlock = lcSrc.match(/const PROMPT_PERMISSION_STRONG_RE =[\s\S]*?function detectActivePromptState\([\s\S]*?\n  \}/);
+  assert.ok(promptBlock, "DOM prompt classification block must exist in loop-companion.mjs");
+  const unescapedBlock = promptBlock[0].replace(/\\\\/g, "\\");
+
+  const makeEl = ({ tag = "DIV", text = "", attrs = {}, rect = { left: 100, top: 400, right: 500, bottom: 520, width: 400, height: 120 }, children = [], parent = null } = {}) => {
+    const el = {
+      tagName: tag,
+      isConnected: true,
+      disabled: Boolean(attrs.disabled),
+      parentElement: parent,
+      children: [],
+      _attrs: { ...attrs },
+      get textContent() { return text || this.children.map((c) => c.textContent).join(" "); },
+      get innerText() { return this.textContent; },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; },
+      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k); },
+      getBoundingClientRect() { return rect; },
+      contains(other) {
+        if (other === this) return true;
+        return this.children.some((c) => c.contains(other));
+      },
+      matches(sel) {
+        return sel.split(",").map((s) => s.trim()).some((part) => {
+          if (part === "button") return this.tagName === "BUTTON";
+          if (part === '[role="button"]') return this._attrs.role === "button";
+          if (part === 'input[type="radio"]') return this.tagName === "INPUT" && this._attrs.type === "radio";
+          if (part === 'input[type="checkbox"]') return this.tagName === "INPUT" && this._attrs.type === "checkbox";
+          if (part === '[role="radio"]') return this._attrs.role === "radio";
+          if (part === '[role="checkbox"]') return this._attrs.role === "checkbox";
+          if (part === '[role="radiogroup"]') return this._attrs.role === "radiogroup";
+          if (part === '[role="option"]') return this._attrs.role === "option";
+          if (part === '[aria-checked]') return Object.prototype.hasOwnProperty.call(this._attrs, "aria-checked");
+          if (part === '[data-turn-content]') return Object.prototype.hasOwnProperty.call(this._attrs, "data-turn-content");
+          if (part === '[role="alertdialog"]') return this._attrs.role === "alertdialog";
+          if (part.startsWith('[role="dialog"]')) return this._attrs.role === "dialog" && !this._attrs["data-hover-card-popup"] && !this._attrs["cmdk-dialog"];
+          return false;
+        });
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur && typeof cur.matches === "function") {
+          if (cur.matches(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (node) => {
+          for (const ch of node.children) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    for (const ch of children) {
+      ch.parentElement = el;
+      el.children.push(ch);
+    }
+    return el;
+  };
+
+  let mockDialogs = [];
+  const domEnv = {
+    window: { innerHeight: 900, getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }) },
+    document: { body: {}, querySelectorAll: () => mockDialogs },
+    isPeekOwnThemeEl: () => false,
+    isSplitPaneHidden: () => false,
+    isPeekControlDisabled: (el) => Boolean(el.disabled),
+    readPeekControlLabel: (el) => String(el.textContent || "").replace(/\s+/g, " ").trim(),
+    findActiveComposer: () => null,
+  };
+  vm.runInNewContext(unescapedBlock + "; globalThis.__detect = detectActivePromptState;", domEnv);
+
+  const composerRect = { left: 100, top: 620, right: 700, bottom: 720, width: 600, height: 100 };
+  const makeComposerWithDock = (dockCard) => {
+    const composer = makeEl({ rect: composerRect });
+    const wrapper = makeEl({ children: dockCard ? [dockCard, composer] : [composer] });
+    wrapper.parentElement = domEnv.document.body;
+    return composer;
+  };
+
+  // 1a) Composer-docked permission approval banner -> "permission" (both awake & sleeping)
+  const permCard = makeEl({
+    text: "Allow this command to run in terminal?",
+    rect: { left: 100, top: 500, right: 700, bottom: 610, width: 600, height: 110 },
+    children: [
+      makeEl({ tag: "BUTTON", text: "Allow Once", rect: { left: 120, top: 560, right: 220, bottom: 592, width: 100, height: 32 } }),
+      makeEl({ tag: "BUTTON", text: "Deny", rect: { left: 230, top: 560, right: 310, bottom: 592, width: 80, height: 32 } }),
+    ],
+  });
+  assert.equal(domEnv.__detect(makeComposerWithDock(permCard), null, true, false), "permission");
+  assert.equal(domEnv.__detect(makeComposerWithDock(permCard), null, true, true), "permission", "must still detect permission while window is covered/minimized");
+
+  // 1b) Inline latestTurn Run + Reject command approval -> "permission" (even with keyboard shortcut suffix)
+  const inlineRunTurn = makeEl({
+    attrs: { "data-turn-content": "latest" },
+    children: [
+      makeEl({ tag: "BUTTON", text: "Run Alt+⏎", rect: { left: 120, top: 420, right: 210, bottom: 452, width: 90, height: 32 } }),
+      makeEl({ tag: "BUTTON", text: "Reject", rect: { left: 220, top: 420, right: 290, bottom: 452, width: 70, height: 32 } }),
+    ],
+  });
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), inlineRunTurn, true, false), "permission");
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), inlineRunTurn, false, false), "", "stale inline buttons must not trigger when turn is not running");
+
+  // 1c) Composer-docked ask_question card (radio options + Submit/Skip) -> "question" (even if cancel button vanished)
+  const questionCard = makeEl({
+    text: "Question 1 of 2: Which branch should we target?",
+    rect: { left: 100, top: 470, right: 700, bottom: 612, width: 600, height: 142 },
+    children: [
+      makeEl({ tag: "INPUT", attrs: { type: "radio" }, rect: { left: 116, top: 510, right: 132, bottom: 526, width: 16, height: 16 } }),
+      makeEl({ tag: "BUTTON", text: "Submit", rect: { left: 500, top: 572, right: 580, bottom: 602, width: 80, height: 30 } }),
+      makeEl({ tag: "BUTTON", text: "Skip", rect: { left: 590, top: 572, right: 660, bottom: 602, width: 70, height: 30 } }),
+    ],
+  });
+  assert.equal(domEnv.__detect(makeComposerWithDock(questionCard), null, false, false), "question");
+  assert.equal(domEnv.__detect(makeComposerWithDock(questionCard), null, true, true), "question");
+
+  // 1d) Normal turn with Copy / Retry buttons & generic Settings dialog -> "" (zero false positives)
+  const normalTurn = makeEl({
+    attrs: { "data-turn-content": "latest" },
+    children: [
+      makeEl({ tag: "BUTTON", text: "Copy code", rect: { left: 120, top: 420, right: 210, bottom: 448, width: 90, height: 28 } }),
+      makeEl({ tag: "BUTTON", text: "Retry", rect: { left: 220, top: 420, right: 280, bottom: 448, width: 60, height: 28 } }),
+    ],
+  });
+  mockDialogs = [
+    makeEl({
+      attrs: { role: "dialog" },
+      text: "Theme Preferences",
+      children: [makeEl({ tag: "BUTTON", text: "Confirm", rect: { left: 200, top: 300, right: 280, bottom: 332, width: 80, height: 32 } })],
+    }),
+  ];
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), normalTurn, true, false), "");
+
+  // 1e) AlertDialog asking browser permission -> "permission"
+  mockDialogs = [
+    makeEl({
+      attrs: { role: "alertdialog" },
+      text: "Allow browser access to example.com?",
+      children: [
+        makeEl({ tag: "BUTTON", text: "Allow Once", rect: { left: 200, top: 300, right: 290, bottom: 332, width: 90, height: 32 } }),
+        makeEl({ tag: "BUTTON", text: "Deny", rect: { left: 300, top: 300, right: 370, bottom: 332, width: 70, height: 32 } }),
+      ],
+    }),
+  ];
+  assert.equal(domEnv.__detect(makeComposerWithDock(null), normalTurn, false, false), "permission");
+  mockDialogs = [];
+
+  // 2) Live companion API accepts permission & question states, prioritizes them above think/tool, and broadcasts via SSE
+  const { base } = await readyCompanion(t, await unusedPort(t));
+  const postState = async (state, windowId = "win-a") => {
+    const r = await fetch(base + "/api/work-state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state, source: "dom", windowId }),
+    });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  await postState("think", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "think");
+  await postState("permission", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "permission");
+  // Concurrent tool state in another window must not downgrade permission
+  await postState("tool", "win-b");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "permission");
+  await postState("question", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "question");
+  await postState("idle", "win-a");
+  assert.equal((await (await fetch(base + "/health")).json()).workState, "tool");
+
+  // 3) Pet UI config, distinct dark/daylight bubble tones, nap wake-up, transcript fallback & 5-language localization
+  assert.match(petHtml, /permission: \{ clip: "work_wait", mode: "workloop".*tone: "permission", sound: "alert" \}/);
+  assert.match(petHtml, /question: \{ clip: "work_wait", mode: "workloop".*tone: "question", sound: "alert" \}/);
+  assert.match(petHtml, /#pet-bubble\[data-tone="permission"\]/);
+  assert.match(petHtml, /#pet-bubble\[data-tone="question"\]/);
+  assert.match(petHtml, /if \(state === "permission" \|\| state === "question"\) \{\s*wakeFromNap\(false\);/);
+  assert.match(lcSrc, /setWorkState\("permission", "transcript"\)/);
+  assert.match(lcSrc, /setWorkState\(hasAsk \? "question"/);
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const key of ["work.permission", "work.question", "work.wait"]) {
+      const text = i18n.t(lang, key);
+      assert.ok(typeof text === "string" && text.length > 0 && text !== key, `Missing ${lang} key ${key}`);
+    }
+  }
+});
+
+test("side-dock canvas aura, orbiting stars, pomodoro ring and egg FX align to Hakimi's bezel body axis", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.match(petHtml, /function getPetFxMetrics\(W\)/);
+  assert.match(petHtml, /const \{ cx: petCx, rxScale: petRxScale \} = getPetFxMetrics\(W\);/);
+  assert.match(petHtml, /const \{ cx: moteCx, rxScale: moteRx \} = getPetFxMetrics\(W\);/);
+  assert.match(petHtml, /curAura === "aurora_ring"[\s\S]{0,140}const cx = petCx, cy = H \* 0\.918, rx = W \* 0\.195 \* petRxScale/);
+  assert.match(petHtml, /curAura === "cyber_pulse"[\s\S]{0,200}const cx = petCx, cy = H \* 0\.56, rx = W \* 0\.225 \* petRxScale/);
+  assert.match(petHtml, /curAura === "royal_prism"[\s\S]{0,140}const cx = petCx, cy = H \* 0\.50, rx = W \* 0\.235 \* petRxScale/);
+  assert.match(petHtml, /curAura === "supernova_halo"[\s\S]{0,360}const cx = petCx, cy = H \* 0\.56;[\s\S]{0,320}H \* 0\.34 \* petRxScale, H \* 0\.34[\s\S]{0,360}W \* 0\.24 \* petRxScale/);
+  assert.match(petHtml, /curAura === "dimension_grid"[\s\S]{0,220}const cx = petCx, cy = H \* 0\.916, rx = W \* 0\.24 \* petRxScale/);
+  assert.match(petHtml, /curAura === "antigravity_god"[\s\S]{0,320}const cx = petCx, cy = H \* 0\.916;[\s\S]{0,260}\* petRxScale/);
+  assert.match(petHtml, /if \(pomoRemain > 0\)[\s\S]{0,180}const cx = petCx, cy = H \* 0\.926, rx = W \* 0\.215 \* petRxScale/);
+  assert.match(petHtml, /const eggShiftX = petCx - W \* 0\.5;[\s\S]{0,120}bgFxCtx\.translate\(eggShiftX, 0\);[\s\S]{0,80}fxCtx\.translate\(eggShiftX, 0\);/);
+
+  const fnMatch = petHtml.match(/function getPetFxMetrics\(W\) \{[\s\S]*?\n    \}/);
+  assert.ok(fnMatch, "Could not extract getPetFxMetrics");
+  const evalMetrics = (state) => {
+    const ctx = vm.createContext({
+      mode: state.mode,
+      sideDockState: state.sideDockState || { edge: "" },
+      sideDockSnapAnim: state.sideDockSnapAnim || { active: false },
+      lastRenderOffX: state.lastRenderOffX ?? 0,
+      sideDetachEdge: state.sideDetachEdge || "",
+      sidePeekFrameIdx: state.sidePeekFrameIdx ?? 48,
+      SIDE_PEEK_META: { detachStart: 48 },
+    });
+    return vm.runInContext(`${fnMatch[0]}\ngetPetFxMetrics(${state.W || 360});`, ctx);
+  };
+
+  const rest = evalMetrics({ mode: "rest", W: 360 });
+  assert.equal(rest.cx, 180);
+  assert.equal(rest.cxFrac, 0.5);
+  assert.equal(rest.rxScale, 1.0);
+
+  const leftDock = evalMetrics({ mode: "sidedock", sideDockState: { edge: "left" }, W: 360 });
+  assert.equal(leftDock.cx, 144);
+  assert.equal(leftDock.cxFrac, 0.4);
+  assert.equal(leftDock.rxScale, 0.76);
+
+  const rightDock = evalMetrics({ mode: "sidedock", sideDockState: { edge: "right" }, W: 360 });
+  assert.equal(rightDock.cx, 216);
+  assert.equal(rightDock.cxFrac, 0.6);
+  assert.equal(rightDock.rxScale, 0.76);
+
+  const leftSnap = evalMetrics({
+    mode: "sidedock",
+    sideDockState: { edge: "left" },
+    sideDockSnapAnim: { active: true },
+    lastRenderOffX: 12.5,
+    W: 360,
+  });
+  assert.equal(leftSnap.cx, 156.5);
+  assert.equal(leftSnap.rxScale, 0.76);
+
+  const detachMid = evalMetrics({
+    mode: "sidedetach",
+    sideDetachEdge: "left",
+    sidePeekFrameIdx: 52,
+    W: 360,
+  });
+  assert.ok(Math.abs(detachMid.cx - 162) < 1e-6);
+  assert.ok(Math.abs(detachMid.cxFrac - 0.45) < 1e-6);
+  assert.ok(Math.abs(detachMid.rxScale - 0.88) < 1e-6);
+
+  const detachEnd = evalMetrics({
+    mode: "sidedetach",
+    sideDetachEdge: "right",
+    sidePeekFrameIdx: 56,
+    W: 360,
+  });
+  assert.ok(Math.abs(detachEnd.cx - 180) < 1e-6);
+  assert.ok(Math.abs(detachEnd.cxFrac - 0.5) < 1e-6);
+  assert.ok(Math.abs(detachEnd.rxScale - 1.0) < 1e-6);
+});
+
+test("106-action esrgan9 clip scale/baseline normalization keeps cat size uniform across desktop, composer peek, hit-testing, and pack installs", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
+
+  // 1) Manifest carries accurate normalization metadata for shrunk upstream clips while leaving 1:1 studio clips untouched
+  assert.equal(Object.keys(manifest.clips).length, 106);
+  assert.ok(manifest.clips.idle.renderScale > 1.10 && manifest.clips.idle.renderScale < 1.15, "idle must compensate ~1.13x shrinkage");
+  assert.ok(manifest.clips.play_gift.renderScale > 1.33 && manifest.clips.play_gift.renderScale < 1.40, "play_gift must compensate ~1.37x shrinkage");
+  assert.ok(manifest.clips.play_gift.renderOffsetY < -0.20, "play_gift must align feet back to rest baseline");
+  assert.ok(manifest.clips.work_wait.renderOffsetY < -0.10, "work_wait must lift feet back to rest baseline");
+  assert.ok(Math.abs(manifest.clips.eat_hotpot.renderOffsetX) > 0.08, "eat_hotpot must recenter Hakimi horizontally");
+  assert.equal(manifest.clips.work_tool.renderScale, undefined, "1:1 studio clip work_tool must stay unscaled");
+  assert.equal(manifest.clips.act_spin.renderScale, undefined, "1:1 studio clip act_spin must stay unscaled");
+
+  // 2) Extract & run getClipRenderBox in VM to verify exact normalized draw geometry
+  const fnMatch = petHtml.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/);
+  assert.ok(fnMatch, "getClipRenderBox must exist in pet-window.html");
+  const boxCtx = vm.createContext({ manifest });
+  const getBox = vm.runInContext(`${fnMatch[0]}\ngetClipRenderBox;`, boxCtx);
+
+  const toolBox = { ...getBox("work_tool", 360, 240) };
+  assert.deepEqual(toolBox, { s: 1, ox: 0, oy: 0, dx: 0, dy: 0, dw: 360, dh: 240 });
+
+  const giftBox = getBox("play_gift", 360, 240);
+  assert.ok(Math.abs(giftBox.s - manifest.clips.play_gift.renderScale) < 1e-6);
+  assert.ok(giftBox.dw > 480 && giftBox.dh > 320);
+  // Check that play_gift f0Bot (~0.903) maps right onto rest.png baseline (~0.952 * 240 = 228.5)
+  const giftFootY = giftBox.dy + 0.9033 * giftBox.dh;
+  assert.ok(Math.abs(giftFootY - 0.9521 * 240) < 2.0, `play_gift foot baseline must match rest.png (got ${giftFootY})`);
+
+  const hotpotBox = getBox("eat_hotpot", 360, 240);
+  const hotpotCx = hotpotBox.dx + 0.3978 * hotpotBox.dw;
+  assert.ok(Math.abs(hotpotCx - 0.4993 * 360) < 2.0, `eat_hotpot center must match rest.png (got ${hotpotCx})`);
+
+  // 3) Desktop pet uses padded overflow canvas + getClipRenderBox across clip render, drag->rest crossfade & alpha hit-testing
+  assert.match(petHtml, /context\.setTransform\(dpr, 0, 0, dpr, petPadX \* dpr, petPadTop \* dpr\);/);
+  assert.match(petHtml, /const dBox = getClipRenderBox\("drag", W, H\);/);
+  assert.match(petHtml, /const box = getClipRenderBox\(activeClip, W, H\);/);
+  assert.match(petHtml, /const invNx = \(nx - 0\.5 - box\.ox\) \/ box\.s \+ 0\.5;/);
+
+  // 4) Composer perch (loop-companion.mjs) normalizes crops through renderScale/OffsetX/OffsetY and updater preserves them
+  assert.match(lcSrc, /const rawScale = Number\(meta\?\.renderScale\);[\s\S]{0,1100}const dstX = \(\(cSu0 - su0\)/);
+  assert.match(upSrc, /for \(const rk of \["renderScale", "renderOffsetX", "renderOffsetY"\]\)/);
+});
+
+test("pet sprite rendering self-heals against vanished cat (Win WebView2 rest canvas, missing sheet fallback, closed bitmap, decode timeout, contextlost & NaN physics)", async () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Windows WebView2 renders rest directly on #pet-canvas (avoids DirectComposition promoted-<img> vanish after SessionLock)
+  assert.match(petHtml, /const still = !sleeping && mode === "rest" && !IS_WIN_WEBVIEW/);
+
+  // 2) isLiveDrawable rejects detached/closed 0-dim ImageBitmaps and unloaded HTMLImageElements
+  const liveMatch = petHtml.match(/function isLiveDrawable\(src\) \{[\s\S]*?\n    \}/);
+  assert.ok(liveMatch, "isLiveDrawable must exist");
+  const isLiveDrawable = vm.runInNewContext(`${liveMatch[0]}\nisLiveDrawable;`, {});
+  assert.equal(isLiveDrawable(null), false);
+  assert.equal(isLiveDrawable({ width: 0, height: 0 }), false, "closed/detached ImageBitmap must be rejected");
+  assert.equal(isLiveDrawable({ width: 720, height: 480 }), true);
+
+  // 3) Structural invariants for zero-vanish recovery:
+  //    - decodeBlobOffThread 6s worker timeout
+  //    - requestSheetBitmap caches blob only AFTER valid decode + evicts corrupt cached blob
+  //    - !curBmp falls back to drawRest(now) instead of returning with blank canvas
+  //    - loop() wraps sprite drawing in try/catch with fallback to restImg
+  //    - contextlost / contextrestored & resumeFromHostOrVisibility refresh bitmaps & transforms
+  //    - restImg/drowsyImg/sleepImg retry on load error
+  assert.match(petHtml, /const timer = setTimeout\(\(\) => \{[\s\S]{0,280}decodeWorker\?\.terminate\(\);[\s\S]{0,260}\}, 6000\);/);
+  assert.match(petHtml, /\/\/ Cache blob ONLY after confirming it decodes cleanly into a valid non-empty ImageBitmap/);
+  assert.match(petHtml, /\/\/ Never leave #pet-canvas completely invisible while waiting for a purged\/reloading sheet\s*if \(!canvasHasSpritePaint && !shownRest\) \{\s*drawRest\(now\);/);
+  assert.match(petHtml, /\/\/ Isolate any transient Canvas2D \/ detached-ImageBitmap exception so orbiting FX never outlive a vanished sprite!/);
+  assert.match(petHtml, /cEl\.addEventListener\("contextlost"/);
+  assert.match(petHtml, /cEl\.addEventListener\("contextrestored"/);
+  assert.match(petHtml, /function resumeFromHostOrVisibility\(\) \{[\s\S]{0,460}refreshRestBitmaps\(\);/);
+  assert.match(petHtml, /entry\.img\.addEventListener\("error"/);
+
+  // 4) Behavioral VM test: NaN physics poisoning self-recovers cleanly in drawTransformed without leaving NaN transforms
+  const ctx = { save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, drawImage() {}, setTransform() {}, clearRect() {} };
+  const canvas = { width: 360, height: 240, style: { removeProperty(k) { delete this[k]; } } };
+  const env = {
+    ctx, canvas, viewW: 360, viewH: 240, prefs: { care: {}, petShadow: false },
+    mode: "rest", activeClip: null, frameIdx: 0, facingLeft: false,
+    dragging: false, nativeDragActive: false, wandMode: false, catHovered: false, strollActive: false,
+    floatOffsetCur: 0, activeEggFx: {}, microFloatBlend: 0, clipXfade: {}, hasDrawnFrame: false,
+    paintedBitmap: null, paintedClip: null, paintedFrame: -1, paintedLeft: false,
+    contactShown: false, contactPaintedW: 0, contactPaintedH: 0, contactPaintedY: 9999,
+    compositeY: 0, IS_WIN_WEBVIEW: true, IS_PANEL_VIEW: false,
+    shownRest: null, restLayer: { isConnected: true, style: {}, replaceChildren() {} },
+    curRestSway: 0, curRestBreathY: 0, curRestBreathScaleY: 1,
+    performance: { now: () => 0 }, getActiveCareBuff() {}, getEffectiveAura() { return "none"; },
+    drawAccessoryBehind() {}, drawAccessoryFront() {}, curFrameCtx: { ...ctx },
+    prevFrameCanvas: canvas, curFrameCanvas: canvas, HAS_PLUS_LIGHTER: true,
+  };
+  const part = (a, b) => petHtml.slice(petHtml.indexOf(a), petHtml.indexOf(b, petHtml.indexOf(a)));
+  const draw = vm.runInNewContext(
+    part("let physLastNow", "function impulseJelly") +
+    part("function drawContactShadow", "function getClipRenderBox") +
+    "\n({ drawTransformed, poison: () => { squashX = NaN; squashY = NaN; tiltDeg = NaN; bodyOffX = NaN; bodyOffY = NaN; pivotNormY = NaN; } })",
+    env
+  );
+  draw.poison();
+  let drewSprite = false;
+  draw.drawTransformed(1000, () => { drewSprite = true; }, null, null);
+  assert.equal(drewSprite, true, "drawTransformed must still paint sprite after NaN spring poison");
+  assert.ok(Number.isFinite(env.lastRenderScaleX) && env.lastRenderScaleX === 1);
+  assert.ok(Number.isFinite(env.lastRenderScaleY) && env.lastRenderScaleY === 1);
+  assert.ok(Number.isFinite(env.lastRenderOffX) && Number.isFinite(env.lastRenderOffY));
+});
+
+test("sidebar settings gear button does not self-close via /api/panel-close SSE broadcast", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Structural invariants: sidebar gear & pointerdown send scope:"native" + sourceWindowId;
+  //    sidebarEs & peek-hosted pet-window.html ignore native-scoped panel-close so opening never self-cancels,
+  //    while native/embedded panels still close and openTab("settings") refreshes update status.
+  assert.match(lcSrc, /cfgBtn\.addEventListener\("click",[\s\S]{0,700}scope:\s*"native",\s*sourceWindowId:\s*WINDOW_ID[\s\S]{0,220}openPeekPanel\(true,\s*\{\s*anchor:\s*"sidebar",\s*tab:\s*"settings"\s*\}\);/);
+  assert.match(lcSrc, /const hadHost = Boolean\(\(peekPanelHost && peekPanelHost\.isConnected\) \|\| document\.getElementById\(PEEK_PANEL_HOST_ID\)\);/);
+  assert.match(lcSrc, /sidebarEs\.addEventListener\("panel-close",\s*\(ev\)\s*=>\s*\{[\s\S]{0,360}if \(d\?\.scope === "native"\) return;[\s\S]{0,120}if \(d\?\.sourceWindowId && d\.sourceWindowId === WINDOW_ID\) return;[\s\S]{0,80}closePeekPanel\(false\);/);
+  assert.match(lcSrc, /sidebarEs\.addEventListener\("panel-state",\s*\(ev\)\s*=>\s*\{[\s\S]{0,260}if \(d\.open && peekPanelOpen\) closePeekPanel\(false\);/);
+  assert.match(petHtml, /es\.addEventListener\("panel-close",\s*\(ev\)\s*=>\s*\{[\s\S]{0,220}if \(IS_PEEK_PANEL_HOST && \(d\?\.scope === "native" \|\| d\?\.sourceWindowId\)\) return;/);
+  assert.match(petHtml, /else if \(cmd === "openTab"[\s\S]{0,360}if \(activeTab === "settings"\) maybeSilentRefreshUpdate\(\);/);
+
+  // 2) Live HTTP + SSE test against isolated companion server:
+  //    Verify /api/panel-close forwards scope:"native" + sourceWindowId, and empty-body POST defaults to scope:"all".
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const abortCtrl = new AbortController();
+  const sseRes = await fetch(base + "/api/events?client=workbench", { signal: abortCtrl.signal });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const decoder = new TextDecoder();
+  let sseBuf = "";
+  t.after(async () => {
+    try { abortCtrl.abort(); } catch {}
+    await reader.cancel().catch(() => {});
+  });
+
+  const waitEvent = async (eventName, predicate = () => true, timeoutMs = 4000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      let sep;
+      while ((sep = sseBuf.indexOf("\n\n")) !== -1) {
+        const frame = sseBuf.slice(0, sep);
+        sseBuf = sseBuf.slice(sep + 2);
+        let evType = "";
+        let dataLine = "";
+        for (const ln of frame.split(/\r?\n/)) {
+          if (ln.startsWith("event:")) evType = ln.slice(6).trim();
+          else if (ln.startsWith("data:")) dataLine += ln.slice(5).trim();
+        }
+        if (evType === eventName && dataLine) {
+          const parsed = JSON.parse(dataLine);
+          if (predicate(parsed)) return parsed;
+        }
+      }
+      const remaining = Math.max(20, deadline - Date.now());
+      const chunk = await Promise.race([
+        reader.read(),
+        new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remaining)),
+      ]);
+      if (chunk.timeout || chunk.done) break;
+      sseBuf += decoder.decode(chunk.value, { stream: true });
+    }
+    throw new Error(`Timed out waiting for SSE event "${eventName}"`);
+  };
+
+  // Native-scoped close from sidebar gear must preserve scope="native" and sourceWindowId
+  const nativeCloseRes = await fetch(base + "/api/panel-close", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "native", sourceWindowId: "win-test-sidebar" }),
+  });
+  assert.equal(nativeCloseRes.status, 200);
+  const nativeEv = await waitEvent("panel-close", (d) => d.sourceWindowId === "win-test-sidebar");
+  assert.equal(nativeEv.scope, "native");
+  assert.equal(nativeEv.sourceWindowId, "win-test-sidebar");
+
+  // Legacy empty-body POST must stay backwards-compatible and default to scope="all"
+  const legacyCloseRes = await fetch(base + "/api/panel-close", { method: "POST" });
+  assert.equal(legacyCloseRes.status, 200);
+  const legacyEv = await waitEvent("panel-close", (d) => d.scope === "all");
+  assert.equal(legacyEv.scope, "all");
+  assert.equal(legacyEv.sourceWindowId, "");
+
+  // Close SSE cleanly before companion shutdown in readyCompanion's after hook
+  await reader.cancel().catch(() => {});
+  abortCtrl.abort();
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("left-edge / top-left side-docked pet stays alive across bitmap loss, wakeLoopNow, context restore, hide-others & unfocused window reports", async (t) => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const macJs = fs.readFileSync(path.join(source, "floating-pet.js"), "utf8");
+  const winCs = fs.readFileSync(path.join(source, "floating-pet-win.cs"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1) VM behavioral test: wakeLoopNow() must restart requestAnimationFrame even when loopWakeTimer === 0 && rafId === 0
+  const wakeMatch = petHtml.match(/function wakeLoopNow\(\) \{[\s\S]*?\n    \}/);
+  assert.ok(wakeMatch, "Could not extract wakeLoopNow from pet-window.html");
+  let rafCalls = 0;
+  let clearedTimer = null;
+  const wakeEnv = vm.createContext({
+    loopWakeTimer: 0,
+    rafId: 0,
+    isRenderPaused: () => false,
+    loop: () => {},
+    clearTimeout: (id) => { clearedTimer = id; },
+    requestAnimationFrame: (fn) => { rafCalls++; return rafCalls; },
+  });
+  vm.runInContext(`${wakeMatch[0]}\nwakeLoopNow();`, wakeEnv);
+  assert.equal(rafCalls, 1, "wakeLoopNow must start rAF when both loopWakeTimer and rafId are 0");
+  assert.equal(wakeEnv.rafId, 1);
+  // Calling again while rafId is already running must not double-schedule rAF
+  vm.runInContext("wakeLoopNow();", wakeEnv);
+  assert.equal(rafCalls, 1, "wakeLoopNow must not duplicate an already-scheduled rAF");
+  // When a throttled timer is pending, wakeLoopNow cancels it and starts rAF immediately
+  wakeEnv.loopWakeTimer = 99;
+  wakeEnv.rafId = 0;
+  vm.runInContext("wakeLoopNow();", wakeEnv);
+  assert.equal(clearedTimer, 99);
+  assert.equal(rafCalls, 2);
+
+  // 2) VM behavioral test: getLiveSidePeekBitmap clears detached/closed 0x0 ImageBitmaps
+  const liveMatch = petHtml.match(/function isLiveDrawable\(src\) \{[\s\S]*?\n    \}/);
+  const peekLiveMatch = petHtml.match(/function getLiveSidePeekBitmap\(\) \{[\s\S]*?\n    \}/);
+  assert.ok(liveMatch && peekLiveMatch, "Could not extract isLiveDrawable / getLiveSidePeekBitmap");
+  const bmpEnv = vm.createContext({ sidePeekBitmap: { width: 0, height: 0 } });
+  const closedRes = vm.runInContext(`${liveMatch[0]}\n${peekLiveMatch[0]}\ngetLiveSidePeekBitmap();`, bmpEnv);
+  assert.equal(closedRes, null, "Closed 0x0 sidePeekBitmap must be treated as dead");
+  assert.equal(bmpEnv.sidePeekBitmap, null, "Dead sidePeekBitmap reference must be cleared to null");
+  const validBmp = { width: 4800, height: 3200 };
+  bmpEnv.sidePeekBitmap = validBmp;
+  const validRes = vm.runInContext("getLiveSidePeekBitmap();", bmpEnv);
+  assert.equal(validRes, validBmp, "Valid 4800x3200 sidePeekBitmap must be preserved");
+
+  // 3) VM behavioral test: drawTransformed never emits floatOffset while side-docked
+  const postedNative = [];
+  const ctxStub = {
+    clearRect() {}, save() {}, restore() {}, translate() {}, rotate() {}, scale() {},
+    drawImage() {}, beginPath() {}, ellipse() {}, fill() {},
+    createRadialGradient: () => ({ addColorStop() {} }),
+  };
+  const canvasStub = { width: 360, height: 240, style: {} };
+  const dtEnv = {
+    ctx: ctxStub, canvas: canvasStub, viewW: 360, viewH: 240,
+    prefs: { care: {}, petShadow: false },
+    mode: "sidedock", activeClip: null, frameIdx: 0, facingLeft: false,
+    dragging: false, nativeDragActive: false, wandMode: false, catHovered: false, strollActive: false,
+    sideDockState: { edge: "left", peeking: false },
+    sideDockSnapAnim: { active: false },
+    sidePeekBitmap: { width: 4800, height: 3200 },
+    napUntil: 0,
+    floatOffsetCur: 0, activeEggFx: {}, microFloatBlend: 0, clipXfade: {}, hasDrawnFrame: false,
+    paintedBitmap: null, paintedClip: null, paintedFrame: -1, paintedLeft: false,
+    contactShown: false, contactPaintedW: 0, contactPaintedH: 0, contactPaintedY: 9999,
+    compositeY: 0, IS_WIN_WEBVIEW: false, IS_PANEL_VIEW: false,
+    shownRest: null, restLayer: { isConnected: true, style: {}, replaceChildren() {} },
+    curRestSway: 0, curRestBreathY: 0, curRestBreathScaleY: 1,
+    performance: { now: () => 1000 },
+    getActiveCareBuff: () => ({ kind: "float", remainMs: 8000 }),
+    getEffectiveAura: () => "none",
+    drawAccessoryBehind() {}, drawAccessoryFront() {},
+    curFrameCtx: { ...ctxStub }, prevFrameCanvas: canvasStub, curFrameCanvas: canvasStub, HAS_PLUS_LIGHTER: true,
+    postNative: (msg) => postedNative.push(msg),
+  };
+  const part = (a, b) => petHtml.slice(petHtml.indexOf(a), petHtml.indexOf(b, petHtml.indexOf(a)));
+  const drawMod = vm.runInNewContext(
+    part("let physLastNow", "function impulseJelly") +
+    part("function drawContactShadow", "function getClipRenderBox") +
+    "\n({ drawTransformed })",
+    dtEnv
+  );
+  drawMod.drawTransformed(1000, () => {}, null, null);
+  assert.equal(
+    postedNative.filter((m) => m.type === "floatOffset").length,
+    0,
+    "drawTransformed must not emit floatOffset while side-docked"
+  );
+
+  // 4) Structural & Win/Mac parity assertions for left-edge / top-left side-dock survival
+  assert.match(petHtml, /contextrestored[\s\S]{0,600}releaseSidePeekBitmap\(false\)[\s\S]{0,200}requestSidePeekBitmap\(\)/);
+  assert.match(petHtml, /releaseSidePeekBitmap\(!sideDockState\.edge\)/);
+  assert.match(petHtml, /if \(!IS_PANEL_VIEW && sideDockState\.edge && !opts\.exactOnly && !wandMode\)/);
+  assert.match(petHtml, /sidePeekBitmap = bmp;[\s\S]{0,360}wakeLoopNow\(\);/);
+
+  assert.match(macJs, /w\.setCanHide\(false\)/);
+  assert.match(macJs, /w\.setHidesOnDeactivate\(false\)/);
+  assert.match(macJs, /winHiddenExternally = !Boolean\(win\.isVisible\)/);
+  assert.match(macJs, /winHiddenExternallyBound = !Boolean\(win\.isVisible\)/);
+  assert.match(macJs, /if \(!dragMagnetEdge && nowMs - lastEdgeNotifyAt > 2200\)/);
+  assert.match(macJs, /if \(isOrbMode \|\| nativeDragging \|\| sideDockEdge\) return;/);
+  assert.match(macJs, /if \(!findAntigravityApp\(\)\) cachedAgyTopRect = null;/);
+  assert.match(macJs, /var dxAnchor = curCenterX < lastAgyRect\.x \+ lastAgyRect\.w \* 0\.5 \? dLeft : dRight;/);
+  assert.match(macJs, /var dyAnchor = curCenterY > lastAgyRect\.y \+ lastAgyRect\.h \* 0\.5 \? dTop : dBottom;/);
+
+  assert.match(winCs, /bool winHiddenExternally = _petWin\.IsHandleCreated && !Native\.IsWindowVisible\(_petWin\.Handle\);/);
+  assert.match(winCs, /bool winHiddenExternallyBound = _petWin\.IsHandleCreated && !Native\.IsWindowVisible\(_petWin\.Handle\);/);
+  assert.match(winCs, /if \(string\.IsNullOrEmpty\(_dragMagnetEdge\) && nowMs - _lastEdgeNotifyAt > 2200\)/);
+  assert.match(winCs, /if \(_isOrbMode \|\| _nativeDragging \|\| !string\.IsNullOrEmpty\(_sideDockEdge\)\) return;/);
+  assert.match(winCs, /int dxAnchor = curCenterX < _lastAgyRect\.Left \+ _lastAgyRect\.Width \/ 2 \? dLeft : dRight;/);
+  assert.match(winCs, /int dyAnchor = curCenterY < _lastAgyRect\.Top \+ _lastAgyRect\.Height \/ 2 \? dTop : dBottom;/);
+
+  // 5) VM behavioral test of updateLatestAgyWindowRect: unfocused hidden secondary window must NOT clobber focused visible window
+  const rectFnMatch = lcSrc.match(/function updateLatestAgyWindowRect\(raw, source = "cdp"\) \{[\s\S]*?\n\}/);
+  assert.ok(rectFnMatch, "Could not extract updateLatestAgyWindowRect");
+  let mockNow = 1_000_000;
+  const rectBroadcasts = [];
+  const rectEnv = vm.createContext({
+    latestAgyWindowRect: null,
+    Date: { now: () => mockNow },
+    broadcastEvent: (ev, data) => rectBroadcasts.push({ ev, data }),
+  });
+  vm.runInContext(rectFnMatch[0], rectEnv);
+  const rMain = vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-main", focused: true, visible: true, x: 0, y: 0, w: 1600, h: 1000 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rMain.windowId, "win-main");
+  assert.equal(rMain.visible, true);
+
+  // 15s later (> old 2s window, < 18s protection, and unfocused visible:false is ALWAYS ignored against a focused visible primary)
+  mockNow += 15000;
+  const rUnfocusedHidden = vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-aux", focused: false, visible: false, x: 100, y: 100, w: 900, h: 700 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rUnfocusedHidden.windowId, "win-main");
+  assert.equal(rUnfocusedHidden.visible, true);
+  assert.equal(rectEnv.latestAgyWindowRect.windowId, "win-main");
+  assert.equal(rectEnv.latestAgyWindowRect.visible, true);
+
+  // Even 30s later, an unfocused secondary window reporting visible:false must NOT hide the active primary window
+  mockNow += 20000;
+  vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-aux", focused: false, visible: false, x: 100, y: 100, w: 900, h: 700 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rectEnv.latestAgyWindowRect.windowId, "win-main");
+  assert.equal(rectEnv.latestAgyWindowRect.visible, true);
+  assert.equal(rectBroadcasts.length, 1, "Rejected unfocused secondary reports must not broadcast");
+
+  // Focused secondary window taking focus DOES take over normally
+  const rTakeover = vm.runInContext(
+    `updateLatestAgyWindowRect({ windowId: "win-aux", focused: true, visible: true, x: 100, y: 100, w: 900, h: 700 }, "dom")`,
+    rectEnv
+  );
+  assert.equal(rTakeover.windowId, "win-aux");
+  assert.equal(rectBroadcasts.length, 2);
+});
+
+// Shared VM harness builder for detectTaskState() and pollTranscriptTaskState() behavioral tests
+function buildDomTaskWatcherHarness(lcSrc) {
+  const startA = lcSrc.indexOf("  const TASK_IDLE_CONFIRM_MS =");
+  const endA = lcSrc.indexOf("  // --- Passive Antigravity Active Model", startA);
+  const startB = lcSrc.indexOf("  function findVisibleTaskSignal(", endA);
+  const endB = lcSrc.indexOf("  // --- Cross-Platform Embedded Floating Pet", startB);
+  assert.ok(startA > 0 && endA > startA && startB > endA && endB > startB, "Could not slice DOM task watcher");
+  const slice = lcSrc.slice(startA, endA) + "\n" + lcSrc.slice(startB, endB);
+  // Build injection source via unescaping template literal sequences that appear in this slice
+  const code = slice
+    .replace(/\$\{PORT\}/g, "19829")
+    .replace(/\\\\b/g, "\\b")
+    .replace(/\\\\s/g, "\\s");
+
+  let nowMs = 10_000;
+  let activeConvId = "conv-alpha-1234";
+  let pathname = "/workbench.html";
+  const pushed = [];
+  const docState = {
+    cancelBtn: null,
+    subagentBtn: null,
+    latestTurn: null,
+    activeSidebarRow: null,
+    promptState: "",
+  };
+  const winListeners = new Map();
+  const docListeners = new Map();
+
+  const mkEl = ({ matches = [], queryMap = {}, attrs = {}, textContent = "" } = {}) => ({
+    isConnected: true,
+    textContent,
+    classList: { contains: (c) => matches.includes("." + c) },
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+    closest: (sel) => {
+      for (const tok of matches) {
+        if (sel.includes(tok)) return {};
+      }
+      return null;
+    },
+    querySelector: (sel) => {
+      for (const [k, v] of Object.entries(queryMap)) {
+        if (sel.includes(k)) return Array.isArray(v) ? v[0] || null : v;
+      }
+      return null;
+    },
+    querySelectorAll: (sel) => {
+      const out = [];
+      for (const [k, v] of Object.entries(queryMap)) {
+        if (sel.includes(k)) {
+          if (Array.isArray(v)) out.push(...v);
+          else if (v) out.push(v);
+        }
+      }
+      return out;
+    },
+  });
+
+  const composerEl = mkEl({
+    queryMap: {},
+  });
+  Object.defineProperty(composerEl, "querySelectorAll", {
+    value: (sel) => (sel.includes("input-cancel-button") && docState.cancelBtn ? [docState.cancelBtn] : []),
+  });
+
+  const env = vm.createContext({
+    Date: { now: () => nowMs },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    NodeFilter: { SHOW_TEXT: 4 },
+    location: { get pathname() { return pathname; } },
+    window: {
+      addEventListener: (t, fn) => winListeners.set(t, fn),
+      removeEventListener: (t) => winListeners.delete(t),
+      getSelection: () => "",
+      __ghSplashActive: false,
+    },
+    document: {
+      addEventListener: (t, fn) => docListeners.set(t, fn),
+      removeEventListener: (t) => docListeners.delete(t),
+      getElementById: () => ({ id: "ok" }),
+      createTreeWalker: () => ({ lastChild: () => null, previousNode: () => null }),
+      querySelector: (sel) => {
+        if (sel.includes('data-turn-content="latest"')) return docState.latestTurn;
+        if (sel.includes("conversation-row-sidebar")) return docState.activeSidebarRow;
+        return null;
+      },
+      querySelectorAll: (sel) => {
+        if (sel.includes("input-cancel-button")) return docState.cancelBtn ? [docState.cancelBtn] : [];
+        if (sel.includes("Stop subagent")) return docState.subagentBtn ? [docState.subagentBtn] : [];
+        if (sel.includes('data-turn-content="latest"')) return docState.latestTurn ? [docState.latestTurn] : [];
+        if (sel.includes("conversation-row-sidebar")) return docState.activeSidebarRow ? [docState.activeSidebarRow] : [];
+        return [];
+      },
+    },
+    instanceDisposed: false,
+    workbenchSleeping: false,
+    petDockMode: "desktop",
+    sidebarVisible: false,
+    SIDEBAR_CTRL_ID: "gh-sb",
+    COMPOSER_PEEK_ID: "gh-peek",
+    syncWorkbenchSleepState() {},
+    isWorkbenchMinimized: () => false,
+    isWorkbenchCovered: () => false,
+    holdEndlessAnimations() {},
+    ensureComposerObserver() {},
+    checkModelSelectorFast: () => null,
+    ensureSidebarControl() {},
+    findActiveComposer: () => composerEl,
+    isEligibleComposer: (c) => Boolean(c),
+    getActiveComposerConversationId: () => activeConvId,
+    ensureComposerPeek() {},
+    syncComposerPeekDodge() {},
+    syncCodexEffortSlider() {},
+    syncContextMeterDock() {},
+    reportComposerRect() {},
+    ensureSidebarArtMounted() {},
+    scanVisibleQuotaDom() {},
+    scheduleSilentWeeklySync() {},
+    isPeekOwnThemeEl: () => false,
+    isSplitPaneHidden: () => false,
+    isPromptNodeVisible: (el) => Boolean(el),
+    detectActivePromptState: () => docState.promptState,
+    WINDOW_ID: "win-test-dom",
+    fetch: async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      pushed.push({ state: body.state, source: body.source, windowId: body.windowId, at: nowMs });
+      return { ok: true };
+    },
+  });
+
+  vm.runInContext(code, env);
+  return {
+    env,
+    mkEl,
+    docState,
+    pushed,
+    setNow: (ms) => { nowMs = ms; },
+    advance: (ms) => { nowMs += ms; },
+    setConv: (id) => { activeConvId = id; },
+    setPath: (p) => { pathname = p; },
+    poll: () => vm.runInContext("detectTaskState()", env),
+    triggerNavSwitch: () => vm.runInContext("noteTaskConversationSwitch()", env),
+  };
+}
+
+function buildTranscriptPollHarness(lcSrc) {
+  const start = lcSrc.indexOf("const TRANSCRIPT_DONE_QUIET_MS =");
+  const sliceEnd = lcSrc.indexOf("\nif (CHECK_INJECTION_ONLY)", start);
+  assert.ok(start > 0 && sliceEnd > start, "Could not slice pollTranscriptTaskState");
+  const code = lcSrc.slice(start, sliceEnd);
+
+  let nowMs = 100_000;
+  let nextLatest = null;
+  const emitted = [];
+  const env = vm.createContext({
+    Date: { now: () => nowMs },
+    uninstallingPauseTick: false,
+    cdpConnected: false,
+    verifiedTargetMap: new Map(),
+    lastDomWorkAt: 0,
+    IS_WIN: false,
+    windowsAgyLockHeld: () => true,
+    lastConfirmedAgyProcAt: 100_000,
+    transcriptPollInFlight: false,
+    transcripts: { latest: async () => nextLatest },
+    setWorkState: (state, source) => { emitted.push({ state, source, at: nowMs }); },
+  });
+  vm.runInContext(code, env);
+  return {
+    emitted,
+    setNow: (ms) => { nowMs = ms; },
+    advance: (ms) => { nowMs += ms; },
+    setLatest: (v) => { nextLatest = v; },
+    poll: () => vm.runInContext("pollTranscriptTaskState()", env),
+  };
+}
+
+test("subtask, subagent & background command completion never prematurely fires task-done chime (DOM + transcript)", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1) DOM watcher: subtask handoff gap (<2s) must NOT emit "success"
+  {
+    const h = buildDomTaskWatcherHarness(lcSrc);
+    h.setConv("conv-main-1001");
+    h.docState.cancelBtn = h.mkEl();
+    h.setNow(20_000); h.poll();
+    h.advance(500); h.poll();
+    h.advance(500); h.poll(); // runningConfirmed = true (>=700ms, 3 polls)
+
+    // Brief 1.9s handoff gap (<2s) resets cleanly when parent resumes (two separate 1.9s gaps never accumulate!)
+    h.docState.cancelBtn = null;
+    h.advance(500); h.poll();
+    h.advance(700); h.poll();
+    h.advance(700); h.poll(); // 1400ms since first idle poll (<2000ms)
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Sub-2s subtask handoff gap must not emit success");
+
+    // Parent resumes -> resets idle confirmation timer completely
+    h.docState.cancelBtn = h.mkEl();
+    h.advance(500); h.poll();
+    h.docState.cancelBtn = null;
+    h.advance(500); h.poll();
+    h.advance(1000); h.poll(); // only 1000ms since new idle start
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Previous idle timer must reset once parent resumes");
+
+    // Multi-second (>3.5s, crossing 2s threshold!) cancelBtn absence while latestTurn spinner/running indicator stays live
+    h.docState.latestTurn = h.mkEl({ queryMap: { ".animate-spin": h.mkEl() } });
+    h.advance(1200); h.poll();
+    h.advance(1200); h.poll();
+    h.advance(1200); h.poll(); // 3600ms without cancelBtn!
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "3.6s gap with active latestTurn spinner must suppress success");
+    assert.equal(h.pushed.at(-1).state, "tool");
+    h.docState.latestTurn = null;
+
+    // Multi-second (>3s) cancelBtn absence while Stop subagent button is visible -> must keep emitting "tool"
+    h.docState.subagentBtn = h.mkEl();
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Active Stop subagent button must suppress success across >3s");
+    assert.equal(h.pushed.at(-1).state, "tool");
+
+    // Multi-second (>3s) cancelBtn absence while selected sidebar row spinner is active -> must keep emitting "tool"
+    h.docState.subagentBtn = null;
+    h.docState.activeSidebarRow = h.mkEl({ queryMap: { ".animate-spin": h.mkEl() } });
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    h.advance(1100); h.poll();
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Active sidebar spinner must suppress success across >3s");
+
+    // Overall task genuinely finishes (even if completed tool-group-elapsed remains in DOM!)
+    h.docState.activeSidebarRow = h.mkEl({ queryMap: {} });
+    h.docState.latestTurn = h.mkEl({ queryMap: { "tool-group-elapsed": h.mkEl() } });
+    h.advance(500); h.poll(); // idle poll 1 (since = t)
+    h.advance(1000); h.poll(); // idle poll 2 (1000ms < 2000ms)
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Must wait full 2s continuous idle confirmation");
+    h.advance(1100); h.poll(); // idle poll 3 (2100ms >= 2000ms) -> fires success!
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 1, "Genuine task completion must fire success once");
+    h.advance(1000); h.poll();
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 1, "Completion must not fire twice");
+  }
+
+  // 2) Real filesystem createTranscriptReader: discovers subagent created AFTER initial scan & detects RUNNING + invoke_subagent
+  {
+    const root = temporary(t);
+    const parentFile = path.join(root, "parent-conv", ".system_generated", "logs", "transcript.jsonl");
+    const subFile = path.join(root, "subagent-conv", ".system_generated", "logs", "transcript.jsonl");
+    fs.mkdirSync(path.dirname(parentFile), { recursive: true });
+    fs.mkdirSync(path.dirname(subFile), { recursive: true });
+
+    // Initial state: ONLY parentFile exists when reader performs its initial directory scan
+    fs.writeFileSync(parentFile, [
+      JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "build app" }),
+    ].join("\n") + "\n");
+    const reader = createTranscriptReader(root);
+    const got0 = await reader.latest();
+    assert.equal(got0.file, parentFile);
+    assert.equal(got0.hasActiveSubagent, false);
+
+    // AFTER initial scan (within the fast-path cache window!):
+    // Create a brand-new subagent transcript (>2KB line 0) AND append an interim parent DONE without invoke_subagent in tail.
+    fs.writeFileSync(subFile, [
+      JSON.stringify({ step_index: 0, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", content: "Task prompt ".repeat(220) }),
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Subagent finished." }),
+    ].join("\n") + "\n");
+    fs.appendFileSync(parentFile, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Interim status while child works..." }),
+    ].join("\n") + "\n");
+    const gotAfterSub = await reader.latest();
+    assert.equal(gotAfterSub.file, parentFile, "createTranscriptReader must keep parentFile selected over newer subagent");
+    assert.equal(gotAfterSub.hasActiveSubagent, true, "Newly created subagent after initial scan must be discovered immediately on candidate DONE");
+
+    // Parent invokes a subagent explicitly and prints an interim status line -> flags recentAsyncDispatch
+    fs.appendFileSync(parentFile, [
+      JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "invoke_subagent" }] }),
+      JSON.stringify({ step_index: 3, type: "GENERIC", status: "DONE" }),
+      JSON.stringify({ step_index: 4, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Waiting for subagent..." }),
+    ].join("\n") + "\n");
+    const got1 = await reader.latest();
+    assert.equal(got1.file, parentFile);
+    assert.equal(got1.recentAsyncDispatch, true, "Interim reply right after invoke_subagent must flag recentAsyncDispatch");
+    assert.equal(got1.hasActiveSubagent, true, "Recent subagent transcript write must flag hasActiveSubagent");
+
+    // Background command still RUNNING in parent tail before interim PLANNER_RESPONSE DONE
+    fs.appendFileSync(parentFile, [
+      JSON.stringify({ step_index: 5, type: "GENERIC", status: "RUNNING" }),
+      JSON.stringify({ step_index: 6, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [], content: "Build running in background..." }),
+    ].join("\n") + "\n");
+    const got2 = await reader.latest();
+    assert.equal(got2.hasRunningStep, true, "Tail GENERIC RUNNING behind interim DONE must flag hasRunningStep");
+  }
+
+  // 3) Transcript fallback watcher: holds "tool" during subagent/RUNNING & requires quiet window before "success"
+  {
+    const th = buildTranscriptPollHarness(lcSrc);
+    const fParent = "/tmp/brain/parent/transcript.jsonl";
+    // Seed
+    th.setNow(100_000);
+    th.setLatest({ file: fParent, mtimeMs: 99_500, entry: { step_index: 0, type: "USER_INPUT", status: "DONE" } });
+    await th.poll();
+    // Active turn
+    th.advance(500);
+    th.setLatest({ file: fParent, mtimeMs: 100_400, entry: { step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "invoke_subagent" }] } });
+    await th.poll();
+    // Interim DONE with recentAsyncDispatch=true -> must stay "tool", NEVER "success"
+    th.advance(800);
+    th.setLatest({ file: fParent, mtimeMs: 101_200, entry: { step_index: 3, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [] }, recentAsyncDispatch: true, hasActiveSubagent: true });
+    await th.poll();
+    th.advance(3000);
+    await th.poll();
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 0, "Interim DONE with recentAsyncDispatch must not chime");
+
+    // Subagent wakes parent -> parent runs tool -> genuine final PLANNER_RESPONSE DONE
+    th.advance(1000);
+    th.setLatest({ file: fParent, mtimeMs: 105_200, entry: { step_index: 4, type: "SYSTEM_MESSAGE", status: "DONE" } });
+    await th.poll();
+    th.advance(800);
+    th.setLatest({ file: fParent, mtimeMs: 106_000, entry: { step_index: 5, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [] }, hasRunningStep: false, recentAsyncDispatch: false, hasActiveSubagent: false });
+    await th.poll(); // arms pendingTranscriptSuccess
+    th.advance(1500);
+    await th.poll(); // < 2400ms quiet window -> still waiting
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 0, "Must wait 2.4s quiet window before success");
+    th.advance(1100);
+    await th.poll(); // >= 2400ms -> emits success ONCE!
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 1, "Genuine parent completion must emit success once");
+    th.advance(1000);
+    await th.poll();
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 1, "Already-announced step must never double-fire");
+  }
+});
+
+test("clicking into an old completed conversation never replays completion chime (DOM + transcript)", async () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1) Switching from actively running Conv A to old completed Conv B (via convKey change) -> emits "idle", NEVER "success"
+  {
+    const h = buildDomTaskWatcherHarness(lcSrc);
+    h.setConv("conv-running-A");
+    h.docState.cancelBtn = h.mkEl();
+    h.setNow(30_000); h.poll();
+    h.advance(500); h.poll();
+    h.advance(500); h.poll(); // runningConfirmed = true on Conv A
+
+    // User clicks into old completed Conv B
+    h.setConv("conv-old-done-B");
+    h.docState.cancelBtn = null;
+    for (let i = 0; i < 8; i++) {
+      h.advance(800);
+      h.poll();
+    }
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Switching from running Conv A to old Conv B must never emit success");
+    assert.equal(h.pushed.at(-1).state, "idle", "Switching to idle Conv B must reset pet to idle");
+  }
+
+  // 2) Clicking from Home (empty convKey) or Conv A into old completed Conv B with 1-2 poll hydration flicker -> NEVER "success"
+  {
+    const h = buildDomTaskWatcherHarness(lcSrc);
+    h.setConv("");
+    h.setNow(60_000); h.poll(); // idle on Home for a while
+    h.advance(30_000); h.poll();
+
+    // User clicks into old completed Conv B; hydration briefly shows cancelBtn for 2 polls / 900ms (< 1800ms post-switch confirm)
+    h.triggerNavSwitch();
+    h.setConv("conv-old-archived-C");
+    h.docState.cancelBtn = h.mkEl();
+    h.advance(300); h.poll();
+    h.advance(600); h.poll();
+    // Hydration finishes, old conversation settles to idle
+    h.docState.cancelBtn = null;
+    for (let i = 0; i < 6; i++) {
+      h.advance(800);
+      h.poll();
+    }
+    assert.equal(h.pushed.filter((p) => p.state === "success").length, 0, "Hydration flicker on old completed conversation must never emit success");
+  }
+
+  // 3) Transcript fallback: switching from active File A to old completed File B must NEVER emit "success"
+  {
+    const th = buildTranscriptPollHarness(lcSrc);
+    const fA = "/tmp/brain/conv-A/transcript.jsonl";
+    const fB = "/tmp/brain/conv-old-B/transcript.jsonl";
+    th.setNow(200_000);
+    th.setLatest({ file: fA, mtimeMs: 199_500, entry: { step_index: 0, type: "USER_INPUT", status: "DONE" } });
+    await th.poll(); // seed
+    th.advance(500);
+    th.setLatest({ file: fA, mtimeMs: 200_400, entry: { step_index: 1, type: "PLANNER_RESPONSE", status: "RUNNING", tool_calls: [] } });
+    await th.poll(); // File A active
+
+    // Latest switches to old completed File B whose last entry is PLANNER_RESPONSE DONE (even with fresh mtime)
+    th.advance(500);
+    th.setLatest({ file: fB, mtimeMs: 200_900, entry: { step_index: 9, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [] } });
+    for (let i = 0; i < 6; i++) {
+      th.advance(1000);
+      await th.poll();
+    }
+    assert.equal(th.emitted.filter((e) => e.state === "success").length, 0, "Switching transcript files must never fire completion chime for old completed file");
+  }
+});
+
+test("Issue #31: Windows WSL brain discovery validates wsl_state.json, falls back \\\\wsl.localhost -> \\\\wsl$, scans multi-root transcripts & restores /api/context-usage", async (t) => {
+  // 1) Distro / username allowlist & wsl_state.json parsing (rejects path traversal & disabled states)
+  assert.equal(sanitizeWslDistroName("Ubuntu"), "Ubuntu");
+  assert.equal(sanitizeWslDistroName("Ubuntu-24.04"), "Ubuntu-24.04");
+  assert.equal(sanitizeWslDistroName("Arch_WSL.1"), "Arch_WSL.1");
+  assert.equal(sanitizeWslDistroName("../Windows"), "");
+  assert.equal(sanitizeWslDistroName("Ubuntu\\..\\System32"), "");
+  assert.equal(sanitizeWslDistroName("Ubuntu/etc"), "");
+  assert.equal(sanitizeWslDistroName("Ubuntu 24"), "");
+  assert.equal(sanitizeWslDistroName(".hidden"), "");
+  assert.equal(sanitizeWslUserName("alice-dev_1"), "alice-dev_1");
+  assert.equal(sanitizeWslUserName(".."), "");
+  assert.equal(sanitizeWslUserName("alice/bob"), "");
+
+  assert.deepEqual(parseWslStateJson('\uFEFF{"distro":"Ubuntu"}'), { distro: "Ubuntu", user: "" });
+  assert.deepEqual(parseWslStateJson('{"distro":"Debian","username":"devuser"}'), { distro: "Debian", user: "devuser" });
+  assert.equal(parseWslStateJson('{"distro":"Ubuntu","enabled":false}'), null);
+  assert.equal(parseWslStateJson('{"distro":"Ubuntu","mode":"windows"}'), null);
+  assert.equal(parseWslStateJson('{"distro":"../evil"}'), null);
+  assert.equal(parseWslStateJson("not-json"), null);
+
+  // 2) Resolver: primary -> \\wsl.localhost -> \\wsl$ fallback, /home/<user> + /root, cache invalidation on wsl_state.json change
+  const sandbox = temporary(t);
+  const nativeBrain = path.join(sandbox, "win-home", ".gemini", "antigravity", "brain");
+  const wslLocalhost = path.join(sandbox, "unc-wsl-localhost");
+  const wslDollar = path.join(sandbox, "unc-wsl-dollar");
+  const agyProfile = path.join(sandbox, "appdata", "Antigravity");
+  const wslStateFile = path.join(agyProfile, "wsl_state.json");
+  fs.mkdirSync(nativeBrain, { recursive: true });
+  fs.mkdirSync(agyProfile, { recursive: true });
+
+  // Non-WSL case (no wsl_state.json): returns only native brain dir
+  let fakeNow = 10_000;
+  const resolver = createBrainDirResolver({
+    primaryBrainDir: nativeBrain,
+    platform: "win32",
+    getWslStatePaths: () => [wslStateFile],
+    wslUncPrefixes: [wslLocalhost, wslDollar],
+    preferredUser: "alice",
+    cacheTtlMs: 15000,
+    stateCheckTtlMs: 4000,
+    readEnv: false,
+    now: () => fakeNow,
+  });
+  assert.deepEqual(await resolver.resolve(), [nativeBrain]);
+
+  // Legacy Win10 fallback: \\wsl.localhost\Ubuntu does NOT exist, \\wsl$\Ubuntu\home\alice\.gemini\antigravity\brain DOES exist
+  const legacyBrain = path.join(wslDollar, "Ubuntu", "home", "alice", ".gemini", "antigravity", "brain");
+  fs.mkdirSync(legacyBrain, { recursive: true });
+  fs.writeFileSync(wslStateFile, JSON.stringify({ distro: "Ubuntu" }));
+  fakeNow += 5000; // past stateCheckTtlMs -> detects new wsl_state.json immediately
+  const dirsFallback = await resolver.resolve();
+  assert.deepEqual(dirsFallback, [nativeBrain, legacyBrain]);
+
+  // Modern Win11 primary: once \\wsl.localhost\Ubuntu is reachable, it takes precedence and does NOT duplicate \\wsl$
+  const modernAliceBrain = path.join(wslLocalhost, "Ubuntu", "home", "alice", ".gemini", "antigravity", "brain");
+  const modernRootBrain = path.join(wslLocalhost, "Ubuntu", "root", ".gemini", "antigravity", "brain");
+  fs.mkdirSync(modernAliceBrain, { recursive: true });
+  fs.mkdirSync(modernRootBrain, { recursive: true });
+  fakeNow += 20000; // past cacheTtlMs
+  const dirsModern = await resolver.resolve();
+  assert.deepEqual(dirsModern, [nativeBrain, modernAliceBrain, modernRootBrain]);
+
+  // Switching distro in wsl_state.json invalidates cache on next state check without waiting for full cacheTtlMs
+  const debianBrain = path.join(wslLocalhost, "Debian", "home", "bob", ".gemini", "antigravity", "brain");
+  fs.mkdirSync(debianBrain, { recursive: true });
+  fs.writeFileSync(wslStateFile, JSON.stringify({ distro: "Debian" }));
+  const bumped = new Date(Date.now() + 5000);
+  fs.utimesSync(wslStateFile, bumped, bumped);
+  fakeNow += 4500;
+  const dirsSwitched = await resolver.resolve();
+  assert.deepEqual(dirsSwitched, [nativeBrain, debianBrain]);
+
+  // Disabling WSL mode drops WSL brain dirs cleanly
+  fs.writeFileSync(wslStateFile, JSON.stringify({ distro: "Debian", enabled: false }));
+  const bumped2 = new Date(Date.now() + 10000);
+  fs.utimesSync(wslStateFile, bumped2, bumped2);
+  fakeNow += 4500;
+  assert.deepEqual(await resolver.resolve(), [nativeBrain]);
+
+  // Non-Windows platforms ignore wsl_state.json unless explicitly enabled
+  const macResolver = createBrainDirResolver({
+    primaryBrainDir: nativeBrain,
+    platform: "darwin",
+    getWslStatePaths: () => [wslStateFile],
+    wslUncPrefixes: [wslLocalhost],
+    readEnv: false,
+  });
+  assert.deepEqual(await macResolver.resolve(), [nativeBrain]);
+
+  // 3) Multi-root createTranscriptReader: picks newest across native + WSL and deduplicates today() across roots
+  const winCid = "conv-win-11111111";
+  const wslCid = "conv-wsl-22222222";
+  const winTranscript = path.join(nativeBrain, winCid, ".system_generated", "logs", "transcript.jsonl");
+  const wslTranscript = path.join(modernAliceBrain, wslCid, ".system_generated", "logs", "transcript.jsonl");
+  const dupTranscript = path.join(modernRootBrain, wslCid, ".system_generated", "logs", "transcript.jsonl");
+  fs.mkdirSync(path.dirname(winTranscript), { recursive: true });
+  fs.mkdirSync(path.dirname(wslTranscript), { recursive: true });
+  fs.mkdirSync(path.dirname(dupTranscript), { recursive: true });
+  fs.writeFileSync(winTranscript, JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }) + "\n");
+  const older = new Date(Date.now() - 10_000);
+  fs.utimesSync(winTranscript, older, older);
+  fs.writeFileSync(wslTranscript, [
+    JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }),
+    JSON.stringify({ step_index: 1, type: "USER_INPUT", status: "DONE" }),
+  ].join("\n") + "\n");
+  fs.writeFileSync(dupTranscript, JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }) + "\n");
+  fs.utimesSync(dupTranscript, older, older);
+
+  const multiReader = createTranscriptReader(() => [nativeBrain, modernAliceBrain, modernRootBrain]);
+  const latestRec = await multiReader.latest();
+  assert.equal(latestRec.file, wslTranscript, "multi-root reader must select newer WSL transcript over older Windows transcript");
+  const todayStats = await multiReader.today();
+  assert.equal(todayStats.conversations, 2, "today() must count native + WSL conversations and deduplicate identical cid across roots");
+  assert.equal(todayStats.turns, 3, "today() must aggregate turns across native + WSL using newest copy per cid");
+
+  // 4) Live isolated companion HTTP test: /api/context-usage & /api/quota read WSL transcript via wsl_state.json
+  const wslSimRoot = temporary(t);
+  const wslSimLocalhost = path.join(wslSimRoot, "wsl-localhost");
+  const wslSimDollar = path.join(wslSimRoot, "wsl-dollar");
+  const liveCid = "wsl-live-cid-98765432";
+  const liveWslTranscript = path.join(
+    wslSimLocalhost,
+    "Ubuntu",
+    "home",
+    "wslcoder",
+    ".gemini",
+    "antigravity",
+    "brain",
+    liveCid,
+    ".system_generated",
+    "logs",
+    "transcript.jsonl"
+  );
+  fs.mkdirSync(path.dirname(liveWslTranscript), { recursive: true });
+  const makeUsageLine = (stepIndex, inputTokens, cacheReadTokens, outputTokens) =>
+    JSON.stringify({
+      step_index: stepIndex,
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "Gemini Neon",
+      input_tokens: inputTokens,
+      cache_read_tokens: cacheReadTokens,
+      output_tokens: outputTokens,
+    });
+  fs.writeFileSync(
+    liveWslTranscript,
+    [
+      JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE" }),
+      makeUsageLine(1, 20000, 100000, 8000),
+    ].join("\n") + "\n"
+  );
+
+  // Write wsl_state.json inside APPDATA\Antigravity BEFORE starting the isolated companion
+  const testAppData = path.join(wslSimRoot, "appdata");
+  const isoAgyDir = path.join(testAppData, "Antigravity");
+  fs.mkdirSync(isoAgyDir, { recursive: true });
+  fs.writeFileSync(path.join(isoAgyDir, "wsl_state.json"), JSON.stringify({ distro: "Ubuntu" }));
+
+  const port = await unusedPort(t);
+  const run = isolatedCompanion(t, port, {
+    APPDATA: testAppData,
+    LOCALAPPDATA: testAppData,
+    HAKIMI_WSL_UNC_PREFIXES: [wslSimLocalhost, wslSimDollar].join(path.delimiter),
+  });
+
+  const base = "http://127.0.0.1:" + port;
+  let health;
+  for (let attempt = 0; attempt < 100 && !health; attempt++) {
+    await delay(40);
+    health = await probeCompanion(port);
+  }
+  assert.equal(health?.pid, run.child.pid, run.errors());
+
+  const ctx1 = await (await fetch(`${base}/api/context-usage?cid=${liveCid}&model=Gemini%20Neon`)).json();
+  assert.equal(ctx1.ok, true);
+  assert.equal(ctx1.hasData, true, "context-usage must find WSL transcript via wsl_state.json");
+  assert.equal(ctx1.usage.contextTokens, 128000);
+  assert.equal(ctx1.usage.usedPct, 25);
+  assert.equal(ctx1.cache.latestPct, 83.3);
+
+  // Append a new turn to WSL transcript and verify incremental async tail reading updates occupancy accurately
+  fs.appendFileSync(
+    liveWslTranscript,
+    [
+      JSON.stringify({ step_index: 2, type: "USER_INPUT", status: "DONE" }),
+      makeUsageLine(3, 16000, 224000, 16000),
+    ].join("\n") + "\n"
+  );
+  const ctx2 = await (await fetch(`${base}/api/context-usage?cid=${liveCid}&model=Gemini%20Neon`)).json();
+  assert.equal(ctx2.hasData, true);
+  assert.equal(ctx2.usage.contextTokens, 256000);
+  assert.equal(ctx2.usage.usedPct, 50);
+  assert.equal(ctx2.usage.turns, 2);
+
+  // Quota endpoint must also count today's WSL conversations/turns
+  const quotaRes = await (await fetch(`${base}/api/quota`)).json();
+  assert.equal(quotaRes?.todayConversations, 1, "quota todayConversations must include WSL conversations");
+  assert.equal(quotaRes?.todayTurns, 2, "quota todayTurns must include WSL turns");
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("perched sidebar/composer pet never vanishes on conversation switch (full production mount/unmount, async images, dodge reconciliation, hung-load cap, covered wake & side-dock bubble race)", async () => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Behavioral VM test: findActiveComposer() + readComposerRectViaCdp() reject offscreen & [inert] old composers and prefer focused/visible active composer
+  const selMatch = lcSrc.match(/const SPLIT_HIDDEN_CLOSEST_SELECTOR =[\s\S]*?const SPLIT_RESTORING_PANE_SELECTOR =[\s\S]*?;/);
+  const cdpExprMatch = lcSrc.match(/async function readComposerRectViaCdp\(\) \{[\s\S]*?const expr = `([\s\S]*?)`;/);
+  const visMatch = lcSrc.match(/function isSplitPaneHidden\(el\) \{[\s\S]*?function isEligibleComposer\(el\) \{[\s\S]*?\n  \}/);
+  const findCompMatch = lcSrc.match(/function findActiveComposer\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(selMatch && cdpExprMatch && visMatch && findCompMatch, "Could not extract composer selection helpers");
+
+  const splitVals = vm.runInNewContext(selMatch[0] + "\n({ SPLIT_HIDDEN_CLOSEST_SELECTOR, SPLIT_RESTORING_PANE_SELECTOR })");
+  const fillSplit = (s) =>
+    s
+      .replace(/\$\{JSON\.stringify\(SPLIT_HIDDEN_CLOSEST_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_HIDDEN_CLOSEST_SELECTOR))
+      .replace(/\$\{JSON\.stringify\(SPLIT_RESTORING_PANE_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_RESTORING_PANE_SELECTOR))
+      .replace(/\$\{PORT\}/g, "19829")
+      .replace(/\\\\s/g, "\\s")
+      .replace(/\\\\u200B/g, "\\u200B")
+      .replace(/\\\\w/g, "\\w")
+      .replace(/\\\\d/g, "\\d")
+      .replace(/\\\\\//g, "\\/");
+
+  const mkComp = (rect, closestTokens = [], hasFocus = false) => ({
+    tagName: "DIV",
+    isConnected: true,
+    parentElement: null,
+    getBoundingClientRect: () => rect,
+    closest: (sel) => {
+      for (const tok of closestTokens) {
+        if (sel.includes(tok)) return { tok };
+      }
+      return null;
+    },
+    contains: (node) => Boolean(hasFocus && node === activeChild),
+  });
+  const activeChild = { id: "active-editor" };
+  const offscreenOld = mkComp({ left: -900, top: 640, width: 420, height: 80, right: -480, bottom: 720 });
+  const inertOld = mkComp({ left: 40, top: 640, width: 420, height: 80, right: 460, bottom: 720 }, ["[inert]"]);
+  const ariaHiddenOld = mkComp({ left: 40, top: 640, width: 480, height: 80, right: 520, bottom: 720 }, ['aria-hidden="true"']);
+  const visibleInactive = mkComp({ left: 40, top: 640, width: 400, height: 80, right: 440, bottom: 720 });
+  const visibleFocused = mkComp({ left: 520, top: 660, width: 320, height: 70, right: 840, bottom: 730 }, [], true);
+
+  const mockDoc1 = {
+    hidden: false,
+    activeElement: activeChild,
+    querySelectorAll: (sel) =>
+      sel === ".surface-composer" ? [offscreenOld, inertOld, ariaHiddenOld, visibleInactive, visibleFocused] : [],
+  };
+  const winStub1 = { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 800, __ghWorkbenchSleeping: false };
+  const styleStub1 = () => ({ display: "block", visibility: "visible", opacity: "1" });
+
+  const chosenDom = vm.runInNewContext(fillSplit(visMatch[0] + "\n" + findCompMatch[0]) + "\nfindActiveComposer()", {
+    document: mockDoc1,
+    window: winStub1,
+    getComputedStyle: styleStub1,
+  });
+  assert.equal(chosenDom, visibleFocused, "findActiveComposer must skip offscreen/[inert], deprioritize aria-hidden, and prefer focused active composer");
+
+  const chosenCdp = vm.runInNewContext(fillSplit(cdpExprMatch[1]), {
+    document: mockDoc1,
+    window: winStub1,
+    getComputedStyle: styleStub1,
+  });
+  assert.equal(chosenCdp.visible, true);
+  assert.equal(chosenCdp.left, 520, "CDP composer probe must select the exact same focused active composer");
+
+  const deadDoc = { hidden: false, activeElement: null, querySelectorAll: () => [offscreenOld, inertOld] };
+  assert.equal(
+    vm.runInNewContext(fillSplit(visMatch[0] + "\n" + findCompMatch[0]) + "\nfindActiveComposer()", {
+      document: deadDoc,
+      window: winStub1,
+      getComputedStyle: styleStub1,
+    }),
+    null,
+    "Offscreen and [inert] composers must not be selected"
+  );
+
+  // 2) Full-production behavioral VM test covering all real functions (zero reconstructed mount tails!):
+  //    loadPeekAsset, drawPeekStill, stopPeekClip, playPeekClip, applyPeekWorkState, syncWorkbenchSleepState,
+  //    isPeekDodgeVisible, shouldComposerPeekDodge, syncComposerPeekDodge, scheduleComposerPeekConversationSync,
+  //    reconcilePeekPlayback, cleanupComposerPeek, and COMPLETE ensureComposerPeek!
+  const peekCoreStart = lcSrc.indexOf("  let peekWrapEl = null;");
+  const peekCoreEnd = lcSrc.indexOf("  // Parent-window WebAudio player", peekCoreStart);
+  const applyWorkStart = lcSrc.indexOf("  function applyPeekWorkState(state, meta = null)");
+  const applyWorkEnd = lcSrc.indexOf("  let peekNapUntil = 0;", applyWorkStart);
+  const sleepStart = lcSrc.indexOf("  function syncWorkbenchSleepState()");
+  const sleepEnd = lcSrc.indexOf("  function reportAgyWindowRect(", sleepStart);
+  const dodgeAndMountStart = lcSrc.indexOf("  let peekDodgeActive = false;");
+  const dodgeAndMountEnd = lcSrc.indexOf("  let sidebarEs = null;", dodgeAndMountStart);
+  assert.ok(
+    peekCoreStart > 0 && peekCoreEnd > peekCoreStart &&
+    applyWorkStart > 0 && applyWorkEnd > applyWorkStart &&
+    sleepStart > 0 && sleepEnd > sleepStart &&
+    dodgeAndMountStart > 0 && dodgeAndMountEnd > dodgeAndMountStart,
+    "Could not slice full production composer-peek subsystem"
+  );
+
+  let nowMs = 50_000;
+  let nextTimerId = 1;
+  let nextRafId = 1;
+  const timers = new Map();
+  const rafs = new Map();
+  const pendingImages = [];
+  let autoSettleMode = "manual"; // "manual" | "hang"
+  let drawLog = [];
+  let workbenchCovered = false;
+  let workbenchMinimized = false;
+
+  class MockEl {
+    constructor(tag, opts = {}) {
+      this.tagName = tag.toUpperCase();
+      this.id = opts.id || "";
+      this.className = opts.className || "";
+      this.children = [];
+      this.parentElement = null;
+      this.dataset = {};
+      this.attrs = { ...(opts.attrs || {}) };
+      this.width = 0;
+      this.height = 0;
+      this.innerHTML = "";
+      this.textContent = opts.textContent || "";
+      this._rect = opts.rect || { left: 400, top: 640, width: 460, height: 80, right: 860, bottom: 720 };
+      this._style = { display: "block", visibility: "visible", opacity: "1", pointerEvents: "auto", ...(opts.style || {}) };
+      this.style = {
+        props: {},
+        setProperty(k, v) { this.props[k] = v; },
+      };
+      this.classList = {
+        set: new Set(this.className ? this.className.split(/\s+/).filter(Boolean) : []),
+        add: (c) => this.classList.set.add(c),
+        remove: (c) => this.classList.set.delete(c),
+        toggle: (c, force) => {
+          const next = force === undefined ? !this.classList.set.has(c) : Boolean(force);
+          if (next) this.classList.set.add(c);
+          else this.classList.set.delete(c);
+          return next;
+        },
+        contains: (c) => this.classList.set.has(c),
+      };
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === docRoot) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    hasAttribute(k) { return k in this.attrs; }
+    addEventListener() {}
+    getBoundingClientRect() { return this._rect; }
+    matches(sel) {
+      if (sel.includes("#" + this.id) && this.id) return true;
+      for (const cls of this.classList.set) {
+        if (sel.includes("." + cls)) return true;
+      }
+      if (this.attrs.role && sel.includes(`[role="${this.attrs.role}"]`)) return true;
+      if (sel.includes("[inert]") && "inert" in this.attrs) return true;
+      if (sel.includes('[aria-hidden="true"]') && this.attrs["aria-hidden"] === "true") return true;
+      if (sel.includes('[data-split-overlaid="true"]') && this.attrs["data-split-overlaid"] === "true") return true;
+      if (sel.includes('[data-turn-content="latest"]') && this.attrs["data-turn-content"] === "latest") return true;
+      return false;
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    contains(node) {
+      let cur = node;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    appendChild(child) {
+      if (child.parentElement) child.remove();
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    remove() {
+      if (this.parentElement) {
+        this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+        this.parentElement = null;
+      }
+    }
+    _walk(out = []) {
+      for (const c of this.children) {
+        out.push(c);
+        c._walk(out);
+      }
+      return out;
+    }
+    querySelectorAll(sel) {
+      return this._walk().filter((n) => n.matches(sel));
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+    getContext() {
+      const cvs = this;
+      return {
+        setTransform() {},
+        clearRect() {},
+        drawImage: (img) => { drawLog.push({ canvas: cvs, src: img._src, at: nowMs }); },
+      };
+    }
+  }
+
+  const docRoot = new MockEl("body", { id: "root" });
+  const composerA = new MockEl("div", { className: "surface-composer", rect: { left: 400, top: 640, width: 460, height: 80, right: 860, bottom: 720 } });
+  const composerB = new MockEl("div", { className: "surface-composer", rect: { left: 400, top: 640, width: 460, height: 80, right: 860, bottom: 720 } });
+  docRoot.appendChild(composerA);
+
+  class AsyncMockImage {
+    constructor() {
+      this.complete = false;
+      this.naturalWidth = 0;
+      this._listeners = { load: [], error: [] };
+    }
+    addEventListener(type, fn) {
+      (this._listeners[type] || []).push(fn);
+    }
+    set src(val) {
+      this._src = val;
+      if (val) pendingImages.push(this);
+    }
+    get src() { return this._src; }
+    settleLoad(w = 720) {
+      this.complete = true;
+      this.naturalWidth = w;
+      const fns = this._listeners.load.splice(0);
+      for (const fn of fns) fn();
+    }
+    settleError() {
+      this.complete = false;
+      this.naturalWidth = 0;
+      const fns = this._listeners.error.splice(0);
+      for (const fn of fns) fn();
+    }
+  }
+  const settlePendingImages = (filter = () => true, mode = "load") => {
+    for (let i = pendingImages.length - 1; i >= 0; i--) {
+      const im = pendingImages[i];
+      if (!filter(im)) continue;
+      pendingImages.splice(i, 1);
+      if (mode === "error") im.settleError();
+      else im.settleLoad(im._src.endsWith(".webp") || im._src.includes(".webp?") ? 4800 : 720);
+    }
+  };
+  const stepRaf = (dt = 20) => {
+    nowMs += dt;
+    const batch = Array.from(rafs.entries());
+    rafs.clear();
+    for (const [, fn] of batch) fn(nowMs);
+  };
+  const runDueTimers = (advanceMs) => {
+    nowMs += advanceMs;
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const [id, rec] of Array.from(timers.entries())) {
+        if (rec.at <= nowMs) {
+          timers.delete(id);
+          rec.fn();
+          progressed = true;
+        }
+      }
+    }
+  };
+
+  const fullCode =
+    fillSplit(visMatch[0]) + "\n" +
+    fillSplit(lcSrc.slice(peekCoreStart, peekCoreEnd)) + "\n" +
+    fillSplit(lcSrc.slice(applyWorkStart, applyWorkEnd)) + "\n" +
+    fillSplit(findCompMatch[0]) + "\n" +
+    fillSplit(lcSrc.slice(sleepStart, sleepEnd)) + "\n" +
+    fillSplit(lcSrc.slice(dodgeAndMountStart, dodgeAndMountEnd)) + "\n" +
+    `globalThis.__api = {
+      ensureComposerPeek,
+      cleanupComposerPeek,
+      applyPeekWorkState,
+      playPeekClip,
+      stopPeekClip,
+      syncComposerPeekDodge,
+      shouldComposerPeekDodge,
+      syncWorkbenchSleepState,
+      scheduleComposerPeekConversationSync,
+      drawPeekStill,
+      getState: () => ({
+        peekWrapEl, peekCanvas, peekActiveClip, peekPendingWorkClip, peekPendingWorkClipAt,
+        peekHasPainted, peekDodgeActive, peekClipRaf, peekFrameTimer,
+        peekWorkState, workbenchSleeping, peekImgCache,
+      }),
+    };`;
+
+  const winObj = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    __ghKeepPeekPanelOnRemount: false,
+    __ghWpPeekSessionDismissed: true,
+    __ghSplashActive: false,
+    __ghWorkbenchSleeping: false,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: (el) => el?._style || { display: "block", visibility: "visible", opacity: "1", pointerEvents: "auto" },
+  };
+  const docObj = {
+    hidden: false,
+    body: docRoot,
+    documentElement: { dataset: {} },
+    activeElement: null,
+    addEventListener() {},
+    removeEventListener() {},
+    createElement: (tag) => new MockEl(tag),
+    getElementById: (id) => docRoot._walk().find((n) => n.id === id) || null,
+    querySelectorAll: (sel) => docRoot.querySelectorAll(sel),
+    querySelector: (sel) => docRoot.querySelector(sel),
+    elementsFromPoint: () => [],
+  };
+  const env = vm.createContext({
+    Date: { now: () => nowMs },
+    performance: { now: () => nowMs },
+    Image: AsyncMockImage,
+    setTimeout: (fn, delay = 0) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, at: nowMs + Math.max(0, Number(delay) || 0) });
+      return id;
+    },
+    clearTimeout: (id) => { timers.delete(id); },
+    requestAnimationFrame: (fn) => {
+      const id = nextRafId++;
+      rafs.set(id, fn);
+      return id;
+    },
+    cancelAnimationFrame: (id) => { rafs.delete(id); },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ cols: 8, frameW: 600, frameH: 400, framesPerSheet: 48, frames: 48, fps: 12, clips: {} }) }),
+    window: winObj,
+    document: docObj,
+    getComputedStyle: winObj.getComputedStyle,
+    COMPOSER_PEEK_ID: "gemini-hakimi-composer-peek",
+    COMPOSER_SNAP_ID: "gemini-hakimi-composer-snap",
+    SIDEBAR_CTRL_ID: "gh-sb",
+    SIDEBAR_STYLE_POP_ID: "gh-sb-pop",
+    CTX_DOCK_ID: "gh-ctx-dock",
+    CTX_POPOVER_ID: "gh-ctx-pop",
+    CODEX_SLIDER_ID: "gh-slider",
+    PEEK_PANEL_HOST_ID: "gh-peek-panel-host",
+    PEEK_TOAST_ID: "gh-peek-toast",
+    FILE_CTX_MENU_ID: "gh-file-menu",
+    PEEK_SHEETS_BASE: "http://127.0.0.1:19829/sheets/",
+    WINDOW_ID: "win-1",
+    BG_ENABLED: false,
+    WORK_I18N: {},
+    SIDEBAR_I18N: {},
+    sidebarLang: "zh-CN",
+    sidebarVisible: true,
+    sidebarUpdateState: {},
+    petDockMode: "composer",
+    petPerchPct: 50,
+    peekSizePx: 240,
+    peekPanelOpen: false,
+    peekPanelAnchor: "",
+    peekPanelHost: null,
+    peekToastTimer: null,
+    peekDragWinCleanup: null,
+    peekIsSliding: false,
+    peekCloseTimer: null,
+    peekHopTimer: null,
+    peekBubTimer: null,
+    peekBlinkTimer: null,
+    peekClipRaf: 0,
+    peekFrameTimer: null,
+    peekNapUntil: 0,
+    peekWorkState: "idle",
+    peekPatCount: 0,
+    peekQuotaRemain: null,
+    splashMode: "full",
+    lastPeekWorkSeq: 0,
+    workbenchSleeping: false,
+    workbenchMinimizedApplied: false,
+    instanceDisposed: false,
+    bgVideo: null,
+    artRaf: 0,
+    isWorkbenchUnseen: () => workbenchCovered || workbenchMinimized,
+    isWorkbenchMinimized: () => workbenchMinimized,
+    cancelArtSchedule() {},
+    disposeSidebarArtCaches() {},
+    releaseHeldAnimations() {},
+    ensureSidebarArtMounted() {},
+    scheduleBgFraming() {},
+    detectTaskState() {},
+    reportComposerRect() {},
+    cancelPeekFrame: () => {
+      if (env.peekClipRaf) { rafs.delete(env.peekClipRaf); env.peekClipRaf = 0; }
+      if (env.peekFrameTimer) { timers.delete(env.peekFrameTimer); env.peekFrameTimer = null; }
+    },
+    renderComposerSnapPreview() {},
+    closePeekPanel() {},
+    positionPeekPanel() {},
+    syncPeekPanelOrbState() {},
+    applyComposerPeekI18n() {},
+    schedulePeekBlink() {},
+    nudgeComposerPeekHop() {},
+    playPeekWav() {},
+    showPeekBubble() {},
+    dispatchToPeekEngine() {},
+    popOutComposerPet() {},
+    triggerThemeResonance() {},
+  });
+  vm.runInContext(fullCode, env);
+  const api = env.__api;
+  await new Promise((r) => setImmediate(r)); // flush ensurePeekManifest() .then chain completely
+
+  // (A) Mount on Conversation A with async rest.png delivery — proves real production ensureComposerPeek attaches wrap BEFORE drawPeekStill!
+  api.ensureComposerPeek(composerA);
+  const wrapA = docObj.getElementById("gemini-hakimi-composer-peek");
+  assert.ok(wrapA && wrapA.parentElement === composerA, "Production ensureComposerPeek must attach wrap to composerA");
+  assert.equal(drawLog.length, 0, "Async image has not settled yet");
+  settlePendingImages((im) => im._src.includes("rest.png"));
+  assert.equal(drawLog.length, 1, "Connected canvas must paint rest.png once async load settles");
+  assert.equal(api.getState().peekHasPainted, true);
+
+  // Start real work_tool clip via real playPeekClip() + async webp + real step() rAF!
+  api.applyPeekWorkState("tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool");
+  assert.ok(drawLog.at(-1).src.includes("work_tool_0.webp"), "Real playPeekClip must paint work_tool frame");
+
+  // (B) Codex P2 #2 + Stale Clip: React detaches composerA (while work_tool is running!) -> composerB mounts ->
+  //     conversation-switch timers fire -> stale peekActiveClip cleared, detached wrapA removed from composerA so reattaching composerA NEVER creates duplicate IDs!
+  composerA.remove();
+  runDueTimers(90); // real cel-pacing peekFrameTimer fires -> schedules step() rAF
+  stepRaf(20); // step() runs while disconnected -> clears peekActiveClip cleanly!
+  assert.equal(api.getState().peekActiveClip, null, "Disconnected step() must clear zombie peekActiveClip");
+  docRoot.appendChild(composerB);
+  env.peekWorkState = "idle";
+  drawLog = [];
+  api.scheduleComposerPeekConversationSync();
+  runDueTimers(70); // real 60ms conversation-switch timer fires!
+  const wrapB = docObj.getElementById("gemini-hakimi-composer-peek");
+  assert.ok(wrapB && wrapB.parentElement === composerB, "Conversation-switch timer must remount Hakimi on composerB");
+  assert.equal(drawLog.length, 1, "Cached rest.png must paint immediately on new conversationB canvas");
+  // Now simulate React reintroducing retained composerA alongside composerB -> wrapA was already stripped from composerA!
+  docRoot.appendChild(composerA);
+  assert.equal(docObj.querySelectorAll("#gemini-hakimi-composer-peek").length, 1, "Detached cleanup must remove retained wrapper so no duplicate IDs appear");
+  composerA.remove();
+
+  // (C) Codex P2 #1: Dodging wrapper temporarily detaches -> syncComposerPeekDodge resets flag -> React reattaches SAME wrapper ->
+  //     gh-peek-dodge class MUST be reconciled & removed so cat is visible (not stuck opacity:0)!
+  const activePopup = new MockEl("div", {
+    attrs: { role: "dialog" },
+    rect: { left: 420, top: 560, width: 320, height: 120, right: 740, bottom: 680 },
+  });
+  docRoot.appendChild(activePopup);
+  api.syncComposerPeekDodge(true, composerB);
+  assert.equal(wrapB.classList.contains("gh-peek-dodge"), true, "Overlapping visible dialog must engage dodge");
+  // React temporarily detaches composerB while dodging; syncComposerPeekDodge runs while detached
+  composerB.remove();
+  activePopup.remove();
+  api.syncComposerPeekDodge(true);
+  assert.equal(api.getState().peekDodgeActive, false);
+  // React reattaches same composerB (even if something re-added gh-peek-dodge before reuse!)
+  wrapB.classList.add("gh-peek-dodge");
+  docRoot.appendChild(composerB);
+  api.ensureComposerPeek(composerB);
+  assert.equal(wrapB.classList.contains("gh-peek-dodge"), false, "Reattached wrapper must never stay stuck with gh-peek-dodge when flag is false");
+
+  // (D) Codex P2 #3: Outgoing popup inside an opacity:0 ancestor must NOT trigger dodge!
+  const hiddenParent = new MockEl("div", {
+    rect: { left: 0, top: 0, width: 1200, height: 800, right: 1200, bottom: 800 },
+    style: { opacity: "0" },
+  });
+  const ghostPopup = new MockEl("div", {
+    attrs: { role: "dialog" },
+    rect: { left: 420, top: 560, width: 320, height: 120, right: 740, bottom: 680 },
+    style: { opacity: "1" },
+  });
+  hiddenParent.appendChild(ghostPopup);
+  docRoot.appendChild(hiddenParent);
+  api.syncComposerPeekDodge(true, composerB);
+  assert.equal(wrapB.classList.contains("gh-peek-dodge"), false, "Popup inside opacity:0 outgoing ancestor must never trigger dodge");
+  hiddenParent.remove();
+
+  // (E) Codex P2 #5: Transient detach + reattach of already-painted canvas resumes peekWorkState,
+  //     AND switching tool -> question while covered wakes directly into work_wait (NOT stale work_tool)!
+  api.applyPeekWorkState("tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  composerB.remove();
+  runDueTimers(90);
+  stepRaf(20); // clears peekActiveClip while peekHasPainted stays true
+  assert.equal(api.getState().peekActiveClip, null);
+  docRoot.appendChild(composerB);
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool", "Reattaching already-painted canvas while peekWorkState=tool must resume work_tool");
+
+  // Now cover workbench, switch tool -> question while covered, then uncover -> MUST wake into work_wait!
+  workbenchCovered = true;
+  api.syncWorkbenchSleepState();
+  api.applyPeekWorkState("question");
+  assert.equal(api.getState().peekActiveClip?.name, "work_wait");
+  workbenchCovered = false;
+  api.syncWorkbenchSleepState();
+  settlePendingImages((im) => im._src.includes("work_wait_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_wait", "Uncovering after tool->question change while covered must run work_wait, not stale work_tool");
+  assert.ok(drawLog.at(-1).src.includes("work_wait_0.webp"));
+
+  // (F) Codex P2 #4: Hung rest.png request must NOT accumulate listeners over 30 polls & recovers after 8s timeout!
+  api.applyPeekWorkState("idle");
+  api.getState().peekImgCache.clear();
+  env.peekHasPainted = false;
+  // Reset canvas paint flag cleanly via remount
+  composerB.remove();
+  api.ensureComposerPeek(null);
+  docRoot.appendChild(composerB);
+  drawLog = [];
+  api.ensureComposerPeek(composerB); // kicks off rest.png which we intentionally leave HUNG
+  const hungImg = pendingImages.find((im) => im._src.includes("rest.png"));
+  assert.ok(hungImg, "Hung rest.png request started");
+  for (let i = 0; i < 30; i++) {
+    nowMs += 200;
+    api.ensureComposerPeek(composerB);
+  }
+  assert.equal(hungImg._listeners.load.length, 1, "Single native load listener per Image — zero listener accumulation across 30 polls");
+  assert.equal(hungImg.__waiters.size, 1, "Deduplicated still waiter slot must stay size 1");
+  // Advance past 8s pending timeout -> hung request evicted and fresh retry paints cleanly!
+  nowMs += 3000;
+  api.ensureComposerPeek(composerB);
+  settlePendingImages((im) => im !== hungImg && im._src.includes("rest.png"));
+  assert.equal(drawLog.length, 1, "After 8s hung timeout, fresh rest.png retry must paint cleanly");
+  assert.equal(api.getState().peekHasPainted, true);
+
+  // (F2) Hung work-sheet request (work_tool_0.webp) must recover after 8s timeout (alreadyLoading must not block indefinitely!),
+  //      AND minimizing while a work-sheet request is in-flight must clear peekPendingWorkClip so restore resumes cleanly!
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  drawLog = [];
+  api.applyPeekWorkState("tool"); // work_tool_0.webp starts loading and stays HUNG
+  const hungWorkImg = pendingImages.find((im) => im._src.includes("work_tool_0.webp"));
+  assert.ok(hungWorkImg, "Hung work_tool_0.webp started");
+  assert.equal(api.getState().peekPendingWorkClip, "work_tool");
+  nowMs += 8500; // past 8s timeout!
+  api.ensureComposerPeek(composerB);
+  settlePendingImages((im) => im !== hungWorkImg && im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool", "Hung work_tool_0.webp must recover after 8s timeout");
+  assert.ok(drawLog.some((d) => d.src.includes("work_tool_0.webp")));
+
+  // Minimize mid-load of work_think_0.webp, then restore -> peekPendingWorkClip must be cleared on minimize so restore paints!
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  drawLog = [];
+  api.applyPeekWorkState("think");
+  assert.equal(api.getState().peekPendingWorkClip, "work_think");
+  workbenchMinimized = true;
+  api.syncWorkbenchSleepState();
+  assert.equal(api.getState().peekPendingWorkClip, "", "Minimize must clear peekPendingWorkClip");
+  workbenchMinimized = false;
+  api.syncWorkbenchSleepState();
+  settlePendingImages((im) => im._src.includes("work_think_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_think", "Restoring after mid-load minimize must start work_think cleanly");
+
+  // (F3) Intentional nap & active live one-shot animation must NOT be clobbered by ensureComposerPeek() while peekWorkState === "tool"!
+  //      Also verify hung work-sheet recovery after a one-shot finishes, and remounting during an intentional nap!
+  api.applyPeekWorkState("tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  api.playPeekClip("click_happy", false, false);
+  settlePendingImages((im) => im._src.includes("click_happy_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "click_happy");
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekPendingWorkClip, "", "Active live one-shot must not queue a competing work clip");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  assert.equal(api.getState().peekActiveClip?.name, "click_happy", "Active live one-shot clip must not be interrupted by reconciliation");
+
+  // One-shot finishes naturally while peekWorkState === "tool", then work_tool_0.webp hangs -> must recover after 8s timeout!
+  pendingImages.length = 0;
+  drawLog = [];
+  runDueTimers(4500); // advances past 48 frames @ 12fps (4000ms) -> fires peekFrameTimer -> schedules step()
+  stepRaf(20); // one-shot completes, clears peekClipRaf & peekActiveClip, calls applyPeekWorkState("tool")
+  const hungAfterOneshot = pendingImages.find((im) => im._src.includes("work_tool_0.webp"));
+  assert.ok(hungAfterOneshot, "Completed one-shot must kick off work_tool_0.webp");
+  assert.equal(api.getState().peekActiveClip, null, "Finished one-shot must clear peekActiveClip before loading work sheet");
+  assert.equal(api.getState().peekClipRaf, 0, "Finished one-shot must clear peekClipRaf");
+  nowMs += 8500;
+  api.ensureComposerPeek(composerB);
+  settlePendingImages((im) => im !== hungAfterOneshot && im._src.includes("work_tool_0.webp"));
+  stepRaf(20);
+  assert.equal(api.getState().peekActiveClip?.name, "work_tool", "Hung work sheet after finished one-shot must recover after 8s timeout");
+
+  // Intentional nap (30s remaining): both in-place reconcile AND full composer remount must preserve nap!
+  api.stopPeekClip(false);
+  api.getState().peekImgCache.clear();
+  pendingImages.length = 0;
+  env.peekWorkState = "tool";
+  env.peekNapUntil = nowMs + 30_000;
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekPendingWorkClip, "", "In-place reconcile during nap must not queue work_tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  assert.equal(api.getState().peekActiveClip, null, "Intentional nap must not be replaced by work_tool on reconciliation");
+  // Remount during intentional nap (conversation switch while napping): must stay asleep, NOT start work_tool!
+  composerB.remove();
+  api.ensureComposerPeek(null);
+  docRoot.appendChild(composerB);
+  api.ensureComposerPeek(composerB);
+  assert.equal(api.getState().peekPendingWorkClip, "", "Remount during intentional nap must not queue work_tool");
+  settlePendingImages((im) => im._src.includes("work_tool_0.webp"));
+  assert.equal(api.getState().peekActiveClip, null, "Remount during intentional nap must keep Hakimi asleep");
+  env.peekNapUntil = 0;
+
+  // (G) Codex P2 #6: pet-window.html side-dock bitmap-loading race clears sticky work bubble on idle even while mode === "rest",
+  //     AND workloop idle transition preserves replacement non-work toast bubbles via workBubbleOwned!
+  const bubbleStart = petHtml.indexOf("    let workBubbleOwned = false;");
+  const bubbleEnd = petHtml.indexOf("    // --- Rich Canvas FX", bubbleStart);
+  const applyStart = petHtml.indexOf("    function applyWorkState(nextState, meta = {}) {");
+  const applyEnd = petHtml.indexOf("    // === Unified 51-Egg", applyStart);
+  assert.ok(bubbleStart > 0 && bubbleEnd > bubbleStart && applyStart > 0 && applyEnd > applyStart);
+  let bubbleShown = false;
+  let bubbleText = "";
+  const petEnv = vm.createContext({
+    Date: { now: () => 10_000 },
+    IS_PANEL_VIEW: false,
+    prefs: { showBubbles: true, petDockMode: "desktop", care: {} },
+    updateDialogEl: null,
+    bubbleTimer: null,
+    bubbleTextEl: {
+      set textContent(v) { bubbleText = v; },
+    },
+    bubbleEl: {
+      dataset: {},
+      classList: {
+        add: () => { bubbleShown = true; },
+        remove: () => { bubbleShown = false; },
+      },
+      removeAttribute() {},
+      setAttribute() {},
+    },
+    manifest: { clips: {} },
+    mode: "rest", // side_peek.webp still decoding!
+    sideDockState: { edge: "left", peeking: false },
+    pendingTransition: null,
+    landAnim: { active: false },
+    napUntil: 0,
+    currentWorkState: "idle",
+    lastHandledWorkSeq: 0,
+    desktopFloatingActive: true,
+    WORK_STATE_CONFIG: { tool: { clip: "work_tool", mode: "workloop", tone: "work", label: "工具运行中" } },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    touchUserActivity() {},
+    stopStroll() {},
+    tt: () => "工具运行中",
+    playSound() {},
+    enterSideDockMode() {},
+    impulseJelly() {},
+    transitionToRest() {},
+    playWorkLoop() {},
+    playClipOnce() {},
+    wakeFromNap() {},
+    relayToPerchedPet() {},
+    isPeekAuthoritative: () => false,
+    sendPetCmd() {},
+  });
+  vm.runInContext(
+    petHtml.slice(bubbleStart, bubbleEnd) +
+      "\n" +
+      petHtml.slice(applyStart, applyEnd) +
+      "\napplyWorkState('tool', { seq: 1 });",
+    petEnv
+  );
+  assert.equal(bubbleShown, true, "Work bubble shown while side_peek.webp is still loading (mode=rest)");
+  assert.equal(bubbleText, "工具运行中");
+  vm.runInContext("applyWorkState('idle', { seq: 2 });", petEnv);
+  assert.equal(bubbleShown, false, "Idle transition during side-dock bitmap-loading race must clear owned work bubble");
+  // Also verify non-work bubble (e.g. toast) is NOT clobbered by idle transition in BOTH rest and workloop modes!
+  petEnv.mode = "workloop";
+  vm.runInContext("showBubble('Toast hello', 'success', 3000); applyWorkState('idle', { seq: 3 });", petEnv);
+  assert.equal(bubbleShown, true, "Non-work replacement toast bubble must not be cleared by workloop idle transition");
+  assert.equal(bubbleText, "Toast hello");
 });
