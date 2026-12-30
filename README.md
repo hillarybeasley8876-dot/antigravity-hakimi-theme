@@ -1,87 +1,246 @@
-# Antigravity 哈基米主题与桌面宠物（macOS & Windows）
+<div align="center">
 
-[![Latest Release](https://img.shields.io/github/v/release/hillarybeasley8876-dot/antigravity-hakimi-theme?color=a6baff&label=Release)](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/latest)
-[![Total Downloads](https://img.shields.io/github/downloads/hillarybeasley8876-dot/antigravity-hakimi-theme/total?color=f5a6d8&label=Downloads)](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases)
-[![GitHub Stars](https://img.shields.io/github/stars/hillarybeasley8876-dot/antigravity-hakimi-theme?color=fde68a&label=Stars)](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/stargazers)
+<img src="docs/showcase/hero-banner.webp" alt="Antigravity Hakimi Theme — Starlight Glass & 106-Action Neural HD Desktop Companion" width="100%" />
 
-一套面向 **Google Antigravity** 的跨平台视觉主题与互动桌宠套件（零 `npm install` 依赖，支持 **macOS** 与 **Windows 10 / 11**，内置简中 / 繁中 / EN / 日本語 / 한국어 5 语言与一键自动更新）。
+<br/>
 
-> 📦 **直接下载稳定版安装包（推荐普通用户）**：前往 [**Releases 最新稳定版**](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/latest) 下载 `antigravity-hakimi-theme-v*.zip` 解压即可使用（仅在累积阶段性正式版时推送更新，日常无频繁弹窗打扰；如需体验日常维护与尝鲜特性，可在桌宠面板「设置 → GitHub 同步更新」一键切换至 **`Dev 分支`** 或使用 `git clone -b dev` 拉取）。
+# ✦ Antigravity Hakimi Theme
 
-## 核心特性
-- **4K 动态 / 2K 静态壁纸 + 四套磨砂玻璃质感 + 1:1 晶体断层开屏演绎**：支持 **晶曜（Crystal）/ 丝绒（Velvet）/ 极光（Aurora）/ 星昼浅瓷（Daylight）** 质感切换、四档亮度与模糊调节、全屏顶栏防遮耳自适应对齐、光标微光追踪、支持导入本地 MP4/MOV/WEBM/JPG/PNG/WEBP 壁纸；全平台（macOS / Windows / Linux）内置 **递归 BSP 晶体断层反重力开屏动画**（可选 **完整 5s / 极速 2.6s / 关闭**，开屏右下角支持一键「不再自动播放」，面板主题/设置页、聊天框趴猫头顶 `✦` 光球与 Windows 托盘均可随时切换或预览）。
-- **星光晶体思考强度快捷滑块 & 会话产出右键直达访达 / 资源管理器**：在聊天输入框左下角模型选择器右侧原生融合 **星光晶体思考强度滑块**（`✦ ◇──◇──◆`，直驱 React 模型上下文，拖动或点击 0ms 无弹窗闪烁切换 `Low / Medium / High / XHigh`）；在会话内的文件胶囊、链接或代码路径上**右键**，一键在 **Windows 文件资源管理器 / macOS 访达** 中高亮定位、系统默认打开或复制完整路径。
-- **侧边栏抽象几何视效 & 单宠「拖拽磁吸聊天框 ⇄ 拉出桌面」 / 冰雪交互**：内建 60fps 明日方舟风断裂晶簇几何交互装置；哈基米支持在**桌面自由悬浮**与**趴在聊天框顶沿**之间无缝单宠切换（全屏永远只有 1 只猫猫、绝不重复，且**1:1 严格保持桌面真实体积**）——拖着桌面哈基米靠近聊天框时顶沿自动亮起星光磁吸光带与「松手吸附聊天框」浮标，松手即精准吸附在对应水平位置趴好并弹跳致意；趴在聊天框时自带实时眨眼、AI 思考/工具调用同步动画、拍一拍显示 Token 套餐额度气泡，悬停弧形展开 💎材质 / 💧模糊 / 🌙亮度三枚磨砂快捷开关（并自动收起侧边栏重复图标），往上拖拽拉出（直接在光标位置就地弹出）、双击、右键（直开完整面板）或点侧边栏 `↗` 即可秒跳回桌面自由活动；同时兼容原生积雪与冰霜特效，打字时顶沿积雪会吹散雪沫并顺滑消融。
-- **哈基米互动桌宠（核心 18 组 96 帧 HD 动画 + 一键解锁全量 106 组扩展动作 + 闭眼呼吸小憩 / 自然眨眼）**：
-  - Web Worker 后台解码 `ImageBitmap` + 双缓冲无损溶解过渡（拖动、切动画零闪烁、零主线程掉帧）+ WebAudio 合成音效（深度适配 macOS `WKWebView` 免手势播放、休眠/蓝牙切换 `interrupted` 恢复与防堆积静音护栏）。
-  - **全量 106 组动作深度触发联动**：在「互动」面板一键下载 `antigravity-hakimi-106-pack.zip`（101 MB 跨平台真透明 WebP 雪碧图，macOS / Windows / 聊天框趴猫全兼容，下载完成零重启热解锁），完整接入 10 分类动作放映厅、零依赖公历+中国农历节日时节引擎（春节/元宵/清明/端午/七夕/中秋/重阳/万圣/圣诞/腊八/四季）、6 档实时额度动画（`bal_full` ~ `bal_zero`）、三餐与 12 种美食/道具联动、自由散步步态切换（踏步/螃蟹横走/疾跑）、思考强度 5 档演出、AI 协作/番茄钟/换装/占卜联动、防重复智能随机池及 65+ 条新增美食/节日/才艺聊天触发咒语。
-  - **全桌面自由悬浮 & 2D 四边弹射散步**：默认支持脱离 Antigravity 窗口在全桌面/多显示器自由漂浮（可一键切回随窗口联动），散步支持 X/Y 斜向漫游与屏幕四边弹性反弹。
-  - **拍一拍查 Token 套餐剩余额度**：轻点/拍一拍猫猫或点击底部闪电按钮，立即弹出磨砂进度胶囊并自动静默同步 Antigravity 多模型套餐剩余额度/刷新倒计时，也支持自定义 Token API 与手动配额（Key 仅保存在本地 `prefs.json`，绝不上传）。
-  - **二阶弹簧阻尼 Q 弹物理**：1:1 紧跟光标、后颈钟摆晃动与竖向弹性拉伸、双脚踩地无重影 Q 弹落地衔接、多屏防误甩保护。
-  - **星尘补给养成 2.0（8 种状态消耗道具 + Lv.1–Lv.100 十一阶形态光环 + Live2D 级全帧追头衣橱）**：三项体征（饱食 / 活力 / 心情）与 AI 协作、番茄钟、散步逗猫形成真实消耗与「巅峰共鸣 `×1.5`」闭环，内置星尘补给站背包与金币购买、11 阶可自由切换的等级光环特效、10 款实时逐帧追踪头部倾斜/侧脸与真 3D 前后景遮挡的随身配饰。
-  - **59 个星海彩蛋（含 15 位 AI 娘宇宙联动 + 思考强度切换 + 热梗宇宙）+ 912+ 条语录**：6 分区触控、头顶顺毛呼噜八音盒、60Hz 原生逗猫星光棒、专注番茄钟、养成衣橱、IME 安全实时热梗彩蛋（南北绿豆 / 曼波 / MyGO×Mujica / 咒术回战 / Rickroll 实时合成器 / 复仇滚木等），以及 DeepSeek 大肥鱼、Claude 大小姐、GPT 白龙娘、MiniMax 海螺娘、轮椅文心、智谱 GLM 阔耳狐、千问、Kimi、豆包、混元、Grok、羊驼娘、秘塔等跨界联动剧场。
-- **5语言本地化 & 一键更新 & Bug 诊断上报**：内建简中 / 繁中 / EN / 日本語 / 한국어 5 语言；「设置」面板内置 **GitHub 一键自动更新** 以及 **🐛 反馈 Bug / 上传诊断信息** 入口（自动采集版本、系统、脱敏 `prefs` 配置与最近运行错误/日志，严格脱敏 API Key 与本地用户名路径，一键预填 GitHub Issues 表单 / 复制完整诊断包 / 导出 `.md` 文件，方便回传仓库整理与 Fuse 排查）。
-- **跨平台无缝架构**：
-  - **macOS**：原生 `AppKit / WKWebView` 透明悬浮桌宠窗口（125Hz 原生拖拽、60Hz 逗猫追踪与透明点击穿透），并通过 LaunchServices 启动 Antigravity 保障原生麦克风权限完整可用。
-  - **Windows**：零外部依赖原生 `Win32 / Edge WebView2` 透明置顶悬浮窗宿主（[`floating-pet-win.cs`](gemini-loop/floating-pet-win.cs)，首次启动通过系统内置 `.NET Framework csc.exe` 秒级自动编译），内置**系统托盘图标**（左键显隐、右键面板/归位/退出）并与侧边栏开关实时双向同步，完整支持全桌面/多显示器自由悬浮、120Hz 原生拖拽、2D 四边弹射散步、60Hz 逗猫棒与像素级点击穿透；若系统缺少 WebView2 Runtime 或设置 `PET_HOST_MODE=embedded`，自动降级为内嵌悬浮层。
-  - **Linux**：零依赖内嵌 GPU 合成悬浮层，完整支持拖拽、2D 散步、撞墙/晃晕彩蛋、快捷面板与原生文件选择器。
+**面向 Google Antigravity IDE 的星穹光学透玻璃主题 & 106 动作 Neural HD 星穹猫娘桌宠**
 
-## 环境要求
-- **Node.js 22+**（需使用内置 `fetch` 与 `WebSocket`）
+*Zero `npm install` · 4K Live Wallpapers · 4 Optical Glass Presets · Real-Time AI State Companion · 5 Languages*
+
+<p>
+  <a href="https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/latest">
+    <img src="https://img.shields.io/github/v/release/hillarybeasley8876-dot/antigravity-hakimi-theme?style=flat-square&color=8ab8ff&label=Latest%20Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases">
+    <img src="https://img.shields.io/github/downloads/hillarybeasley8876-dot/antigravity-hakimi-theme/total?style=flat-square&color=f5a6d8&label=Downloads" alt="Total Downloads" />
+  </a>
+  <a href="https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/stargazers">
+    <img src="https://img.shields.io/github/stars/hillarybeasley8876-dot/antigravity-hakimi-theme?style=flat-square&color=fde68a&label=Stars" alt="GitHub Stars" />
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-a78bfa?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/Node.js-22%2B-6ee7b7?style=flat-square" alt="Node.js 22+" />
+  <img src="https://img.shields.io/badge/i18n-简中%20%7C%20繁中%20%7C%20EN%20%7C%20日本語%20%7C%20한국어-93c5fd?style=flat-square" alt="5 Languages" />
+  <a href="THIRD_PARTY_LICENSES.md">
+    <img src="https://img.shields.io/badge/License-MIT-cbd5e1?style=flat-square" alt="MIT License" />
+  </a>
+</p>
+
+<p>
+  <a href="#-实机动态演示">🎬 动态演示</a> ·
+  <a href="#-视觉案例展示">🌌 视觉展示</a> ·
+  <a href="#-核心特性一览">✨ 核心特性</a> ·
+  <a href="#-快速开始">🚀 快速安装</a> ·
+  <a href="#-一键还原原生与卸载">🧹 一键卸载</a> ·
+  <a href="#-目录结构">📂 目录结构</a>
+</p>
+
+</div>
+
+> [!TIP]
+> **📦 普通用户推荐下载稳定版**：前往 [**Releases 最新稳定版**](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/latest) 下载 `antigravity-hakimi-theme-v*.zip` 解压即用，零 `npm install` 依赖、日常无频繁打扰弹窗。  
+> **⚡ 尝鲜每日修复与新特性**：可在桌宠控制面板 **「设置 → GitHub 同步更新」** 中一键切换至 **`Dev 分支`** 实时同步最新代码（切回稳定版自动平滑衔接、绝不强制回退）。
+
+---
+
+## 🎬 实机动态演示
+
+<div align="center">
+  <img src="docs/showcase/pet-actions-demo.webp" alt="106-Action esrgan9 Neural HD Pet Animations Demo" width="96%" />
+  <br/>
+  <sub>▲ 实机 <code>esrgan9</code> 超分 106 动作雪碧图预览：互动招手 · 星际思考 · 极客敲码 · 魔法星花（Web Worker 后台解码 + 双缓冲无损溶解，拖动切换零闪烁）</sub>
+</div>
+
+---
+
+## 🌌 视觉案例展示
+
+### 1. 四套光学毛玻璃材质预设（深浅独立强调色 · 一键热切）
+
+<div align="center">
+  <img src="docs/showcase/themes-4-presets.webp" alt="4 Optical Glass Material Presets: Crystal, Velvet, Aurora, Daylight" width="100%" />
+</div>
+
+| 材质预设 | 视觉基调 | 适用场景 | 特色细节 |
+| :--- | :--- | :--- | :--- |
+| **💎 Crystal 晶曜** | 深空靛蓝 · 光学棱镜高光 | 默认推荐 · 夜间深度编码 | 顶部镜面高光与通透暗色衬底，长时间阅读舒适护眼 |
+| **🩰 Velvet 丝绒** | 暗紫丝绒 · 蔷薇暮光 | 沉浸氛围 · 圣诞/夜景壁纸 | 紫罗兰丝绒层次与柔和暖粉边缘光晕，电影级视觉质感 |
+| **🌌 Aurora 极光** | 冰青极光 · 冷冽星穹 | 极客科幻 · 棱镜系壁纸 | 冰川青蓝与星云紫折射滤镜，代码与终端结构清冽分明 |
+| **☀️ Daylight 星昼浅瓷** | 高透浅瓷 · 午夜蓝字墨 | 日间办公 · 浅色党专属 | 零文字阴影防发虚、独立浅色强调色，彻底屏蔽暗黑残留框 |
+
+<br/>
+
+### 2. 4K 实时动态壁纸画廊（按需下载 · 自适应转码 · 一键卸载省空间）
+
+<div align="center">
+  <img src="docs/showcase/wallpapers-gallery.webp" alt="Official 4K Live Wallpapers Gallery" width="100%" />
+</div>
+
+- **开箱自带 4K 动态**：默认内置「星海回眸」无缝循环 H.264 动态壁纸与 2K 静态底图；「圣夜钟楼 60fps」「碎镜星穹 60fps」仅内置小图预览，支持**按需下载**。
+- **一键卸载释放空间**：除受保护的默认壁纸外，任意已下载的扩展壁纸包或本地导入壁纸均可在「主题」面板一键卸载（连同转码缓存一并清理，保留小图预览随时重下）。
+- **智能硬件减负**：支持 `自动 / 1440p / 1080p / 原画` 分辨率自适应转码、开窗/定时自动轮换、窗口失焦自动暂停视频解码，以及 **高画质 / 均衡 / 省电** 三档性能预设。
+
+<br/>
+
+### 3. IDE 原生级生产力组件（光学毛玻璃菜单 · 思维力度滑块 · 上下文/WSL 监测）
+
+<div align="center">
+  <img src="docs/showcase/ide-widgets.webp" alt="Native Antigravity IDE Widgets: Model Selector, Effort Slider, Context Meter, Reveal in Explorer" width="100%" />
+</div>
+
+- **全层级光学毛玻璃菜单**：主模型列表、`Orchestrator` 二级菜单、`Thinking effort` 三级子菜单及 `View Usage` 面板全套玻璃令牌统一，高亮与选中态零冲突。
+- **思维力度快捷滑块 (`✦ ◇──◇──◆`)**：原生融入聊天输入框左下角，直驱 React 模型上下文，拖拽或点击 0ms 无弹窗切换 `Low / Medium / High / Extra High`。
+- **实时上下文占比 & 配额仪表盘**：精准显示当前对话 Token 占比与一键压缩按钮，**Windows 原生兼容 Antigravity WSL 模式会话目录**；实时读取 Redux 内存同步 Gemini / Claude 周额度与 5h 额度。
+- **文件胶囊右键定位**：对话中任意文件路径胶囊或代码路径右键即可在 **Windows 文件资源管理器 / macOS 访达** 中直接高亮定位、系统打开或复制完整路径。
+
+<br/>
+
+### 4. 桌宠三大形态、实时 AI 状态联动 & 星穹控制中心
+
+<div align="center">
+  <img src="docs/showcase/pet-modes-and-panel.webp" alt="Hakimi Pet 3 Attachment Modes, Live AI States, and Starlight Control Panel" width="100%" />
+</div>
+
+- **单宠三形态无缝切换（全屏永不重复）**：**桌面自由悬浮**（多屏漂浮 + 2D 四边弹射散步）⇄ **屏幕边缘考拉抱**（64 帧完整贴边探头动画，零遮挡）⇄ **聊天输入框顶沿蹲守**（拖近输入框自动磁吸，鼠标靠近灵巧避让，双击秒回桌面）。
+- **AI 全生命周期实时演出**：DOM + Transcript 双通道精准感知 **思考中 / 工具执行 / 请求授权审批 / 等待用户回答 / 主任务完成（防子任务误报提示音）/ 闭眼小憩**，情绪与动作实时同步。
+- **星尘养成 2.0 & 59 星海彩蛋**：三项体征与 8 种星尘补给道具、Lv.1–Lv.100 十一阶星环光环、10 款逐帧追头配饰、番茄钟、60Hz 逗猫星光棒、15 位 AI 娘宇宙联动与 **912+ 条语录**。
+
+---
+
+## ✨ 核心特性一览
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>🎨 沉浸视觉与性能可控</h4>
+      <ul>
+        <li>4K 动态 / 2K 静态壁纸 + 本地 MP4 / MOV / JPG / WEBP 导入</li>
+        <li>4 套毛玻璃材质 + 四档亮度/模糊 + 深浅独立强调色自定义</li>
+        <li>全平台 1:1 递归 BSP 晶体断层开屏动画（完整 5s / 极速 / 关闭）</li>
+        <li>侧边栏 60fps 交互晶簇几何装置 + 打字吹雪消融特效</li>
+        <li>3 档硬件性能预设 + 窗口遮挡/最小化自动休眠降耗</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h4>🐱 106 动作高帧率星穹桌宠</h4>
+      <ul>
+        <li>核心 18 组 + 一键热解锁 88 组扩展 = 全量 <b>106 组 esrgan9 超分动作</b></li>
+        <li>二阶弹簧阻尼 Q 弹物理、6 分区触控、头顶顺毛八音盒与自然眨眼</li>
+        <li>轻拍猫猫零卡顿秒查实时多模型额度，支持自定义 API 与手动预算</li>
+        <li>公历 + 中国农历全节日时节引擎、65+ 聊天彩蛋咒语与 59 星海彩蛋</li>
+        <li>内置 <b>🐛 一键脱敏 Bug 诊断上报</b>（自动剔除 Key 与隐私路径）</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+### 跨平台原生架构对比
+
+| 平台 | 悬浮桌宠宿主 | 原生特性 |
+| :--- | :--- | :--- |
+| **🪟 Windows 10 / 11** | 原生 `Win32 / Edge WebView2` 透明置顶窗（内置 `csc.exe` 秒级自动编译，零外部依赖） | 系统托盘图标、关闭最小化到托盘、120Hz 拖拽、像素级透明穿透、WSL 会话目录支持、单图标无黑框开机自启 |
+| **🍎 macOS** | 原生 `AppKit / WKWebView` 透明悬浮窗 | 125Hz 原生拖拽、60Hz 逗猫追踪、LaunchServices 启动保留完整麦克风权限、`LaunchAgents` 静默自启 |
+| **🐧 Linux** | 零依赖内嵌 GPU 合成悬浮层 | 完整支持拖拽、2D 散步、Wayland 开屏兼容、快捷控制面板与原生文件选择器 |
+
+---
+
+## 🚀 快速开始
+
+### 环境要求
+- **[Node.js 22+](https://nodejs.org/)**（使用原生内置 `fetch` 与 `WebSocket`，无需 `npm install`）
 - **Google Antigravity** 桌面端
 
-## 快速开始
-
-### Windows 10 / 11
-1. 克隆或下载仓库到任意目录（推荐 `C:\Users\<用户名>\.agent-theme`）：
+### 🪟 Windows 10 / 11
+1. 前往 [**Releases**](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/latest) 下载稳定版压缩包解压，或直接克隆仓库到用户目录：
    ```powershell
    git clone https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme.git "$HOME\.agent-theme"
    ```
-2. 进入 `gemini-loop` 目录，双击 **`start-windows.bat`** 一键启动后台服务并以主题模式启动 Antigravity。
-3. （可选）直接双击 **`install-windows-autostart.bat`**，一键安装开机无黑框静默自启（默认单图标模式，**不会在桌面生成第二个重复的 Antigravity 图标**，以后直接点击原版 Antigravity 图标启动即自动挂载主题；如曾安装过旧版也会自动清理重复桌面图标）。
-   - 更多说明（含无后台按需启动 `-ShortcutOnly`）见 [`gemini-loop/README-WINDOWS.md`](gemini-loop/README-WINDOWS.md)。
+2. 进入 `gemini-loop` 目录，双击 **`start-windows.bat`** 一键启动后台服务并以主题模式开启 Antigravity。
+3. **（推荐）开机无黑框静默自启**：双击 **`install-windows-autostart.bat`**（默认单图标模式，**不会在桌面生成第二个重复的 Antigravity 图标**，此后直接点击原版图标即自动挂载主题）。
+   > 更多 Windows 高级用法（含按需启动 `-ShortcutOnly`）请参阅 [`gemini-loop/README-WINDOWS.md`](gemini-loop/README-WINDOWS.md)。
 
-### macOS
-1. 克隆到 `~/.agent-theme`：
+### 🍎 macOS
+1. 克隆仓库至 `~/.agent-theme`（或从 Releases 下载解压至此路径）：
    ```bash
    git clone https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme.git ~/.agent-theme
    ```
-2. 双击 **`gemini-loop/install-macos-autostart.command`**（或在终端执行 `node ~/.agent-theme/gemini-loop/install-macos-autostart.mjs`）：
-   - 自动安装开机自启后台服务与原生桌宠（`LaunchAgents`），**不会在启动台或 `/Applications` 创建多余的重复图标**。
-   - 默认开启 **「随 Antigravity 启动自动加载主题」**（可在设置面板随时开关）：以后直接点击原版 Antigravity 图标启动（或本机自更新重启后），后台会自动带参热重载并挂载 4K 动态主题与哈基米。
+2. 双击 **`gemini-loop/install-macos-autostart.command`**（或在终端运行 `node ~/.agent-theme/gemini-loop/install-macos-autostart.mjs`）：
+   - 自动注册 `LaunchAgents` 后台服务与原生桌宠，**不在启动台或 `/Applications` 创建多余重复图标**。
+   - 默认开启「随 Antigravity 启动自动加载主题」，平时直接点击原版 Antigravity 图标即可自动热挂载。
 
-## 一键还原原生与卸载（macOS & Windows & Linux）
-> 本主题仅通过运行时 CDP 注入，**从不修改 Antigravity 应用本体文件**，可随时零残留一键还原。
-
-- **面板内一键卸载（推荐）**：打开桌宠快捷面板 → **「设置」** 底部 → **「🗑️ 还原原生 / 卸载主题」**，可选：
-  - **还原原生并停止服务（保留文件）**：立即移除运行中 Antigravity 的主题样式与趴猫、移除开机自启与桌面快捷方式、停止后台进程；
-  - **彻底卸载并删除本地主题目录**（二次确认）：额外清理 Windows WebView2 缓存及整个 `.agent-theme` 目录。
-- **Windows 独立卸载脚本**：直接双击 `gemini-loop/uninstall-windows.bat`（支持交互选择保留文件或彻底删除；也可运行 `powershell -ExecutionPolicy Bypass -File .\uninstall-windows-autostart.ps1 [-Purge]`）。
-- **macOS 独立卸载脚本**：在访达双击 `gemini-loop/uninstall-macos.command`，或在终端执行 `node ~/.agent-theme/gemini-loop/uninstall.mjs`（支持 `--keep-files`、`--purge`、`--dry-run`）。
-
-## 目录结构
-```text
-.agent-theme/
-├── gemini-loop/
-│   ├── loop-companion.mjs              # 跨平台本地资产服务、CDP 注入引擎、打字消雪与 Token 额度接口
-│   ├── pet-window.html                 # 哈基米渲染引擎（Web Worker ImageBitmap + WebAudio + 面板）
-│   ├── dialogue-bank.js                # 912+ 条互动语录、代码星象签与 AI 娘联动台词库
-│   ├── floating-pet.js                 # macOS 原生 AppKit/WKWebView 透明悬浮窗宿主
-│   ├── floating-pet-win.cs             # Windows 原生 Win32/WebView2 透明全桌面悬浮窗宿主（零依赖自动编译）
-│   ├── relaunch-antigravity-themed.mjs # 跨平台 Antigravity CDP 主题模式启动器
-│   ├── start-windows.bat / .ps1 / .vbs # Windows 一键启动与无黑框自启脚本
-│   ├── install-windows-autostart.bat / .ps1 # Windows 双击开机自启安装器（默认单图标模式）
-│   ├── uninstall.mjs                   # 跨平台一键卸载器（即时还原原生 UI / 清除自启与缓存 / 可选彻底删除）
-│   ├── uninstall-macos.command         # macOS 双击交互式卸载脚本
-│   ├── uninstall-windows.bat / .ps1    # Windows 双击交互式卸载脚本（清理快捷方式与 WebView2 缓存）
-│   ├── sheets/                         # 核心 18 组 HD + 可一键解锁 88 组扩展（全量 106 组）WebP 雪碧图与 manifest.json
-│   ├── sounds/                         # 7 个互动音效 WAV
-│   └── plates/                         # 磨砂玻璃纹理与材质贴图
-└── themes/custom/
-    ├── bg.mp4                          # 4K 动态壁纸
-    └── bg.jpg                          # 2K 静态壁纸
+### 🐧 Linux
+```bash
+git clone https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme.git ~/.agent-theme
+node ~/.agent-theme/gemini-loop/relaunch-antigravity-themed.mjs
 ```
 
-## 致谢与开源许可（MIT）
+---
+
+## 🧹 一键还原原生与卸载
+
+> [!NOTE]
+> 本主题仅在运行时通过 CDP 注入样式与组件，**从不修改 Antigravity 应用本体文件**，任何时候均可零残留一键还原为官方原生界面。
+
+- **✨ 面板内一键卸载（推荐）**：打开桌宠控制面板 → **「设置」** 底部 → **「🗑️ 还原原生 / 卸载主题」**
+  - *仅还原原生并停止服务*：立即移除运行中的主题样式与趴猫、清理开机自启与快捷方式、保留本地目录；
+  - *彻底卸载并删除目录*（二次确认）：额外清理 WebView2 缓存与整个 `.agent-theme` 目录。
+- **🪟 Windows 独立脚本**：双击 `gemini-loop/uninstall-windows.bat`（或运行 `powershell -ExecutionPolicy Bypass -File .\gemini-loop\uninstall-windows-autostart.ps1 [-Purge]`）。
+- **🍎 macOS / 🐧 Linux 独立脚本**：双击 `gemini-loop/uninstall-macos.command`，或执行 `node ~/.agent-theme/gemini-loop/uninstall.mjs [--keep-files | --purge | --dry-run]`。
+
+---
+
+## 📂 目录结构与通道说明
+
+<details>
+<summary><b>点击展开完整目录结构（Directory Structure）</b></summary>
+
+```text
+.agent-theme/
+├── docs/showcase/                      # 仓库首页视觉展示案例图与动态预览
+├── gemini-loop/
+│   ├── loop-companion.mjs              # 跨平台本地资产服务、CDP 注入引擎、额度与上下文同步后端
+│   ├── pet-window.html                 # 哈基米渲染引擎（Web Worker ImageBitmap + WebAudio + 控制面板）
+│   ├── wallpaper-transcoder.mjs        # 4K 壁纸自适应分辨率转码与缓存清理引擎
+│   ├── updater.mjs                     # 双通道（稳定版 / Dev）Git SHA 校验与增量热更新引擎
+│   ├── companion-transcripts.mjs       # 跨平台 & Windows WSL 会话记录与上下文解析器
+│   ├── i18n.js                         # 简中 / 繁中 / EN / 日本語 / 한국어 5 语言本地化词库
+│   ├── dialogue-bank.js                # 912+ 条互动语录、代码星象签与 15 位 AI 娘联动台词库
+│   ├── splash-choreography.js          # 递归 BSP 晶体断层开屏演绎引擎
+│   ├── floating-pet.js                 # macOS 原生 AppKit/WKWebView 透明悬浮窗宿主
+│   ├── floating-pet-win.cs             # Windows 原生 Win32/WebView2 透明悬浮窗 + 系统托盘宿主
+│   ├── relaunch-antigravity-themed.mjs # 跨平台 Antigravity CDP 主题模式启动器
+│   ├── start-windows.bat / .ps1 / .vbs # Windows 一键启动与无黑框静默自启脚本
+│   ├── install-windows-autostart.*     # Windows 开机自启安装器（单图标模式）
+│   ├── install-macos-autostart.*       # macOS LaunchAgents 开机自启安装器
+│   ├── uninstall.*                     # 跨平台一键还原原生与彻底卸载工具
+│   ├── sheets/                         # 核心 18 组 + 可一键热解锁 88 组扩展（共 106 组）WebP 雪碧图
+│   ├── sounds/                         # 7 个互动音效 WAV
+│   └── plates/                         # 磨砂玻璃纹理与侧边栏材质贴图
+└── themes/
+    ├── custom/                         # 默认内置 4K 动态 (bg.mp4) 与 2K 静态 (bg.jpg) 壁纸
+    └── gallery/                        # 官方画廊壁纸目录（内置轻量预览图，按需下载/一键卸载）
+```
+
+</details>
+
+<details>
+<summary><b>稳定版与 Dev 通道更新机制说明（Update Channels）</b></summary>
+
+- **`稳定版（推荐）`**：跟踪正式 `Releases/latest` 与 `release/v2.x` 分支，仅在阶段性大版本发布时提示升级，零日常打扰。
+- **`Dev 分支`**：直接同步 `origin/dev` 最新提交与 Bug 修复，面板一键增量热更新生效（无需重启 Antigravity）；随时切回「稳定版」时保留当前已装版本、不强行回退，等待下一次正式版自动平滑对齐。
+
+</details>
+
+---
+
+## 💖 致谢与开源许可（MIT）
+
 - 桌宠全量 106 组动作序列帧雪碧图与 7 个互动音频素材源自开源 MIT 项目 [`Chenxuan-Xie/antigravity-gemini-pet`](https://github.com/Chenxuan-Xie/antigravity-gemini-pet)、[`oliverpan0755/antigravity-pet`](https://github.com/oliverpan0755/antigravity-pet) 与 [`PC2005-cloud/dsh-pet`](https://github.com/PC2005-cloud/dsh-pet)（完整许可与致谢清单见 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)），特此致谢各位原作者。
-- 本仓库在此基础上独立构建了 Antigravity 全套 4K 动态/静态星海玻璃主题引擎、macOS AppKit & Windows Win32/WebView2 跨平台原生悬浮宿主、二阶弹簧 Q 弹物理、输入框趴猫悬停快捷开关、Token 套餐额度同步、5 语言本地化、59 个星海与 AI 娘彩蛋以及 GitHub 自动更新系统。
+- 本仓库在此基础上独立构建了 Antigravity 全套 4K 动态/静态星穹玻璃主题引擎、四套光学材质预设与模型菜单美化、思考力度滑块与上下文/WSL 仪表盘、macOS AppKit & Windows Win32/WebView2 原生悬浮与系统托盘宿主、单宠三形态磁吸物理引擎、59 个星海彩蛋与 5 语言双通道热更新系统。
+
+<div align="center">
+  <br/>
+  <sub>如果哈基米陪你写代码很开心，欢迎点亮一颗 ⭐ <b>Star</b> 支持一下喵~</sub>
+</div>
