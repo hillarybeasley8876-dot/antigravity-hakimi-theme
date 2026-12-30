@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.37-dev.2";
+const VERSION = "11.37-dev.3";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1168,7 +1168,7 @@ const VALID_FESTIVAL_MODES = [
   "winter",
 ];
 const DEFAULT_PACK106_ZIP_URL =
-  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip";
+  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip";
 
 function normalizeLocalTargetPath(rawInput) {
   if (typeof rawInput !== "string") return "";
@@ -1245,6 +1245,14 @@ const VALID_EGG_IDS = new Set([
   "zuck_open",
   "meme_2026_cn",
   "meme_2026_life",
+  "dizzy_slump",
+  "big_sleep_theory",
+  "yip_man_ten",
+  "ikun_jntm",
+  "rain_love",
+  "flower_of_hope",
+  "gunjou_blue",
+  "bilibili_2026_meta",
   // Play & Physics (7)
   "dizzy",
   "sky_high",
@@ -3086,18 +3094,59 @@ function emitPack106Status() {
   broadcastEvent("pack106-status", publicPack106Status());
 }
 
-const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan9.stamp");
-function schedulePackRefresh() {
+const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan10.stamp");
+const CORE_16_CLIP_SET = new Set([
+  "idle", "click_happy", "click_shy", "click_tickle", "click_tsundere", "click_wave",
+  "drag", "eat_token", "move_step", "turn", "work_think", "work_wait", "work_tool",
+  "work_result", "work_success", "work_error",
+]);
+function parsePack106ArchiveVer(url) {
+  const m = String(url || "").match(/106-pack-v(\d+)\.zip(?:[?#]|$)/i);
+  return m ? Number(m[1]) : 0;
+}
+function hasLegacyPack106OnDisk(sheetsDir = SHEETS_DIR) {
+  try {
+    if (
+      fs.existsSync(path.join(sheetsDir, ".pack106-esrgan9.stamp")) ||
+      fs.existsSync(path.join(sheetsDir, ".pack106-esrgan8.stamp"))
+    ) {
+      return true;
+    }
+    const entries = fs.readdirSync(sheetsDir);
+    let legacyExtSheet0 = 0;
+    for (const f of entries) {
+      if (f.endsWith("_0.webp") && !CORE_16_CLIP_SET.has(f.slice(0, -7))) {
+        legacyExtSheet0 += 1;
+      }
+    }
+    return legacyExtSheet0 >= 40;
+  } catch {
+    return false;
+  }
+}
+function schedulePackRefresh(busyAttempt = 0, errAttempt = 0) {
+  const totalAttempts = busyAttempt + errAttempt;
+  const delayMs = totalAttempts === 0 ? 9000 : Math.min(90000, 15000 * totalAttempts);
   setTimeout(() => {
     try {
-      if (uninstallingPauseTick || updateRuntime.installing || pack106Runtime.installing) return;
+      if (uninstallingPauseTick) return;
+      if (updateRuntime.installing || pack106Runtime.installing || updateRuntime.restarting) {
+        if (busyAttempt < 6) schedulePackRefresh(busyAttempt + 1, errAttempt);
+        return;
+      }
       const dyn = buildDynamicSheetsManifest();
-      if (dyn.pack106Installed && !fs.existsSync(PACK106_HD_STAMP)) {
-        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Studio HD (wide-3x2-esrgan9)...");
-        installPack106Archive().catch(() => {});
+      if ((dyn.pack106Installed || hasLegacyPack106OnDisk()) && !fs.existsSync(PACK106_HD_STAMP)) {
+        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Dual-AA HD (wide-3x2-esrgan10)...");
+        installPack106Archive()
+          .then((st) => {
+            if (st?.stage === "error" && !fs.existsSync(PACK106_HD_STAMP) && errAttempt < 2) {
+              schedulePackRefresh(busyAttempt, errAttempt + 1);
+            }
+          })
+          .catch(() => {});
       }
     } catch {}
-  }, 9000);
+  }, delayMs);
 }
 
 async function installPack106Archive() {
@@ -3112,7 +3161,12 @@ async function installPack106Archive() {
   emitPack106Status();
 
   try {
-    let packUrl = updateRuntime.pack106ZipUrl || localVersionMeta.pack106ZipUrl || DEFAULT_PACK106_ZIP_URL;
+    const bundledUrl = localVersionMeta.pack106ZipUrl || DEFAULT_PACK106_ZIP_URL;
+    const bundledVer = parsePack106ArchiveVer(bundledUrl);
+    let packUrl =
+      updateRuntime.pack106ZipUrl && parsePack106ArchiveVer(updateRuntime.pack106ZipUrl) >= bundledVer
+        ? updateRuntime.pack106ZipUrl
+        : bundledUrl;
     try {
       const activeRepo = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
       const activeBranch = resolveActiveUpdateBranch();
@@ -3122,24 +3176,36 @@ async function installPack106Archive() {
         branch: activeBranch,
         userAgent: `antigravity-hakimi-theme/${VERSION}`,
       });
-      if (fresh?.pack106ZipUrl) {
+      if (fresh?.pack106ZipUrl && parsePack106ArchiveVer(fresh.pack106ZipUrl) >= bundledVer) {
         packUrl = fresh.pack106ZipUrl;
         updateRuntime.pack106ZipUrl = fresh.pack106ZipUrl;
       }
     } catch {}
 
-    const res = await installPack106FromUrl({
-      packUrl,
-      sheetsDir: SHEETS_DIR,
-      userAgent: `antigravity-hakimi-theme/${VERSION}`,
-      onStage: (patch) => {
-        if (patch.stage) pack106Runtime.stage = patch.stage;
-        if (typeof patch.progressPct === "number") pack106Runtime.progressPct = patch.progressPct;
-        if (typeof patch.downloadedBytes === "number") pack106Runtime.downloadedBytes = patch.downloadedBytes;
-        if (typeof patch.totalBytes === "number") pack106Runtime.totalBytes = patch.totalBytes;
-        emitPack106Status();
-      },
-    });
+    const runInstall = (url) =>
+      installPack106FromUrl({
+        packUrl: url,
+        sheetsDir: SHEETS_DIR,
+        userAgent: `antigravity-hakimi-theme/${VERSION}`,
+        onStage: (patch) => {
+          if (patch.stage) pack106Runtime.stage = patch.stage;
+          if (typeof patch.progressPct === "number") pack106Runtime.progressPct = patch.progressPct;
+          if (typeof patch.downloadedBytes === "number") pack106Runtime.downloadedBytes = patch.downloadedBytes;
+          if (typeof patch.totalBytes === "number") pack106Runtime.totalBytes = patch.totalBytes;
+          emitPack106Status();
+        },
+      });
+    let res;
+    try {
+      res = await runInstall(packUrl);
+    } catch (firstErr) {
+      if (packUrl !== bundledUrl) {
+        console.warn("[loop-companion] Remote pack106 URL failed, falling back to bundled v5 URL:", firstErr?.message || firstErr);
+        res = await runInstall(bundledUrl);
+      } else {
+        throw firstErr;
+      }
+    }
     pack106Runtime.copied = res.copied || 0;
     pack106Runtime.stage = "installed";
     pack106Runtime.progressPct = 100;
@@ -14257,6 +14323,20 @@ function buildInjectionScript(
     { kw: "showmethecode", eggId: "linus_kernel", themeFx: "matrix" },
     { kw: "zuckerberg", eggId: "zuck_open", themeFx: "zerog" },
     { kw: "zuck", eggId: "zuck_open", themeFx: "zerog" },
+    { kw: "dizzyslump", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "bigsleeptheory", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "yipman", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "fightten", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "ikun", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "kunkun", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "jinitaimei", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "rainlove", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "freesia", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "stopdontstop", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "gunjou", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "yoasobi", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "ultramarine", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "dongniyisi", eggId: "bilibili_2026_meta", themeFx: "gold" },
     // AI Mascot Girls English Keywords
     { kw: "deepseek", eggId: "deepseek_fish", themeFx: "deepsea" },
     { kw: "claude", eggId: "claude_ojou", themeFx: "ojou" },
@@ -14516,6 +14596,86 @@ function buildInjectionScript(
     { kw: "幸福者退让", eggId: "meme_2026_life", themeFx: "twinstar" },
     { kw: "我不对劲", eggId: "meme_2026_life", themeFx: "twinstar" },
     { kw: "奶蛙", eggId: "meme_2026_life", themeFx: "twinstar" },
+    { kw: "眩晕瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "震惊瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "震撼瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "原子弹震撼", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "坐地上", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "cpu烧了", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "脑子过载", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "晕了晕了", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "大睡理论", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "睡大觉理论", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "把身体留给更强的模型", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "ai负责卷人负责睡", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "睡觉等新模型", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "大睡特睡", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "十点睡觉", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "技术通缩", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "大水理论", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "喝大水", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "强者喝大水", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "冯骥睡觉", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "我要打十个", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "一个打十个", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "打十个", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "咏春叶问", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "佛山叶问", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "叶问", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "咏春", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "还有谁", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "一起上吧", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "鸡你太美", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "只因你太美", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "只因", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "练习两年半", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "唱跳rap篮球", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "铁山靠", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "你干嘛哈哈哎哟", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "你干嘛", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "食不食油饼", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "小黑子", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "荔枝", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "律师函", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "中分背带裤", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "坤坤", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "雨爱", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "窗外的天气", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "像你心忐忑不定", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "雨天emo", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "听雨", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "杨丞琳", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "下雨了", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "雨爱二创", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "屋檐下的雨", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "希望之花", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "不要停下来啊", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "不要停下来", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "团长你在干什么", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "道路就会不断延伸", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "奥尔加", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "团长", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "车夫", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "群青", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "蓝色时期", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "群青二创", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "哈基米群青", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "群青合唱", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "知らず知らず", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "懂你意思", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "老叟戏顽童", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "一穿四", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "一串四", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "汗流浃背了老弟", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "汗流浃背", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "退退退", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "科目三", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "恐龙抗狼", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "鼠鼠我呀", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "急急国王", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "真香定律", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "真香", eggId: "bilibili_2026_meta", themeFx: "gold" },
     { kw: "考据", eggId: "mita_scholar", themeFx: "gold" },
     { kw: "机娘", eggId: "coding_sisters", themeFx: "zerog" },
     { kw: "大ai和小ai", eggId: "ai_girls_party", themeFx: "konami" },
@@ -14538,7 +14698,7 @@ function buildInjectionScript(
     "黑神话", "天命人", "犹豫就会败北", "赞美太阳",
     "奶龙", "我是奶龙", "何意味", "已老实", "求放过", "红温", "草台班子",
     "疯狂星期四", "v我50", "赛博功德", "木鱼", "包过的", "手拿把掐", "那很有生活了",
-    "抽象", "神人", "尊嘟假嘟", "泰裤辣", "遥遥领先", "优雅永不过时", "只因", "小黑子",
+    "抽象", "神人", "尊嘟假嘟", "泰裤辣", "遥遥领先", "优雅永不过时",
     "thisisfine", "doge", "nyancat", "pressf", "skillissue", "lgtm", "worksonmymachine",
     "letitcook", "lockin", "chatisthisreal", "aislop", "降智", "token刺客", "上下文爆炸", "sixseven", "买显卡", "刀法",
     "小南梁", "yolo", "acceptall", "shipit", "活人感", "回旋镖", "电子榨菜", "留友看",
@@ -14553,6 +14713,13 @@ function buildInjectionScript(
     "魔方", "小提琴", "吹笛子", "笛子", "宅舞", "跳舞", "华尔兹", "泡泡", "撸猫", "五子棋",
     "荡秋千", "秋千", "放风筝", "风筝", "魔术", "扑克", "水枪", "杂耍", "陀螺", "踢毽子", "双子星",
     "深度思考", "写代码", "刷牙", "伸懒腰", "照镜子", "发呆", "擦屏幕",
+    "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
+    "好运来", "爱如火", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
+    "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
+    "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
+    "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
+    "躺平", "摆烂", "内卷", "社恐", "显眼包", "city不city", "已购买小孩爱吃", "那我问你",
+    "包的", "稳了", "寄了", "卡顿", "丝滑",
   ];
   let konamiIdx = 0;
   let konamiLastAt = 0;
@@ -18110,8 +18277,8 @@ function buildInjectionScript(
     }
     const clipKey = fileName.endsWith(".webp") ? fileName.replace(/_[01]\.webp$/, "") : "";
     const clipVer = clipKey ? (peekManifestCache?.clips?.[clipKey]?.ver || "") : "";
-    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan9";
-    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan9";
+    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan10";
+    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan10";
     const cacheKey = fileName + "@" + assetVer;
     const now = Date.now();
     const cached = peekImgCache.get(cacheKey);

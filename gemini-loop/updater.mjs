@@ -2429,6 +2429,9 @@ export async function installPack106FromUrl({
     }
     const localGen = parseLayoutGen(localMan?.layoutVersion);
     const extGen = parseLayoutGen(extMan?.layoutVersion);
+    if (localGen >= 10 && extGen < 10) {
+      throw new Error(`Incompatible 106-action pack generation: local requires esrgan${localGen}+, archive declares ${extMan?.layoutVersion || "none"}`);
+    }
     const protectHigherLocalGen = localGen > 0 && extGen < localGen;
 
     const webpRe = /^([a-z0-9_]+)_[01]\.webp$/;
@@ -2438,6 +2441,12 @@ export async function installPack106FromUrl({
       if (CORE_16_CLIPS.has(clipName)) continue;
       if (!meta || !Array.isArray(meta.files) || meta.files.length === 0) continue;
       nonCoreClipCount += 1;
+      if (extGen >= 10) {
+        const minSheets = Math.max(1, Math.ceil((Number(meta.frames) || 72) / (Number(meta.framesPerSheet) || 36)));
+        if (meta.files.length < minSheets) {
+          throw new Error(`Incomplete esrgan10 clip '${clipName}': declared ${meta.files.length} sheet(s), expected ${minSheets}`);
+        }
+      }
       for (const fn of meta.files) {
         const m = String(fn || "").match(webpRe);
         if (!m || CORE_16_CLIPS.has(m[1])) {
@@ -2447,8 +2456,9 @@ export async function installPack106FromUrl({
       }
     }
     // Validate expansion-manifest.json independently BEFORE unioning localMan.clips!
-    if (nonCoreClipCount < 90 || expectedWebps.size < 92) {
-      throw new Error(`Invalid 106-action pack archive: expected at least 90 expansion clips / 92 sheets, got ${nonCoreClipCount} clips / ${expectedWebps.size} sheets`);
+    const minExpectedWebps = extGen >= 10 ? 180 : 92;
+    if (nonCoreClipCount < 90 || expectedWebps.size < minExpectedWebps) {
+      throw new Error(`Invalid 106-action pack archive: expected at least 90 expansion clips / ${minExpectedWebps} sheets, got ${nonCoreClipCount} clips / ${expectedWebps.size} sheets`);
     }
     if (localMan?.clips) {
       for (const [clipName, meta] of Object.entries(localMan.clips)) {
@@ -2535,9 +2545,13 @@ export async function installPack106FromUrl({
       }
     }
 
-    try {
-      fs.writeFileSync(path.join(sheetsDir, ".pack106-esrgan9.stamp"), "wide-3x2-esrgan9\n", "utf8");
-    } catch {}
+    if (!protectHigherLocalGen && extGen >= 10) {
+      const missingOnDisk = [...expectedWebps].filter((fn) => !fs.existsSync(path.join(sheetsDir, fn)));
+      if (missingOnDisk.length > 0) {
+        throw new Error(`Post-install verification failed: ${missingOnDisk.length} esrgan10 sheets missing (${missingOnDisk.slice(0, 5).join(", ")})`);
+      }
+      fs.writeFileSync(path.join(sheetsDir, ".pack106-esrgan10.stamp"), "wide-3x2-esrgan10\n", "utf8");
+    }
 
     emit({ stage: "done", progressPct: 100 });
     return { ok: true, copied };

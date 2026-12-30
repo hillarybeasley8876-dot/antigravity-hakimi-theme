@@ -1,5 +1,5 @@
 {
-  "layoutVersion": "wide-3x2-esrgan9",
+  "layoutVersion": "wide-3x2-esrgan10",
   "cols": 8,
   "rows": 6,
   "framesPerSheet": 48,
@@ -9,7 +9,7 @@
   "aspect": 1.5,
   "restFile": "rest.png",
   "sidePeekFile": "side_peek.webp",
-  "sidePeekVer": "v5-hug64",
+  "sidePeekVer": "v6-aa10",
   "clips": {
     "idle": {
       "files": [
@@ -18,7 +18,7 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1261
+      "renderScale": 1.1305
     },
     "click_happy": {
       "files": [
@@ -54,7 +54,7 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1261
+      "renderScale": 1.1305
     },
     "click_wave": {
       "files": [
@@ -98,7 +98,9 @@
         "turn_1.webp"
       ],
       "duration": 7.917,
-      "fps": 12.13
+      "fps": 12.13,
+      "renderScale": 0.9259,
+      "renderOffsetY": 0.0632
     },
     "work_think": {
       "files": [
@@ -110,13 +112,15 @@
       "renderScale": 1.1305
     },
     "work_tool": {
-      "ver": "v2",
       "files": [
         "work_tool_0.webp",
         "work_tool_1.webp"
       ],
       "duration": 7.917,
-      "fps": 12.13
+      "fps": 12.13,
+      "renderScale": 1.1808,
+      "renderOffsetY": -0.1815,
+      "ver": "v3"
     },
     "work_wait": {
       "files": [
@@ -125,8 +129,8 @@
       ],
       "duration": 8,
       "fps": 12,
-      "renderScale": 1.1218,
-      "renderOffsetY": -0.1529
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.1543
     },
     "work_result": {
       "files": [
@@ -134,7 +138,9 @@
         "work_result_1.webp"
       ],
       "duration": 8,
-      "fps": 12
+      "fps": 12,
+      "renderScale": 0.923,
+      "renderOffsetY": 0.0614
     },
     "work_success": {
       "files": [
@@ -153,257 +159,278 @@
       ],
       "duration": 8,
       "fps": 12,
-      "renderScale": 1.1175,
-      "renderOffsetY": -0.0676
+      "renderScale": 1.1218,
+      "renderOffsetY": -0.0688
     },
     "act_doze_wake": {
       "files": [
-        "act_doze_wake_0.webp"
+        "act_doze_wake_0.webp",
+        "act_doze_wake_1.webp"
       ],
       "duration": 7.5,
       "fps": 9.6,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "act_mirror": {
       "files": [
-        "act_mirror_0.webp"
+        "act_mirror_0.webp",
+        "act_mirror_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "act_code": {
       "files": [
-        "act_code_0.webp"
+        "act_code_0.webp",
+        "act_code_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
-      "pack": "ext106"
+      "frameW": 600,
+      "frameH": 400,
+      "pack": "ext106",
+      "renderScale": 0.9259,
+      "renderOffsetY": 0.0632
     },
     "act_knock": {
       "files": [
-        "act_knock_0.webp"
+        "act_knock_0.webp",
+        "act_knock_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "act_curtsy": {
       "files": [
-        "act_curtsy_0.webp"
+        "act_curtsy_0.webp",
+        "act_curtsy_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1305
     },
     "act_fan": {
       "files": [
-        "act_fan_0.webp"
+        "act_fan_0.webp",
+        "act_fan_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "act_brush_teeth": {
       "files": [
-        "act_brush_teeth_0.webp"
+        "act_brush_teeth_0.webp",
+        "act_brush_teeth_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "act_hum": {
       "files": [
-        "act_hum_0.webp"
+        "act_hum_0.webp",
+        "act_hum_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
-      "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
-      "pack": "ext106",
-      "renderScale": 1.1218
-    },
-    "act_nap": {
-      "files": [
-        "act_nap_0.webp"
-      ],
-      "duration": 7.5,
-      "fps": 9.6,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
-      "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
-      "pack": "ext106",
-      "renderScale": 1.1335
-    },
-    "act_sneak_snack": {
-      "files": [
-        "act_sneak_snack_0.webp"
-      ],
-      "duration": 6.857,
-      "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
-      "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
-      "pack": "ext106",
-      "renderScale": 1.1275
-    },
-    "act_note": {
-      "files": [
-        "act_note_0.webp"
-      ],
-      "duration": 6.857,
-      "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
-      "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
-      "pack": "ext106",
-      "renderScale": 1.1335
-    },
-    "act_outfit_try": {
-      "files": [
-        "act_outfit_try_0.webp"
-      ],
-      "duration": 6.261,
-      "fps": 11.5,
-      "cols": 8,
-      "rows": 9,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1261
     },
-    "act_stretch": {
+    "act_nap": {
       "files": [
-        "act_stretch_0.webp"
+        "act_nap_0.webp",
+        "act_nap_1.webp"
       ],
-      "duration": 6.857,
-      "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
-      "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
-      "pack": "ext106",
-      "renderScale": 1.1275
-    },
-    "act_squish": {
-      "files": [
-        "act_squish_0.webp"
-      ],
-      "duration": 6.261,
-      "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
-      "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
-      "pack": "ext106",
-      "renderScale": 1.1335
-    },
-    "act_spin": {
-      "files": [
-        "act_spin_0.webp"
-      ],
-      "duration": 6.261,
-      "fps": 11.5,
-      "cols": 8,
-      "rows": 9,
-      "framesPerSheet": 72,
+      "duration": 7.5,
+      "fps": 9.6,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
       "frameW": 600,
       "frameH": 400,
-      "pack": "ext106"
+      "pack": "ext106",
+      "renderScale": 1.1305
+    },
+    "act_sneak_snack": {
+      "files": [
+        "act_sneak_snack_0.webp",
+        "act_sneak_snack_1.webp"
+      ],
+      "duration": 6.857,
+      "fps": 10.5,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
+      "frames": 72,
+      "frameW": 600,
+      "frameH": 400,
+      "pack": "ext106",
+      "renderScale": 1.1261
+    },
+    "act_note": {
+      "files": [
+        "act_note_0.webp",
+        "act_note_1.webp"
+      ],
+      "duration": 6.857,
+      "fps": 10.5,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
+      "frames": 72,
+      "frameW": 600,
+      "frameH": 400,
+      "pack": "ext106",
+      "renderScale": 1.1305
+    },
+    "act_outfit_try": {
+      "files": [
+        "act_outfit_try_0.webp",
+        "act_outfit_try_1.webp"
+      ],
+      "duration": 6.261,
+      "fps": 11.5,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
+      "frames": 72,
+      "frameW": 600,
+      "frameH": 400,
+      "pack": "ext106",
+      "renderScale": 1.1305
+    },
+    "act_stretch": {
+      "files": [
+        "act_stretch_0.webp",
+        "act_stretch_1.webp"
+      ],
+      "duration": 6.857,
+      "fps": 10.5,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
+      "frames": 72,
+      "frameW": 600,
+      "frameH": 400,
+      "pack": "ext106",
+      "renderScale": 1.1261
+    },
+    "act_squish": {
+      "files": [
+        "act_squish_0.webp",
+        "act_squish_1.webp"
+      ],
+      "duration": 6.261,
+      "fps": 11.5,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
+      "frames": 72,
+      "frameW": 600,
+      "frameH": 400,
+      "pack": "ext106",
+      "renderScale": 1.1305
+    },
+    "act_spin": {
+      "files": [
+        "act_spin_0.webp",
+        "act_spin_1.webp"
+      ],
+      "duration": 6.261,
+      "fps": 11.5,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
+      "frames": 72,
+      "frameW": 600,
+      "frameH": 400,
+      "pack": "ext106",
+      "renderScale": 0.9201,
+      "renderOffsetY": 0.0642
     },
     "act_startled": {
       "files": [
-        "act_startled_0.webp"
+        "act_startled_0.webp",
+        "act_startled_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1635,
-      "renderOffsetY": -0.0175
+      "renderScale": 1.1528,
+      "renderOffsetY": -0.0192
     },
     "act_tail_pat": {
       "files": [
-        "act_tail_pat_0.webp"
+        "act_tail_pat_0.webp",
+        "act_tail_pat_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 8,
-      "rows": 9,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
       "frameW": 600,
       "frameH": 400,
@@ -412,348 +439,368 @@
     },
     "act_yawn": {
       "files": [
-        "act_yawn_0.webp"
+        "act_yawn_0.webp",
+        "act_yawn_1.webp"
       ],
       "duration": 7.5,
       "fps": 9.6,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "bal_frown": {
       "files": [
-        "bal_frown_0.webp"
+        "bal_frown_0.webp",
+        "bal_frown_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "bal_empty": {
       "files": [
-        "bal_empty_0.webp"
+        "bal_empty_0.webp",
+        "bal_empty_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "bal_normal": {
       "files": [
-        "bal_normal_0.webp"
+        "bal_normal_0.webp",
+        "bal_normal_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "bal_zero": {
       "files": [
-        "bal_zero_0.webp"
+        "bal_zero_0.webp",
+        "bal_zero_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "bal_jingling": {
       "files": [
-        "bal_jingling_0.webp"
+        "bal_jingling_0.webp",
+        "bal_jingling_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetY": 0.0125
+      "renderScale": 1.1261,
+      "renderOffsetY": 0.0146
     },
     "bal_full": {
       "files": [
-        "bal_full_0.webp"
+        "bal_full_0.webp",
+        "bal_full_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1218,
-      "renderOffsetY": 0.0173
+      "renderScale": 1.1261,
+      "renderOffsetY": 0.0146
     },
     "eat_breakfast": {
       "files": [
-        "eat_breakfast_0.webp"
+        "eat_breakfast_0.webp",
+        "eat_breakfast_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "eat_dinner": {
       "files": [
-        "eat_dinner_0.webp"
+        "eat_dinner_0.webp",
+        "eat_dinner_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "eat_icecream": {
       "files": [
-        "eat_icecream_0.webp"
+        "eat_icecream_0.webp",
+        "eat_icecream_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "eat_crab": {
       "files": [
-        "eat_crab_0.webp"
+        "eat_crab_0.webp",
+        "eat_crab_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1574,
-      "renderOffsetY": -0.0201
+      "renderScale": 1.1483,
+      "renderOffsetY": -0.0154
     },
     "eat_hotpot": {
       "files": [
-        "eat_hotpot_0.webp"
+        "eat_hotpot_0.webp",
+        "eat_hotpot_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetX": 0.1145,
-      "renderOffsetY": -0.0251
+      "renderScale": 1.1261,
+      "renderOffsetX": 0.1079,
+      "renderOffsetY": -0.0276
     },
     "eat_lunch": {
       "files": [
-        "eat_lunch_0.webp"
+        "eat_lunch_0.webp",
+        "eat_lunch_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "eat_noodles": {
       "files": [
-        "eat_noodles_0.webp"
+        "eat_noodles_0.webp",
+        "eat_noodles_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.2086,
-      "renderOffsetX": -0.0745,
-      "renderOffsetY": -0.0671
+      "renderScale": 1.2153,
+      "renderOffsetX": -0.0843,
+      "renderOffsetY": -0.0718
     },
     "eat_rice": {
       "files": [
-        "eat_rice_0.webp"
+        "eat_rice_0.webp",
+        "eat_rice_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "eat_snack": {
       "files": [
-        "eat_snack_0.webp"
+        "eat_snack_0.webp",
+        "eat_snack_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "eat_tanghulu": {
       "files": [
-        "eat_tanghulu_0.webp"
+        "eat_tanghulu_0.webp",
+        "eat_tanghulu_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1574,
-      "renderOffsetX": -0.1061,
-      "renderOffsetY": -0.0163
+      "renderOffsetX": -0.1149,
+      "renderOffsetY": -0.0172
     },
     "eat_watermelon": {
       "files": [
-        "eat_watermelon_0.webp"
+        "eat_watermelon_0.webp",
+        "eat_watermelon_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1635,
-      "renderOffsetY": -0.0175
+      "renderScale": 1.162,
+      "renderOffsetY": -0.0182
     },
     "fireworks": {
       "files": [
-        "fireworks_0.webp"
+        "fireworks_0.webp",
+        "fireworks_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1305
     },
     "play_balloon": {
       "files": [
-        "play_balloon_0.webp"
+        "play_balloon_0.webp",
+        "play_balloon_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.2945,
-      "renderOffsetX": 0.0094,
+      "renderScale": 1.2906,
       "renderOffsetY": -0.1482
     },
     "play_animals": {
       "files": [
-        "play_animals_0.webp"
+        "play_animals_0.webp",
+        "play_animals_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1761,
-      "renderOffsetX": 0.0085,
-      "renderOffsetY": -0.0476
+      "renderScale": 1.1714,
+      "renderOffsetY": -0.0465
     },
     "play_bubbles": {
       "files": [
-        "play_bubbles_0.webp"
+        "play_bubbles_0.webp",
+        "play_bubbles_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetY": -0.1529
+      "renderScale": 1.1218,
+      "renderOffsetY": -0.1501
     },
     "move_crab": {
       "files": [
@@ -762,7 +809,8 @@
       ],
       "duration": 7.92,
       "fps": 12.12,
-      "renderScale": 1.1261
+      "pack": "ext106",
+      "renderScale": 1.1305
     },
     "move_run": {
       "files": [
@@ -771,362 +819,388 @@
       ],
       "duration": 7.92,
       "fps": 12.12,
+      "pack": "ext106",
       "renderScale": 1.1261
     },
     "play_car": {
       "files": [
-        "play_car_0.webp"
+        "play_car_0.webp",
+        "play_car_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetX": 0.1145,
-      "renderOffsetY": -0.0589
+      "renderScale": 1.1305,
+      "renderOffsetX": 0.1083,
+      "renderOffsetY": -0.0625
     },
     "play_butterflies": {
       "files": [
-        "play_butterflies_0.webp"
+        "play_butterflies_0.webp",
+        "play_butterflies_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "play_cards": {
       "files": [
-        "play_cards_0.webp"
+        "play_cards_0.webp",
+        "play_cards_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "play_cube": {
       "files": [
-        "play_cube_0.webp"
+        "play_cube_0.webp",
+        "play_cube_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "play_dove": {
       "files": [
-        "play_dove_0.webp"
+        "play_dove_0.webp",
+        "play_dove_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335,
-      "renderOffsetX": 0.1051
+      "renderScale": 1.1305,
+      "renderOffsetX": 0.097
     },
     "play_flute": {
       "files": [
-        "play_flute_0.webp"
+        "play_flute_0.webp",
+        "play_flute_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335,
-      "renderOffsetY": -0.0567
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0569
     },
     "play_gamer_rage": {
       "files": [
-        "play_gamer_rage_0.webp"
+        "play_gamer_rage_0.webp",
+        "play_gamer_rage_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "play_gemini_stars": {
       "files": [
-        "play_gemini_stars_0.webp"
+        "play_gemini_stars_0.webp",
+        "play_gemini_stars_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.2428,
-      "renderOffsetX": -0.0172,
-      "renderOffsetY": -0.1126
+      "renderScale": 1.2411,
+      "renderOffsetX": -0.0241,
+      "renderOffsetY": -0.1153
     },
     "play_gomoku": {
       "files": [
-        "play_gomoku_0.webp"
+        "play_gomoku_0.webp",
+        "play_gomoku_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335,
-      "renderOffsetX": 0.095,
-      "renderOffsetY": 0.0113
+      "renderScale": 1.1261,
+      "renderOffsetX": 0.0854,
+      "renderOffsetY": 0.0146
     },
     "play_gift": {
       "files": [
-        "play_gift_0.webp"
+        "play_gift_0.webp",
+        "play_gift_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.3673,
-      "renderOffsetY": -0.283
+      "renderScale": 1.3693,
+      "renderOffsetX": -0.0132,
+      "renderOffsetY": -0.3522
     },
     "play_idol_dance": {
       "files": [
-        "play_idol_dance_0.webp"
+        "play_idol_dance_0.webp",
+        "play_idol_dance_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1393,
-      "renderOffsetY": -0.0163
+      "renderOffsetY": -0.0192
     },
     "play_juggle": {
       "files": [
-        "play_juggle_0.webp"
+        "play_juggle_0.webp",
+        "play_juggle_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "play_kite": {
       "files": [
-        "play_kite_0.webp"
+        "play_kite_0.webp",
+        "play_kite_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetY": -0.1078
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.1065
     },
     "play_pet_cat": {
       "files": [
-        "play_pet_cat_0.webp"
+        "play_pet_cat_0.webp",
+        "play_pet_cat_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "play_magic_flower": {
       "files": [
-        "play_magic_flower_0.webp"
+        "play_magic_flower_0.webp",
+        "play_magic_flower_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderOffsetY": 0.0122
+      "renderScale": 1.0492,
+      "renderOffsetY": -0.0578
     },
     "play_shuttlecock": {
       "files": [
-        "play_shuttlecock_0.webp"
+        "play_shuttlecock_0.webp",
+        "play_shuttlecock_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "play_pop_orb": {
       "files": [
-        "play_pop_orb_0.webp"
+        "play_pop_orb_0.webp",
+        "play_pop_orb_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.3758,
       "renderOffsetY": -0.2311
     },
     "play_rocking_horse": {
       "files": [
-        "play_rocking_horse_0.webp"
+        "play_rocking_horse_0.webp",
+        "play_rocking_horse_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetY": 0.0125
+      "renderScale": 1.1261,
+      "renderOffsetY": 0.0146
     },
     "play_swing_dance": {
       "files": [
-        "play_swing_dance_0.webp"
+        "play_swing_dance_0.webp",
+        "play_swing_dance_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "play_top": {
       "files": [
-        "play_top_0.webp"
+        "play_top_0.webp",
+        "play_top_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1635,
-      "renderOffsetY": -0.0175
+      "renderScale": 1.1528,
+      "renderOffsetY": -0.0163
     },
     "play_swing": {
       "files": [
-        "play_swing_0.webp"
+        "play_swing_0.webp",
+        "play_swing_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1635,
-      "renderOffsetY": -0.0175
+      "renderScale": 1.162,
+      "renderOffsetY": -0.0182
     },
     "play_violin": {
       "files": [
-        "play_violin_0.webp"
+        "play_violin_0.webp",
+        "play_violin_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "play_waltz": {
       "files": [
-        "play_waltz_0.webp"
+        "play_waltz_0.webp",
+        "play_waltz_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 8,
-      "rows": 9,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
       "frameW": 600,
       "frameH": 400,
@@ -1135,408 +1209,435 @@
     },
     "play_watergun": {
       "files": [
-        "play_watergun_0.webp"
+        "play_watergun_0.webp",
+        "play_watergun_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.3673,
-      "renderOffsetY": -0.365
+      "renderScale": 1.3693,
+      "renderOffsetX": -0.0132,
+      "renderOffsetY": -0.3693
     },
     "sea_chongyang": {
       "files": [
-        "sea_chongyang_0.webp"
+        "sea_chongyang_0.webp",
+        "sea_chongyang_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1305
     },
     "sea_chrysanthemum": {
       "files": [
-        "sea_chrysanthemum_0.webp"
+        "sea_chrysanthemum_0.webp",
+        "sea_chrysanthemum_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "sea_dumpling": {
       "files": [
-        "sea_dumpling_0.webp"
+        "sea_dumpling_0.webp",
+        "sea_dumpling_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1635,
-      "renderOffsetY": -0.0175
+      "renderScale": 1.162,
+      "renderOffsetY": -0.0182
     },
     "sea_christmas": {
       "files": [
-        "sea_christmas_0.webp"
+        "sea_christmas_0.webp",
+        "sea_christmas_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetX": -0.1034
+      "renderScale": 1.1261,
+      "renderOffsetX": -0.1117
     },
     "sea_fu": {
       "files": [
-        "sea_fu_0.webp"
+        "sea_fu_0.webp",
+        "sea_fu_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.027
+      "renderScale": 0.9172,
+      "renderOffsetY": 0.067
     },
     "sea_ghost": {
       "files": [
-        "sea_ghost_0.webp"
+        "sea_ghost_0.webp",
+        "sea_ghost_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "sea_hongbao": {
       "files": [
-        "sea_hongbao_0.webp"
+        "sea_hongbao_0.webp",
+        "sea_hongbao_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1452
+      "renderScale": 1.1438
     },
     "sea_laba": {
       "files": [
-        "sea_laba_0.webp"
+        "sea_laba_0.webp",
+        "sea_laba_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335,
-      "renderOffsetY": 0.0075
+      "renderScale": 1.1305
     },
     "sea_mooncake": {
       "files": [
-        "sea_mooncake_0.webp"
+        "sea_mooncake_0.webp",
+        "sea_mooncake_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "sea_niangao": {
       "files": [
-        "sea_niangao_0.webp"
+        "sea_niangao_0.webp",
+        "sea_niangao_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "sea_pumpkin": {
       "files": [
-        "sea_pumpkin_0.webp"
+        "sea_pumpkin_0.webp",
+        "sea_pumpkin_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "sea_lion_dance": {
       "files": [
-        "sea_lion_dance_0.webp"
+        "sea_lion_dance_0.webp",
+        "sea_lion_dance_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.3758,
       "renderOffsetY": -0.2311
     },
     "sea_qingtuan": {
       "files": [
-        "sea_qingtuan_0.webp"
+        "sea_qingtuan_0.webp",
+        "sea_qingtuan_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1635,
-      "renderOffsetY": -0.0175
+      "renderScale": 1.162,
+      "renderOffsetY": -0.0182
     },
     "sea_qixi": {
       "files": [
-        "sea_qixi_0.webp"
+        "sea_qixi_0.webp",
+        "sea_qixi_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1261
     },
     "sea_leaves": {
       "files": [
-        "sea_leaves_0.webp"
+        "sea_leaves_0.webp",
+        "sea_leaves_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.3673,
-      "renderOffsetY": -0.2238
+      "renderScale": 1.3693,
+      "renderOffsetY": -0.2255
     },
     "sea_river_lantern": {
       "files": [
-        "sea_river_lantern_0.webp"
+        "sea_river_lantern_0.webp",
+        "sea_river_lantern_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275,
-      "renderOffsetY": -0.1002
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.1543
     },
     "sea_sky_lantern": {
       "files": [
-        "sea_sky_lantern_0.webp"
+        "sea_sky_lantern_0.webp",
+        "sea_sky_lantern_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335,
-      "renderOffsetY": -0.1587
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.1543
     },
     "sea_zongzi": {
       "files": [
-        "sea_zongzi_0.webp"
+        "sea_zongzi_0.webp",
+        "sea_zongzi_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335,
-      "renderOffsetX": 0.1151,
-      "renderOffsetY": -0.0378
+      "renderScale": 1.1305,
+      "renderOffsetX": 0.1083,
+      "renderOffsetY": -0.0371
     },
     "sea_tangyuan": {
       "files": [
-        "sea_tangyuan_0.webp"
+        "sea_tangyuan_0.webp",
+        "sea_tangyuan_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1574,
-      "renderOffsetY": -0.0163
+      "renderOffsetY": -0.0172
     },
     "sea_snowman": {
       "files": [
-        "sea_snowman_0.webp"
+        "sea_snowman_0.webp",
+        "sea_snowman_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.3673,
-      "renderOffsetY": -0.3103
+      "renderScale": 1.3629,
+      "renderOffsetY": -0.3086
     },
     "txt_deep_think": {
       "files": [
-        "txt_deep_think_0.webp"
+        "txt_deep_think_0.webp",
+        "txt_deep_think_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1635,
-      "renderOffsetY": -0.0175
+      "renderScale": 1.162,
+      "renderOffsetY": -0.0182
     },
     "txt_what_eat": {
       "files": [
-        "txt_what_eat_0.webp"
+        "txt_what_eat_0.webp",
+        "txt_what_eat_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1218,
-      "renderOffsetY": -0.0127
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0192
     },
     "whisper_daydream": {
       "files": [
-        "whisper_daydream_0.webp"
+        "whisper_daydream_0.webp",
+        "whisper_daydream_1.webp"
       ],
       "duration": 7.5,
       "fps": 9.6,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "whisper_screen": {
       "files": [
-        "whisper_screen_0.webp"
+        "whisper_screen_0.webp",
+        "whisper_screen_1.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1335
+      "renderScale": 1.1305
     },
     "whisper_wipe": {
       "files": [
-        "whisper_wipe_0.webp"
+        "whisper_wipe_0.webp",
+        "whisper_wipe_1.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 9,
-      "rows": 8,
-      "framesPerSheet": 72,
+      "cols": 6,
+      "rows": 6,
+      "framesPerSheet": 36,
       "frames": 72,
-      "frameW": 450,
-      "frameH": 300,
+      "frameW": 600,
+      "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1275
+      "renderScale": 1.1305
     }
   }
 }

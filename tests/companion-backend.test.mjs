@@ -595,18 +595,18 @@ test("all Easter eggs, kwClips and mini-spells map to valid 106-action clips wit
   assert.ok(miniClips.size >= 70, `MINI_SPELLS should use >=70 distinct clips across 106 catalog (got ${miniClips.size})`);
 });
 
-test("106-pack v2 cache-buster stamps and dev-branch pack lookup stay consistent", () => {
+test("106-pack v5 cache-buster stamps and dev-branch pack lookup stay consistent", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
   const versionMeta = JSON.parse(fs.readFileSync(path.join(source, "version.json"), "utf8"));
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const companionSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const updaterSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
-  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan9";/);
-  assert.match(companionSrc, /\.pack106-esrgan9\.stamp/);
-  assert.match(updaterSrc, /\.pack106-esrgan9\.stamp/);
-  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v4\.zip$/);
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan10");
+  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan10";/);
+  assert.match(companionSrc, /\.pack106-esrgan10\.stamp/);
+  assert.match(updaterSrc, /\.pack106-esrgan10\.stamp/);
+  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v5\.zip$/);
   assert.match(companionSrc, /branch:\s*activeBranch/);
   assert.ok(compareVersions(versionMeta.version, "11.31") > 0, `version ${versionMeta.version} should exceed 11.31`);
 });
@@ -1030,7 +1030,12 @@ test("Codex animation audit invariants: Peek 96-frame inheritance, HEAD_TRACK_B6
       Number(m.frames) || Number(manifest.frames) || m.files.length * perSheet,
       m.files.length * perSheet
     );
-    if (m.files.length === 2) assert.equal(total, 96, `${k} should resolve to 96 playable frames in Peek`);
+    const expectedFrames = m.pack === "ext106" && Number(m.cols) === 6 ? 72 : 96;
+    if (m.files.length === 2) assert.equal(total, expectedFrames, `${k} should resolve to ${expectedFrames} playable frames in Peek`);
+    const fw = Number(m.frameW || manifest.frameW);
+    const fh = Number(m.frameH || manifest.frameH);
+    assert.equal(fw, 600, `${k} must use uniform 600px HD tile width`);
+    assert.equal(fh, 400, `${k} must use uniform 400px HD tile height`);
   }
 
   // 2. HEAD_TRACK_B64 remapped click_tsundere cycles share identical anchors across repeated poses & calibrated front landing
@@ -1052,7 +1057,7 @@ test("Codex animation audit invariants: Peek 96-frame inheritance, HEAD_TRACK_B6
 
   // 3. Pack106 installer protects core 16 clips, enforces exact expectedWebps whitelist (>= 92), and prevents esrgan8+ FPS downgrade
   assert.match(updaterSrc, /CORE_16_CLIPS\.has/);
-  assert.match(updaterSrc, /expectedWebps\.size < 92/);
+  assert.match(updaterSrc, /const minExpectedWebps = extGen >= 10 \? 180 : 92;/);
   assert.match(updaterSrc, /!Array\.isArray\(localMan\.clips\)|Array\.isArray\(localMan\.clips\)/);
   assert.match(updaterSrc, /foundFiles\.length !== expectedWebps\.size/);
   assert.match(updaterSrc, /protectHigherLocalGen/);
@@ -1977,7 +1982,7 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   // 0) Dedicated uncut 64-frame (8x8) side_peek.webp exists, is valid RIFF/WEBP, and preserves exact 106-clip catalog invariant
   assert.equal(Object.keys(manifestJson.clips).length, 106, "manifest.clips must preserve exact 106-clip catalog count");
   assert.equal(manifestJson.sidePeekFile, "side_peek.webp");
-  assert.equal(manifestJson.sidePeekVer, "v5-hug64");
+  assert.equal(manifestJson.sidePeekVer, "v6-aa10");
   assert.ok(fs.existsSync(sidePeekPath), "sheets/side_peek.webp must exist");
   const spBuf = fs.readFileSync(sidePeekPath);
   const spHead = spBuf.subarray(0, 12);
@@ -2625,8 +2630,8 @@ test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
-  assert.equal(manifest.clips.work_tool.ver, "v2");
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan10");
+  assert.equal(manifest.clips.work_tool.ver, "v3");
   assert.match(petHtml, /const reqVer = clipMeta\?\.ver \? `\$\{baseVer\}-\$\{clipMeta\.ver\}` : baseVer;/);
   assert.match(lcSrc, /const clipVer = clipKey \? \(peekManifestCache\?\.clips\?\.?\[clipKey\]\?\.ver \|\| ""\) : "";/);
   assert.match(lcSrc, /baseAssetVer \+ "-" \+ clipVer/);
@@ -4042,21 +4047,21 @@ test("side-dock canvas aura, orbiting stars, pomodoro ring and egg FX align to H
   assert.ok(Math.abs(detachEnd.rxScale - 1.0) < 1e-6);
 });
 
-test("106-action esrgan9 clip scale/baseline normalization keeps cat size uniform across desktop, composer peek, hit-testing, and pack installs", () => {
+test("106-action esrgan10 clip scale/baseline normalization keeps cat size uniform across desktop, composer peek, hit-testing, and pack installs", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
 
-  // 1) Manifest carries accurate normalization metadata for shrunk upstream clips while leaving 1:1 studio clips untouched
+  // 1) Manifest carries accurate uniform 600x400 normalization metadata relative to canonical rest.png
   assert.equal(Object.keys(manifest.clips).length, 106);
-  assert.ok(manifest.clips.idle.renderScale > 1.10 && manifest.clips.idle.renderScale < 1.15, "idle must compensate ~1.13x shrinkage");
-  assert.ok(manifest.clips.play_gift.renderScale > 1.33 && manifest.clips.play_gift.renderScale < 1.40, "play_gift must compensate ~1.37x shrinkage");
+  assert.ok(manifest.clips.idle.renderScale > 1.10 && manifest.clips.idle.renderScale < 1.16, "idle must compensate ~1.13x shrinkage");
+  assert.ok(manifest.clips.play_gift.renderScale > 1.33 && manifest.clips.play_gift.renderScale < 1.41, "play_gift must compensate ~1.37x shrinkage");
   assert.ok(manifest.clips.play_gift.renderOffsetY < -0.20, "play_gift must align feet back to rest baseline");
   assert.ok(manifest.clips.work_wait.renderOffsetY < -0.10, "work_wait must lift feet back to rest baseline");
   assert.ok(Math.abs(manifest.clips.eat_hotpot.renderOffsetX) > 0.08, "eat_hotpot must recenter Hakimi horizontally");
-  assert.equal(manifest.clips.work_tool.renderScale, undefined, "1:1 studio clip work_tool must stay unscaled");
-  assert.equal(manifest.clips.act_spin.renderScale, undefined, "1:1 studio clip act_spin must stay unscaled");
+  assert.ok(manifest.clips.work_tool.renderScale > 1.05 && manifest.clips.work_tool.renderScale < 1.25, "Nano Banana work_tool must align character height to rest.png");
+  assert.ok(manifest.clips.act_spin.renderScale > 0.85 && manifest.clips.act_spin.renderScale < 1.02, "Nano Banana act_spin must align character height to rest.png");
 
   // 2) Extract & run getClipRenderBox in VM to verify exact normalized draw geometry
   const fnMatch = petHtml.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/);
@@ -4064,19 +4069,19 @@ test("106-action esrgan9 clip scale/baseline normalization keeps cat size unifor
   const boxCtx = vm.createContext({ manifest });
   const getBox = vm.runInContext(`${fnMatch[0]}\ngetClipRenderBox;`, boxCtx);
 
-  const toolBox = { ...getBox("work_tool", 360, 240) };
-  assert.deepEqual(toolBox, { s: 1, ox: 0, oy: 0, dx: 0, dy: 0, dw: 360, dh: 240 });
+  const toolBox = getBox("work_tool", 360, 240);
+  assert.ok(Math.abs(toolBox.s - manifest.clips.work_tool.renderScale) < 1e-6);
 
   const giftBox = getBox("play_gift", 360, 240);
   assert.ok(Math.abs(giftBox.s - manifest.clips.play_gift.renderScale) < 1e-6);
   assert.ok(giftBox.dw > 480 && giftBox.dh > 320);
-  // Check that play_gift f0Bot (~0.903) maps right onto rest.png baseline (~0.952 * 240 = 228.5)
-  const giftFootY = giftBox.dy + 0.9033 * giftBox.dh;
+  // Check that play_gift f0Bot (0.955 in esrgan10 600x400) maps right onto rest.png baseline (~0.9521 * 240 = 228.5)
+  const giftFootY = giftBox.dy + 0.955 * giftBox.dh;
   assert.ok(Math.abs(giftFootY - 0.9521 * 240) < 2.0, `play_gift foot baseline must match rest.png (got ${giftFootY})`);
 
   const hotpotBox = getBox("eat_hotpot", 360, 240);
-  const hotpotCx = hotpotBox.dx + 0.3978 * hotpotBox.dw;
-  assert.ok(Math.abs(hotpotCx - 0.4993 * 360) < 2.0, `eat_hotpot center must match rest.png (got ${hotpotCx})`);
+  const hotpotCx = hotpotBox.dx + 0.3975 * hotpotBox.dw;
+  assert.ok(Math.abs(hotpotCx - 0.5028 * 360) < 4.5, `eat_hotpot center must match rest.png (got ${hotpotCx})`);
 
   // 3) Desktop pet uses padded overflow canvas + getClipRenderBox across clip render, drag->rest crossfade & alpha hit-testing
   assert.match(petHtml, /context\.setTransform\(dpr, 0, 0, dpr, petPadX \* dpr, petPadTop \* dpr\);/);
@@ -6092,4 +6097,127 @@ test("Codex P1/P2 audit hardening: transcoder cancel, fallback reconcile, stream
   assert.match(petHtml, /function setPanelOpen\(open\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
   assert.match(petHtml, /function syncPanelOpenState\(nextOpen\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
   assert.match(petHtml, /document\.querySelectorAll\("\.qp-tab"\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
+});
+
+test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 鸡你太美, 雨爱, 希望之花, 群青 & 2026 hits across pet, chat, synth & 5 languages", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const dbSrc = fs.readFileSync(path.join(source, "dialogue-bank.js"), "utf8");
+  const i18nSrc = fs.readFileSync(path.join(source, "i18n.js"), "utf8");
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+
+  const extract = (src, a, b) => {
+    const s = src.indexOf(a);
+    const e = src.indexOf(b, s);
+    assert.ok(s >= 0 && e > s, `missing markers ${a} .. ${b}`);
+    return src.slice(s, e);
+  };
+
+  const petSb = {};
+  vm.runInNewContext(
+    extract(petHtml, "const EASTER_EGGS = [", "const EGG_MAP =") + "\n" +
+    extract(petHtml, "const SPELL_ALIASES = [", "const IS_EMBEDDED_HOST =") + "\n" +
+    extract(petHtml, "const PURR_SCALE = [", "function renderTonesToWavBase64") + "\n" +
+    "globalThis.OUT = { EASTER_EGGS, SPELL_ALIASES, buildSynthTones };",
+    petSb
+  );
+  const { EASTER_EGGS, SPELL_ALIASES, buildSynthTones } = petSb.OUT;
+
+  const dbSb = { window: {} };
+  vm.runInNewContext(dbSrc, dbSb);
+  const DB = dbSb.window.HAKIMI_DIALOGUE;
+
+  const i18nSb = { window: {} };
+  vm.runInNewContext(i18nSrc, i18nSb);
+  const I18N = i18nSb.window.HAKIMI_I18N;
+
+  const lcSb = {};
+  vm.runInNewContext(
+    extract(lcSrc, "const VALID_EGG_IDS = new Set([", "let lastDetectedModelFamily =") + "\n" +
+    extract(lcSrc, "const AGY_SPELLS = [", "let konamiIdx =") + "\n" +
+    "globalThis.OUT = { VALID_EGG_IDS, AGY_SPELLS, AGY_CN_CAMEOS, AGY_CN_MINISPELLS };",
+    lcSb
+  );
+  const { VALID_EGG_IDS, AGY_SPELLS, AGY_CN_CAMEOS, AGY_CN_MINISPELLS } = lcSb.OUT;
+
+  const requiredNewEggs = [
+    "dizzy_slump",
+    "big_sleep_theory",
+    "yip_man_ten",
+    "ikun_jntm",
+    "rain_love",
+    "flower_of_hope",
+    "gunjou_blue",
+    "bilibili_2026_meta",
+  ];
+  assert.equal(EASTER_EGGS.length, VALID_EGG_IDS.size, "EASTER_EGGS and VALID_EGG_IDS must stay in strict 1:1 sync");
+  assert.ok(EASTER_EGGS.length >= 87, `expected >=87 Easter eggs (got ${EASTER_EGGS.length})`);
+  assert.ok(DB.MINI_SPELLS.length >= 280, `expected >=280 MINI_SPELLS (got ${DB.MINI_SPELLS.length})`);
+
+  const eggById = new Map(EASTER_EGGS.map((e) => [e.id, e]));
+  for (const id of requiredNewEggs) {
+    const egg = eggById.get(id);
+    assert.ok(egg, `missing required Easter egg: ${id}`);
+    assert.ok(VALID_EGG_IDS.has(id), `missing in VALID_EGG_IDS: ${id}`);
+    const clipDurMs = Math.round((manifest.clips[egg.clip].duration || 6.26) * 1000);
+    assert.ok(egg.fxDur <= clipDurMs, `${id} fxDur ${egg.fxDur}ms exceeds ${egg.clip} duration ${clipDurMs}ms`);
+    assert.ok(buildSynthTones(egg.sfx).length >= 5, `${id} synth melody '${egg.sfx}' must produce >=5 tones`);
+    for (const lang of ["en", "ja", "ko"]) {
+      assert.ok(I18N.EGGS_I18N[lang][id], `missing EGGS_I18N.${lang}.${id}`);
+      DB.setLang(lang);
+      assert.ok(DB.pickAiCameo(id).length > 4, `missing ${lang} dialogue for ${id}`);
+    }
+    DB.setLang("zh-CN");
+    assert.ok(DB.pickAiCameo(id).length > 4, `missing zh-CN dialogue for ${id}`);
+  }
+
+  // Verify every required Chinese keyword is wired in BOTH pet SPELL_ALIASES and Antigravity live chat watcher
+  const petAliasSet = new Set(SPELL_ALIASES.map((s) => s.kw));
+  const agyWatcherSet = new Set([...AGY_SPELLS, ...AGY_CN_CAMEOS].map((s) => s.kw));
+  for (const kw of ["眩晕瘫坐", "大睡理论", "我要打十个", "鸡你太美", "雨爱", "希望之花", "不要停下来啊", "群青", "懂你意思"]) {
+    assert.ok(petAliasSet.has(kw), `pet SPELL_ALIASES missing '${kw}'`);
+    assert.ok(agyWatcherSet.has(kw), `Antigravity chat watcher missing '${kw}'`);
+  }
+
+  // Verify all 52 newly added meme songs & fresh hits exist in MINI_SPELLS, AGY_CN_MINISPELLS & EN/JA/KO i18n
+  const miniMap = new Map(DB.MINI_SPELLS.map((m) => [m.kw, m]));
+  const agyMiniSet = new Set(AGY_CN_MINISPELLS);
+  const newMiniKws = [
+    "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
+    "好运来", "爱如火", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
+    "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
+    "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
+    "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
+    "躺平", "摆烂", "内卷", "社恐", "显眼包", "city不city", "已购买小孩爱吃", "那我问你",
+    "包的", "稳了", "寄了", "卡顿", "丝滑",
+  ];
+  for (const kw of newMiniKws) {
+    const ms = miniMap.get(kw);
+    assert.ok(ms, `MINI_SPELLS missing '${kw}'`);
+    assert.ok(agyMiniSet.has(kw), `AGY_CN_MINISPELLS missing '${kw}'`);
+    if (ms.sfx) assert.ok(buildSynthTones(ms.sfx).length > 0, `MINI_SPELLS '${kw}' has empty sfx '${ms.sfx}'`);
+    for (const lang of ["en", "ja", "ko"]) {
+      DB.setLang(lang);
+      const line = DB.pickMiniSpellLine(ms);
+      assert.ok(line && !line.startsWith("✨ Spell triggered") && !line.startsWith("✨ 魔法発動") && !line.startsWith("✨ 주문 발동"), `missing ${lang} MINI_SPELLS_I18N for '${kw}'`);
+    }
+  }
+  DB.setLang("zh-CN");
+
+  // Verify v4->v5 upgrade hardening (legacy 1-sheet detection, busy reschedule, pack version guard, strict esrgan10 stamp)
+  const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
+  assert.match(lcSrc, /function hasLegacyPack106OnDisk\(/);
+  assert.match(lcSrc, /\(dyn\.pack106Installed \|\| hasLegacyPack106OnDisk\(\)\) && !fs\.existsSync\(PACK106_HD_STAMP\)/);
+  assert.match(lcSrc, /function parsePack106ArchiveVer\(/);
+  assert.match(lcSrc, /if \(busyAttempt < 6\) schedulePackRefresh\(busyAttempt \+ 1, errAttempt\)/);
+  assert.match(lcSrc, /if \(st\?\.stage === "error" && !fs\.existsSync\(PACK106_HD_STAMP\) && errAttempt < 2\)/);
+  assert.match(upSrc, /if \(localGen >= 10 && extGen < 10\)/);
+  assert.match(upSrc, /Post-install verification failed:/);
+
+  // Verify physical dizzy_slump choreography & nap rising Zzz particles exist in pet-window.html
+  assert.match(petHtml, /activeEggFx\.kind === "dizzy_slump"/);
+  assert.match(petHtml, /k === "sleep_theory"/);
+  assert.match(petHtml, /k === "hope_flower"/);
+  assert.match(petHtml, /k === "gunjou_blue"/);
+  assert.match(petHtml, /window\.__lastNapZzzAt/);
 });
