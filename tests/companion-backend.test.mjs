@@ -6267,3 +6267,108 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.equal(eggById.get("rain_love")?.kwClips?.["一滴滴清晰"], "play_flute");
   assert.match(DB.pickAiCameo("rain_love", "雨爱"), /咒术回战|虚式|怀玉/);
 });
+
+test("enlarged pat-quota card (Gemini-only default + Full toggle) and auto-scrolling long meme bubbles work end-to-end", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Inline <script> in pet-window.html compiles cleanly without syntax errors
+  const scriptBlocks = [...petHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptBlocks.length >= 1, "pet-window.html must contain main inline script");
+  for (const [, code] of scriptBlocks) {
+    new vm.Script(code, { filename: "pet-window-inline.js" });
+  }
+
+  // 2) Enlarged #quota-pill UI, in-card quick toggle, hover-pause, Settings selector, and 5-language localization
+  assert.match(petHtml, /#quota-pill\s*\{[\s\S]{0,600}min-width:\s*248px;[\s\S]{0,600}border-radius:\s*14px;/);
+  assert.match(petHtml, /#quota-pill \.q-tile-pct\s*\{[\s\S]{0,120}font-size:\s*17px;/);
+  assert.match(petHtml, /id="quota-mode-btn"/);
+  assert.match(petHtml, /id="quota-cards"/);
+  assert.match(petHtml, /data-quota-mode="gemini"/);
+  assert.match(petHtml, /data-quota-mode="all"/);
+  assert.match(petHtml, /quotaPill\.addEventListener\("pointerenter"/);
+  assert.match(petHtml, /quotaPill\.addEventListener\("pointerleave"/);
+
+  // 3) Auto-scrolling bubbles on BOTH desktop pet (#pet-bubble) & composer peek (.gh-peek-bubble / PEEK_TOAST_ID)
+  assert.doesNotMatch(petHtml, /#bubble-text\s*\{[^}]*-webkit-line-clamp\s*:/, "#bubble-text must not hard-clamp long meme lines with -webkit-line-clamp");
+  assert.match(petHtml, /id="bubble-track"/);
+  assert.match(petHtml, /showBubble\._scrollRaf = requestAnimationFrame\(/);
+  assert.match(petHtml, /bubbleTrackEl\.style\.transform = `translate3d\(0, \$\{-overflow\}px, 0\)`/);
+  assert.match(lcSrc, /function setPeekBubbleTextWithScroll\(/);
+  assert.match(lcSrc, /\.gh-bub-vp\.gh-bub-scrolling/);
+  assert.match(lcSrc, /clearPeekBubbleScroll\(\);/);
+
+  for (const lang of i18n.SUPPORTED_LANGS) {
+    for (const key of [
+      "set.quotaDisplayLabel",
+      "set.quotaDisplayGemini",
+      "set.quotaDisplayAll",
+      "set.quotaPillGeminiTitle",
+      "set.quotaPillAllTitle",
+      "set.quotaWinWeekly",
+      "set.quotaWin5h",
+      "toast.quotaModeGemini",
+      "toast.quotaModeAll",
+    ]) {
+      const val = i18n.t(lang, key);
+      assert.ok(typeof val === "string" && val.length > 0 && val !== key, `Missing i18n key ${key} for ${lang}`);
+    }
+  }
+
+  // 4) Live isolated companion HTTP test: default quotaDisplayMode="gemini" filters headline/tapSummary to Gemini while keeping full models,
+  //    and switching to "all" restores multi-model headline/tapSummary and persists across /api/pet-prefs & /health.
+  const { run, base, health } = await readyCompanion(t, await unusedPort(t));
+  assert.equal(health.quotaDisplayMode, "gemini");
+
+  // Seed both Gemini & Claude/GPT quota buckets via /api/quota-snapshot
+  const snapRes = await fetch(`${base}/api/quota-snapshot`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      activeModel: "Claude Opus 5.5",
+      planName: "Google AI Ultra",
+      models: [
+        { name: "Gemini · 周额度", group: "Gemini", window: "weekly", pct: 90, reset: "4天13小时后刷新" },
+        { name: "Gemini · 5h额度", group: "Gemini", window: "5h", pct: 97, reset: "4小时7分后刷新" },
+        { name: "Claude/GPT · 周额度", group: "Claude/GPT", window: "weekly", pct: 45, reset: "6天17小时后刷新" },
+        { name: "Claude/GPT · 5h额度", group: "Claude/GPT", window: "5h", pct: 60, reset: "4小时14分后刷新" },
+      ],
+    }),
+  });
+  assert.equal(snapRes.status, 200);
+
+  // Default mode ("gemini"): headline & tapSummary show ONLY Gemini (90% / 97%), while models keeps all 4 buckets
+  const qGem = await (await fetch(`${base}/api/quota`)).json();
+  assert.equal(qGem.quotaDisplayMode, "gemini");
+  assert.equal(qGem.remainingPct, 90);
+  assert.match(qGem.headline, /Gemini/);
+  assert.doesNotMatch(qGem.headline, /Claude\/GPT/);
+  assert.match(qGem.tapSummary, /Gemini.*90%.*97%/);
+  assert.doesNotMatch(qGem.tapSummary, /Claude\/GPT/);
+  assert.equal(qGem.models.length, 4, "models array must stay complete for instant mode switching");
+
+  // Invalid mode rejected safely
+  await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quotaDisplayMode: "invalid-mode" }),
+  });
+  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "gemini");
+
+  // Switch to "all" (full quota view) -> persists & updates headline/tapSummary to include Claude/GPT
+  const pAll = await (await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quotaDisplayMode: "all" }),
+  })).json();
+  assert.equal(pAll.quotaDisplayMode, "all");
+  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "all");
+
+  const qAll = await (await fetch(`${base}/api/quota`)).json();
+  assert.equal(qAll.quotaDisplayMode, "all");
+  assert.equal(qAll.remainingPct, 45, "in full mode with Claude active, remainingPct reflects active model min");
+  assert.match(qAll.headline, /Gemini.*\|.*Claude\/GPT/);
+  assert.match(qAll.tapSummary, /Gemini.*\|.*Claude\/GPT/);
+  assert.equal(qAll.models.length, 4);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});

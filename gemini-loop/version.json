@@ -1,7 +1,7 @@
 {
-  "version": "11.37-dev.5",
+  "version": "11.37-dev.6",
   "versionEpoch": 1,
-  "displayVersion": "2.5-dev.5",
+  "displayVersion": "2.5-dev.6",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.4",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-30T19:55:00+08:00",
+  "updatedAt": "2026-12-31T02:45:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.5-dev.5 (v11.37-dev.5)] ① 全部 22 首带梗神曲全面换装真实 MIDI / 人工扒谱提取的原曲高潮 8-bit 芯片编排（去除了混响重音与同八度杂音，纯净 NES 方波主旋律 + 低八度三角波贝斯 + 轻鼓点，完整还原 Never Gonna Give You Up、雨爱、希望之花 Freesia、YOASOBI 群青、只因你太美、叶问主题曲、春日影、哈基米马鹿ふたり、千本樱、恋爱循环、青鸟、Butter-Fly、极乐净土、红莲华、Unravel、孤勇者、夜に駆ける、打上花火、反方向的钟、稻香、好运来、Bling-Bang-Bang-Born 原曲高潮）；② 用原版流畅 96/72 帧素材经双通道 4× Real-ESRGAN 抗锯齿重制替换掉 7 组发卡/扭曲的 Banana3 重绘动画（work_tool / work_result / turn / act_code / act_spin / play_magic_flower / sea_fu），106 组全量流畅丝滑无锯齿；③ 全量 106 组动画按头部与躯干中心 (<0.5px) 与脚底基线亚像素重校准并收紧切帧交叉淡入至 54ms 内，彻底消除动画衔接残影与中心偏移。",
-    "zh-TW": "[Dev 分支更新 v2.5-dev.5 (v11.37-dev.5)] ① 全部 22 首帶梗神曲全面換裝真實 MIDI／人工扒譜提取的原曲高潮 8-bit 晶片編排（去除混響重音與同八度雜音，純淨 NES 方波主旋律＋低八度三角波貝斯）；② 以原版流暢 96/72 幀素材經雙通道 4× Real-ESRGAN 抗鋸齒重製替換 7 組發卡／扭曲的 Banana3 動畫，106 組全面流暢無鋸齒；③ 全量 106 組動畫按頭部與軀幹中心 (<0.5px) 重校準並收緊切幀淡入，徹底消除銜接殘影。",
-    "en": "[Dev v2.5-dev.5 (v11.37-dev.5)] (1) Replaced all 22 meme & ACG tracks with genuine MIDI / human-transcribed original chorus hooks rendered on a clean NES 8-bit engine (crystal-clear pulse25 lead + clean low-octave tri8 bass + light percussion, zero echo smear or clashing arpeggios); (2) Replaced all 7 choppy/distorted Banana3 clips (work_tool, work_result, turn, act_code, act_spin, play_magic_flower, sea_fu) with the original smooth 96/72-frame animations remastered via dual RGB+Alpha 4x Real-ESRGAN AA (0.0% jagged edges, 100% fluid motion); (3) Sub-pixel (<0.5px) head+torso center & foot baseline calibration across all 106 clips and tightened clip crossfade (<=54ms) to eliminate transition ghosting.",
-    "ja": "[Dev v2.5-dev.5 (v11.37-dev.5)] ① 全22曲のネタ曲・アニソンを実 MIDI／耳コピ譜から抽出した本物の原曲サビ 8-bit チップチューンへ全面刷新（濁りエコー・アルペジオ干渉を排除し、クリアな NES パルス波主旋律＋低音三角波ベースで原曲再現）；② カクつき・歪みが出ていた7本の Banana3 クリップを元の滑らかな96/72フレーム版 4× Real-ESRGAN 抗ジャギー重製へ置換；③ 全106クリップの頭・胴体中心（<0.5px）を再キャリブレーションしクロスフェード残像を解消しました。",
-    "ko": "[Dev v2.5-dev.5 (v11.37-dev.5)] ① 22개 밈·명곡 전체를 실제 MIDI/채보 원곡 하이라이트 8-bit 칩튠으로 전면 교체(에코 번짐·간섭 아르페지오 제거, 선명한 NES 펄스파 멜로디+저음 삼각파 베이스); ② 끊김·왜곡이 있던 7개 Banana3 클립을 원본 96/72프레임 4× Real-ESRGAN 리마스터로 복원; ③ 106개 전체 클립의 머리·몸통 중심(<0.5px) 재보정 및 전환 페이드 최적화로 잔상 완전 제거."
+    "zh-CN": "[Dev 分支更新 v2.5-dev.6 (v11.37-dev.6)] ① 摸头查看额度浮窗全面改大升级：从细小单行条升级为清晰易读的大号磨砂卡片（17px 醒目百分比、独立进度条与刷新倒计时、鼠标悬停不消失）；默认展示「仅 Gemini」模型额度，同时支持在浮窗右上角一键切换及在「设置 → Token 套餐剩余额度」中选择「仅 Gemini / 完整额度」（跨窗口实时持久化同步，5 语言本地化）；② 桌面桌宠与输入框趴姿气泡新增超长文案平滑自动滚动：移除 2 行硬截断省略，超长梗/彩蛋台词自动停顿起读、丝滑纵向滚显完整台词并自动延长停留时间。",
+    "zh-TW": "[Dev 分支更新 v2.5-dev.6 (v11.37-dev.6)] ① 摸頭查看額度浮窗全面放大升級：升級為清晰易讀的大號磨砂卡片（17px 醒目百分比、獨立進度條與刷新倒數、滑鼠懸停不消失）；預設僅顯示「僅 Gemini」模型額度，並支援在浮窗右上角一鍵切換及在「設定 → Token 套餐剩餘額度」選擇「僅 Gemini / 完整額度」；② 桌面桌寵與輸入框趴姿氣泡新增超長文案平滑自動捲動：移除 2 行硬截斷，超長梗／彩蛋台詞自動平滑捲動完整展示並延長停留時間。",
+    "en": "[Dev v2.5-dev.6 (v11.37-dev.6)] (1) Redesigned the pat-to-check-quota popup into a larger, much more readable frosted card (17px bold tabular percentages, per-window progress bars, reset countdowns, and hover-to-pause); defaults to a focused Gemini-only view with both a 1-click toggle button on the popup card and a persistent 'Gemini Only / Full Quota' selector in Settings (synced across desktop & composer perch in all 5 languages); (2) Replaced the hard 2-line truncation on pet speech bubbles (desktop & composer perch) with smooth vertical auto-scrolling and auto-extended dwell time whenever long meme or Easter-egg quotes overflow.",
+    "ja": "[Dev v2.5-dev.6 (v11.37-dev.6)] ① なでて残量を確認するポップアップを視認性の高い大型フロストカードへ刷新（17px の太字パーセント・個別進捗バー・更新カウントダウン・ホバー一時停止対応）。既定では「Gemini のみ」を表示し、カード右上ボタンおよび「設定 → Token プラン残量」から「Gemini のみ／全モデル」を即座に切替可能（5言語対応・永続化）；② デスクトップ／入力欄吹き出しの2行切り詰めを廃止し、長いネタ・イースターエッグ台詞を滑らかに自動スクロールして全文表示するよう改善しました。",
+    "ko": "[Dev v2.5-dev.6 (v11.37-dev.6)] ① 쓰다듬기 잔량 팝업을 훨씬 크고 선명한 프로스트 카드로 개편했습니다(17px 굵은 퍼센트·개별 진행 바·초기화 카운트다운·호버 시 자동 닫힘 일시정지). 기본은 'Gemini만' 보기로 표시되며 팝업 우측 상단 버튼과 '설정 → Token 요금제 잔여량'에서 'Gemini만 / 전체 표시'를 즉시 전환할 수 있습니다(5개 언어·영구 저장); ② 데스크톱 및 입력창 말풍선의 2줄 강제 생략을 제거하고 긴 밈·이스터에그 대사가 부드럽게 자동 스크롤되어 끝까지 표시되도록 개선했습니다."
   }
 }

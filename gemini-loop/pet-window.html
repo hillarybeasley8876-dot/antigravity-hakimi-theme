@@ -247,31 +247,36 @@
 
     #quota-pill {
       position: absolute;
-      bottom: 46px;
+      bottom: 48px;
       left: 50%;
       transform: translateX(-50%) translateY(4px);
       box-sizing: border-box;
       width: max-content;
-      max-width: calc(100% - 44px);
-      padding: 4.5px 12px 6.5px;
-      border-radius: 11px;
+      min-width: 248px;
+      max-width: calc(100% - 20px);
+      padding: 9px 13px 11px;
+      border-radius: 14px;
       background-image:
         var(--gh-grain-img),
+        linear-gradient(90deg, transparent 8%, rgba(184, 220, 255, 0.42) 34%, rgba(250, 228, 180, 0.46) 50%, rgba(250, 176, 226, 0.38) 66%, transparent 92%),
         linear-gradient(135deg, var(--panel-a) 0%, var(--panel-b) 55%, var(--panel-c) 100%);
-      background-size: var(--gh-grain-size), 100% 100%;
+      background-size: var(--gh-grain-size), 100% 1px, 100% 100%;
+      background-repeat: repeat, no-repeat, no-repeat;
+      background-position: 0 0, top center, 0 0;
       border: 1px solid var(--line);
       box-shadow:
-        0 3px 8px -1px rgba(4, 6, 22, 0.42),
-        0 6px 14px -2px rgba(8, 10, 32, 0.34),
-        inset 0 1px 0 rgba(236, 242, 255, 0.24);
+        0 4px 12px -1px rgba(4, 6, 22, 0.46),
+        0 8px 20px -2px rgba(8, 10, 32, 0.38),
+        inset 0 1px 0 rgba(236, 242, 255, 0.26);
       color: var(--ink);
-      font-size: 10.5px;
+      font-size: 12.5px;
       font-weight: 500;
       font-variant-numeric: tabular-nums;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 2px;
+      align-items: stretch;
+      gap: 6px;
+      text-align: left;
       z-index: 15;
       pointer-events: none;
       opacity: 0;
@@ -279,6 +284,9 @@
       cursor: pointer;
       overflow: hidden;
       transition: opacity 0.2s ease, transform 0.2s ease, bottom 0.16s ease, visibility 0s linear 0.2s;
+    }
+    #quota-pill[data-qmode="all"] {
+      min-width: 288px;
     }
     #quota-pill.show {
       opacity: 1;
@@ -289,40 +297,160 @@
       -webkit-backdrop-filter: blur(22px) saturate(175%);
       backdrop-filter: blur(22px) saturate(175%);
     }
-    #pomo-pill.show ~ #quota-pill { bottom: 46px; }
+    #pomo-pill.show ~ #quota-pill { bottom: 48px; }
     #pet-stage.cat-hovered #pomo-pill.show ~ #quota-pill,
     #pet-stage.controls-hovered #pomo-pill.show ~ #quota-pill,
     body.panel-open #pomo-pill.show ~ #quota-pill,
-    #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 72px; }
-    body.need-relaunch #quota-pill { bottom: 76px; }
-    body.need-relaunch #pomo-pill.show ~ #quota-pill { bottom: 70px; }
+    #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 74px; }
+    body.need-relaunch #quota-pill { bottom: 78px; }
+    body.need-relaunch #pomo-pill.show ~ #quota-pill { bottom: 72px; }
     body.need-relaunch #pet-stage.cat-hovered #pomo-pill.show ~ #quota-pill,
     body.need-relaunch #pet-stage.controls-hovered #pomo-pill.show ~ #quota-pill,
     body.need-relaunch.panel-open #pomo-pill.show ~ #quota-pill,
-    body.need-relaunch #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 104px; }
+    body.need-relaunch #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 106px; }
+    #quota-pill .q-head-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+    }
     #quota-pill .q-row {
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      gap: 5px;
+      justify-content: flex-start;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+      font-size: 12.5px;
+      font-weight: 600;
       white-space: nowrap;
-      max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    #quota-pill .q-mode-btn {
+      flex: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--line-soft);
+      background: var(--surface-soft);
+      color: var(--ink-muted);
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1.35;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    #quota-pill .q-mode-btn:hover {
+      background: rgba(154, 194, 255, 0.22);
+      border-color: rgba(186, 214, 255, 0.56);
+      color: var(--ink);
+    }
     #quota-pill .q-dot {
-      width: 6px;
-      height: 6px;
+      width: 7.5px;
+      height: 7.5px;
       border-radius: 999px;
       flex: none;
       background: #6ee7b7;
-      box-shadow: 0 0 7px rgba(110, 231, 183, 0.85);
+      box-shadow: 0 0 8px rgba(110, 231, 183, 0.85);
     }
-    #quota-pill[data-level="mid"] .q-dot { background: #fde68a; box-shadow: 0 0 7px rgba(253, 230, 138, 0.85); }
-    #quota-pill[data-level="low"] .q-dot { background: #fda4af; box-shadow: 0 0 7px rgba(253, 164, 175, 0.85); }
-    #quota-pill[data-level="info"] .q-dot { background: #93c5fd; box-shadow: 0 0 7px rgba(147, 197, 253, 0.85); }
+    #quota-pill[data-level="mid"] .q-dot { background: #fde68a; box-shadow: 0 0 8px rgba(253, 230, 138, 0.85); }
+    #quota-pill[data-level="low"] .q-dot { background: #fda4af; box-shadow: 0 0 8px rgba(253, 164, 175, 0.85); }
+    #quota-pill[data-level="info"] .q-dot { background: #93c5fd; box-shadow: 0 0 8px rgba(147, 197, 253, 0.85); }
+    #quota-pill .q-cards {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+    #quota-pill .q-cards.active {
+      display: flex;
+    }
+    #quota-pill .q-metric-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(108px, 1fr));
+      gap: 7px;
+      width: 100%;
+    }
+    #quota-pill .q-metric-grid.single {
+      grid-template-columns: minmax(168px, 1fr);
+    }
+    #quota-pill .q-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+    }
+    #quota-pill .q-group-name {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: 0.01em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #quota-pill .q-tile {
+      padding: 6.5px 9px 7px;
+      border-radius: 9px;
+      background: var(--sub-card-bg);
+      border: 1px solid var(--line-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    #quota-pill[data-qmode="all"] .q-tile {
+      padding: 5px 8px 5.5px;
+      gap: 3px;
+    }
+    #quota-pill .q-tile-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    #quota-pill .q-tile-lbl {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #quota-pill .q-tile-pct {
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.08;
+      letter-spacing: -0.01em;
+      font-variant-numeric: tabular-nums;
+      flex: none;
+    }
+    #quota-pill[data-qmode="all"] .q-tile-pct {
+      font-size: 14px;
+    }
+    #quota-pill .q-tile-bar {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(210, 224, 255, 0.16);
+      overflow: hidden;
+    }
+    #quota-pill .q-tile-bar > span {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+    #quota-pill .q-tile-reset {
+      font-size: 10px;
+      line-height: 1.25;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     #quota-pill .q-sub {
-      font-size: 9.5px;
+      font-size: 11px;
       color: var(--ink-muted);
       white-space: nowrap;
       max-width: 100%;
@@ -334,7 +462,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      height: 2px;
+      height: 3px;
       background: rgba(210, 224, 255, 0.14);
     }
     #quota-pill .q-bar-fill {
@@ -431,8 +559,8 @@
       transform: translateX(-50%) translateY(-4px);
       box-sizing: border-box;
       width: max-content;
-      max-width: calc(100% - 44px);
-      padding: 4.5px 13px;
+      max-width: calc(100% - 28px);
+      padding: 5px 13px;
       border-radius: 10px;
       background-image:
         var(--gh-grain-img),
@@ -448,7 +576,7 @@
       color: var(--ink);
       font-size: 11.5px;
       font-weight: 450;
-      line-height: 1.38;
+      line-height: 1.42;
       display: inline-flex;
       align-items: center;
       gap: 7px;
@@ -466,11 +594,19 @@
       overflow: hidden;
     }
     #bubble-text {
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
+      display: block;
+      max-height: 2.88em;
       overflow: hidden;
       word-break: break-word;
+    }
+    #bubble-text.is-scrolling {
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+    }
+    #bubble-track {
+      display: block;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
     }
     #pet-bubble::before, #pet-bubble::after {
       content: "";
@@ -1843,8 +1979,12 @@
     body.side-docked #pet-bubble {
       top: 18px;
     }
-    body.side-docked #pet-update-dialog {
+    body.side-docked #pet-update-dialog,
+    body.side-docked #quota-pill {
       min-width: 0;
+    }
+    body.side-docked #quota-pill .q-metric-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     body.side-dock-right #pet-bubble,
     body.side-dock-right #quota-pill,
@@ -2512,8 +2652,19 @@
       box-shadow: 0 6px 16px -1px rgba(84, 96, 172, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.94);
       color: #211f48;
     }
-    html[data-gh-preset="daylight"] #quota-pill .q-bar {
-      background: rgba(132, 146, 224, 0.18);
+    html[data-gh-preset="daylight"] #quota-pill .q-bar,
+    html[data-gh-preset="daylight"] #quota-pill .q-tile-bar {
+      background: rgba(132, 146, 224, 0.20);
+    }
+    html[data-gh-preset="daylight"] #quota-pill .q-mode-btn {
+      background: rgba(255, 255, 255, 0.78);
+      border-color: rgba(132, 148, 226, 0.36);
+      color: #463d82;
+    }
+    html[data-gh-preset="daylight"] #quota-pill .q-mode-btn:hover {
+      background: rgba(114, 152, 255, 0.18);
+      border-color: rgba(92, 134, 240, 0.56);
+      color: #211f48;
     }
   </style>
 </head>
@@ -2556,7 +2707,7 @@
   </div>
 
   <div id="pet-stage" title="分部位点击互动 · 头顶顺毛撸猫 · 右键/双击打开面板 · 拖拽探索屏幕边缘">
-    <div id="pet-bubble" aria-live="polite"><span class="b-dot"></span><span id="bubble-text"></span></div>
+    <div id="pet-bubble" aria-live="polite"><span class="b-dot"></span><span id="bubble-text"><span id="bubble-track"></span></span></div>
     <div id="pet-update-dialog" role="dialog" aria-live="polite" aria-label="Update available">
       <div class="pud-head">
         <span class="pud-title-wrap"><span class="pud-dot"></span><span id="pud-title"></span></span>
@@ -2574,11 +2725,15 @@
       <canvas id="fx-canvas"></canvas>
     </div>
     <button id="pomo-pill" type="button" title="点击停止番茄钟"><span class="p-dot"></span><span id="pomo-txt">25:00</span></button>
-    <button id="quota-pill" type="button" title="点击刷新或同步 Token 套餐剩余额度">
-      <span class="q-row"><span class="q-dot"></span><span id="quota-head">Token 套餐额度</span></span>
+    <div id="quota-pill" role="button" tabindex="0" title="点击刷新或同步 Token 套餐剩余额度">
+      <div class="q-head-bar">
+        <span class="q-row"><span class="q-dot"></span><span id="quota-head">Token 套餐额度</span></span>
+        <button id="quota-mode-btn" class="q-mode-btn" type="button" style="display:none;"></button>
+      </div>
+      <div class="q-cards" id="quota-cards"></div>
       <span class="q-sub" id="quota-sub"></span>
       <span class="q-bar"><span class="q-bar-fill" id="quota-bar-fill"></span></span>
-    </button>
+    </div>
     <button id="btn-relaunch" type="button" title="以主题模式重启 Antigravity 加载 4K 动态壁纸与质感引擎">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
       <span id="btn-relaunch-txt">加载 4K 壁纸与开关</span>
@@ -3059,7 +3214,12 @@
       prefs.language = norm;
       updateStaticChromeLang();
       updateHeaderMeta();
-      if (!IS_PANEL_VIEW) renderUpdateDialog();
+      if (!IS_PANEL_VIEW) {
+        renderUpdateDialog();
+        if (typeof quotaInfo !== "undefined" && quotaInfo && typeof quotaPill !== "undefined" && quotaPill?.classList.contains("show")) {
+          renderQuotaPill(quotaInfo, 5600);
+        }
+      }
       if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
       if (announce) {
         const lbl = I18N?.LANG_BUTTONS?.find((b) => b.id === norm)?.label || norm;
@@ -3122,6 +3282,7 @@
     const HAS_PLUS_LIGHTER = Boolean(PLUS_LIGHTER_OP);
     const bubbleEl = document.getElementById("pet-bubble");
     const bubbleTextEl = document.getElementById("bubble-text");
+    const bubbleTrackEl = document.getElementById("bubble-track");
     const updateDialogEl = document.getElementById("pet-update-dialog");
     const relaunchBtn = document.getElementById("btn-relaunch");
     const relaunchTxt = document.getElementById("btn-relaunch-txt");
@@ -3134,6 +3295,8 @@
     const pomoTxt = document.getElementById("pomo-txt");
     const quotaPill = document.getElementById("quota-pill");
     const quotaHeadEl = document.getElementById("quota-head");
+    const quotaModeBtn = document.getElementById("quota-mode-btn");
+    const quotaCardsEl = document.getElementById("quota-cards");
     const quotaSubEl = document.getElementById("quota-sub");
     const quotaBarFill = document.getElementById("quota-bar-fill");
     const btnWand = document.getElementById("btn-wand");
@@ -4128,6 +4291,7 @@
     let lastChimeHour = new Date().getHours();
     let quotaInfo = null;
     let quotaPillTimer = null;
+    let quotaPillHovered = false;
     let showQuotaConfigDrawer = false;
 
     function getQuotaLevel(pct) {
@@ -4138,25 +4302,117 @@
       return "ok";
     }
 
-    function renderQuotaPill(data, durationMs = 5200) {
-      if (IS_PANEL_VIEW || !quotaPill || !data) return;
-      quotaInfo = data;
-      const pct = typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct)
-        ? Math.max(0, Math.min(100, Math.round(data.remainingPct)))
-        : null;
-      quotaPill.dataset.level = getQuotaLevel(pct);
-      quotaHeadEl.textContent = data.headline || "Token 套餐额度";
-      quotaSubEl.textContent = data.subline || "";
-      quotaSubEl.style.display = data.subline ? "block" : "none";
-      quotaBarFill.style.width = pct !== null ? `${pct}%` : "100%";
-      quotaPill.classList.add("show");
-      if (quotaPillTimer) clearTimeout(quotaPillTimer);
-      if (durationMs > 0) {
+    function getQuotaDisplayMode(data = null) {
+      const m = prefs?.quotaDisplayMode || data?.quotaDisplayMode;
+      return m === "all" ? "all" : "gemini";
+    }
+
+    function isGeminiQuotaBucket(m) {
+      return /gemini/i.test(String(m?.group || m?.name || ""));
+    }
+
+    function formatQuotaBucketWindowLabel(m) {
+      const w = String(m?.window || "").toLowerCase();
+      if (w === "weekly") return tt("set.quotaWinWeekly");
+      if (w === "5h") return tt("set.quotaWin5h");
+      const rawName = String(m?.name || "");
+      const parts = rawName.split(/\s*·\s*/);
+      return parts.length > 1 ? parts.slice(1).join(" · ") : rawName;
+    }
+
+    function scheduleQuotaPillHide(durationMs = 5600) {
+      if (quotaPillTimer) { clearTimeout(quotaPillTimer); quotaPillTimer = null; }
+      if (durationMs > 0 && !quotaPillHovered) {
         quotaPillTimer = setTimeout(() => {
+          if (quotaPillHovered) return;
           quotaPill.classList.remove("show");
           quotaPillTimer = null;
         }, durationMs);
       }
+    }
+
+    function renderQuotaPill(data, durationMs = 5600) {
+      if (IS_PANEL_VIEW || !quotaPill || !data) return;
+      quotaInfo = data;
+      const mode = getQuotaDisplayMode(data);
+      const allModels = Array.isArray(data.models) ? data.models.filter((m) => m && Number.isFinite(Number(m.pct))) : [];
+      const geminiModels = allModels.filter(isGeminiQuotaBucket);
+      const otherModels = allModels.filter((m) => !isGeminiQuotaBucket(m));
+      const hasStructuredModels = data.source === "antigravity" && allModels.length > 0;
+      const useGeminiOnly = mode === "gemini" && geminiModels.length > 0;
+      const effectiveMode = useGeminiOnly ? "gemini" : "all";
+      const displayModels = useGeminiOnly ? geminiModels : allModels;
+
+      const pct = hasStructuredModels && displayModels.length > 0
+        ? Math.max(0, Math.min(100, Math.round(Math.min(...displayModels.map((m) => Number(m.pct))))))
+        : (typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct)
+          ? Math.max(0, Math.min(100, Math.round(data.remainingPct)))
+          : null);
+
+      quotaPill.dataset.level = getQuotaLevel(pct);
+      quotaPill.dataset.qmode = effectiveMode;
+
+      const pctColorFor = (p) => p < 20 ? "var(--accent-rose)" : p < 50 ? "var(--accent-amber)" : "var(--accent-green)";
+      const barColorFor = (p) => p < 20 ? "var(--progress-low)" : p < 50 ? "var(--progress-mid)" : "var(--progress-high)";
+
+      if (quotaModeBtn) {
+        const showModeToggle = hasStructuredModels && geminiModels.length > 0 && otherModels.length > 0;
+        quotaModeBtn.style.display = showModeToggle ? "inline-flex" : "none";
+        if (showModeToggle) {
+          quotaModeBtn.textContent = effectiveMode === "gemini" ? tt("set.quotaDisplayAll") : tt("set.quotaDisplayGemini");
+          quotaModeBtn.dataset.nextMode = effectiveMode === "gemini" ? "all" : "gemini";
+        }
+      }
+
+      if (hasStructuredModels && quotaCardsEl) {
+        quotaHeadEl.textContent = effectiveMode === "gemini" ? tt("set.quotaPillGeminiTitle") : tt("set.quotaPillAllTitle");
+        if (effectiveMode === "gemini") {
+          const singleCls = displayModels.length === 1 ? " single" : "";
+          quotaCardsEl.innerHTML = `<div class="q-metric-grid${singleCls}">${displayModels.slice(0, 2).map((m) => {
+            const mp = Math.max(0, Math.min(100, Math.round(Number(m.pct))));
+            const lbl = escapeHtmlText(formatQuotaBucketWindowLabel(m));
+            const rst = escapeHtmlText(m.reset || tt("set.currentFull"));
+            return `<div class="q-tile"><div class="q-tile-top"><span class="q-tile-lbl">${lbl}</span><strong class="q-tile-pct" style="color:${pctColorFor(mp)};">${mp}%</strong></div><div class="q-tile-bar"><span style="width:${mp}%;background:${barColorFor(mp)};"></span></div><div class="q-tile-reset">${rst}</div></div>`;
+          }).join("")}</div>`;
+        } else {
+          const groups = [];
+          const groupMap = new Map();
+          for (const m of displayModels.slice(0, 6)) {
+            const gName = String(m.group || (isGeminiQuotaBucket(m) ? "Gemini" : "Claude/GPT")).trim() || "Model";
+            if (!groupMap.has(gName)) {
+              const bucket = { name: gName, items: [] };
+              groupMap.set(gName, bucket);
+              groups.push(bucket);
+            }
+            groupMap.get(gName).items.push(m);
+          }
+          quotaCardsEl.innerHTML = groups.map((g) => {
+            const singleCls = g.items.length === 1 ? " single" : "";
+            return `<div class="q-group"><div class="q-group-name"><span>${escapeHtmlText(g.name)}</span></div><div class="q-metric-grid${singleCls}">${g.items.slice(0, 2).map((m) => {
+              const mp = Math.max(0, Math.min(100, Math.round(Number(m.pct))));
+              const lbl = escapeHtmlText(formatQuotaBucketWindowLabel(m));
+              const rst = escapeHtmlText(m.reset || tt("set.currentFull"));
+              return `<div class="q-tile"><div class="q-tile-top"><span class="q-tile-lbl">${lbl}</span><strong class="q-tile-pct" style="color:${pctColorFor(mp)};">${mp}%</strong></div><div class="q-tile-bar"><span style="width:${mp}%;background:${barColorFor(mp)};"></span></div><div class="q-tile-reset">${rst}</div></div>`;
+            }).join("")}</div></div>`;
+          }).join("");
+        }
+        quotaCardsEl.classList.add("active");
+        const creditsLine = data.credits && data.credits !== "0" ? `AI Credits: ${data.credits}` : "";
+        quotaSubEl.textContent = creditsLine;
+        quotaSubEl.style.display = creditsLine ? "block" : "none";
+      } else {
+        if (quotaCardsEl) {
+          quotaCardsEl.innerHTML = "";
+          quotaCardsEl.classList.remove("active");
+        }
+        quotaHeadEl.textContent = data.headline || "Token 套餐额度";
+        quotaSubEl.textContent = data.subline || "";
+        quotaSubEl.style.display = data.subline ? "block" : "none";
+      }
+
+      quotaBarFill.style.width = pct !== null ? `${pct}%` : "100%";
+      quotaPill.classList.add("show");
+      scheduleQuotaPillHide(effectiveMode === "all" && durationMs > 0 ? Math.max(durationMs, 6400) : durationMs);
     }
 
     let lastPatQuotaRefreshAt = 0;
@@ -4166,14 +4422,14 @@
         return null;
       }
       if (quotaInfo) {
-        renderQuotaPill(quotaInfo, 5200);
+        renderQuotaPill(quotaInfo, 5600);
       }
       try {
         const res = await fetch(`${BASE}/api/quota${forceRefresh ? "?refresh=1" : ""}`, { cache: "no-store" });
         if (!res.ok) return quotaInfo || null;
         const data = await res.json();
         quotaInfo = data;
-        renderQuotaPill(data, 5400);
+        renderQuotaPill(data, 5800);
         if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
         if (announceInBubble && data?.headline) {
           const pct = typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct) ? data.remainingPct : null;
@@ -4223,6 +4479,7 @@
       autoAttachTheme: true,
       autoExitWithAgy: false,
       winCloseToTray: true,
+      quotaDisplayMode: "gemini",
       winCloseAsk: true,
       splashMode: "full",
       splashEnabled: true,
@@ -5547,6 +5804,18 @@
     let bubbleTimer = null;
     let workBubbleOwned = false;
     function showBubble(text, tone = "", durationMs = 3600, skipPeekRelay = false) {
+      const resetScroll = () => {
+        if (showBubble._scrollTimer) { clearTimeout(showBubble._scrollTimer); showBubble._scrollTimer = null; }
+        if (showBubble._scrollRaf && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(showBubble._scrollRaf);
+          showBubble._scrollRaf = 0;
+        }
+        if (bubbleTextEl?.classList) bubbleTextEl.classList.remove("is-scrolling");
+        if (typeof bubbleTrackEl !== "undefined" && bubbleTrackEl?.style) {
+          bubbleTrackEl.style.transition = "none";
+          bubbleTrackEl.style.transform = "translate3d(0, 0, 0)";
+        }
+      };
       if (IS_PANEL_VIEW) {
         if (!text) return;
         if (isPeekAuthoritative()) {
@@ -5563,26 +5832,63 @@
       }
       workBubbleOwned = false;
       if (updateDialogEl && updateDialogEl.classList.contains("show") && tone !== "error") {
+        resetScroll();
         bubbleEl.classList.remove("show");
         bubbleEl.removeAttribute("data-tone");
         return;
       }
       if (bubbleTimer) { clearTimeout(bubbleTimer); bubbleTimer = null; }
+      resetScroll();
       if (!text || (!prefs.showBubbles && tone !== "work" && tone !== "error" && tone !== "egg")) {
         bubbleEl.classList.remove("show");
         bubbleEl.removeAttribute("data-tone");
         return;
       }
-      bubbleTextEl.textContent = text;
+      if (typeof bubbleTrackEl !== "undefined" && bubbleTrackEl) bubbleTrackEl.textContent = text;
+      else bubbleTextEl.textContent = text;
       if (tone) bubbleEl.dataset.tone = tone;
       else bubbleEl.removeAttribute("data-tone");
       bubbleEl.classList.add("show");
       if (durationMs > 0) {
         bubbleTimer = setTimeout(() => {
+          resetScroll();
           bubbleEl.classList.remove("show");
           bubbleEl.removeAttribute("data-tone");
           bubbleTimer = null;
         }, durationMs);
+      }
+      if (
+        typeof requestAnimationFrame === "function" &&
+        typeof bubbleTrackEl !== "undefined" &&
+        bubbleTrackEl &&
+        bubbleTextEl
+      ) {
+        showBubble._scrollRaf = requestAnimationFrame(() => {
+          showBubble._scrollRaf = 0;
+          if (!bubbleEl.classList.contains("show")) return;
+          const overflow = Math.ceil(bubbleTrackEl.scrollHeight - bubbleTextEl.clientHeight);
+          if (overflow <= 2) return;
+          if (bubbleTextEl.classList) bubbleTextEl.classList.add("is-scrolling");
+          const leadMs = 1100;
+          const scrollMs = Math.max(1200, Math.min(7500, Math.round((overflow / 22) * 1000)));
+          const tailMs = 1500;
+          if (durationMs > 0) {
+            const totalMs = Math.min(13000, Math.max(durationMs, leadMs + scrollMs + tailMs + 250));
+            if (bubbleTimer) clearTimeout(bubbleTimer);
+            bubbleTimer = setTimeout(() => {
+              resetScroll();
+              bubbleEl.classList.remove("show");
+              bubbleEl.removeAttribute("data-tone");
+              bubbleTimer = null;
+            }, totalMs);
+          }
+          showBubble._scrollTimer = setTimeout(() => {
+            showBubble._scrollTimer = null;
+            if (!bubbleEl.classList.contains("show")) return;
+            bubbleTrackEl.style.transition = `transform ${scrollMs}ms linear`;
+            bubbleTrackEl.style.transform = `translate3d(0, ${-overflow}px, 0)`;
+          }, leadMs);
+        });
       }
     }
 
@@ -13523,6 +13829,13 @@
               ${q.subline ? `<div style="font-size:9.5px;color:var(--ink-muted);">${q.subline}</div>` : ""}
               <div class="bond-bar"><span style="width:${qPct !== null ? qPct : 100}%;background:${qBarColor};"></span></div>
             `}
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;">
+              <span style="color:var(--ink-muted);white-space:nowrap;">${tt("set.quotaDisplayLabel")}</span>
+              <div class="qp-seg">
+                <button class="qp-chip ${getQuotaDisplayMode(q) === "gemini" ? "active" : ""}" data-quota-mode="gemini" type="button" style="padding:2px 8px;font-size:10px;">${tt("set.quotaDisplayGemini")}</button>
+                <button class="qp-chip ${getQuotaDisplayMode(q) === "all" ? "active" : ""}" data-quota-mode="all" type="button" style="padding:2px 8px;font-size:10px;">${tt("set.quotaDisplayAll")}</button>
+              </div>
+            </div>
             <div style="display:flex;gap:5px;margin-top:1px;">
               <button class="qp-chip" data-cmd="sync-quota" style="flex:1;padding:3px 6px;">${tt("set.syncAgy")}</button>
               <button class="qp-chip" data-cmd="refresh-quota" style="padding:3px 8px;">${tt("set.refresh")}</button>
@@ -13797,6 +14110,19 @@
         spellGo?.addEventListener("click", submitSpell);
       }
 
+      qpBody.querySelectorAll("[data-quota-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextMode = btn.dataset.quotaMode === "all" ? "all" : "gemini";
+          if (prefs.quotaDisplayMode === nextMode) return;
+          prefs.quotaDisplayMode = nextMode;
+          savePrefsPatch({ quotaDisplayMode: nextMode });
+          if (!IS_PANEL_VIEW && quotaInfo && quotaPill?.classList.contains("show")) {
+            renderQuotaPill(quotaInfo, 6000);
+          }
+          showBubble(tt(nextMode === "all" ? "toast.quotaModeAll" : "toast.quotaModeGemini"), "", 2400);
+          renderQuickPanel();
+        });
+      });
       qpBody.querySelectorAll("[data-lang]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const nextLang = btn.dataset.lang;
@@ -15037,7 +15363,10 @@
         prefsHydratedForPeek = true;
         maybeNotifyPeekReady();
       }
-      if (!IS_PANEL_VIEW) renderUpdateDialog();
+      if (!IS_PANEL_VIEW) {
+        renderUpdateDialog();
+        if (quotaInfo && quotaPill?.classList.contains("show")) renderQuotaPill(quotaInfo, 5600);
+      }
       const editingAccent =
         Date.now() < accentInputActiveUntil ||
         Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-accent-picker], [data-accent-hex]"));
@@ -16364,8 +16693,28 @@
       synthPlay("starChime");
       showQuotaOnPat(true, true);
     });
+    if (quotaModeBtn) {
+      quotaModeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (Date.now() < pillSuppressClickUntil) return;
+        const nextMode = quotaModeBtn.dataset.nextMode === "all" ? "all" : "gemini";
+        prefs.quotaDisplayMode = nextMode;
+        savePrefsPatch({ quotaDisplayMode: nextMode });
+        if (quotaInfo) renderQuotaPill(quotaInfo, 6200);
+        if (panelOpen) renderQuickPanel();
+      });
+    }
+    quotaPill.addEventListener("pointerenter", () => {
+      quotaPillHovered = true;
+      if (quotaPillTimer) { clearTimeout(quotaPillTimer); quotaPillTimer = null; }
+    });
+    quotaPill.addEventListener("pointerleave", () => {
+      quotaPillHovered = false;
+      if (quotaPill.classList.contains("show")) scheduleQuotaPillHide(2200);
+    });
     quotaPill.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (e.target && e.target.closest && e.target.closest("#quota-mode-btn")) return;
       if (Date.now() < pillSuppressClickUntil) return;
       synthPlay("starChime");
       showQuotaOnPat(true, true);

@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.37-dev.5";
+const VERSION = "11.37-dev.6";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1527,6 +1527,7 @@ function publicQuotaConfig(cfg) {
 }
 
 const VALID_PET_DBLCLICK_ACTIONS = ["focusAgy", "panel", "pat"];
+const VALID_QUOTA_DISPLAY_MODES = ["gemini", "all"];
 
 function normalizeAccentHex(raw) {
   if (typeof raw !== "string") return "";
@@ -1676,6 +1677,7 @@ function loadPrefs() {
     lastFortuneText: "",
     care: defaultPetCare(),
     quotaConfig: defaultQuotaConfig(),
+    quotaDisplayMode: "gemini",
     contextLimitOverrides: {},
   };
   try {
@@ -1800,6 +1802,9 @@ function loadPrefs() {
       if (typeof j?.lastFortuneText === "string") defaults.lastFortuneText = j.lastFortuneText.slice(0, 120);
       defaults.care = sanitizePetCare(j?.care, defaults.affinity);
       defaults.quotaConfig = sanitizeQuotaConfig(j?.quotaConfig);
+      if (VALID_QUOTA_DISPLAY_MODES.includes(j?.quotaDisplayMode)) {
+        defaults.quotaDisplayMode = j.quotaDisplayMode;
+      }
       if (j?.contextLimitOverrides && typeof j.contextLimitOverrides === "object" && !Array.isArray(j.contextLimitOverrides)) {
         const cleanOv = {};
         for (const [k, v] of Object.entries(j.contextLimitOverrides)) {
@@ -2578,6 +2583,7 @@ function buildBugDiagnosticBundle(opts = {}) {
       autoStroll: Boolean(currentPrefs.autoStroll),
       sizePx: currentPrefs.sizePx,
       unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
+      quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "gemini",
       hasCustomQuotaApi: Boolean(currentPrefs.quotaConfig?.apiUrl),
     };
   }
@@ -4507,6 +4513,9 @@ async function buildQuotaPayload() {
   const lang = I18N.SUPPORTED_LANGS.includes(currentPrefs.language) ? currentPrefs.language : "zh-CN";
   const qt = (k, vars) => I18N.t(lang, `quotaSrv.${k}`, vars);
   const cfg = sanitizeQuotaConfig(currentPrefs.quotaConfig);
+  const quotaDisplayMode = VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode)
+    ? currentPrefs.quotaDisplayMode
+    : "gemini";
   const today = await transcripts.today();
   const activeModel = quotaRuntime.activeModel || "";
   const shortModel = activeModel.replace(/\s+(Extra High|High|Medium|Low)$/i, "").trim();
@@ -4529,6 +4538,7 @@ async function buildQuotaPayload() {
     if (c.resetText) subParts.push(`${qt("refreshPrefix")} ${c.resetText}`);
     return {
       source: "custom_api",
+      quotaDisplayMode,
       planName: plan,
       activeModel,
       remainingPct: pct,
@@ -4558,12 +4568,15 @@ async function buildQuotaPayload() {
     const cl5h = findItem(/claude|gpt/i, "5h");
     const clWk = findItem(/claude|gpt/i, "weekly");
 
-    const active5h = isClaudeActive ? cl5h || gem5h : gem5h || cl5h;
-    const activeWk = isClaudeActive ? clWk || gemWk : gemWk || clWk;
-    let primary = activeWk || active5h || localizedModels[0] || null;
+    const hasGemini = Boolean(gemWk || gem5h);
+    const geminiOnly = quotaDisplayMode === "gemini" && hasGemini;
+
+    const focus5h = geminiOnly ? gem5h : (isClaudeActive ? cl5h || gem5h : gem5h || cl5h);
+    const focusWk = geminiOnly ? gemWk : (isClaudeActive ? clWk || gemWk : gemWk || clWk);
+    let primary = focusWk || focus5h || localizedModels[0] || null;
     let pct = null;
-    if (activeWk && active5h && Number.isFinite(activeWk.pct) && Number.isFinite(active5h.pct)) {
-      pct = Math.min(activeWk.pct, active5h.pct);
+    if (focusWk && focus5h && Number.isFinite(focusWk.pct) && Number.isFinite(focus5h.pct)) {
+      pct = Math.min(focusWk.pct, focus5h.pct);
     } else if (primary && typeof primary.pct === "number" && Number.isFinite(primary.pct)) {
       pct = primary.pct;
     }
@@ -4576,7 +4589,7 @@ async function buildQuotaPayload() {
       if (gem5h) p.push(`5h ${gem5h.pct}%`);
       headParts.push(`Gemini ${p.join(" · ")}`);
     }
-    if (clWk || cl5h) {
+    if (!geminiOnly && (clWk || cl5h)) {
       const p = [];
       if (clWk) p.push(`${qt("weekly")} ${clWk.pct}%`);
       if (cl5h) p.push(`5h ${cl5h.pct}%`);
@@ -4589,22 +4602,25 @@ async function buildQuotaPayload() {
           ? `${plan} · ${localizedModels[0]?.name || primary?.name || ""} ${qt("remain")} ${pct}%`
           : `${plan} · AI Credits ${agy.credits}`;
 
-    const activeFamShort = isClaudeActive ? "Claude/GPT" : "Gemini";
+    const activeFamShort = geminiOnly ? "Gemini" : (isClaudeActive ? "Claude/GPT" : "Gemini");
     let tapSummary = "";
-    if (activeWk && active5h) {
-      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${activeWk.pct}% · 5h ${active5h.pct}%`;
-    } else if (activeWk) {
-      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${activeWk.pct}%`;
-    } else if (active5h) {
-      tapSummary = `⚡ ${activeFamShort} 5h ${active5h.pct}%`;
+    if (!geminiOnly && headParts.length > 1) {
+      tapSummary = `⚡ ${headParts.join(" | ")}`;
+    } else if (focusWk && focus5h) {
+      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${focusWk.pct}% · 5h ${focus5h.pct}%`;
+    } else if (focusWk) {
+      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${focusWk.pct}%`;
+    } else if (focus5h) {
+      tapSummary = `⚡ ${activeFamShort} 5h ${focus5h.pct}%`;
     }
 
     const subParts = [];
-    if (activeWk?.reset) subParts.push(`${qt("weekly")} ${activeWk.reset}`);
-    if (active5h?.reset) subParts.push(`5h ${active5h.reset}`);
+    if (focusWk?.reset) subParts.push(`${qt("weekly")} ${focusWk.reset}`);
+    if (focus5h?.reset) subParts.push(`5h ${focus5h.reset}`);
     if (agy.credits && agy.credits !== "0") subParts.push(`Credits: ${agy.credits}`);
     return {
       source: "antigravity",
+      quotaDisplayMode,
       planName: plan,
       activeModel,
       remainingPct: pct,
@@ -4630,6 +4646,7 @@ async function buildQuotaPayload() {
     const totStr = formatCompactNum(cfg.manualTotal, cfg.unit);
     return {
       source: "manual",
+      quotaDisplayMode,
       planName: plan,
       activeModel,
       remainingPct: pct,
@@ -4649,6 +4666,7 @@ async function buildQuotaPayload() {
   const modelLabel = shortModel || "Antigravity";
   return {
     source: "session",
+    quotaDisplayMode,
     planName: cfg.planName || qt("planAgy"),
     activeModel,
     remainingPct: null,
@@ -5542,6 +5560,7 @@ function createHttpServer() {
           perfSnowFx: currentPrefs.perfSnowFx !== false,
           macosLauncherPath: findMacosLauncherPath(),
           language: currentPrefs.language || "zh-CN",
+          quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "gemini",
           workState: currentWorkState,
           unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
           update: publicUpdateStatus(),
@@ -6521,9 +6540,14 @@ function createHttpServer() {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
         let langChanged = false;
+        let quotaDisplayChanged = false;
         if (typeof body.language === "string" && I18N.SUPPORTED_LANGS.includes(body.language) && body.language !== currentPrefs.language) {
           currentPrefs.language = body.language;
           langChanged = true;
+        }
+        if (VALID_QUOTA_DISPLAY_MODES.includes(body.quotaDisplayMode) && body.quotaDisplayMode !== currentPrefs.quotaDisplayMode) {
+          currentPrefs.quotaDisplayMode = body.quotaDisplayMode;
+          quotaDisplayChanged = true;
         }
         if (typeof body.boundToAgy === "boolean") currentPrefs.boundToAgy = body.boundToAgy;
         if (VALID_PET_DBLCLICK_ACTIONS.includes(body.petDblClickAction)) {
@@ -6783,9 +6807,9 @@ function createHttpServer() {
         }
         savePrefs(currentPrefs);
         broadcastEvent("prefs", publicPrefs(currentPrefs));
-        if (langChanged) {
+        if (langChanged || quotaDisplayChanged) {
           broadcastEvent("quota", await buildQuotaPayload());
-          emitUpdateStatus();
+          if (langChanged) emitUpdateStatus();
         }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -11998,6 +12022,23 @@ function buildInjectionScript(
     #gemini-hakimi-composer-peek .gh-peek-bubble.gh-bub-show {
       opacity: 1 !important;
       transform: translateX(-50%) translateY(0px) scale(1) !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble .gh-bub-vp,
+    #\${PEEK_TOAST_ID} .gh-bub-vp {
+      display: block !important;
+      max-height: 4.35em !important;
+      overflow: hidden !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble .gh-bub-vp.gh-bub-scrolling,
+    #\${PEEK_TOAST_ID} .gh-bub-vp.gh-bub-scrolling {
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%) !important;
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%) !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble .gh-bub-track,
+    #\${PEEK_TOAST_ID} .gh-bub-track {
+      display: block !important;
+      will-change: transform !important;
+      transform: translate3d(0, 0, 0) !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-orb {
       position: absolute !important;
@@ -18932,6 +18973,54 @@ function buildInjectionScript(
     }, 3200 + Math.floor(Math.random() * 3200));
   }
 
+  let peekBubScrollTimer = null;
+  let peekBubScrollRaf = 0;
+  function clearPeekBubbleScroll() {
+    if (peekBubScrollTimer) { clearTimeout(peekBubScrollTimer); peekBubScrollTimer = null; }
+    if (peekBubScrollRaf) { cancelAnimationFrame(peekBubScrollRaf); peekBubScrollRaf = 0; }
+  }
+  function setPeekBubbleTextWithScroll(el, text, ms, onDone) {
+    clearPeekBubbleScroll();
+    let vp = el.querySelector(".gh-bub-vp");
+    let track = vp ? vp.querySelector(".gh-bub-track") : null;
+    if (!vp || !track) {
+      el.textContent = "";
+      vp = document.createElement("span");
+      vp.className = "gh-bub-vp";
+      track = document.createElement("span");
+      track.className = "gh-bub-track";
+      vp.appendChild(track);
+      el.appendChild(vp);
+    }
+    vp.classList.remove("gh-bub-scrolling");
+    track.style.transition = "none";
+    track.style.transform = "translate3d(0, 0, 0)";
+    track.textContent = text;
+    let totalMs = ms;
+    const scheduleHide = (dur) => {
+      if (typeof onDone === "function") onDone(dur);
+    };
+    scheduleHide(totalMs);
+    peekBubScrollRaf = requestAnimationFrame(() => {
+      peekBubScrollRaf = 0;
+      if (!el.classList.contains("gh-bub-show")) return;
+      const overflow = Math.ceil(track.scrollHeight - vp.clientHeight);
+      if (overflow <= 2) return;
+      vp.classList.add("gh-bub-scrolling");
+      const leadMs = 1050;
+      const scrollMs = Math.max(1200, Math.min(7200, Math.round((overflow / 24) * 1000)));
+      const tailMs = 1400;
+      totalMs = Math.min(12500, Math.max(ms, leadMs + scrollMs + tailMs + 250));
+      scheduleHide(totalMs);
+      peekBubScrollTimer = setTimeout(() => {
+        peekBubScrollTimer = null;
+        if (!el.classList.contains("gh-bub-show")) return;
+        track.style.transition = "transform " + scrollMs + "ms linear";
+        track.style.transform = "translate3d(0, " + (-overflow) + "px, 0)";
+      }, leadMs);
+    });
+  }
+
   function showPeekBubble(text, ms = 3000, tone = "") {
     if (!text) return;
     const wrap = document.getElementById(COMPOSER_PEEK_ID);
@@ -18944,34 +19033,38 @@ function buildInjectionScript(
         toast.id = PEEK_TOAST_ID;
         document.body.appendChild(toast);
       }
-      toast.textContent = text;
       if (tone) toast.dataset.tone = tone;
       else toast.removeAttribute("data-tone");
+      toast.classList.add("gh-bub-show");
+      setPeekBubbleTextWithScroll(toast, text, ms, (dur) => {
+        if (peekToastTimer) clearTimeout(peekToastTimer);
+        peekToastTimer = setTimeout(() => {
+          clearPeekBubbleScroll();
+          toast.classList.remove("gh-bub-show");
+          peekToastTimer = null;
+        }, dur);
+      });
       const pr = peekPanelHost.getBoundingClientRect();
       const cx = Math.max(190, Math.min(window.innerWidth - 190, Math.round(pr.left + pr.width / 2)));
       const toastH = toast.offsetHeight || 36;
       const ty = Math.max(6, Math.round(pr.top + 14 - toastH - 8));
       toast.style.left = cx + "px";
       toast.style.top = ty + "px";
-      toast.classList.add("gh-bub-show");
-      if (peekToastTimer) clearTimeout(peekToastTimer);
-      peekToastTimer = setTimeout(() => {
-        toast.classList.remove("gh-bub-show");
-        peekToastTimer = null;
-      }, ms);
       return;
     }
     document.getElementById(PEEK_TOAST_ID)?.classList.remove("gh-bub-show");
     if (!bub) return;
-    bub.textContent = text;
     if (tone) bub.dataset.tone = tone;
     else bub.removeAttribute("data-tone");
     bub.classList.add("gh-bub-show");
-    if (peekBubTimer) clearTimeout(peekBubTimer);
-    peekBubTimer = setTimeout(() => {
-      bub.classList.remove("gh-bub-show");
-      peekBubTimer = null;
-    }, ms);
+    setPeekBubbleTextWithScroll(bub, text, ms, (dur) => {
+      if (peekBubTimer) clearTimeout(peekBubTimer);
+      peekBubTimer = setTimeout(() => {
+        clearPeekBubbleScroll();
+        bub.classList.remove("gh-bub-show");
+        peekBubTimer = null;
+      }, dur);
+    });
   }
 
   function applyPeekFx(fx) {
@@ -20057,6 +20150,7 @@ function buildInjectionScript(
     if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
     if (peekHopTimer) { clearTimeout(peekHopTimer); peekHopTimer = null; }
     if (peekBubTimer) { clearTimeout(peekBubTimer); peekBubTimer = null; }
+    if (typeof clearPeekBubbleScroll === "function") clearPeekBubbleScroll();
     if (peekBlinkTimer) { clearTimeout(peekBlinkTimer); peekBlinkTimer = null; }
     if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
     if (peekDodgeCheckTimer) { clearTimeout(peekDodgeCheckTimer); peekDodgeCheckTimer = null; }
