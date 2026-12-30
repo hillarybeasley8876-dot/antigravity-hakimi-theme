@@ -2659,6 +2659,14 @@
     let wpUninstallConfirmTimer = null;
     let wpAnnounceReady = false;
 
+    function clearWpUninstallConfirm() {
+      wpUninstallConfirmId = "";
+      if (wpUninstallConfirmTimer) {
+        clearTimeout(wpUninstallConfirmTimer);
+        wpUninstallConfirmTimer = null;
+      }
+    }
+
     function formatWpDiskSize(bytes) {
       const n = Number(bytes) || 0;
       if (n <= 0) return "0 MB";
@@ -2782,6 +2790,14 @@
         videoAdapt: payload.videoAdapt && typeof payload.videoAdapt === "object" ? payload.videoAdapt : wallpaperGalleryState.videoAdapt || null,
         items: payload.items,
       };
+      const validIds = new Set(payload.items.map((x) => x && x.id).filter(Boolean));
+      if (wpPreviewFocusId && !validIds.has(wpPreviewFocusId)) {
+        wpPreviewFocusId = "";
+      }
+      if (wpUninstallConfirmId) {
+        const confirmItem = payload.items.find((x) => x && x.id === wpUninstallConfirmId);
+        if (!confirmItem || !confirmItem.canUninstall) clearWpUninstallConfirm();
+      }
       if (payload.selectedId) prefs.bgWallpaperId = payload.selectedId;
       if (["auto", "1440p", "1080p", "original"].includes(payload.bgVideoRes)) prefs.bgVideoRes = payload.bgVideoRes;
       if (["off", "on_launch", "interval"].includes(payload.bgRotateMode)) prefs.bgRotateMode = payload.bgRotateMode;
@@ -7964,6 +7980,10 @@
       const next = Boolean(nextOpen);
       const prev = panelOpen;
       panelOpen = next;
+      if (!next) {
+        wpDropdownOpen = false;
+        clearWpUninstallConfirm();
+      }
       if (IS_PANEL_VIEW) return;
       if (next) {
         if (strollActive && !strollPausedByPanel) {
@@ -10704,6 +10724,10 @@
     // --- Quick Panel & Sync ---
     function setPanelOpen(open) {
       if (open === "toggle" || Boolean(open)) maybeSilentRefreshUpdate();
+      if (!open) {
+        wpDropdownOpen = false;
+        clearWpUninstallConfirm();
+      }
       if (IS_PANEL_VIEW) { if (!open) postNative({ type: "panel", open: false }); return; }
       if (open === "toggle") postNative({ type: "panelToggle" });
       else postNative({ type: "panel", open: Boolean(open) });
@@ -13305,8 +13329,7 @@
           const wpId = btn.dataset.wpPickId;
           wpDropdownOpen = false;
           wpPreviewFocusId = "";
-          wpUninstallConfirmId = "";
-          if (wpUninstallConfirmTimer) { clearTimeout(wpUninstallConfirmTimer); wpUninstallConfirmTimer = null; }
+          clearWpUninstallConfirm();
           prefs.bgWallpaperId = wpId;
           prefs.bgEnabled = true;
           enqueueCompanionPost(`${BASE}/api/wallpaper`, { bgWallpaperId: wpId, bgEnabled: true });
@@ -13364,8 +13387,7 @@
             renderQuickPanel();
             return;
           }
-          wpUninstallConfirmId = "";
-          if (wpUninstallConfirmTimer) { clearTimeout(wpUninstallConfirmTimer); wpUninstallConfirmTimer = null; }
+          clearWpUninstallConfirm();
           btn.disabled = true;
           const prevItem = (wallpaperGalleryState.items || []).find((w) => w.id === wpId);
           const wpName = prevItem ? getWallpaperLocalized(prevItem, "names") : wpId;
@@ -13376,12 +13398,12 @@
           })
             .then((r) => r.json())
             .then((d) => {
+              if (d?.gallery) applyWallpaperGalleryPayload(d.gallery);
               if (d?.ok) {
                 if (d.switchedToDefault || wpId === "local_custom") {
                   wpPreviewFocusId = "";
                   prefs.bgWallpaperId = "default";
                 }
-                if (d.gallery) applyWallpaperGalleryPayload(d.gallery);
                 const freedTxt = formatWpDiskSize(d.freedBytes || 0);
                 const toastKey = d.switchedToDefault ? "wp.uninstalledFallbackToast" : "wp.uninstalledToast";
                 showBubble(tt(toastKey, { name: wpName, size: freedTxt }), "success", 3200);
@@ -13928,6 +13950,8 @@
     document.querySelectorAll(".qp-tab").forEach((t) => {
       t.addEventListener("click", () => {
         activeTab = t.dataset.tab;
+        wpDropdownOpen = false;
+        clearWpUninstallConfirm();
         if (activeTab === "settings") maybeSilentRefreshUpdate();
         renderQuickPanel();
       });
@@ -13935,7 +13959,12 @@
     if (IS_PANEL_VIEW) {
       window.addEventListener("focus", () => maybeSilentRefreshUpdate());
       document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) maybeSilentRefreshUpdate();
+        if (document.hidden) {
+          wpDropdownOpen = false;
+          clearWpUninstallConfirm();
+        } else {
+          maybeSilentRefreshUpdate();
+        }
       });
     }
     document.getElementById("qp-close").addEventListener("click", () => setPanelOpen(false));

@@ -5711,8 +5711,8 @@ test("Issue #32: casual cat pat never opens Model Selector & silent quota sync s
   assert.match(peekClickBody, /\/api\/quota"/, "Composer perched cat click should fetch /api/quota without refresh=1");
 
   // 3. Silent quota refresh locks trigger resting styles, marks data-gh-silent-quota, hides Base-UI portal & disables blur
-  assert.match(lcSrc, /html:not\(\[data-gh-silent-quota="1"\]\)\s+\[data-testid="model-selector-trigger"\]/);
-  assert.match(lcSrc, /html\[data-gh-preset="daylight"\]:not\(\[data-gh-silent-quota="1"\]\)\s+\[data-testid="model-selector-trigger"\]/);
+  assert.match(lcSrc, /html:not\(\[data-gh-silent-quota="1"\]\)\s+:is\(\[data-testid="model-selector-trigger"/);
+  assert.match(lcSrc, /html\[data-gh-preset="daylight"\]:not\(\[data-gh-silent-quota="1"\]\)\s+:is\(\[data-testid="model-selector-trigger"/);
   const silentStart = lcSrc.indexOf("async function refreshAntigravityQuotaSilent(opts = {})");
   const silentEnd = lcSrc.indexOf("window.__ghRefreshQuotaSilent = refreshAntigravityQuotaSilent;", silentStart);
   assert.ok(silentStart > 0 && silentEnd > silentStart);
@@ -5892,4 +5892,204 @@ test("gallery wallpaper uninstall reclaims 4K/2K + adapted cache, keeps preview 
 
   child.kill();
   await once(child, "close");
+});
+
+test("Codex P1/P2 audit hardening: transcoder cancel, fallback reconcile, stream teardown, fallback trigger lock, scoped menu hide & UI confirm cleanup", async (t) => {
+  // 1. P1 #1: Running transcoder job aborted/cancelled by purgeForWallpaper MUST NEVER rename output or fire onReady
+  const { createWallpaperTranscoder } = await import("../gemini-loop/wallpaper-transcoder.mjs");
+  const tcTmp = fs.mkdtempSync(path.join(os.tmpdir(), "hakimi-tc-cancel-"));
+  t.after(() => { try { fs.rmSync(tcTmp, { recursive: true, force: true }); } catch {} });
+  const cacheDir = path.join(tcTmp, ".video-cache");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  // Build minimal valid MP4 with moov->trak->tkhd 3840x2160 + ftyp so readMp4Dimensions returns 3840x2160
+  const tkhd = Buffer.alloc(92);
+  tkhd.writeUInt32BE(92, 0);
+  tkhd.write("tkhd", 4, "ascii");
+  tkhd.writeUInt32BE(3840 * 65536, 8 + 76);
+  tkhd.writeUInt32BE(2160 * 65536, 8 + 80);
+  const trak = Buffer.alloc(8 + tkhd.length);
+  trak.writeUInt32BE(trak.length, 0);
+  trak.write("trak", 4, "ascii");
+  tkhd.copy(trak, 8);
+  const moov = Buffer.alloc(8 + trak.length);
+  moov.writeUInt32BE(moov.length, 0);
+  moov.write("moov", 4, "ascii");
+  trak.copy(moov, 8);
+  const ftyp = Buffer.alloc(40960);
+  ftyp.writeUInt32BE(ftyp.length, 0);
+  ftyp.write("ftyp", 4, "ascii");
+  const fakeSrc = path.join(tcTmp, "src4k.mp4");
+  fs.writeFileSync(fakeSrc, Buffer.concat([ftyp, moov]));
+
+  let runnerStartedResolve;
+  const runnerStarted = new Promise((r) => { runnerStartedResolve = r; });
+  let releaseRunner;
+  const runnerGate = new Promise((r) => { releaseRunner = r; });
+  let onReadyCalls = 0;
+  let receivedSignalAborted = false;
+
+  const tc = createWallpaperTranscoder({
+    cacheDir,
+    onReady: () => { onReadyCalls += 1; },
+    transcodeRunner: async ({ tmpOut, signal }) => {
+      // Simulate transcoder already writing a valid MP4 tmp file right as purge hits!
+      fs.writeFileSync(tmpOut, Buffer.concat([ftyp, moov]));
+      runnerStartedResolve();
+      await runnerGate;
+      receivedSignalAborted = Boolean(signal?.aborted);
+    },
+  });
+
+  const serve1 = tc.resolveVideoForServing({
+    wpId: "shattered_prism",
+    srcPath: fakeSrc,
+    screenW: 1920,
+    screenH: 1080,
+    resMode: "1080p",
+    triggerBackground: true,
+  });
+  assert.equal(serve1.pending, true);
+  await runnerStarted;
+
+  // Trigger purge WHILE transcode is mid-flight, then release the runner
+  const purgePromise = tc.purgeForWallpaper("shattered_prism", { waitMs: 2000 });
+  await delay(30);
+  releaseRunner();
+  const purgeRes = await purgePromise;
+  assert.equal(receivedSignalAborted, true, "Active transcoder must receive AbortSignal abort on purge");
+  assert.equal(onReadyCalls, 0, "Cancelled transcoder must NEVER invoke onReady");
+  assert.equal(fs.readdirSync(cacheDir).filter((f) => f.startsWith("shattered_prism-")).length, 0, "Cancelled transcoder must NEVER leave or recreate output file");
+  assert.equal((purgeRes.errors || []).length, 0);
+
+  // 2. P1 #2/#3 + P2 #6/#8/#9: Live isolated companion test for:
+  //    - active image-only wallpaper fallback reconciling bgMode="video" + perfPreset="high"
+  //    - bgRotateMode auto-disabling when rotatable count drops below 2
+  //    - gallery item WITHOUT dedicated previewRelPath still deleting bg.jpg honestly
+  //    - active HTTP range stream torn down cleanly without failing uninstall
+  const port = await unusedPort(t);
+  const run = isolatedCompanion(t, port, { HAKIMI_WIN_WATCHDOG: "1" });
+  await run.closed;
+  try { fs.unlinkSync(path.join(run.dir, ".companion-shutdown")); } catch {}
+
+  const themeRoot = path.resolve(run.dir, "..");
+  const customDir = path.join(themeRoot, "themes", "custom");
+  const galleryDir = path.join(themeRoot, "themes", "gallery");
+  const imgOnlyDir = path.join(galleryDir, "img_shared_preview");
+  fs.mkdirSync(customDir, { recursive: true });
+  fs.mkdirSync(imgOnlyDir, { recursive: true });
+  fs.writeFileSync(path.join(customDir, "bg.jpg"), Buffer.alloc(4096, 1));
+  fs.writeFileSync(path.join(customDir, "bg.mp4"), Buffer.alloc(120000, 2));
+  const sharedImg = path.join(imgOnlyDir, "bg.jpg");
+  fs.writeFileSync(sharedImg, Buffer.alloc(16384, 5));
+
+  fs.writeFileSync(path.join(galleryDir, "catalog.json"), JSON.stringify({
+    wallpapers: [
+      { id: "default", builtin: true, bundledImage: true, bundledVideo: true, imageRelPath: "themes/custom/bg.jpg", videoRelPath: "themes/custom/bg.mp4", previewRelPath: "themes/custom/bg.jpg" },
+      // Intentionally omits previewRelPath so previewPath falls back to imagePath (P2 #9)
+      { id: "img_shared_preview", builtin: true, bundledImage: false, bundledVideo: false, imageRelPath: "themes/gallery/img_shared_preview/bg.jpg", videoRelPath: "" },
+    ],
+  }));
+
+  const child = spawn(process.execPath, ["--import", "./guard.mjs", "loop-companion.mjs"], {
+    cwd: run.dir,
+    windowsHide: true,
+    timeout: 15000,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+    env: {
+      ...process.env,
+      APPDATA: run.dir,
+      LOCALAPPDATA: run.dir,
+      USERPROFILE: run.dir,
+      HOME: run.dir,
+      HAKIMI_PORT: String(port),
+      PET_HOST_MODE: "embedded",
+      HAKIMI_WIN_WATCHDOG: "",
+      HAKIMI_RESTART_PID: "",
+    },
+  });
+  t.after(() => { try { child.kill(); } catch {} });
+  let ready = null;
+  for (let i = 0; i < 80 && !ready; i++) {
+    await delay(40);
+    ready = await probeCompanion(port);
+  }
+  assert.ok(ready);
+  const base = `http://127.0.0.1:${port}`;
+
+  // Select img_shared_preview (image mode) with perfPreset=high and bgRotateMode=interval
+  await fetch(`${base}/api/wallpaper`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bgWallpaperId: "img_shared_preview", bgMode: "image", bgRotateMode: "interval" }),
+  });
+  await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ perfPreset: "high" }),
+  });
+  const hBefore = await (await fetch(`${base}/health`)).json();
+  assert.equal(hBefore.bgMode, "image");
+  assert.equal(hBefore.perfPreset, "high");
+
+  // Uninstall active img_shared_preview: must delete sharedImg (P2 #9), restore bgMode="video" + perfPreset="high" (P2 #6), AND disable bgRotateMode="off"!
+  const delRes = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "img_shared_preview" }),
+  });
+  assert.equal(delRes.status, 200);
+  const delJson = await delRes.json();
+  assert.equal(delJson.ok, true);
+  assert.equal(delJson.switchedToDefault, true);
+  assert.equal(fs.existsSync(sharedImg), false, "Non-dedicated fallback previewPath must not block deleting 2K image");
+  assert.equal(delJson.gallery.bgRotateMode, "off", "Auto-rotate must turn off when fewer than 2 wallpapers remain");
+  const hAfter = await (await fetch(`${base}/health`)).json();
+  assert.equal(hAfter.bgMode, "video", "Falling back to default under high tier must reconcile bgMode back to video");
+  assert.equal(hAfter.perfPreset, "high");
+
+  child.kill();
+  await once(child, "close");
+
+  // 3. P1 #4 & P2 #5: Non-testid fallback model trigger inline !important lock + pre-existing menu preservation
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /html:not\(\[data-gh-silent-quota="1"\]\) :is\(\[data-testid="model-selector-trigger"\], button\[aria-label\^="Select model, current:"\]/);
+  assert.match(lcSrc, /trigger\.style\.setProperty\(prop,\s*lockValues\[prop\],\s*"important"\)/);
+  assert.match(lcSrc, /data-gh-quota-preserve/);
+  assert.match(lcSrc, /normalizeFsKey/);
+  assert.match(lcSrc, /wallpaperUninstallingSet/);
+  assert.match(lcSrc, /closeActiveStreamsForPaths/);
+  assert.match(lcSrc, /partial_unlink_failed/);
+
+  // 4. P2 #7: pet-window.html clears wpUninstallConfirmId on panel close / tab switch & validates wpPreviewFocusId on SSE gallery removal
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const helperStart = petHtml.indexOf("    function clearWpUninstallConfirm()");
+  const helperEnd = petHtml.indexOf("    function formatWpDiskSize(", helperStart);
+  const applyGalStart = petHtml.indexOf("    function applyWallpaperGalleryPayload(payload)");
+  const applyGalEnd = petHtml.indexOf("      if (payload.selectedId) prefs.bgWallpaperId = payload.selectedId;", applyGalStart);
+  assert.ok(helperStart > 0 && helperEnd > helperStart && applyGalStart > 0 && applyGalEnd > applyGalStart);
+  let clearedTimerId = 0;
+  const uiCtx = vm.createContext({
+    wpUninstallConfirmId: "local_custom",
+    wpUninstallConfirmTimer: 42,
+    wpPreviewFocusId: "local_custom",
+    wpPrevDownloadingIds: new Set(),
+    wallpaperGalleryState: { selectedId: "local_custom", items: [{ id: "default" }, { id: "local_custom", canUninstall: true }] },
+    prefs: { bgWallpaperId: "local_custom" },
+    clearTimeout: (id) => { clearedTimerId = id; },
+    showBubble() {},
+    tt: (k) => k,
+  });
+  vm.runInContext(
+    petHtml.slice(helperStart, helperEnd) +
+      "\n" +
+      petHtml.slice(applyGalStart, applyGalEnd) +
+      "\n}\napplyWallpaperGalleryPayload({ selectedId: 'default', items: [{ id: 'default', canUninstall: false }] });",
+    uiCtx
+  );
+  assert.equal(uiCtx.wpPreviewFocusId, "", "SSE gallery removal must clear stale wpPreviewFocusId");
+  assert.equal(uiCtx.wpUninstallConfirmId, "", "SSE gallery removal must clear stale wpUninstallConfirmId");
+  assert.equal(clearedTimerId, 42, "Clearing confirmation must cancel pending auto-reset timer");
+  assert.match(petHtml, /function setPanelOpen\(open\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
+  assert.match(petHtml, /function syncPanelOpenState\(nextOpen\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
+  assert.match(petHtml, /document\.querySelectorAll\("\.qp-tab"\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
 });

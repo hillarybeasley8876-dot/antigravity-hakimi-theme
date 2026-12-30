@@ -1,7 +1,7 @@
 {
-  "version": "11.37-dev.1",
+  "version": "11.37-dev.2",
   "versionEpoch": 1,
-  "displayVersion": "2.5-dev.1",
+  "displayVersion": "2.5-dev.2",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.4",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip",
-  "updatedAt": "2026-12-30T13:45:00+08:00",
+  "updatedAt": "2026-12-30T14:06:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.5-dev.1 (v11.37-dev.1)] 1) 修复 Issue #32：点击/轻拍桌宠或输入框吸附猫猫时，不再触发隐藏打开模型选择器的 DOM 刷新，消除输入框模型按钮高亮闪烁与瞬间卡顿；同步加固静默额度同步，锁定触发按钮静态样式、屏蔽 Base-UI 门户与冗余模糊合成，后台同步零闪烁；2) 新增壁纸主题卸载释放空间功能：可在「主题」面板一键卸载已下载的扩展壁纸包（含 4K/2K 与自适应转码缓存）或本地自定义壁纸（保留小图预览随时重下，默认原始壁纸受保护不可卸载；卸载当前使用中壁纸时自动平滑切回默认壁纸）。",
-    "zh-TW": "[Dev 分支更新 v2.5-dev.1 (v11.37-dev.1)] 1) 修復 Issue #32：點擊／輕拍桌寵或輸入框吸附貓貓時，不再觸發隱藏打開模型選擇器的 DOM 刷新，消除輸入框模型按鈕高亮閃爍與瞬間卡頓；同步加固靜默額度同步，鎖定觸發按鈕靜態樣式、屏蔽 Base-UI 入口與冗餘模糊合成，背景同步零閃爍；2) 新增壁紙主題卸載釋放空間功能：可在「主題」面板一鍵卸載已下載的擴充壁紙包（含 4K/2K 與自適應轉碼快取）或本地自訂壁紙（保留小圖預覽隨時重載，預設原始壁紙受保護不可卸載；卸載目前使用中壁紙時自動平滑切回預設壁紙）。",
-    "en": "[Dev v2.5-dev.1 (v11.37-dev.1)] 1) Fix Issue #32: Casually clicking/patting the desktop or perched Hakimi no longer opens the composer Model Selector popup in the background—eliminating the model button highlight flash and brief UI stutter; also harden silent quota sync by locking the trigger's computed resting styles and disabling hidden Base-UI portal blur layers; 2) Add gallery wallpaper uninstall to reclaim disk space: one-click 2-step uninstall for downloaded wallpaper packs (4K/2K + adaptive video cache) and local custom wallpapers while preserving preview thumbnails and protecting the Default wallpaper (auto-falls back to Default if uninstalling the active wallpaper).",
-    "ja": "[Dev v2.5-dev.1 (v11.37-dev.1)] 1) Issue #32 を修正：デスクトップ／吸着ハキミをクリック・なでた際にモデル選択メニューの隠しDOMリフレッシュを発火しないようにし、入力欄のモデルボタン発光と一瞬のカクつきを解消。バックグラウンド同期時もトリガー静止スタイル固定と Base-UI ポータル描画抑止でゼロ点滅化；2) 壁紙アンインストール機能を追加：ダウンロード済み壁紙パック（4K/2K＋変換キャッシュ）やローカル壁紙をパネルから安全に削除して容量節約可能（標準壁紙は保護対象、使用中削除時は標準壁紙へ自動復帰）。",
-    "ko": "[Dev v2.5-dev.1 (v11.37-dev.1)] 1) Issue #32 수정: 데스크톱/흡착 하키미를 클릭하거나 쓰다듬을 때 모델 선택기 팝업을 숨김 DOM으로 열지 않도록 변경해 입력창 모델 버튼 하이라이트 깜빡임과 순간 버벅임을 제거했으며, 백그라운드 동기화 시에도 버튼 스타일 고정 및 Base-UI 포털 블러 차단으로 깜빡임을 없앴습니다; 2) 배경화면 삭제(용량 확보) 기능 추가: 다운로드한 확장 배경 팩(4K/2K + 변환 캐시) 및 로컬 커스텀 배경을 테마 패널에서 원클릭 확인으로 삭제 가능(기본 원본 배경은 보호되며, 사용 중인 배경 삭제 시 기본 배경으로 자동 전환)."
+    "zh-CN": "[Dev 分支更新 v2.5-dev.2 (v11.37-dev.2)] 完成 Codex 深度审计并修复全部 P1/P2 边界问题：1) 壁纸转码器新增按壁纸取消令牌与 AbortSignal 终止，卸载时彻底阻断运行中转码任务重建缓存；2) 卸载前先置 tombstone 锁阻断并发下载/旧包升级复活资产，追踪并立即关闭 Windows 活跃视频流句柄，且校验残留文件绝不将部分卸载误报为成功；3) 回退默认壁纸后自动重算性能档位/视频模式并在少于 2 套本地壁纸时自动关闭轮换，区分 Linux 大小写路径与无独立预览图路径；4) 静默额度同步改用 inline !important 锁定全部模型按钮（含 aria-label 回退按钮）且标记已有菜单避免隐藏无关用户弹窗，面板关闭/切页/SSE 更新同步清理过期卸载确认与预览焦点态。",
+    "zh-TW": "[Dev 分支更新 v2.5-dev.2 (v11.37-dev.2)] 完成 Codex 深度審計並修復全部 P1/P2 邊界問題：1) 壁紙轉碼器新增按壁紙取消權杖與 AbortSignal 終止，卸載時徹底阻斷運行中轉碼重建快取；2) 卸載前先置 tombstone 鎖阻斷並發下載／舊包升級復活資產，追蹤並立即關閉 Windows 活躍影片串流控制代碼，且校驗殘留檔案絕不將部分卸載誤報成功；3) 回退預設壁紙後自動重算效能檔位／影片模式並於少於 2 套本地壁紙時關閉輪換，區分 Linux 大小寫路徑與無獨立預覽圖路徑；4) 靜默額度同步改用 inline !important 鎖定全部模型按鈕並標記既有選單避免誤藏無關彈窗，面板關閉／切頁／SSE 更新同步清理過期確認與預覽焦點態。",
+    "en": "[Dev v2.5-dev.2 (v11.37-dev.2)] Hardened Issue #32 fix and gallery wallpaper uninstall against all Codex P1/P2 audit findings: 1) Add per-wallpaper cancellation tokens + AbortSignal to wallpaper transcoder so in-flight jobs cannot recreate purged caches; 2) Add uninstall tombstone lock preventing concurrent download/upgrade resurrection, actively tear down open HTTP video streams on Windows, and re-verify disk state so partial deletes never report ok:true; 3) Reconcile bgMode/perfPreset and disable auto-rotate when <2 wallpapers remain after uninstall, fix Linux case-sensitive path keys & non-dedicated preview paths; 4) Lock all model-selector trigger forms (including aria-label fallbacks) via inline !important during silent quota sync, preserve pre-existing unrelated menus, and clear stale confirm/focus UI state on panel close, tab switch, or SSE removal.",
+    "ja": "[Dev v2.5-dev.2 (v11.37-dev.2)] Codex 監査の全 P1/P2 指摘を修正：1) 壁紙トランスコーダにキャンセル世代トークンと AbortSignal を追加し、削除後のキャッシュ再生成を防止；2) 削除中の排他ロック・稼働中動画ストリームの即時クローズ・残存ファイル再検証で部分削除の誤成功報告を防止；3) 標準壁紙復帰時のモード／性能プリセット再調整、自動切替の自動オフ、Linux パス大文字小文字保持、専用プレビュー未設定時の削除を修正；4) サイレント同期時の inline !important スタイル固定・既存メニュー保護、パネル終了／タブ切替／SSE 時の確認状態クリアを実装しました。",
+    "ko": "[Dev v2.5-dev.2 (v11.37-dev.2)] Codex 감사에서 도출된 모든 P1/P2 항목을 보완했습니다: 1) 배경 변환기에 취소 세대 토큰 및 AbortSignal을 추가해 삭제 중 캐시 재생성을 차단; 2) 삭제 tombstone 락으로 동시 다운로드/업그레이드 부활을 막고 Windows 활성 비디오 스트림을 즉시 종료하며 잔존 파일 재검증으로 부분 삭제 오보고를 차단; 3) 기본 배경 복귀 시 모드·성능 프리셋 재계산 및 2종 미만 시 자동 전환 해제, Linux 대소문자 경로 구분 및 비전용 미리보기 삭제 수정; 4) 백그라운드 할당량 동기화 시 모든 모델 버튼 inline !important 고정·기존 메뉴 보존, 패널 닫기/탭 전환/SSE 갱신 시 확인·포커스 상태 정리를 적용했습니다."
   }
 }

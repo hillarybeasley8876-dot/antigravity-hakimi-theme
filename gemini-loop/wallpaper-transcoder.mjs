@@ -299,7 +299,7 @@ async function probeFpsWithFfprobe(ffmpegPath, srcPath) {
   }
 }
 
-async function transcodeWithFfmpeg(ffmpegPath, srcPath, tmpOut, targetW, targetH, targetFps) {
+async function transcodeWithFfmpeg(ffmpegPath, srcPath, tmpOut, targetW, targetH, targetFps, signal) {
   const gop = Math.max(12, Math.round(targetFps));
   await execFileAsync(
     ffmpegPath,
@@ -321,11 +321,11 @@ async function transcodeWithFfmpeg(ffmpegPath, srcPath, tmpOut, targetW, targetH
       "-movflags", "+faststart",
       tmpOut,
     ],
-    { windowsHide: true, timeout: 180000 }
+    { windowsHide: true, timeout: 180000, signal }
   );
 }
 
-async function transcodeWithWinRt(srcPath, tmpOut, targetW, targetH, targetFps) {
+async function transcodeWithWinRt(srcPath, tmpOut, targetW, targetH, targetFps, signal) {
   const bitrate = Math.max(4500000, Math.min(20000000, Math.round(targetW * targetH * targetFps * 0.14)));
   const psScript = [
     "$ErrorActionPreference = 'Stop'",
@@ -364,6 +364,7 @@ async function transcodeWithWinRt(srcPath, tmpOut, targetW, targetH, targetFps) 
     {
       windowsHide: true,
       timeout: 180000,
+      signal,
       env: {
         ...process.env,
         HAKIMI_TC_SRC: srcPath,
@@ -377,7 +378,7 @@ async function transcodeWithWinRt(srcPath, tmpOut, targetW, targetH, targetFps) 
   );
 }
 
-async function transcodeWithMacAvFoundation(srcPath, tmpOut, targetW) {
+async function transcodeWithMacAvFoundation(srcPath, tmpOut, targetW, signal) {
   const preset = targetW <= 1360 ? "AVAssetExportPreset1280x720" : "AVAssetExportPreset1920x1080";
   const jxa = `
 ObjC.import("Foundation");
@@ -410,6 +411,7 @@ function run() {
 `;
   await execFileAsync("/usr/bin/osascript", ["-l", "JavaScript", "-e", jxa], {
     timeout: 180000,
+    signal,
     env: {
       ...process.env,
       HAKIMI_TC_SRC: srcPath,
@@ -419,12 +421,16 @@ function run() {
   });
 }
 
-export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, log = () => {} }) {
+export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, log = () => {}, transcodeRunner = null }) {
   let ffmpegChecked = false;
   let ffmpegPath = "";
   const metaCache = new Map();
   const failedKeys = new Map();
+  const cancelEpochs = new Map();
   let runningKey = "";
+  let runningWpId = "";
+  let runningPromise = null;
+  let runningAbortController = null;
   let pendingJob = null;
   let lastStatus = {
     mode: "auto",
@@ -530,8 +536,18 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
     try { onStateChange?.(lastStatus); } catch {}
   }
 
+  function getCancelEpoch(wpId) {
+    return cancelEpochs.get(wpId) || 0;
+  }
+
   async function runQueuedJob(job) {
+    const jobEpoch = getCancelEpoch(job.wpId);
+    const ac = new AbortController();
+    const isCancelled = () => ac.signal.aborted || getCancelEpoch(job.wpId) !== jobEpoch;
+
     runningKey = job.cacheKey;
+    runningWpId = job.wpId;
+    runningAbortController = ac;
     emitStatus({
       activeWpId: job.wpId,
       mode: job.resMode,
@@ -549,9 +565,12 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
     });
 
     const tmpOut = `${job.outPath}.tmp-${process.pid}-${Date.now()}.mp4`;
+    let taskDoneResolve = null;
+    runningPromise = new Promise((resolve) => { taskDoneResolve = resolve; });
     try {
       ensureCacheDir();
-      const ff = await ensureFfmpeg();
+      const ff = transcodeRunner ? "" : await ensureFfmpeg();
+      if (isCancelled()) return;
       let targetW = job.target.targetW;
       let targetH = job.target.targetH;
       let targetFps = job.target.targetFps;
@@ -559,6 +578,7 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
       // Refine source FPS via ffprobe if available (e.g. preserve 24fps vs cap 60fps -> 30fps)
       if (ff && !job.srcInfo.probedFps) {
         const pInfo = await probeFpsWithFfprobe(ff, job.srcPath);
+        if (isCancelled()) return;
         if (pInfo) {
           const refined = computeAdaptiveVideoTarget({
             srcW: pInfo.width || job.srcInfo.width,
@@ -581,6 +601,7 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
         }
       }
 
+      if (isCancelled()) return;
       const finalOut = cachePathFor({
         wpId: job.wpId,
         srcSize: job.srcInfo.size,
@@ -591,6 +612,7 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
       });
 
       if (isValidMp4File(finalOut)) {
+        if (isCancelled()) return;
         const cachedSt = fs.statSync(finalOut);
         emitStatus({
           transcoding: false,
@@ -602,31 +624,56 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
           cachedBytes: cachedSt.size,
           error: "",
         });
-        try { onReady?.({ wpId: job.wpId, filePath: finalOut, targetW, targetH, targetFps, cachedBytes: cachedSt.size, originalBytes: job.srcInfo.size }); } catch {}
+        if (!isCancelled()) {
+          try { onReady?.({ wpId: job.wpId, filePath: finalOut, targetW, targetH, targetFps, cachedBytes: cachedSt.size, originalBytes: job.srcInfo.size }); } catch {}
+        }
         return;
       }
 
       let engine = "";
-      if (ff) {
+      if (typeof transcodeRunner === "function") {
+        engine = "custom";
+        await transcodeRunner({
+          wpId: job.wpId,
+          srcPath: job.srcPath,
+          tmpOut,
+          targetW,
+          targetH,
+          targetFps,
+          signal: ac.signal,
+        });
+      } else if (ff) {
         engine = "ffmpeg";
         log(`Adaptive transcoding ${job.wpId} (${job.target.srcW}x${job.target.srcH} -> ${targetW}x${targetH}@${targetFps}fps, bf=0) via ffmpeg...`);
-        await transcodeWithFfmpeg(ff, job.srcPath, tmpOut, targetW, targetH, targetFps);
+        await transcodeWithFfmpeg(ff, job.srcPath, tmpOut, targetW, targetH, targetFps, ac.signal);
       } else if (process.platform === "win32") {
         engine = "winrt";
         log(`Adaptive transcoding ${job.wpId} (${job.target.srcW}x${job.target.srcH} -> ${targetW}x${targetH}@${targetFps}fps) via WinRT MediaTranscoder...`);
-        await transcodeWithWinRt(job.srcPath, tmpOut, targetW, targetH, targetFps);
+        await transcodeWithWinRt(job.srcPath, tmpOut, targetW, targetH, targetFps, ac.signal);
       } else if (process.platform === "darwin" && targetW <= 1920) {
         engine = "avfoundation";
         log(`Adaptive transcoding ${job.wpId} (${job.target.srcW}x${job.target.srcH} -> ${targetW}x${targetH}) via macOS AVFoundation...`);
-        await transcodeWithMacAvFoundation(job.srcPath, tmpOut, targetW);
+        await transcodeWithMacAvFoundation(job.srcPath, tmpOut, targetW, ac.signal);
       } else {
         throw new Error("no-transcoder-available");
       }
 
+      if (isCancelled()) {
+        try { fs.unlinkSync(tmpOut); } catch {}
+        return;
+      }
       if (!isValidMp4File(tmpOut)) {
         throw new Error("transcode-output-invalid");
       }
+      if (isCancelled()) {
+        try { fs.unlinkSync(tmpOut); } catch {}
+        return;
+      }
       fs.renameSync(tmpOut, finalOut);
+      if (isCancelled()) {
+        try { fs.unlinkSync(finalOut); } catch {}
+        return;
+      }
       pruneOldCache(finalOut);
       const cachedSt = fs.statSync(finalOut);
       log(
@@ -644,20 +691,23 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
         originalBytes: job.srcInfo.size,
         error: "",
       });
-      try {
-        onReady?.({
-          wpId: job.wpId,
-          filePath: finalOut,
-          targetW,
-          targetH,
-          targetFps,
-          engine,
-          cachedBytes: cachedSt.size,
-          originalBytes: job.srcInfo.size,
-        });
-      } catch {}
+      if (!isCancelled()) {
+        try {
+          onReady?.({
+            wpId: job.wpId,
+            filePath: finalOut,
+            targetW,
+            targetH,
+            targetFps,
+            engine,
+            cachedBytes: cachedSt.size,
+            originalBytes: job.srcInfo.size,
+          });
+        } catch {}
+      }
     } catch (err) {
       try { fs.unlinkSync(tmpOut); } catch {}
+      if (isCancelled()) return;
       const msg = String(err?.message || err || "transcode-failed").slice(0, 140);
       failedKeys.set(job.cacheKey, Date.now());
       log(`Adaptive transcode skipped/failed for ${job.wpId}: ${msg}`);
@@ -669,6 +719,11 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
       });
     } finally {
       runningKey = "";
+      runningWpId = "";
+      runningAbortController = null;
+      const done = taskDoneResolve;
+      runningPromise = null;
+      if (done) done();
       if (pendingJob) {
         const next = pendingJob;
         pendingJob = null;
@@ -820,11 +875,24 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
     return total;
   }
 
-  function purgeForWallpaper(wpId) {
+  async function purgeForWallpaper(wpId, { waitMs = 2000 } = {}) {
     let removedCount = 0;
     let freedBytes = 0;
+    const errors = [];
     try {
+      // Bump generation token immediately so any active/in-flight job for wpId aborts before rename or onReady
+      cancelEpochs.set(wpId, getCancelEpoch(wpId) + 1);
       if (pendingJob && pendingJob.wpId === wpId) pendingJob = null;
+      if (runningWpId === wpId) {
+        try { runningAbortController?.abort(); } catch {}
+        const waitPromise = runningPromise;
+        if (waitPromise) {
+          await Promise.race([
+            waitPromise.catch(() => {}),
+            new Promise((r) => setTimeout(r, Math.max(100, Number(waitMs) || 2000))),
+          ]);
+        }
+      }
       for (const k of Array.from(failedKeys.keys())) {
         if (k.startsWith(`${wpId}|`)) failedKeys.delete(k);
       }
@@ -840,7 +908,9 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
             fs.unlinkSync(full);
             removedCount += 1;
             freedBytes += st.size;
-          } catch {}
+          } catch (err) {
+            if (err?.code !== "ENOENT") errors.push(String(err?.message || err));
+          }
         }
       }
       if (lastStatus.activeWpId === wpId) {
@@ -852,8 +922,10 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
           cachedBytes: 0,
         };
       }
-    } catch {}
-    return { removedCount, freedBytes };
+    } catch (err) {
+      errors.push(String(err?.message || err));
+    }
+    return { removedCount, freedBytes, errors };
   }
 
   return {
