@@ -18,7 +18,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "click_happy": {
       "files": [
@@ -27,7 +28,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "click_shy": {
       "files": [
@@ -36,7 +38,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "click_tickle": {
       "files": [
@@ -45,7 +48,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "click_tsundere": {
       "files": [
@@ -54,7 +58,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "click_wave": {
       "files": [
@@ -72,7 +77,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "eat_token": {
       "files": [
@@ -81,7 +87,8 @@
       ],
       "duration": 8,
       "fps": 12,
-      "renderScale": 1.1261
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0023
     },
     "move_step": {
       "files": [
@@ -99,8 +106,9 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 0.9259,
-      "renderOffsetY": 0.0632
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032,
+      "ver": "v2"
     },
     "work_think": {
       "files": [
@@ -109,7 +117,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "work_tool": {
       "files": [
@@ -118,9 +127,8 @@
       ],
       "duration": 7.917,
       "fps": 12.13,
-      "renderScale": 1.1808,
-      "renderOffsetY": -0.1815,
-      "ver": "v3"
+      "renderScale": 1.1261,
+      "ver": "v4"
     },
     "work_wait": {
       "files": [
@@ -139,8 +147,8 @@
       ],
       "duration": 8,
       "fps": 12,
-      "renderScale": 0.923,
-      "renderOffsetY": 0.0614
+      "renderScale": 1.1261,
+      "ver": "v2"
     },
     "work_success": {
       "files": [
@@ -176,7 +184,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_mirror": {
       "files": [
@@ -192,7 +201,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_code": {
       "files": [
@@ -208,8 +218,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 0.9259,
-      "renderOffsetY": 0.0632
+      "renderScale": 1.1261,
+      "ver": "v2"
     },
     "act_knock": {
       "files": [
@@ -225,7 +235,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_curtsy": {
       "files": [
@@ -241,7 +252,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_fan": {
       "files": [
@@ -257,7 +269,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_brush_teeth": {
       "files": [
@@ -273,7 +286,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_hum": {
       "files": [
@@ -305,7 +319,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_sneak_snack": {
       "files": [
@@ -337,7 +352,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_outfit_try": {
       "files": [
@@ -353,7 +369,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_stretch": {
       "files": [
@@ -385,7 +402,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "act_spin": {
       "files": [
@@ -401,8 +419,9 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 0.9201,
-      "renderOffsetY": 0.0642
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032,
+      "ver": "v2"
     },
     "act_startled": {
       "files": [
@@ -467,7 +486,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "bal_empty": {
       "files": [
@@ -483,7 +503,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "bal_normal": {
       "files": [
@@ -499,7 +520,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1261
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0023
     },
     "bal_zero": {
       "files": [
@@ -565,7 +587,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "eat_dinner": {
       "files": [
@@ -581,7 +604,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "eat_icecream": {
       "files": [
@@ -597,7 +621,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "eat_crab": {
       "files": [
@@ -631,7 +656,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1261,
-      "renderOffsetX": 0.1079,
+      "renderOffsetX": 0.1159,
       "renderOffsetY": -0.0276
     },
     "eat_lunch": {
@@ -648,7 +673,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "eat_noodles": {
       "files": [
@@ -665,7 +691,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.2153,
-      "renderOffsetX": -0.0843,
+      "renderOffsetX": -0.0756,
       "renderOffsetY": -0.0718
     },
     "eat_rice": {
@@ -682,7 +708,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1261
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0023
     },
     "eat_snack": {
       "files": [
@@ -715,7 +742,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1574,
-      "renderOffsetX": -0.1149,
+      "renderOffsetX": -0.1066,
       "renderOffsetY": -0.0172
     },
     "eat_watermelon": {
@@ -749,7 +776,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "play_balloon": {
       "files": [
@@ -766,6 +794,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.2906,
+      "renderOffsetX": 0.01,
       "renderOffsetY": -0.1482
     },
     "play_animals": {
@@ -783,6 +812,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1714,
+      "renderOffsetX": 0.0072,
       "renderOffsetY": -0.0465
     },
     "play_bubbles": {
@@ -810,7 +840,8 @@
       "duration": 7.92,
       "fps": 12.12,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "move_run": {
       "files": [
@@ -837,7 +868,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1305,
-      "renderOffsetX": 0.1083,
+      "renderOffsetX": 0.1163,
       "renderOffsetY": -0.0625
     },
     "play_butterflies": {
@@ -854,7 +885,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "play_cards": {
       "files": [
@@ -870,7 +902,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "play_cube": {
       "files": [
@@ -886,7 +919,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "play_dove": {
       "files": [
@@ -903,7 +937,8 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1305,
-      "renderOffsetX": 0.097
+      "renderOffsetX": 0.105,
+      "renderOffsetY": -0.0032
     },
     "play_flute": {
       "files": [
@@ -936,7 +971,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1261
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0023
     },
     "play_gemini_stars": {
       "files": [
@@ -953,7 +989,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.2411,
-      "renderOffsetX": -0.0241,
+      "renderOffsetX": -0.0172,
       "renderOffsetY": -0.1153
     },
     "play_gomoku": {
@@ -971,7 +1007,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1261,
-      "renderOffsetX": 0.0854,
+      "renderOffsetX": 0.0934,
       "renderOffsetY": 0.0146
     },
     "play_gift": {
@@ -989,7 +1025,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.3693,
-      "renderOffsetX": -0.0132,
+      "renderOffsetX": -0.0055,
       "renderOffsetY": -0.3522
     },
     "play_idol_dance": {
@@ -1023,7 +1059,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "play_kite": {
       "files": [
@@ -1072,8 +1109,9 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.0492,
-      "renderOffsetY": -0.0578
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032,
+      "ver": "v2"
     },
     "play_shuttlecock": {
       "files": [
@@ -1089,7 +1127,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1261
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0023
     },
     "play_pop_orb": {
       "files": [
@@ -1139,7 +1178,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1261
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0023
     },
     "play_top": {
       "files": [
@@ -1189,7 +1229,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "play_waltz": {
       "files": [
@@ -1205,7 +1246,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1261
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.0023
     },
     "play_watergun": {
       "files": [
@@ -1222,7 +1264,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.3693,
-      "renderOffsetX": -0.0132,
+      "renderOffsetX": -0.0055,
       "renderOffsetY": -0.3693
     },
     "sea_chongyang": {
@@ -1239,7 +1281,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "sea_chrysanthemum": {
       "files": [
@@ -1255,7 +1298,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "sea_dumpling": {
       "files": [
@@ -1289,7 +1333,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1261,
-      "renderOffsetX": -0.1117
+      "renderOffsetX": -0.1037
     },
     "sea_fu": {
       "files": [
@@ -1305,8 +1349,9 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 0.9172,
-      "renderOffsetY": 0.067
+      "renderScale": 1.1261,
+      "renderOffsetY": -0.022,
+      "ver": "v2"
     },
     "sea_ghost": {
       "files": [
@@ -1322,7 +1367,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "sea_hongbao": {
       "files": [
@@ -1354,7 +1400,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": 0.0109
     },
     "sea_mooncake": {
       "files": [
@@ -1370,7 +1417,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "sea_niangao": {
       "files": [
@@ -1386,7 +1434,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "sea_pumpkin": {
       "files": [
@@ -1402,7 +1451,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "sea_lion_dance": {
       "files": [
@@ -1520,7 +1570,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.1305,
-      "renderOffsetX": 0.1083,
+      "renderOffsetX": 0.1163,
       "renderOffsetY": -0.0371
     },
     "sea_tangyuan": {
@@ -1555,6 +1605,7 @@
       "frameH": 400,
       "pack": "ext106",
       "renderScale": 1.3629,
+      "renderOffsetX": -0.0054,
       "renderOffsetY": -0.3086
     },
     "txt_deep_think": {
@@ -1605,7 +1656,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "whisper_screen": {
       "files": [
@@ -1621,7 +1673,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     },
     "whisper_wipe": {
       "files": [
@@ -1637,7 +1690,8 @@
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305
+      "renderScale": 1.1305,
+      "renderOffsetY": -0.0032
     }
   }
 }

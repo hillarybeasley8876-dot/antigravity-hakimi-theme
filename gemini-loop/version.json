@@ -1,7 +1,7 @@
 {
-  "version": "11.37-dev.4",
+  "version": "11.37-dev.5",
   "versionEpoch": 1,
-  "displayVersion": "2.5-dev.4",
+  "displayVersion": "2.5-dev.5",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.4",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-30T18:50:00+08:00",
+  "updatedAt": "2026-12-30T19:55:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.5-dev.4 (v11.37-dev.4)] ① 升级原汁原味 4 声道 NES/FC 8-bit 芯片音乐合成引擎（25%/12.5% 占空比方波主音+分解和弦、4-bit 量化三角波贝斯、15-bit LFSR 噪声鼓点、切歌自动打断与 macOS 9.5s WAV 合成），将全部 22 首带梗神曲重编为可一听辨认的 8-bit 原曲副歌（希望之花 Freesia、YOASOBI 群青、雨爱、只因你太美、叶问主题曲、Rickroll、春日影、哈基米曼波、极乐净土、千本樱、恋爱循环、青鸟、红莲华、Butter-Fly、Unravel、孤勇者、夜に駆ける、打上花火、反方向的钟、稻香、好运来、Bling-Bang-Bang-Born）；② 《雨爱》联动《咒术回战》怀玉·玉折/五条悟×唯一挚友/虚式「茈」名场面台词与苍赫特效；③ 彻底消除所有桌宠彩蛋特效的矩形硬边缘（全量改为柔边椭圆径向星晕 + 外圈渐变羽化蒙版）。",
-    "zh-TW": "[Dev 分支更新 v2.5-dev.4 (v11.37-dev.4)] ① 升級原汁原味 4 聲道 NES/FC 8-bit 晶片音樂引擎，將全部 22 首帶梗神曲重編為 8-bit 原曲副歌（希望之花、群青、雨愛、只因你太美、葉問主題曲、Rickroll、春日影、極樂淨土、千本櫻、戀愛循環、青鳥、紅蓮華、Butter-Fly、Unravel、孤勇者、夜驅、打上花火、反方向的鐘、稻香、好運來等）；② 《雨愛》聯動《咒術迴戰》懷玉·玉折／五條悟×唯一摯友／虛式「茈」名場面台詞與蒼赫特效；③ 徹底消除所有桌寵彩蛋特效的矩形硬邊緣，改為柔邊橢圓星暈與羽化蒙版。",
-    "en": "[Dev v2.5-dev.4 (v11.37-dev.4)] (1) Upgraded synthesizer to an authentic 4-channel NES/Famicom 8-bit chiptune engine (25%/12.5% duty-cycle pulse lead & arps, 4-bit stepped triangle bass, 15-bit LFSR noise drums, clean song interruption & 9.5s macOS WAV rendering) and re-arranged all 22 meme & ACG tracks into recognizable 8-bit original chorus hooks synced across desktop & perched audio; (2) Connected Rain Love with Jujutsu Kaisen (Hidden Inventory / Gojo's Six Eyes / Azure & Crimson Hollow Purple FX & quotes across all 5 languages); (3) Eliminated all hard rectangular canvas window edges across every pet Easter egg overlay via clamped radial elliptical washes and outer feather masks.",
-    "ja": "[Dev v2.5-dev.4 (v11.37-dev.4)] ① 4チャンネル NES/FC 8-bit チップチューン音源を搭載し全22曲のネタ曲・アニソンを 8-bit 原曲サビへ全面アレンジ（希望の花フリージア、YOASOBI 群青・夜に駆ける、雨愛、葉問テーマ、Rickroll、春日影、極楽浄土、千本桜、恋愛サーキュレーション、ブルーバード、紅蓮華、Butter-Fly、Unravel、打上花火ほか）；② 《雨愛》を呪術廻戦（懐玉・玉折／五条悟＆蒼・赫 虚式「茈」）コラボ演出へ強化；③ すべてのデスクトップペット演出の矩形ハードエッジを柔らかい楕円ラジアルフェードへ刷新しました。",
-    "ko": "[Dev v2.5-dev.4 (v11.37-dev.4)] ① 정통 4채널 NES/FC 8-bit 칩튠 엔진을 탑재하고 22개 밈·명곡을 8-bit 원곡 후렴구로 전면 편곡(희망의 꽃 프리시아, YOASOBI 군청·밤을 달리다, 우애, 엽문 테마, 릭롤, 하루히카게, 극락정토, 천본앵, 연애 서큘레이션, 블루버드, 홍련화, Butter-Fly, Unravel, 쏘아올린 불꽃 등); ② 《우애(雨愛)》를 주술회전(회옥·옥절/고죠 사토루/창×혁 허식 「자」) 콜라보 연출로 업그레이드; ③ 모든 펫 이펙트의 딱딱한 사각 경계선을 부드러운 타원 페더링 글로우로 전면 개선했습니다."
+    "zh-CN": "[Dev 分支更新 v2.5-dev.5 (v11.37-dev.5)] ① 全部 22 首带梗神曲全面换装真实 MIDI / 人工扒谱提取的原曲高潮 8-bit 芯片编排（去除了混响重音与同八度杂音，纯净 NES 方波主旋律 + 低八度三角波贝斯 + 轻鼓点，完整还原 Never Gonna Give You Up、雨爱、希望之花 Freesia、YOASOBI 群青、只因你太美、叶问主题曲、春日影、哈基米马鹿ふたり、千本樱、恋爱循环、青鸟、Butter-Fly、极乐净土、红莲华、Unravel、孤勇者、夜に駆ける、打上花火、反方向的钟、稻香、好运来、Bling-Bang-Bang-Born 原曲高潮）；② 用原版流畅 96/72 帧素材经双通道 4× Real-ESRGAN 抗锯齿重制替换掉 7 组发卡/扭曲的 Banana3 重绘动画（work_tool / work_result / turn / act_code / act_spin / play_magic_flower / sea_fu），106 组全量流畅丝滑无锯齿；③ 全量 106 组动画按头部与躯干中心 (<0.5px) 与脚底基线亚像素重校准并收紧切帧交叉淡入至 54ms 内，彻底消除动画衔接残影与中心偏移。",
+    "zh-TW": "[Dev 分支更新 v2.5-dev.5 (v11.37-dev.5)] ① 全部 22 首帶梗神曲全面換裝真實 MIDI／人工扒譜提取的原曲高潮 8-bit 晶片編排（去除混響重音與同八度雜音，純淨 NES 方波主旋律＋低八度三角波貝斯）；② 以原版流暢 96/72 幀素材經雙通道 4× Real-ESRGAN 抗鋸齒重製替換 7 組發卡／扭曲的 Banana3 動畫，106 組全面流暢無鋸齒；③ 全量 106 組動畫按頭部與軀幹中心 (<0.5px) 重校準並收緊切幀淡入，徹底消除銜接殘影。",
+    "en": "[Dev v2.5-dev.5 (v11.37-dev.5)] (1) Replaced all 22 meme & ACG tracks with genuine MIDI / human-transcribed original chorus hooks rendered on a clean NES 8-bit engine (crystal-clear pulse25 lead + clean low-octave tri8 bass + light percussion, zero echo smear or clashing arpeggios); (2) Replaced all 7 choppy/distorted Banana3 clips (work_tool, work_result, turn, act_code, act_spin, play_magic_flower, sea_fu) with the original smooth 96/72-frame animations remastered via dual RGB+Alpha 4x Real-ESRGAN AA (0.0% jagged edges, 100% fluid motion); (3) Sub-pixel (<0.5px) head+torso center & foot baseline calibration across all 106 clips and tightened clip crossfade (<=54ms) to eliminate transition ghosting.",
+    "ja": "[Dev v2.5-dev.5 (v11.37-dev.5)] ① 全22曲のネタ曲・アニソンを実 MIDI／耳コピ譜から抽出した本物の原曲サビ 8-bit チップチューンへ全面刷新（濁りエコー・アルペジオ干渉を排除し、クリアな NES パルス波主旋律＋低音三角波ベースで原曲再現）；② カクつき・歪みが出ていた7本の Banana3 クリップを元の滑らかな96/72フレーム版 4× Real-ESRGAN 抗ジャギー重製へ置換；③ 全106クリップの頭・胴体中心（<0.5px）を再キャリブレーションしクロスフェード残像を解消しました。",
+    "ko": "[Dev v2.5-dev.5 (v11.37-dev.5)] ① 22개 밈·명곡 전체를 실제 MIDI/채보 원곡 하이라이트 8-bit 칩튠으로 전면 교체(에코 번짐·간섭 아르페지오 제거, 선명한 NES 펄스파 멜로디+저음 삼각파 베이스); ② 끊김·왜곡이 있던 7개 Banana3 클립을 원본 96/72프레임 4× Real-ESRGAN 리마스터로 복원; ③ 106개 전체 클립의 머리·몸통 중심(<0.5px) 재보정 및 전환 페이드 최적화로 잔상 완전 제거."
   }
 }

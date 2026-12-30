@@ -2631,7 +2631,7 @@ test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
 
   assert.equal(manifest.layoutVersion, "wide-3x2-esrgan10");
-  assert.equal(manifest.clips.work_tool.ver, "v3");
+  assert.equal(manifest.clips.work_tool.ver, "v4");
   assert.match(petHtml, /const reqVer = clipMeta\?\.ver \? `\$\{baseVer\}-\$\{clipMeta\.ver\}` : baseVer;/);
   assert.match(lcSrc, /const clipVer = clipKey \? \(peekManifestCache\?\.clips\?\.?\[clipKey\]\?\.ver \|\| ""\) : "";/);
   assert.match(lcSrc, /baseAssetVer \+ "-" \+ clipVer/);
@@ -4060,8 +4060,8 @@ test("106-action esrgan10 clip scale/baseline normalization keeps cat size unifo
   assert.ok(manifest.clips.play_gift.renderOffsetY < -0.20, "play_gift must align feet back to rest baseline");
   assert.ok(manifest.clips.work_wait.renderOffsetY < -0.10, "work_wait must lift feet back to rest baseline");
   assert.ok(Math.abs(manifest.clips.eat_hotpot.renderOffsetX) > 0.08, "eat_hotpot must recenter Hakimi horizontally");
-  assert.ok(manifest.clips.work_tool.renderScale > 1.05 && manifest.clips.work_tool.renderScale < 1.25, "Nano Banana work_tool must align character height to rest.png");
-  assert.ok(manifest.clips.act_spin.renderScale > 0.85 && manifest.clips.act_spin.renderScale < 1.02, "Nano Banana act_spin must align character height to rest.png");
+  assert.ok(manifest.clips.work_tool.renderScale > 1.05 && manifest.clips.work_tool.renderScale < 1.25, "esrgan10 work_tool must align character height to rest.png");
+  assert.ok(manifest.clips.act_spin.renderScale > 1.05 && manifest.clips.act_spin.renderScale < 1.25, "esrgan10 act_spin must align character height to rest.png");
 
   // 2) Extract & run getClipRenderBox in VM to verify exact normalized draw geometry
   const fnMatch = petHtml.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/);
@@ -6221,11 +6221,11 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.match(petHtml, /k === "gunjou_blue"/);
   assert.match(petHtml, /window\.__lastNapZzzAt/);
 
-  // Verify authentic 4-channel 8-bit NES chiptune engine (pulse25/pulse12/tri8/noise + WAV renderer + Peek parity + song interrupt)
+  // Verify authentic real-MIDI 8-bit NES chiptune engine (pulse25 lead + tri8 bass + noise + WAV renderer + Peek parity + song interrupt)
   const wavSb = { btoa: (s) => Buffer.from(s, "binary").toString("base64") };
   vm.runInNewContext(
     extract(petHtml, "const PURR_SCALE = [", "function synthPlay(") +
-    "\nglobalThis.OUT = { buildSynthTones, renderTonesToWavBase64 };",
+    "\nglobalThis.OUT = { buildSynthTones, renderTonesToWavBase64, REAL_CHIP_SONGS };",
     wavSb
   );
   const chipSongs = [
@@ -6236,8 +6236,9 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
     "haoyunlai8bit", "bbbb8bit",
   ];
   for (const sfxName of chipSongs) {
+    assert.ok(wavSb.OUT.REAL_CHIP_SONGS[sfxName]?.l?.length >= 16, `REAL_CHIP_SONGS.${sfxName} must carry >=16 transcribed lead notes`);
     const tones = wavSb.OUT.buildSynthTones(sfxName);
-    assert.ok(tones.length >= 40, `8-bit track '${sfxName}' should have rich multi-channel arrangement (got ${tones.length} events)`);
+    assert.ok(tones.length >= 28, `8-bit track '${sfxName}' should have multi-channel arrangement (got ${tones.length} events)`);
     const waves = new Set(tones.map((t) => t[4]));
     assert.ok(waves.has("pulse25"), `8-bit track '${sfxName}' must use NES 25% pulse lead`);
     assert.ok(waves.has("tri8"), `8-bit track '${sfxName}' must use 4-bit quantized NES triangle bass`);
@@ -6251,6 +6252,7 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.ok(sampleWav.length > 200000, "renderTonesToWavBase64 must render full multi-second 8-bit WAV without 5s truncation");
   assert.match(petHtml, /function stopActiveSongs\(/);
   assert.match(petHtml, /osc\.onended = \(\) => \{ trackSet\.delete\(stopFn\); \};/);
+  assert.match(petHtml, /clipXfade = \{ active: true, start: performance\.now\(\), duration: Math\.min\(54, Math\.max\(36, dur\)\) \};/);
   assert.match(lcSrc, /function getPeekChipPulseWave\(/);
   assert.match(lcSrc, /function stopPeekActiveSongs\(/);
   assert.match(lcSrc, /osc\.onended = \(\) => \{ peekActiveSongStops\.delete\(stopFn\); \};/);
