@@ -1,20 +1,20 @@
 {
-  "version": "11.36",
+  "version": "11.37-dev.1",
   "versionEpoch": 1,
-  "displayVersion": "2.4",
+  "displayVersion": "2.5-dev.1",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
-  "branch": "main",
+  "branch": "dev",
   "stableBranch": "release/v2.4",
-  "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v11.36/antigravity-hakimi-theme-v11.36.zip",
-  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v11.36/antigravity-hakimi-code-v11.36.zip",
+  "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
+  "releaseZipUrl": "",
+  "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip",
-  "updatedAt": "2026-12-30T10:20:00+08:00",
+  "updatedAt": "2026-12-30T13:45:00+08:00",
   "notes": {
-    "zh-CN": "[正式版 v2.4 (v11.36)] 106 动作 Neural HD 画质重制 + 实时权限/提问提醒 + WSL 模式支持 + 桌宠防消失与音效误触全量修复：1) 全量 106 套动作升级 esrgan9 Neural HD（含 106-pack-v4）并完成全动作尺寸与基线归一化、侧边贴屏光环/星环/番茄钟/彩蛋轴线精准对齐；2) 新增 Antigravity 权限审批与提问交互实时感知状态（Issue #27），修复 Windows WebView2 动作首尾切换闪烁与透明鬼影（Issue #28）；3) 支持 Windows 侧自动探测 Antigravity WSL 模式会话目录，修复 WSL 模式下上下文占用 0% 与今日统计缺失（Issue #31，感谢 @aijingyuan2008-cpu）；4) 全面修复桌宠消失问题：左侧贴边吸附防消失（位图存活校验/上下文重载/wakeLoopNow 修复/双端可见性自愈/次窗口防误覆盖）、吸附侧边栏/输入框切换对话防消失（清理卸载残留动画与避让态、屏外/[inert] 输入框过滤、贴图挂起超时自愈）、常规精灵渲染自愈与侧边栏设置齿轮秒开修复；5) 根治完成提示音效误触发：子任务/子代理/后台命令进行中不再提前播报完成，点进历史旧对话不再重弹完成音效。",
-    "zh-TW": "[正式版 v2.4 (v11.36)] 106 動作 Neural HD 畫質重製 + 即時權限/提問提醒 + WSL 模式支援 + 桌寵防消失與音效誤觸全量修復：1) 全量 106 套動作升級 esrgan9 Neural HD（含 106-pack-v4）並完成尺寸與基線歸一化、貼邊光環／星環／番茄鐘／彩蛋軸線精準對齊；2) 新增 Antigravity 權限授權與提問即時互動狀態（Issue #27），修復 Windows WebView2 動作切換透明鬼影（Issue #28）；3) 支援 Windows 端自動讀取 Antigravity WSL 模式對話目錄，解決上下文佔用 0% 與今日統計缺失（Issue #31）；4) 全面修復桌寵消失問題：左側貼邊吸附防消失、吸附側邊欄／輸入框切換對話防消失（清理卸載殘留動畫與避讓態、過濾螢幕外輸入框、貼圖掛起逾時自癒）、精靈渲染自癒與側邊欄設定齒輪修復；5) 根治完成音效誤觸：子任務／子代理／背景命令進行中不再提前播報，點進歷史舊對話不再重播完成音效。",
-    "en": "[Release v2.4 (v11.36)] 106-Action esrgan9 Neural HD Remaster + Live Permission/Question States + Windows WSL Support + Comprehensive Anti-Vanishing & Completion-Chime Fixes: 1) Remastered all 106 actions to esrgan9 Neural HD (106-pack-v4) with unified scale/baseline normalization and bezel-aligned side-dock auras, orbiting stars, Pomodoro ring & egg FX; 2) Added live Antigravity permission approval & ask_question pet states (Issue #27) and fixed Windows Edge WebView2 crossfade transparency & ghosting (Issue #28); 3) Added Windows Antigravity WSL-mode brain directory discovery across \\\\wsl.localhost and \\\\wsl$, fixing the 0% context meter and restoring today/transcript tracking in WSL mode (Issue #31, thanks @aijingyuan2008-cpu); 4) Eliminated pet vanishing across all modes: left-edge side-dock survival (bitmap liveness, context-restored reload, wakeLoopNow restart, Win/Mac visibility self-heal & unfocused-window protection), sidebar/composer-perch conversation-switch survival (detached stale clip/dodge cleanup, offscreen/[inert] composer filtering & 8s hung-image recovery), general sprite self-healing, and sidebar settings gear SSE fix; 5) Fixed false completion chimes from subtasks/subagents/background commands and from clicking into old completed conversations.",
-    "ja": "[正式版 v2.4 (v11.36)] 106アクション Neural HD リマスター＋権限承認／質問ライブ通知＋Windows WSL対応＋ペット消失・効果音誤鳴動の全面修正：1) 全106アクションを esrgan9 Neural HD（106-pack-v4）へ刷新しサイズ・ベースラインを均一化、端吸着時のオーラ・星環・ポモドーロ・イースターエッグ軸を正確に整列；2) Antigravity の権限承認・質問プロンプトをライブ検知（Issue #27）、Windows WebView2 の切替時ゴーストを修正（Issue #28）；3) Windows での WSL モード会話ディレクトリ自動検出に対応しコンテキスト使用率 0% 固定を解消（Issue #31）；4) 左端吸着時の自動消失、サイドバー／入力欄吸着時の会話切替消失（アンマウント残留アニメ・回避状態リセット、画面外入力欄除外、8秒ハング復旧）、一般スプライト自己修復と設定歯車ボタン競合を全面修正；5) サブタスク／サブエージェント完了時の早鳴りおよび完了済み過去会話を開いた際の再鳴動を解消しました。",
-    "ko": "[정식판 v2.4 (v11.36)] 106개 액션 Neural HD 리마스터 + 실시간 권한/질문 감지 + Windows WSL 지원 + 펫 사라짐/효과음 오작동 전면 수정: 1) 전체 106개 액션을 esrgan9 Neural HD(106-pack-v4)로 리마스터하고 크기·기준선 정규화 및 측면 흡착 오라·별고리·뽀모도로·이스터에그 축 정렬을 완료; 2) Antigravity 권한 승인·질문 프롬프트 실시간 상태 감지 추가(Issue #27) 및 Windows WebView2 전환 잔상 수정(Issue #28); 3) Windows에서 WSL 모드 세션 디렉터리 자동 탐지 지원으로 컨텍스트 점유율 0% 고정 문제 해결(Issue #31); 4) 좌측 흡착 자동 사라짐, 사이드바/입력창 흡착 대화 전환 시 사라짐(언마운트 잔여 애니메이션·회피 상태 정리, 화면 밖 입력창 제외, 8초 지연 이미지 복구), 일반 스프라이트 자가 복구 및 사이드바 설정 톱니바퀴 경합 버그를 일괄 수정; 5) 하위 작업/서브에이전트 진행 중 조기 완료음 및 완료된 이전 대화 클릭 시 완료음 재재생 버그를 해결했습니다."
+    "zh-CN": "[Dev 分支更新 v2.5-dev.1 (v11.37-dev.1)] 1) 修复 Issue #32：点击/轻拍桌宠或输入框吸附猫猫时，不再触发隐藏打开模型选择器的 DOM 刷新，消除输入框模型按钮高亮闪烁与瞬间卡顿；同步加固静默额度同步，锁定触发按钮静态样式、屏蔽 Base-UI 门户与冗余模糊合成，后台同步零闪烁；2) 新增壁纸主题卸载释放空间功能：可在「主题」面板一键卸载已下载的扩展壁纸包（含 4K/2K 与自适应转码缓存）或本地自定义壁纸（保留小图预览随时重下，默认原始壁纸受保护不可卸载；卸载当前使用中壁纸时自动平滑切回默认壁纸）。",
+    "zh-TW": "[Dev 分支更新 v2.5-dev.1 (v11.37-dev.1)] 1) 修復 Issue #32：點擊／輕拍桌寵或輸入框吸附貓貓時，不再觸發隱藏打開模型選擇器的 DOM 刷新，消除輸入框模型按鈕高亮閃爍與瞬間卡頓；同步加固靜默額度同步，鎖定觸發按鈕靜態樣式、屏蔽 Base-UI 入口與冗餘模糊合成，背景同步零閃爍；2) 新增壁紙主題卸載釋放空間功能：可在「主題」面板一鍵卸載已下載的擴充壁紙包（含 4K/2K 與自適應轉碼快取）或本地自訂壁紙（保留小圖預覽隨時重載，預設原始壁紙受保護不可卸載；卸載目前使用中壁紙時自動平滑切回預設壁紙）。",
+    "en": "[Dev v2.5-dev.1 (v11.37-dev.1)] 1) Fix Issue #32: Casually clicking/patting the desktop or perched Hakimi no longer opens the composer Model Selector popup in the background—eliminating the model button highlight flash and brief UI stutter; also harden silent quota sync by locking the trigger's computed resting styles and disabling hidden Base-UI portal blur layers; 2) Add gallery wallpaper uninstall to reclaim disk space: one-click 2-step uninstall for downloaded wallpaper packs (4K/2K + adaptive video cache) and local custom wallpapers while preserving preview thumbnails and protecting the Default wallpaper (auto-falls back to Default if uninstalling the active wallpaper).",
+    "ja": "[Dev v2.5-dev.1 (v11.37-dev.1)] 1) Issue #32 を修正：デスクトップ／吸着ハキミをクリック・なでた際にモデル選択メニューの隠しDOMリフレッシュを発火しないようにし、入力欄のモデルボタン発光と一瞬のカクつきを解消。バックグラウンド同期時もトリガー静止スタイル固定と Base-UI ポータル描画抑止でゼロ点滅化；2) 壁紙アンインストール機能を追加：ダウンロード済み壁紙パック（4K/2K＋変換キャッシュ）やローカル壁紙をパネルから安全に削除して容量節約可能（標準壁紙は保護対象、使用中削除時は標準壁紙へ自動復帰）。",
+    "ko": "[Dev v2.5-dev.1 (v11.37-dev.1)] 1) Issue #32 수정: 데스크톱/흡착 하키미를 클릭하거나 쓰다듬을 때 모델 선택기 팝업을 숨김 DOM으로 열지 않도록 변경해 입력창 모델 버튼 하이라이트 깜빡임과 순간 버벅임을 제거했으며, 백그라운드 동기화 시에도 버튼 스타일 고정 및 Base-UI 포털 블러 차단으로 깜빡임을 없앴습니다; 2) 배경화면 삭제(용량 확보) 기능 추가: 다운로드한 확장 배경 팩(4K/2K + 변환 캐시) 및 로컬 커스텀 배경을 테마 패널에서 원클릭 확인으로 삭제 가능(기본 원본 배경은 보호되며, 사용 중인 배경 삭제 시 기본 배경으로 자동 전환)."
   }
 }

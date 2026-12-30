@@ -803,10 +803,65 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
     return { filePath: srcPath, adapted: false, pending: true, target, status: lastStatus };
   }
 
+  function getCachedBytesForWallpaper(wpId) {
+    let total = 0;
+    try {
+      if (!fs.existsSync(cacheDir)) return 0;
+      const safeId = String(wpId || "wp").replace(/[^a-z0-9_-]/gi, "_").slice(0, 48);
+      const prefix = `${safeId}-`;
+      for (const f of fs.readdirSync(cacheDir)) {
+        if (!f.startsWith(prefix)) continue;
+        try {
+          const st = fs.statSync(path.join(cacheDir, f));
+          if (st.isFile()) total += st.size;
+        } catch {}
+      }
+    } catch {}
+    return total;
+  }
+
+  function purgeForWallpaper(wpId) {
+    let removedCount = 0;
+    let freedBytes = 0;
+    try {
+      if (pendingJob && pendingJob.wpId === wpId) pendingJob = null;
+      for (const k of Array.from(failedKeys.keys())) {
+        if (k.startsWith(`${wpId}|`)) failedKeys.delete(k);
+      }
+      if (fs.existsSync(cacheDir)) {
+        const safeId = String(wpId || "wp").replace(/[^a-z0-9_-]/gi, "_").slice(0, 48);
+        const prefix = `${safeId}-`;
+        for (const f of fs.readdirSync(cacheDir)) {
+          if (!f.startsWith(prefix)) continue;
+          const full = path.join(cacheDir, f);
+          try {
+            const st = fs.statSync(full);
+            if (!st.isFile()) continue;
+            fs.unlinkSync(full);
+            removedCount += 1;
+            freedBytes += st.size;
+          } catch {}
+        }
+      }
+      if (lastStatus.activeWpId === wpId) {
+        lastStatus = {
+          ...lastStatus,
+          ready: false,
+          usingAdapted: false,
+          transcoding: false,
+          cachedBytes: 0,
+        };
+      }
+    } catch {}
+    return { removedCount, freedBytes };
+  }
+
   return {
     resolveVideoForServing,
     getStatus: () => ({ ...lastStatus }),
     ensureFfmpeg,
     clearFailures: () => failedKeys.clear(),
+    getCachedBytesForWallpaper,
+    purgeForWallpaper,
   };
 }

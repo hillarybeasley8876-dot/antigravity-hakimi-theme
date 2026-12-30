@@ -5688,3 +5688,208 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
   assert.equal(bubbleShown, true, "Non-work replacement toast bubble must not be cleared by workloop idle transition");
   assert.equal(bubbleText, "Toast hello");
 });
+
+test("Issue #32: casual cat pat never opens Model Selector & silent quota sync suppresses trigger highlight", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1. Desktop cat handleZonePoke must NOT call showQuotaOnPat(true, ...) or force refresh=1 on casual pats
+  const pokeStart = petHtml.indexOf("function handleZonePoke(zone, clientX, clientY)");
+  const pokeEnd = petHtml.indexOf("function handleFeed(", pokeStart);
+  assert.ok(pokeStart > 0 && pokeEnd > pokeStart);
+  const pokeBody = petHtml.slice(pokeStart, pokeEnd);
+  assert.match(pokeBody, /showQuotaOnPat\(false,\s*false\)/, "handleZonePoke must read cached/live quota without forcing Model Selector DOM refresh");
+  assert.doesNotMatch(pokeBody, /shouldForceQuotaRefresh|showQuotaOnPat\(true/, "handleZonePoke must not force refresh=1 on casual pats");
+
+  // 2. Composer-perched cat click must NOT call /api/quota?refresh=1
+  const peekClickStart = lcSrc.indexOf('catBtn.addEventListener("click", (e) => {');
+  const peekClickEnd = lcSrc.indexOf('catBtn.addEventListener("contextmenu"', peekClickStart);
+  assert.ok(peekClickStart > 0 && peekClickEnd > peekClickStart);
+  const peekClickBody = lcSrc.slice(peekClickStart, peekClickEnd);
+  assert.doesNotMatch(peekClickBody, /\/api\/quota\?refresh=1/, "Composer perched cat click must never invoke ?refresh=1");
+  assert.match(peekClickBody, /window\.__ghScanQuotaNow/, "Composer perched cat click should scan Redux memory silently");
+  assert.match(peekClickBody, /\/api\/quota"/, "Composer perched cat click should fetch /api/quota without refresh=1");
+
+  // 3. Silent quota refresh locks trigger resting styles, marks data-gh-silent-quota, hides Base-UI portal & disables blur
+  assert.match(lcSrc, /html:not\(\[data-gh-silent-quota="1"\]\)\s+\[data-testid="model-selector-trigger"\]/);
+  assert.match(lcSrc, /html\[data-gh-preset="daylight"\]:not\(\[data-gh-silent-quota="1"\]\)\s+\[data-testid="model-selector-trigger"\]/);
+  const silentStart = lcSrc.indexOf("async function refreshAntigravityQuotaSilent(opts = {})");
+  const silentEnd = lcSrc.indexOf("window.__ghRefreshQuotaSilent = refreshAntigravityQuotaSilent;", silentStart);
+  assert.ok(silentStart > 0 && silentEnd > silentStart);
+  const silentBody = lcSrc.slice(silentStart, silentEnd);
+  assert.match(silentBody, /data-gh-silent-quota-trigger/, "refreshAntigravityQuotaSilent must pin trigger resting appearance");
+  assert.match(silentBody, /dataset\.ghSilentQuota = "1"/, "refreshAntigravityQuotaSilent must mark html during silent sync");
+  assert.match(silentBody, /delete document\.documentElement\.dataset\.ghSilentQuota/, "refreshAntigravityQuotaSilent must clean up dataset in finally");
+  assert.match(silentBody, /\[data-base-ui-portal\]/, "hideStyle must hide Base-UI portals too");
+  assert.match(silentBody, /backdrop-filter: none !important/, "hideStyle must disable backdrop-filter on hidden portals to prevent compositor stutter");
+});
+
+test("gallery wallpaper uninstall reclaims 4K/2K + adapted cache, keeps preview & protects default", async (t) => {
+  const port = await unusedPort(t);
+  const run = isolatedCompanion(t, port, { HAKIMI_WIN_WATCHDOG: "1" });
+  await run.closed;
+  try { fs.unlinkSync(path.join(run.dir, ".companion-shutdown")); } catch {}
+
+  const themeRoot = path.resolve(run.dir, "..");
+  const customDir = path.join(themeRoot, "themes", "custom");
+  const galleryDir = path.join(themeRoot, "themes", "gallery");
+  const bellDir = path.join(galleryDir, "christmas_belltower");
+  const cacheDir = path.join(run.dir, ".video-cache");
+  fs.mkdirSync(customDir, { recursive: true });
+  fs.mkdirSync(bellDir, { recursive: true });
+  fs.mkdirSync(cacheDir, { recursive: true });
+
+  // Seed default assets (must stay protected)
+  const defImg = path.join(customDir, "bg.jpg");
+  const defVid = path.join(customDir, "bg.mp4");
+  fs.writeFileSync(defImg, Buffer.alloc(4096, 1));
+  fs.writeFileSync(defVid, Buffer.alloc(120000, 2));
+
+  // Seed downloadable gallery wallpaper assets (preview + 2K + 4K + adapted cache)
+  const bellPreview = path.join(bellDir, "preview.jpg");
+  const bellImg = path.join(bellDir, "bg.jpg");
+  const bellVid = path.join(bellDir, "bg.mp4");
+  const bellAdapted = path.join(cacheDir, "christmas_belltower-150000-12345-1920x1080-30fps.mp4");
+  const defAdapted = path.join(cacheDir, "default-120000-12345-1920x1080-30fps.mp4");
+  fs.writeFileSync(bellPreview, Buffer.alloc(2048, 3));
+  fs.writeFileSync(bellImg, Buffer.alloc(8192, 4));
+  fs.writeFileSync(bellVid, Buffer.alloc(150000, 5));
+  fs.writeFileSync(bellAdapted, Buffer.alloc(70000, 6));
+  fs.writeFileSync(defAdapted, Buffer.alloc(60000, 7));
+
+  // Seed local_custom wallpaper
+  const userImg = path.join(customDir, "user_bg.jpg");
+  const userVid = path.join(customDir, "user_bg.mp4");
+  fs.writeFileSync(userImg, Buffer.alloc(4096, 8));
+  fs.writeFileSync(userVid, Buffer.alloc(90000, 9));
+
+  fs.writeFileSync(path.join(galleryDir, "catalog.json"), JSON.stringify({
+    wallpapers: [
+      {
+        id: "default",
+        builtin: true,
+        bundledImage: true,
+        bundledVideo: true,
+        imageRelPath: "themes/custom/bg.jpg",
+        videoRelPath: "themes/custom/bg.mp4",
+        previewRelPath: "themes/custom/bg.jpg",
+      },
+      {
+        id: "christmas_belltower",
+        builtin: true,
+        bundledImage: false,
+        bundledVideo: false,
+        imageRelPath: "themes/gallery/christmas_belltower/bg.jpg",
+        videoRelPath: "themes/gallery/christmas_belltower/bg.mp4",
+        previewRelPath: "themes/gallery/christmas_belltower/preview.jpg",
+        imageDownloadUrl: "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/christmas_belltower_2k.jpg",
+        videoDownloadUrl: "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/christmas_belltower_4k_60fps.mp4",
+      },
+    ],
+  }));
+
+  const child = spawn(process.execPath, ["--import", "./guard.mjs", "loop-companion.mjs"], {
+    cwd: run.dir,
+    windowsHide: true,
+    timeout: 15000,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+    env: {
+      ...process.env,
+      APPDATA: run.dir,
+      LOCALAPPDATA: run.dir,
+      USERPROFILE: run.dir,
+      HOME: run.dir,
+      HAKIMI_PORT: String(port),
+      PET_HOST_MODE: "embedded",
+      HAKIMI_WIN_WATCHDOG: "",
+      HAKIMI_RESTART_PID: "",
+    },
+  });
+  t.after(() => { try { child.kill(); } catch {} });
+  let ready = null;
+  for (let i = 0; i < 80 && !ready; i++) {
+    await delay(40);
+    ready = await probeCompanion(port);
+  }
+  assert.ok(ready, "isolated companion should start");
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. Check initial gallery payload: default is NOT uninstallable, belltower & local_custom ARE uninstallable with exact diskBytes
+  const g0 = await (await fetch(`${base}/api/wallpapers`)).json();
+  const defItem = g0.items.find((x) => x.id === "default");
+  const bellItem = g0.items.find((x) => x.id === "christmas_belltower");
+  const customItem = g0.items.find((x) => x.id === "local_custom");
+  assert.equal(defItem.canUninstall, false, "Default wallpaper must never be uninstallable");
+  assert.equal(bellItem.canUninstall, true, "Downloaded gallery wallpaper must be uninstallable");
+  assert.equal(bellItem.diskBytes, 8192 + 150000 + 70000, "diskBytes must include 2K + 4K + adapted video cache");
+  assert.equal(customItem.canUninstall, true, "local_custom must be uninstallable");
+
+  // 2. Attempting to uninstall "default" returns HTTP 400 and leaves default files intact
+  const delDefResp = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "default" }),
+  });
+  assert.equal(delDefResp.status, 400);
+  const delDefJson = await delDefResp.json();
+  assert.equal(delDefJson.ok, false);
+  assert.equal(delDefJson.code, "protected_default");
+  assert.equal(fs.existsSync(defImg), true);
+  assert.equal(fs.existsSync(defVid), true);
+
+  // 3. Switch active wallpaper to christmas_belltower, then uninstall it -> falls back to default, deletes 4K+2K+cache, keeps preview.jpg & default cache
+  await fetch(`${base}/api/wallpaper`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bgWallpaperId: "christmas_belltower" }),
+  });
+  const delBellResp = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "christmas_belltower" }),
+  });
+  assert.equal(delBellResp.status, 200);
+  const delBell = await delBellResp.json();
+  assert.equal(delBell.ok, true);
+  assert.equal(delBell.switchedToDefault, true, "Uninstalling active wallpaper must fall back to default");
+  assert.equal(delBell.freedBytes, 8192 + 150000 + 70000);
+  assert.equal(fs.existsSync(bellPreview), true, "Preview thumbnail must be preserved so user can re-download later");
+  assert.equal(fs.existsSync(bellImg), false, "2K static file must be deleted");
+  assert.equal(fs.existsSync(bellVid), false, "4K video file must be deleted");
+  assert.equal(fs.existsSync(bellAdapted), false, "Adapted transcoded cache for uninstalled wallpaper must be deleted");
+  assert.equal(fs.existsSync(defAdapted), true, "Other wallpapers' adapted cache must stay untouched");
+  const bellAfter = delBell.gallery.items.find((x) => x.id === "christmas_belltower");
+  assert.equal(bellAfter.hasImage, false);
+  assert.equal(bellAfter.hasVideo, false);
+  assert.equal(bellAfter.canUninstall, false);
+  assert.equal(delBell.gallery.selectedId, "default");
+
+  // 4. Uninstall local_custom -> removes user-bg.* and removes local_custom card from gallery
+  const delCustomResp = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "local_custom" }),
+  });
+  assert.equal(delCustomResp.status, 200);
+  const delCustom = await delCustomResp.json();
+  assert.equal(delCustom.ok, true);
+  assert.equal(delCustom.freedBytes, 4096 + 90000);
+  assert.equal(fs.existsSync(userImg), false);
+  assert.equal(fs.existsSync(userVid), false);
+  assert.equal(delCustom.gallery.items.some((x) => x.id === "local_custom"), false);
+
+  // 5. Verify 5-language i18n keys for wallpaper uninstall
+  const i18nSrc = fs.readFileSync(path.join(source, "i18n.js"), "utf8");
+  const i18nCtx = { window: {} };
+  vm.runInNewContext(i18nSrc, i18nCtx);
+  const i18nApi = i18nCtx.window.HAKIMI_I18N;
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const k of ["wp.diskUsed", "wp.uninstallBtn", "wp.uninstallConfirmBtn", "wp.uninstalledToast", "wp.uninstalledFallbackToast", "wp.uninstallFail"]) {
+      const val = i18nApi.t(lang, k, { name: "Test", size: "37 MB", err: "E" });
+      assert.ok(val && val !== k, `Missing i18n key ${k} for ${lang}`);
+    }
+  }
+
+  child.kill();
+  await once(child, "close");
+});

@@ -1539,6 +1539,46 @@
     .wp-preview-title { font-size: 10.6px; font-weight: 550; color: #ffffff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72); }
     .wp-preview-desc { font-size: 9.1px; color: rgba(226, 232, 255, 0.84); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72); }
     .wp-dl-box { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
+    .wp-disk-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 0 0;
+      border-top: 1px dashed rgba(176, 198, 255, 0.14);
+    }
+    .wp-disk-label {
+      font-size: 9.8px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wp-uninstall-btn {
+      padding: 2px 8px !important;
+      font-size: 9.8px !important;
+      color: rgba(253, 186, 206, 0.92) !important;
+      border-color: rgba(244, 114, 168, 0.28) !important;
+      background: rgba(244, 114, 168, 0.08) !important;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .wp-uninstall-btn:hover {
+      background: rgba(244, 114, 168, 0.18) !important;
+      border-color: rgba(251, 146, 186, 0.48) !important;
+      color: #ffe4ee !important;
+    }
+    .wp-uninstall-btn.armed {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.34), rgba(244, 114, 182, 0.34)) !important;
+      border-color: rgba(251, 113, 133, 0.72) !important;
+      color: #fff1f2 !important;
+      box-shadow: 0 0 10px rgba(244, 63, 94, 0.26);
+    }
+    .wp-pill.disk {
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(212, 224, 255, 0.72);
+      border-color: rgba(186, 206, 255, 0.16);
+    }
     .bond-bar { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.09); overflow: hidden; margin-top: 5px; }
     .bond-bar > span {
       display: block;
@@ -2216,6 +2256,29 @@
     html[data-gh-preset="daylight"] .wp-rot-box {
       border-top-color: rgba(132, 148, 226, 0.22);
     }
+    html[data-gh-preset="daylight"] .wp-disk-row {
+      border-top-color: rgba(132, 148, 226, 0.20);
+    }
+    html[data-gh-preset="daylight"] .wp-uninstall-btn {
+      color: #be123c !important;
+      border-color: rgba(225, 29, 72, 0.24) !important;
+      background: rgba(255, 228, 236, 0.64) !important;
+    }
+    html[data-gh-preset="daylight"] .wp-uninstall-btn:hover {
+      background: rgba(254, 205, 218, 0.85) !important;
+      border-color: rgba(225, 29, 72, 0.42) !important;
+      color: #9f1239 !important;
+    }
+    html[data-gh-preset="daylight"] .wp-uninstall-btn.armed {
+      background: linear-gradient(135deg, rgba(225, 29, 72, 0.86), rgba(244, 63, 94, 0.86)) !important;
+      border-color: rgba(190, 18, 60, 0.9) !important;
+      color: #ffffff !important;
+    }
+    html[data-gh-preset="daylight"] .wp-pill.disk {
+      background: rgba(98, 126, 206, 0.09);
+      color: #4b5c8a;
+      border-color: rgba(114, 142, 216, 0.22);
+    }
     html[data-gh-preset="daylight"] .wp-rot-hint {
       color: var(--ink-muted);
     }
@@ -2592,7 +2655,16 @@
     };
     let wpDropdownOpen = false;
     let wpPreviewFocusId = "";
+    let wpUninstallConfirmId = "";
+    let wpUninstallConfirmTimer = null;
     let wpAnnounceReady = false;
+
+    function formatWpDiskSize(bytes) {
+      const n = Number(bytes) || 0;
+      if (n <= 0) return "0 MB";
+      if (n < 1048576) return `${Math.max(1, Math.round(n / 1024))} KB`;
+      return `${(n / 1048576).toFixed(n >= 10 * 1048576 ? 1 : 2)} MB`;
+    }
     let wpAnnounceChimedId = "";
     let wpAnnounceDismissedSession = false;
     const wpDismissedSessionIds = new Set();
@@ -12237,7 +12309,10 @@
             : item.canDownloadImage
               ? `<span class="wp-pill needdl">${tt("wp.badge2kNeedDl")}</span>`
               : "";
-          return `${p4k}${p2k}`;
+          const pDisk = item.canUninstall && Number(item.diskBytes) > 0
+            ? `<span class="wp-pill disk">${escapeHtmlText(formatWpDiskSize(item.diskBytes))}</span>`
+            : "";
+          return `${p4k}${p2k}${pDisk}`;
         };
         const curDl = curWp?.download || { downloading: false, scope: "", progressPct: 0, downloadedBytes: 0, totalBytes: 0, error: "" };
         const needCurrent4k = Boolean(isVideoMode && curWp && !curWp.hasVideo && curWp.canDownloadVideo);
@@ -12367,6 +12442,14 @@
                     </button>
                   ` : ""}
                 </div>
+              </div>
+            ` : ""}
+            ${curWp.canUninstall && !curDl.downloading ? `
+              <div class="wp-disk-row">
+                <span class="wp-disk-label">💾 ${escapeHtmlText(tt("wp.diskUsed", { size: formatWpDiskSize(curWp.diskBytes) }))}</span>
+                <button class="qp-chip wp-uninstall-btn ${wpUninstallConfirmId === curWp.id ? "armed" : ""}" data-wp-uninstall="${escapeHtmlText(curWp.id)}" type="button">
+                  ${wpUninstallConfirmId === curWp.id ? `⚠ ${tt("wp.uninstallConfirmBtn")}` : `🗑 ${tt("wp.uninstallBtn")}`}
+                </button>
               </div>
             ` : ""}
             <div class="wp-rot-box">
@@ -13222,6 +13305,8 @@
           const wpId = btn.dataset.wpPickId;
           wpDropdownOpen = false;
           wpPreviewFocusId = "";
+          wpUninstallConfirmId = "";
+          if (wpUninstallConfirmTimer) { clearTimeout(wpUninstallConfirmTimer); wpUninstallConfirmTimer = null; }
           prefs.bgWallpaperId = wpId;
           prefs.bgEnabled = true;
           enqueueCompanionPost(`${BASE}/api/wallpaper`, { bgWallpaperId: wpId, bgEnabled: true });
@@ -13260,6 +13345,54 @@
             })
             .catch((err) => {
               showBubble(tt("wp.dlFail", { err: String(err?.message || err) }), "warn", 3200);
+              renderQuickPanel();
+            });
+        });
+      });
+      qpBody.querySelectorAll("[data-wp-uninstall]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const wpId = btn.dataset.wpUninstall;
+          if (!wpId || wpId === "default") return;
+          if (wpUninstallConfirmId !== wpId) {
+            wpUninstallConfirmId = wpId;
+            if (wpUninstallConfirmTimer) clearTimeout(wpUninstallConfirmTimer);
+            wpUninstallConfirmTimer = setTimeout(() => {
+              wpUninstallConfirmId = "";
+              wpUninstallConfirmTimer = null;
+              renderQuickPanel();
+            }, 4500);
+            renderQuickPanel();
+            return;
+          }
+          wpUninstallConfirmId = "";
+          if (wpUninstallConfirmTimer) { clearTimeout(wpUninstallConfirmTimer); wpUninstallConfirmTimer = null; }
+          btn.disabled = true;
+          const prevItem = (wallpaperGalleryState.items || []).find((w) => w.id === wpId);
+          const wpName = prevItem ? getWallpaperLocalized(prevItem, "names") : wpId;
+          fetch(`${BASE}/api/wallpaper/uninstall`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: wpId }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d?.ok) {
+                if (d.switchedToDefault || wpId === "local_custom") {
+                  wpPreviewFocusId = "";
+                  prefs.bgWallpaperId = "default";
+                }
+                if (d.gallery) applyWallpaperGalleryPayload(d.gallery);
+                const freedTxt = formatWpDiskSize(d.freedBytes || 0);
+                const toastKey = d.switchedToDefault ? "wp.uninstalledFallbackToast" : "wp.uninstalledToast";
+                showBubble(tt(toastKey, { name: wpName, size: freedTxt }), "success", 3200);
+                renderQuickPanel();
+              } else {
+                showBubble(tt("wp.uninstallFail", { err: d?.error || "error" }), "warn", 3200);
+                renderQuickPanel();
+              }
+            })
+            .catch((err) => {
+              showBubble(tt("wp.uninstallFail", { err: String(err?.message || err) }), "warn", 3200);
               renderQuickPanel();
             });
         });
@@ -13905,10 +14038,9 @@
       tiltVel += ((fxX / W - 0.5) * 2) * 58;
       savePrefsPatch({ pats: (prefs.pats || 0) + 1, affinity: (prefs.affinity || 0) + 1 });
       mutateCare({ exp: 4, coins: 2, mood: 5, energy: -1, dailyPats: 1 });
-      const nowPatMs = Date.now();
-      const shouldForceQuotaRefresh = nowPatMs - lastPatQuotaRefreshAt >= 2500;
-      if (shouldForceQuotaRefresh) lastPatQuotaRefreshAt = nowPatMs;
-      showQuotaOnPat(shouldForceQuotaRefresh, false).then((freshQuota) => {
+      // Never force an intrusive Model Selector DOM refresh on casual cat pats (Issue #32):
+      // display cached/live Redux quota instantaneously with zero focus/highlight stutter.
+      showQuotaOnPat(false, false).then((freshQuota) => {
         const qShow = freshQuota || quotaInfo;
         if (qShow && typeof qShow.remainingPct === "number") {
           const qpCol = qShow.remainingPct < 20 ? "#fda4af" : qShow.remainingPct < 50 ? "#fde68a" : "#6ee7b7";

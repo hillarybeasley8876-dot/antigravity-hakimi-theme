@@ -57,7 +57,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.36";
+const VERSION = "11.37-dev.1";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -423,6 +423,11 @@ function buildWallpaperGalleryPayload() {
     const previewMtime = resolved.previewPath && fs.existsSync(resolved.previewPath)
       ? Math.floor(fs.statSync(resolved.previewPath).mtimeMs)
       : 0;
+    const imgBytes = resolved.hasImage ? (fs.statSync(resolved.imagePath, { throwIfNoEntry: false })?.size || 0) : 0;
+    const vidBytes = resolved.hasVideo ? (resolved.videoBytes || fs.statSync(resolved.videoPath, { throwIfNoEntry: false })?.size || 0) : 0;
+    const adaptedBytes = wallpaperTranscoder.getCachedBytesForWallpaper(item.id);
+    const diskBytes = imgBytes + vidBytes + adaptedBytes;
+    const isDownloading = Boolean(dl && dl.downloading);
     return {
       id: item.id,
       builtin: item.builtin,
@@ -434,13 +439,15 @@ function buildWallpaperGalleryPayload() {
       imageSpecs: item.imageSpecs || "2K · 2560×1440",
       videoSpecs: item.videoSpecs,
       imageSizeKB: resolved.hasImage
-        ? Math.max(1, Math.round(fs.statSync(resolved.imagePath).size / 1024))
+        ? Math.max(1, Math.round(imgBytes / 1024))
         : (item.imageSizeKB || 800),
       videoSizeMB: resolved.hasVideo
-        ? Math.max(1, Math.round(fs.statSync(resolved.videoPath).size / 1048576))
+        ? Math.max(1, Math.round(vidBytes / 1048576))
         : item.videoSizeMB,
+      diskBytes,
       hasImage: resolved.hasImage,
       hasVideo: resolved.hasVideo,
+      canUninstall: Boolean(item.id !== "default" && !isDownloading && (resolved.hasImage || resolved.hasVideo || adaptedBytes > 0)),
       canDownloadImage: Boolean(item.imageDownloadUrl && isAllowedArchiveUrl(item.imageDownloadUrl)),
       canDownloadVideo: Boolean(item.videoDownloadUrl && isAllowedArchiveUrl(item.videoDownloadUrl)),
       previewUrl: `/theme/gallery/${encodeURIComponent(item.id)}/preview.jpg?v=${previewMtime}`,
@@ -461,6 +468,9 @@ function buildWallpaperGalleryPayload() {
     const previewMtime = lc.previewPath && fs.existsSync(lc.previewPath)
       ? Math.floor(fs.statSync(lc.previewPath).mtimeMs)
       : 0;
+    const lcImgBytes = lc.hasImage ? (fs.statSync(USER_BG_PATH, { throwIfNoEntry: false })?.size || 0) : 0;
+    const lcVidBytes = lc.hasVideo ? (fs.statSync(USER_BG_VIDEO_PATH, { throwIfNoEntry: false })?.size || 0) : 0;
+    const lcAdaptedBytes = wallpaperTranscoder.getCachedBytesForWallpaper("local_custom");
     items.push({
       id: "local_custom",
       builtin: false,
@@ -470,8 +480,10 @@ function buildWallpaperGalleryPayload() {
       descs: null,
       videoSpecs: "Local",
       videoSizeMB: lc.videoSizeMB,
+      diskBytes: lcImgBytes + lcVidBytes + lcAdaptedBytes,
       hasImage: lc.hasImage,
       hasVideo: lc.hasVideo,
+      canUninstall: true,
       canDownloadVideo: false,
       previewUrl: `/theme/gallery/local_custom/preview.jpg?v=${previewMtime}`,
       download: { downloading: false, progressPct: 0, downloadedBytes: 0, totalBytes: 0, error: "" },
@@ -687,6 +699,124 @@ async function startWallpaperVideoDownload(id, rawScope = "full", opts = {}) {
   state.promise = taskPromise;
 
   return { ok: true, started: true, scope, gallery: buildWallpaperGalleryPayload() };
+}
+
+async function unlinkFileWithRetry(filePath, maxAttempts = 6) {
+  if (!filePath) return { removed: false, bytes: 0 };
+  let bytes = 0;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) return { removed: false, bytes: 0 };
+    bytes = st.size;
+  } catch {
+    return { removed: false, bytes: 0 };
+  }
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      fs.unlinkSync(filePath);
+      return { removed: true, bytes };
+    } catch (err) {
+      const code = err?.code || "";
+      if (code === "ENOENT") return { removed: true, bytes };
+      if ((code !== "EBUSY" && code !== "EPERM" && code !== "EACCES") || attempt === maxAttempts - 1) {
+        return { removed: false, bytes: 0, error: String(err?.message || err) };
+      }
+      await new Promise((r) => setTimeout(r, 80 * (attempt + 1)));
+    }
+  }
+  return { removed: false, bytes: 0 };
+}
+
+async function uninstallWallpaperAssets(id) {
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!cleanId) return { ok: false, code: "invalid_id", error: "Missing wallpaper ID" };
+  if (cleanId === "default") {
+    return { ok: false, code: "protected_default", error: "Default wallpaper cannot be uninstalled" };
+  }
+  const existingDl = wallpaperDownloadRuntime.get(cleanId);
+  if (existingDl && existingDl.downloading) {
+    return { ok: false, code: "download_in_progress", error: "Wallpaper download in progress" };
+  }
+
+  const protectedPaths = new Set(
+    [BG_PATH, BG_VIDEO_PATH, BG_PREVIEW_PATH].filter(Boolean).map((p) => path.resolve(p).toLowerCase())
+  );
+  const targets = [];
+
+  if (cleanId === "local_custom") {
+    if (!hasLocalCustomAssets() && wallpaperTranscoder.getCachedBytesForWallpaper("local_custom") === 0) {
+      return { ok: false, code: "nothing_to_uninstall", error: "No local custom wallpaper files found" };
+    }
+    targets.push(USER_BG_VIDEO_PATH, `${USER_BG_VIDEO_PATH}.part`, USER_BG_PATH, `${USER_BG_PATH}.part`);
+  } else {
+    const catalog = loadWallpaperCatalog();
+    const item = catalog.find((w) => w.id === cleanId);
+    if (!item) return { ok: false, code: "unknown_id", error: "Unknown wallpaper ID" };
+    const resolved = resolveWallpaperEntry(cleanId);
+    if (resolved.previewPath) protectedPaths.add(path.resolve(resolved.previewPath).toLowerCase());
+    if (resolved.videoPath) targets.push(resolved.videoPath, `${resolved.videoPath}.part`);
+    if (resolved.imagePath) targets.push(resolved.imagePath, `${resolved.imagePath}.part`);
+  }
+
+  const wasActive = currentPrefs.bgWallpaperId === cleanId;
+  let switchedToDefault = false;
+  if (wasActive) {
+    const prevBgEnabled = currentPrefs.bgEnabled !== false;
+    currentPrefs.bgWallpaperId = "default";
+    currentPrefs.bgLastRotatedAt = Date.now();
+    savePrefs(currentPrefs);
+    broadcastEvent("prefs", publicPrefs(currentPrefs));
+    switchedToDefault = true;
+    triggerWallpaperTransitionOrRemount("uninstall", prevBgEnabled);
+    registeredVersions.clear();
+    scheduleNextTick(20);
+    // Allow Chromium/Windows media pipeline a short moment to release open video handles before unlinking
+    await new Promise((r) => setTimeout(r, 180));
+  }
+
+  let freedBytes = 0;
+  let removedCount = 0;
+  const errors = [];
+  const seen = new Set();
+  for (const rawPath of targets) {
+    if (!rawPath) continue;
+    const abs = path.resolve(rawPath);
+    const key = abs.toLowerCase();
+    if (seen.has(key) || protectedPaths.has(key)) continue;
+    seen.add(key);
+    const res = await unlinkFileWithRetry(abs);
+    if (res.removed) {
+      removedCount += 1;
+      freedBytes += res.bytes || 0;
+    } else if (res.error) {
+      errors.push(res.error);
+    }
+  }
+
+  const purged = wallpaperTranscoder.purgeForWallpaper(cleanId);
+  removedCount += purged.removedCount || 0;
+  freedBytes += purged.freedBytes || 0;
+  wallpaperDownloadRuntime.delete(cleanId);
+
+  broadcastWallpaperGallery();
+  if (removedCount === 0 && errors.length > 0) {
+    return {
+      ok: false,
+      code: "unlink_failed",
+      error: errors[0],
+      switchedToDefault,
+      gallery: buildWallpaperGalleryPayload(),
+    };
+  }
+  return {
+    ok: true,
+    id: cleanId,
+    removedCount,
+    freedBytes,
+    freedMB: Number((freedBytes / 1048576).toFixed(1)),
+    switchedToDefault,
+    gallery: buildWallpaperGalleryPayload(),
+  };
 }
 
 let packUpgradeRunning = false;
@@ -6949,6 +7079,20 @@ function createHttpServer() {
       return;
     }
 
+    if (reqUrl.pathname === "/api/wallpaper/uninstall") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const wpId = typeof body?.id === "string" ? body.id.trim() : "";
+        const result = await uninstallWallpaperAssets(wpId);
+        res.writeHead(result.ok ? 200 : 400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
     if (reqUrl.pathname === "/api/wallpaper/rotate") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
@@ -9996,18 +10140,18 @@ function buildInjectionScript(
       margin-top: 2px !important;
       color: rgba(196, 208, 244, 0.68) !important;
     }
-    /* Model Selector Trigger Pill: Seamless Active Glow while Menu is Open */
+    /* Model Selector Trigger Pill: Seamless Active Glow while Menu is Open (suppressed during silent quota sync) */
     html [data-testid="model-selector-trigger"] {
       border: 1px solid transparent !important;
       transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.14s ease !important;
     }
-    html [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) {
+    html:not([data-gh-silent-quota="1"]) [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) {
       background: var(--gh-menu-item-hover) !important;
       border-color: var(--gh-menu-item-border, rgba(202, 220, 255, 0.28)) !important;
       color: #f6f8ff !important;
       box-shadow: inset 0 1px 0 rgba(246, 250, 255, 0.22), 0 0 14px rgba(146, 196, 255, 0.20) !important;
     }
-    html [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
+    html:not([data-gh-silent-quota="1"]) [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
       color: #f6f8ff !important;
     }
 
@@ -11103,11 +11247,11 @@ function buildInjectionScript(
       html[data-gh-preset="daylight"] [data-testid="model-quota-panel"] .grid > span.col-span-2 {
         color: #55668f !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) {
+      html[data-gh-preset="daylight"]:not([data-gh-silent-quota="1"]) [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) {
         color: #101a38 !important;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 10px rgba(74, 124, 228, 0.14) !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
+      html[data-gh-preset="daylight"]:not([data-gh-silent-quota="1"]) [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
         color: #101a38 !important;
       }
     }
@@ -19884,11 +20028,13 @@ function buildInjectionScript(
       peekPatCount += 1;
       const wantQuotaMsg = peekPatCount % 2 === 1;
       dispatchToPeekEngine({ kind: "cmd", cmd: "pat", arg: null });
-      // Trigger live silent Gemini + Claude/GPT quota refresh on pat (throttled to >= 2.5s)
-      if (!window.__ghLastPeekQuotaRefreshAt || now - window.__ghLastPeekQuotaRefreshAt >= 2500) {
+      // Read live quota purely from Redux memory / cached backend on casual pat (never open Model Selector DOM!)
+      if (!window.__ghLastPeekQuotaRefreshAt || now - window.__ghLastPeekQuotaRefreshAt >= 1200) {
         window.__ghLastPeekQuotaRefreshAt = now;
         const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
-        fetch("http://127.0.0.1:${PORT}/api/quota?refresh=1", { cache: "no-store" })
+        Promise.resolve(typeof window.__ghScanQuotaNow === "function" ? window.__ghScanQuotaNow(false) : false)
+          .catch(() => false)
+          .then(() => fetch("http://127.0.0.1:${PORT}/api/quota", { cache: "no-store" }))
           .then((r) => (r.ok ? r.json() : null))
           .then((q) => {
             if (!q || typeof q.remainingPct !== "number") return;
@@ -21439,10 +21585,27 @@ function buildInjectionScript(
     const prevFocus = document.activeElement;
     const store = getAntigravityReduxStore();
     const beforeTs = getLatestModelQuotaFulfilledTs(store);
+    // Snapshot trigger's exact resting appearance so flipping [data-popup-open]/[aria-expanded="true"]
+    // never visibly highlights, outlines, or blinks the composer Model Selector button.
+    let triggerLockCss = "";
+    try {
+      const tcs = getComputedStyle(trigger);
+      triggerLockCss =
+        '[data-gh-silent-quota-trigger="1"], [data-gh-silent-quota-trigger="1"]:is([data-popup-open], [aria-expanded="true"], [data-state="open"], :focus, :focus-visible) { ' +
+        "background-color: " + tcs.backgroundColor + " !important; " +
+        "background-image: " + tcs.backgroundImage + " !important; " +
+        "border-color: " + tcs.borderColor + " !important; " +
+        "box-shadow: " + tcs.boxShadow + " !important; " +
+        "color: " + tcs.color + " !important; " +
+        "outline: none !important; transition: none !important; animation: none !important; } ";
+    } catch {}
+    document.documentElement.dataset.ghSilentQuota = "1";
+    trigger.setAttribute("data-gh-silent-quota-trigger", "1");
     const hideStyle = document.createElement("style");
     hideStyle.id = "gh-silent-quota-sync";
     hideStyle.textContent =
-      '[role="menu"]:not([data-modal-shell] *), [data-floating-ui-portal]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])), [data-radix-popper-content-wrapper]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])) { opacity: 0 !important; pointer-events: none !important; transition: none !important; animation: none !important; }';
+      triggerLockCss +
+      '[role="menu"]:not([data-modal-shell] *), [data-base-ui-portal]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])), [data-floating-ui-portal]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])), [data-radix-popper-content-wrapper]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])) { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; transition: none !important; animation: none !important; }';
     document.head.appendChild(hideStyle);
     try {
       // Force RTK Query to fetch fresh Weekly + 5h data from backend instead of serving stale cached results
@@ -21501,7 +21664,7 @@ function buildInjectionScript(
       if (setIsOpen) setIsOpen(false);
       else window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await wait(20);
-      if (prevFocus && typeof prevFocus.focus === "function" && prevFocus !== document.body) {
+      if (prevFocus && document.activeElement !== prevFocus && typeof prevFocus.focus === "function" && prevFocus !== document.body) {
         try { prevFocus.focus({ preventScroll: true }); } catch {}
       }
       if (gotFresh) {
@@ -21513,6 +21676,8 @@ function buildInjectionScript(
     } catch (err) {
       return "err:" + String(err?.message || err).slice(0, 40);
     } finally {
+      try { trigger.removeAttribute("data-gh-silent-quota-trigger"); } catch {}
+      delete document.documentElement.dataset.ghSilentQuota;
       hideStyle.remove();
       document.getElementById("gh-silent-quota-sync")?.remove();
       silentRefreshBusy = false;
