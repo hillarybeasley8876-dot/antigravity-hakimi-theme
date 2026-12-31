@@ -1,7 +1,7 @@
 {
-  "version": "11.38-dev.1",
+  "version": "11.38-dev.2",
   "versionEpoch": 1,
-  "displayVersion": "2.6-dev.1",
+  "displayVersion": "2.6-dev.2",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.5",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-31T15:36:00+08:00",
+  "updatedAt": "2026-12-31T18:55:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.6-dev.1 (v11.38-dev.1)] 恢复拎起猫猫左右摇晃时的经典「反重力陀螺仪」手感：1) 还原 `dizzy` 彩蛋为原版 `play_top` 抽陀螺动作 + `dizzyWhirl` 陀螺音效 + 头顶 3D 旋转四角星与对称陀螺仪摇摆（不再被 `dizzy_slump` 的 `act_squish` 侧倾压扁覆盖）；2) 保留输入「眩晕瘫坐」专属彩蛋并柔化其晃动幅度，避免僵硬歪斜感。",
-    "zh-TW": "[Dev 分支更新 v2.6-dev.1 (v11.38-dev.1)] 恢復拎起貓貓左右搖晃時的經典「反重力陀螺儀」手感：1) 還原 `dizzy` 彩蛋為原版 `play_top` 抽陀螺動作 + `dizzyWhirl` 陀螺音效 + 頭頂 3D 旋轉四角星與對稱陀螺儀搖擺（不再被 `dizzy_slump` 的 `act_squish` 側傾壓扁覆蓋）；2) 保留輸入「眩暈癱坐」專屬彩蛋並柔化其晃動幅度，避免僵硬歪斜感。",
-    "en": "[Dev v2.6-dev.1 (v11.38-dev.1)] Restored the classic spinning-top gyroscope feel when shaking Hakimi left & right: (1) restored the `dizzy` shake Easter egg to its original `play_top` spinning-top animation, `dizzyWhirl` sound, clean orbiting 3D stars, and balanced gyroscope wobble instead of being overridden by `dizzy_slump`'s sideways squash/tilt; (2) kept the separate `dizzy_slump` chat meme egg intact with softer, more natural centered wobble.",
-    "ja": "[Dev v2.6-dev.1 (v11.38-dev.1)] ハキミを左右に振った際のクラシックなジャイロ・コマ演出を復元：1) `dizzy` イースターエッグを元の `play_top` コマ回しアクション＋`dizzyWhirl` 効果音＋頭上3D四芒星と対称なジャイロ揺れに戻し、`dizzy_slump` による横倒し潰れの上書きを解消；2) チャット呪文「眩晕瘫坐」専用エッグは独立維持しつつ自然な揺れへ調整しました。",
-    "ko": "[Dev v2.6-dev.1 (v11.38-dev.1)] 하키미를 좌우로 흔들 때의 클래식 자이로·팽이 연출 복원: 1) `dizzy` 이스터에그를 원래의 `play_top` 팽이 돌리기 모션 + `dizzyWhirl` 효과음 + 머리 위 3D 회전 별 및 균형 잡힌 자이로 흔들림으로 복구(`dizzy_slump` 측면 기울어짐 덮어쓰기 제거); 2) 채팅 주문 전용 `dizzy_slump` 이스터에그는 독립 유지하되 더 자연스럽게 완화했습니다."
+    "zh-CN": "[Dev 分支更新 v2.6-dev.2 (v11.38-dev.2)] 华语经典 8-bit 芯片歌单大扩充（总曲库 26 → 39 首，全部按官方简谱/MIDI 逐音扒谱并实听校准）：1) 周杰伦新增 7 首原曲副歌 8-bit：《一路向北》《搁浅》《晴天》《七里香》《青花瓷》《兰亭序》《发如雪》（加上原有《反方向的钟》《稻香》共 9 首）；2) 林俊杰新增 6 首原曲副歌 8-bit：《江南》《曹操》《修炼爱情》《可惜没如果》《不为谁而作的歌》（支持简写「不为谁而作」）、《那些你很冒险的梦》（支持简写「冒险的梦」）；3) 全曲补齐中/繁/英/日/韩 5 语专属台词与弹窗、106 动作编排及 3600ms 聊天防截断保护。",
+    "zh-TW": "[Dev 分支更新 v2.6-dev.2 (v11.38-dev.2)] 華語經典 8-bit 晶片歌單大擴充（總曲庫 26 → 39 首，全部按官方簡譜/MIDI 逐音扒譜並實聽校準）：1) 周杰倫新增 7 首原曲副歌 8-bit：《一路向北》《擱淺》《晴天》《七里香》《青花瓷》《蘭亭序》《髮如雪》（加上原有《反方向的鐘》《稻香》共 9 首）；2) 林俊傑新增 6 首原曲副歌 8-bit：《江南》《曹操》《修煉愛情》《可惜沒如果》《不為誰而作的歌》（支援簡寫「不為誰而作」）、《那些你很冒險的夢》（支援簡寫「冒險的夢」）；3) 全曲補齊簡/繁雙向輸入觸發、5 語專屬台詞與彈窗修正、106 動作編排及同曲別名 3600ms 聊天防截斷保護。",
+    "en": "[Dev v2.6-dev.2 (v11.38-dev.2)] Mandopop 8-bit chiptune expansion (26 → 39 authentic original-chorus tracks, transcribed from official scores/MIDIs and ear-verified): (1) Added 7 Jay Chou classics — All The Way North, Stranded, Sunny Day, Qi Li Xiang, Blue & White Porcelain, Orchid Pavilion, Hair Like Snow (9 Jay Chou tracks total with Counterclockwise Clock & Rice Field); (2) Added 6 JJ Lin classics — River South, Cao Cao, Practice Love, If Only, Twilight, Those Adventurous Dreams (with short aliases); (3) Wired full 5-language lines/popups, 106-clip choreography, and 3600ms anti-cutoff composer triggers.",
+    "ja": "[Dev v2.6-dev.2 (v11.38-dev.2)] 華語クラシック 8-bit チップチューン大幅拡充（全 26 → 39 曲、公式譜面・MIDI から採譜し全曲試聴検証済み）：1) ジェイ・チョウ名曲 7 曲追加（『一路向北』『擱浅』『晴天』『七里香』『青花瓷』『蘭亭序』『髪如雪』、既存 2 曲と合わせ計 9 曲）；2) JJリン名曲 6 曲追加（『江南』『曹操』『修煉愛情』『可惜没如果』『不為誰而作的歌』『那些你很冒険的夢』）；3) 5言語セリフ・ポップアップ・106アクション演出および 3600ms 途切れ防止クールダウン対応。",
+    "ko": "[Dev v2.6-dev.2 (v11.38-dev.2)] 중화권 클래식 8-bit 칩튠 대폭 확충(총 26 → 39곡, 공식 악보·MIDI 채보 및 전곡 직접 청음 검증): 1) 주걸륜 명곡 7곡 추가(『일로향북』『각천』『청천』『칠리향』『청화자』『난정서』『발여설』, 기존 2곡 포함 총 9곡); 2) 임준걸 명곡 6곡 추가(『강남』『조조』『수련애정』『가석몰여과』『불위수이작적가』『그 모험 같은 꿈』); 3) 5개 국어 대사·팝업·106 모션 안무 및 3600ms 끊김 방지 보호 적용."
   }
 }

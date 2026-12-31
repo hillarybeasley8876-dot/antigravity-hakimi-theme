@@ -58,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.38-dev.1";
+const VERSION = "11.38-dev.2";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -14812,7 +14812,9 @@ function buildInjectionScript(
     "写代码", "刷牙", "伸懒腰", "照镜子", "发呆", "擦屏幕",
     "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
     "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
-    "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
+    "反方向的钟", "稻香", "一路向北", "搁浅", "晴天", "七里香", "青花瓷", "兰亭序", "发如雪",
+    "江南", "曹操", "修炼爱情", "可惜没如果", "不为谁而作的歌", "不为谁而作", "那些你很冒险的梦", "冒险的梦",
+    "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
     "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
     "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
     "躺平", "摆烂", "内卷", "社恐", "显眼包", "city不city", "已购买小孩爱吃", "那我问你",
@@ -14924,8 +14926,16 @@ function buildInjectionScript(
     document.querySelector(
       '.surface-composer [data-lexical-editor], .surface-composer [contenteditable="true"], .surface-composer textarea'
     );
-  const normalizeCameoText = (raw) =>
-    String(raw || "").replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s,!?，。！？、；：;:·'’"“”()（）【】\\[\\]_~-]+/g, "").toLowerCase();
+  const CAMEO_T_SRC = "髮裡裏臺後魚頭鯨災勞風紀員聖龍責聲編輪闊譜義問國寶鵝駝參獻極腦頻滿調強綠庫亞歐馬雞搖圓為麼組樂豐著會長愛燈葉黃詩絆術戰贏嗎領開無廚條兩純憂閃獨騙詐滾復說電蟲衝掃動腳級詞額鈕賽偉達勳買圍爾環養裝數寫蘇維變權軍總機連個樹興壽盤損燒軟導師萬號線內爺結絲湯時讓對勁暈驚彈過載論覺體給負捲點縮詠兒當將飛還誰練習鐵乾餅帶褲氣傷懷摯聽創來團斷車藍戲頑羅場話貓務飯紅雙記貼餓劇烏嗚敗見視運門啟區鳴檔猶讚陽實溫瘋遙優顯讀亂狀態寵們圖錢勢這難評別煙獅節華撲雜懶鏡發淨櫻戀鳥鐘擱淺蘭煉沒險夢賞確擺爛購穩";
+  const CAMEO_S_DST = "发里里台后鱼头鲸灾劳风纪员圣龙责声编轮阔谱义问国宝鹅驼参献极脑频满调强绿库亚欧马鸡摇圆为么组乐丰着会长爱灯叶黄诗绊术战赢吗领开无厨条两纯忧闪独骗诈滚复说电虫冲扫动脚级词额钮赛伟达勋买围尔环养装数写苏维变权军总机连个树兴寿盘损烧软导师万号线内爷结丝汤时让对劲晕惊弹过载论觉体给负卷点缩咏儿当将飞还谁练习铁干饼带裤气伤怀挚听创来团断车蓝戏顽罗场话猫务饭红双记贴饿剧乌呜败见视运门启区鸣档犹赞阳实温疯遥优显读乱状态宠们图钱势这难评别烟狮节华扑杂懒镜发净樱恋鸟钟搁浅兰炼没险梦赏确摆烂购稳";
+  const CAMEO_T2S = Object.create(null);
+  for (let i = 0; i < CAMEO_T_SRC.length; i++) CAMEO_T2S[CAMEO_T_SRC[i]] = CAMEO_S_DST[i];
+  const normalizeCameoText = (raw) => {
+    const cleaned = String(raw || "").replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s,!?，。！？、；：;:·'’"“”()（）【】\\[\\]_~-]+/g, "").toLowerCase();
+    let out = "";
+    for (let i = 0; i < cleaned.length; i++) out += CAMEO_T2S[cleaned[i]] || cleaned[i];
+    return out;
+  };
   let observedComposerEl = null;
   const readComposerCleanText = () => {
     const ed = observedComposerEl?.isConnected ? observedComposerEl : getComposerEditorEl();
@@ -14947,7 +14957,16 @@ function buildInjectionScript(
     "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大",
     "孤勇者", "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火",
     "夜驱", "向夜晚奔去", "blingbangbangborn", "反方向的钟", "稻香", "nyancat",
+    "一路向北", "搁浅", "晴天", "七里香", "青花瓷", "兰亭序", "发如雪",
+    "江南", "曹操", "修炼爱情", "可惜没如果", "不为谁而作的歌", "不为谁而作", "那些你很冒险的梦", "冒险的梦",
   ]);
+  const SONG_MINI_GROUP = {
+    "无限大": "butterfly", butterfly: "butterfly",
+    "一笑江湖": "kemusan", "科目三": "kemusan",
+    "向夜晚奔去": "yoru", "夜驱": "yoru",
+    "不为谁而作": "buweishui", "不为谁而作的歌": "buweishui",
+    "冒险的梦": "maoxian", "那些你很冒险的梦": "maoxian",
+  };
   const sortedMiniSp = [...AGY_CN_MINISPELLS].sort((a, b) => b.length - a.length);
   const kwOverlap = Math.max(1, allComposerCameos[0]?.kw.length || 0, sortedMiniSp[0]?.length || 0) - 1;
   const scanComposerCameo = (committed = "") => {
@@ -15013,7 +15032,7 @@ function buildInjectionScript(
       }
     }
     for (const kw of sortedMiniSp) {
-      const seenKey = "mini:" + kw;
+      const seenKey = "mini:" + (SONG_MINI_GROUP[kw] || kw);
       const miniCoolMs = SONG_MINI_KWS.has(kw) ? 3600 : 2600;
       if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= miniCoolMs) continue;
       const pos = findNewKwPos(kw);

@@ -6175,13 +6175,13 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   );
   const { EASTER_EGGS, SPELL_ALIASES, buildSynthTones } = petSb.OUT;
 
-  const dbSb = { window: {} };
-  vm.runInNewContext(dbSrc, dbSb);
-  const DB = dbSb.window.HAKIMI_DIALOGUE;
-
   const i18nSb = { window: {} };
   vm.runInNewContext(i18nSrc, i18nSb);
   const I18N = i18nSb.window.HAKIMI_I18N;
+
+  const dbSb = { window: { HAKIMI_I18N: I18N } };
+  vm.runInNewContext(dbSrc, dbSb);
+  const DB = dbSb.window.HAKIMI_DIALOGUE;
 
   const lcSb = {};
   vm.runInNewContext(
@@ -6237,11 +6237,17 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   const newMiniKws = [
     "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
     "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
-    "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
+    "反方向的钟", "稻香", "一路向北", "搁浅", "晴天", "七里香", "青花瓷", "兰亭序", "发如雪",
+    "江南", "曹操", "修炼爱情", "可惜没如果", "不为谁而作的歌", "不为谁而作", "那些你很冒险的梦", "冒险的梦",
+    "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
     "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
     "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
     "躺平", "摆烂", "内卷", "社恐", "显眼包", "city不city", "已购买小孩爱吃", "那我问你",
     "包的", "稳了", "寄了", "卡顿", "丝滑",
+  ];
+  const jayJjKws = [
+    "一路向北", "搁浅", "晴天", "七里香", "青花瓷", "兰亭序", "发如雪",
+    "江南", "曹操", "修炼爱情", "可惜没如果", "不为谁而作的歌", "不为谁而作", "那些你很冒险的梦", "冒险的梦",
   ];
   for (const kw of newMiniKws) {
     const ms = miniMap.get(kw);
@@ -6252,9 +6258,48 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
       DB.setLang(lang);
       const line = DB.pickMiniSpellLine(ms);
       assert.ok(line && !line.startsWith("✨ Spell triggered") && !line.startsWith("✨ 魔法発動") && !line.startsWith("✨ 주문 발동"), `missing ${lang} MINI_SPELLS_I18N for '${kw}'`);
+      if (jayJjKws.includes(kw)) {
+        const pop = DB.pickMiniSpellPopup(ms);
+        assert.ok(pop && pop !== ms.popup, `missing ${lang} MINI_SPELLS_POPUPS_I18N for '${kw}'`);
+      }
     }
   }
+  // Verify zh-CN keeps Simplified popups while zh-TW converts accurately (擱淺 / 七里香 / 髮如雪 / 冒險的夢 / 蘭亭序)
   DB.setLang("zh-CN");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("搁浅")), "🌊 搁浅 · 读着对白♪");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("发如雪")), "❄️ 你发如雪 · 凄美了离别♪");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("那些你很冒险的梦")), "✈️ 那些你很冒险的梦♪");
+  DB.setLang("zh-TW");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("搁浅")), "🌊 擱淺 · 讀著對白♪");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("七里香")), "🌸 雨下整夜 · 七里香♪");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("发如雪")), "❄️ 你髮如雪 · 淒美了離別♪");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("那些你很冒险的梦")), "✈️ 那些你很冒險的夢♪");
+  assert.equal(DB.pickMiniSpellPopup(miniMap.get("不为谁而作的歌")), "🌟 夢為努力澆了水♪");
+  assert.ok(DB.pickMiniSpellLine(miniMap.get("发如雪")).includes("《髮如雪》"));
+  assert.ok(DB.pickMiniSpellLine(miniMap.get("七里香")).includes("《七里香》"));
+  assert.ok(DB.pickMiniSpellLine(miniMap.get("搁浅")).includes("《擱淺》"));
+  assert.ok(DB.pickMiniSpellLine(miniMap.get("那些你很冒险的梦")).includes("冒險的夢"));
+  DB.setLang("zh-CN");
+  // Verify Traditional Chinese triggers normalize cleanly to Simplified in i18n.toSimpZh and loop-companion normalizeCameoText
+  const tradPairs = [
+    ["擱淺", "搁浅"], ["蘭亭序", "兰亭序"], ["髮如雪", "发如雪"], ["修煉愛情", "修炼爱情"],
+    ["可惜沒如果", "可惜没如果"], ["不為誰而作的歌", "不为谁而作的歌"], ["不為誰而作", "不为谁而作"],
+    ["那些你很冒險的夢", "那些你很冒险的梦"], ["冒險的夢", "冒险的梦"], ["反方向的鐘", "反方向的钟"],
+  ];
+  for (const [trad, simp] of tradPairs) {
+    assert.equal(I18N.toSimpZh(trad), simp, `toSimpZh('${trad}') must equal '${simp}'`);
+  }
+  const cameoNormSb = {};
+  vm.runInNewContext(
+    extract(lcSrc, "const CAMEO_T_SRC =", "let observedComposerEl =") + "\nglobalThis.normalizeCameoText = normalizeCameoText;",
+    cameoNormSb
+  );
+  for (const [trad, simp] of tradPairs) {
+    assert.equal(cameoNormSb.normalizeCameoText(trad), simp, `normalizeCameoText('${trad}') must normalize to '${simp}'`);
+  }
+  assert.match(petHtml, /I18N && typeof I18N\.toSimpZh === "function" \? I18N\.toSimpZh\(rawClean\) : rawClean/);
+  assert.match(lcSrc, /const SONG_MINI_GROUP = \{[\s\S]{0,400}"不为谁而作": "buweishui", "不为谁而作的歌": "buweishui"[\s\S]{0,200}"冒险的梦": "maoxian", "那些你很冒险的梦": "maoxian"/);
+  assert.match(lcSrc, /const seenKey = "mini:" \+ \(SONG_MINI_GROUP\[kw\] \|\| kw\);/);
 
   // Verify v4->v5 upgrade hardening (legacy 1-sheet detection, busy reschedule, pack version guard, strict esrgan10 stamp)
   const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
@@ -6290,7 +6335,11 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
     "bluebird8bit", "butterfly8bit", "gokuraku8bit", "gurenge8bit", "unravel8bit",
     "guyongzhe8bit", "yoru8bit", "uchiage8bit", "clock8bit", "daoxiang8bit",
     "haoyunlai8bit", "bbbb8bit", "airuhuo8bit", "kemusan8bit", "kaikai8bit", "nyancat8bit",
+    "yiluxiangbei8bit", "geqian8bit", "qingtian8bit", "qilixiang8bit", "qinghuaci8bit",
+    "lantingxu8bit", "faruxue8bit", "jiangnan8bit", "caocao8bit", "xiulian8bit",
+    "kexi8bit", "buweishui8bit", "maoxian8bit",
   ];
+  assert.equal(Object.keys(wavSb.OUT.REAL_CHIP_SONGS).length, chipSongs.length, `REAL_CHIP_SONGS must contain all ${chipSongs.length} audited tracks`);
   for (const sfxName of chipSongs) {
     assert.ok(wavSb.OUT.REAL_CHIP_SONGS[sfxName]?.l?.length >= 16, `REAL_CHIP_SONGS.${sfxName} must carry >=16 transcribed lead notes`);
     const tones = wavSb.OUT.buildSynthTones(sfxName);
@@ -6309,6 +6358,27 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.kungfuGong.l.slice(0, 5), (n) => n[0]), [69, 72, 69, 72, 69], "kungfuGong must open with A4-C5-A4-C5-A4 ('男儿当自强')");
   assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.airuhuo8bit.l.slice(0, 5), (n) => n[0]), [83, 81, 83, 81, 83], "airuhuo8bit must open with B5-A5-B5-A5-B5 ('心在跳是爱情如烈火')");
   assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.gokuraku8bit.l.slice(0, 5), (n) => n[0]), [76, 76, 79, 79, 81], "gokuraku8bit must open with E5-E5-G5-G5-A5 (极乐净土 chorus)");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.yiluxiangbei8bit.l.slice(0, 5), (n) => n[0]), [72, 72, 79, 79, 77], "yiluxiangbei8bit must open with C5-C5-G5-G5-F5 ('我一路向北')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.geqian8bit.l.slice(0, 5), (n) => n[0]), [69, 72, 79, 77, 70], "geqian8bit must open with A4-C5-G5-F5-Bb4 ('我只能永远读着对白')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.qingtian8bit.l.slice(0, 5), (n) => n[0]), [71, 69, 72, 71, 71], "qingtian8bit must open with B4-A4-C5-B4-B4 ('刮风这天')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.caocao8bit.l.slice(0, 5), (n) => n[0]), [79, 78, 76, 71, 74], "caocao8bit must open with G5-F#5-E5-B4-D5 ('东汉末年分三国')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.jiangnan8bit.l.slice(0, 5), (n) => n[0]), [72, 74, 76, 77, 76], "jiangnan8bit must open with C5-D5-E5-F5-E5 ('不懂爱恨情愁')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.maoxian8bit.l.slice(0, 5), (n) => n[0]), [78, 78, 74, 71, 71], "maoxian8bit must open with F#5-F#5-D5-B4-B4 ('那些你很冒险的梦')");
+  assert.equal(miniMap.get("一路向北")?.sfx, "yiluxiangbei8bit", "一路向北 must play yiluxiangbei8bit");
+  assert.equal(miniMap.get("搁浅")?.sfx, "geqian8bit", "搁浅 must play geqian8bit");
+  assert.equal(miniMap.get("晴天")?.sfx, "qingtian8bit", "晴天 must play qingtian8bit");
+  assert.equal(miniMap.get("七里香")?.sfx, "qilixiang8bit", "七里香 must play qilixiang8bit");
+  assert.equal(miniMap.get("青花瓷")?.sfx, "qinghuaci8bit", "青花瓷 must play qinghuaci8bit");
+  assert.equal(miniMap.get("兰亭序")?.sfx, "lantingxu8bit", "兰亭序 must play lantingxu8bit");
+  assert.equal(miniMap.get("发如雪")?.sfx, "faruxue8bit", "发如雪 must play faruxue8bit");
+  assert.equal(miniMap.get("江南")?.sfx, "jiangnan8bit", "江南 must play jiangnan8bit");
+  assert.equal(miniMap.get("曹操")?.sfx, "caocao8bit", "曹操 must play caocao8bit");
+  assert.equal(miniMap.get("修炼爱情")?.sfx, "xiulian8bit", "修炼爱情 must play xiulian8bit");
+  assert.equal(miniMap.get("可惜没如果")?.sfx, "kexi8bit", "可惜没如果 must play kexi8bit");
+  assert.equal(miniMap.get("不为谁而作的歌")?.sfx, "buweishui8bit", "不为谁而作的歌 must play buweishui8bit");
+  assert.equal(miniMap.get("不为谁而作")?.sfx, "buweishui8bit", "不为谁而作 alias must play buweishui8bit");
+  assert.equal(miniMap.get("那些你很冒险的梦")?.sfx, "maoxian8bit", "那些你很冒险的梦 must play maoxian8bit");
+  assert.equal(miniMap.get("冒险的梦")?.sfx, "maoxian8bit", "冒险的梦 alias must play maoxian8bit");
   assert.equal(miniMap.get("爱如火")?.sfx, "airuhuo8bit", "爱如火 must play airuhuo8bit, not hakimiMambo");
   assert.equal(miniMap.get("科目三")?.sfx, "kemusan8bit", "科目三 must play kemusan8bit (一笑江湖 DJ)");
   assert.equal(miniMap.get("nyancat")?.sfx, "nyancat8bit", "nyancat must play nyancat8bit");
