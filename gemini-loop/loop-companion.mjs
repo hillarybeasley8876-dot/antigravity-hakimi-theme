@@ -25,6 +25,7 @@ import {
   checkRemoteVersion,
   applyUpdateFromUrl,
   installPack106FromUrl,
+  isStaleStudioClip,
   httpDownloadFile,
   isAllowedArchiveUrl,
 } from "./updater.mjs";
@@ -57,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.36";
+const VERSION = "11.37";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -116,25 +117,60 @@ const wallpaperTranscoder = createWallpaperTranscoder({
       scheduleWallpaperGalleryBroadcast();
       if (
         activeWp &&
+        activeWp.hasVideo &&
+        activeWp.videoPath &&
         meta?.wpId === activeWp.id &&
         currentPrefs.bgEnabled !== false &&
         currentPrefs.bgMode !== "image"
       ) {
-        adaptiveVideoSwapNonce += 1;
-        triggerWallpaperTransitionOrRemount("adaptive-ready", true);
+        const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
+        const resMode = VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto";
+        const expected = wallpaperTranscoder.resolveVideoForServing({
+          wpId: activeWp.id,
+          srcPath: activeWp.videoPath,
+          screenW: effScreen.w,
+          screenH: effScreen.h,
+          resMode,
+          triggerBackground: false,
+        });
+        // Ignore stale transcode completions whose target profile no longer matches current blur/res settings
+        if (expected?.adapted && expected.filePath === meta.filePath) {
+          adaptiveVideoSwapNonce += 1;
+          triggerWallpaperTransitionOrRemount("adaptive-ready", true);
+        }
       }
     } catch {}
   },
 });
 
+function resolveEffectiveAdaptiveScreen(prefs = currentPrefs) {
+  let w = Number(prefs?.detectedScreen?.w) || 0;
+  let h = Number(prefs?.detectedScreen?.h) || 0;
+  const resMode = VALID_BG_VIDEO_RES.includes(prefs?.bgVideoRes) ? prefs.bgVideoRes : "auto";
+  // When strong wallpaper blur (>=16px) is active, CSS already renders the video stage at 1/4 scale
+  // (e.g. 960x540 on a 4K display). Capping auto-mode decode inside a 1920x1080 bounding box preserves
+  // 4x oversampling with zero visible difference while cutting 4K D3D11 VRAM & decode overhead by 75%.
+  if (resMode === "auto" && Number(prefs?.bgBlur) >= 16 && w > 0 && h > 0 && (w > 1920 || h > 1080)) {
+    const scale = Math.min(1920 / w, 1080 / h);
+    w = Math.max(2, Math.floor((w * scale) / 2) * 2);
+    h = Math.max(2, Math.floor((h * scale) / 2) * 2);
+  }
+  return { w, h };
+}
+
 function getActiveVideoAdaptStatus(triggerBackground = false) {
   try {
     const activeWp = resolveActiveWallpaper(currentPrefs);
+    const rawW = Number(currentPrefs.detectedScreen?.w) || 0;
+    const rawH = Number(currentPrefs.detectedScreen?.h) || 0;
+    const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
     if (!activeWp || !activeWp.hasVideo || !activeWp.videoPath) {
       return {
         mode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
-        screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-        screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+        screenW: rawW,
+        screenH: rawH,
+        effectiveScreenW: effScreen.w,
+        effectiveScreenH: effScreen.h,
         activeWpId: activeWp?.id || "",
         ready: false,
         usingAdapted: false,
@@ -153,12 +189,18 @@ function getActiveVideoAdaptStatus(triggerBackground = false) {
     const res = wallpaperTranscoder.resolveVideoForServing({
       wpId: activeWp.id,
       srcPath: activeWp.videoPath,
-      screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-      screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+      screenW: effScreen.w,
+      screenH: effScreen.h,
       resMode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
       triggerBackground: Boolean(triggerBackground && !CHECK_INJECTION_ONLY),
     });
-    return res.status;
+    return {
+      ...(res.status || {}),
+      screenW: rawW,
+      screenH: rawH,
+      effectiveScreenW: effScreen.w,
+      effectiveScreenH: effScreen.h,
+    };
   } catch {
     return wallpaperTranscoder.getStatus();
   }
@@ -265,6 +307,50 @@ const FALLBACK_WALLPAPER_CATALOG = [
 
 let wallpaperCatalogCache = { mtimeMs: -1, list: FALLBACK_WALLPAPER_CATALOG };
 const wallpaperDownloadRuntime = new Map();
+const wallpaperUninstallingSet = new Set();
+const activeFileStreams = new Map();
+
+function normalizeFsKey(filePath) {
+  const abs = path.resolve(String(filePath || ""));
+  return IS_WIN ? abs.toLowerCase() : abs;
+}
+
+function registerActiveFileStream(filePath, stream) {
+  const key = normalizeFsKey(filePath);
+  let set = activeFileStreams.get(key);
+  if (!set) {
+    set = new Set();
+    activeFileStreams.set(key, set);
+  }
+  set.add(stream);
+  const untrack = () => {
+    const cur = activeFileStreams.get(key);
+    if (!cur) return;
+    cur.delete(stream);
+    if (cur.size === 0) activeFileStreams.delete(key);
+  };
+  stream.once("close", untrack);
+  stream.once("error", untrack);
+  stream.once("end", untrack);
+}
+
+function closeActiveStreamsForPaths(targetKeys) {
+  let closed = 0;
+  for (const key of targetKeys) {
+    const set = activeFileStreams.get(key);
+    if (!set) continue;
+    for (const st of Array.from(set)) {
+      try {
+        if (!st.destroyed) {
+          st.destroy();
+          closed += 1;
+        }
+      } catch {}
+    }
+    activeFileStreams.delete(key);
+  }
+  return closed;
+}
 
 function safeResolveThemeRel(relPath) {
   if (typeof relPath !== "string" || !relPath.trim()) return "";
@@ -423,6 +509,12 @@ function buildWallpaperGalleryPayload() {
     const previewMtime = resolved.previewPath && fs.existsSync(resolved.previewPath)
       ? Math.floor(fs.statSync(resolved.previewPath).mtimeMs)
       : 0;
+    const imgBytes = resolved.hasImage ? (fs.statSync(resolved.imagePath, { throwIfNoEntry: false })?.size || 0) : 0;
+    const vidBytes = resolved.hasVideo ? (resolved.videoBytes || fs.statSync(resolved.videoPath, { throwIfNoEntry: false })?.size || 0) : 0;
+    const adaptedBytes = wallpaperTranscoder.getCachedBytesForWallpaper(item.id);
+    const diskBytes = imgBytes + vidBytes + adaptedBytes;
+    const isDownloading = Boolean(dl && dl.downloading);
+    const isUninstalling = wallpaperUninstallingSet.has(item.id);
     return {
       id: item.id,
       builtin: item.builtin,
@@ -434,13 +526,15 @@ function buildWallpaperGalleryPayload() {
       imageSpecs: item.imageSpecs || "2K · 2560×1440",
       videoSpecs: item.videoSpecs,
       imageSizeKB: resolved.hasImage
-        ? Math.max(1, Math.round(fs.statSync(resolved.imagePath).size / 1024))
+        ? Math.max(1, Math.round(imgBytes / 1024))
         : (item.imageSizeKB || 800),
       videoSizeMB: resolved.hasVideo
-        ? Math.max(1, Math.round(fs.statSync(resolved.videoPath).size / 1048576))
+        ? Math.max(1, Math.round(vidBytes / 1048576))
         : item.videoSizeMB,
+      diskBytes,
       hasImage: resolved.hasImage,
       hasVideo: resolved.hasVideo,
+      canUninstall: Boolean(item.id !== "default" && !isDownloading && !isUninstalling && (resolved.hasImage || resolved.hasVideo || adaptedBytes > 0)),
       canDownloadImage: Boolean(item.imageDownloadUrl && isAllowedArchiveUrl(item.imageDownloadUrl)),
       canDownloadVideo: Boolean(item.videoDownloadUrl && isAllowedArchiveUrl(item.videoDownloadUrl)),
       previewUrl: `/theme/gallery/${encodeURIComponent(item.id)}/preview.jpg?v=${previewMtime}`,
@@ -461,6 +555,9 @@ function buildWallpaperGalleryPayload() {
     const previewMtime = lc.previewPath && fs.existsSync(lc.previewPath)
       ? Math.floor(fs.statSync(lc.previewPath).mtimeMs)
       : 0;
+    const lcImgBytes = lc.hasImage ? (fs.statSync(USER_BG_PATH, { throwIfNoEntry: false })?.size || 0) : 0;
+    const lcVidBytes = lc.hasVideo ? (fs.statSync(USER_BG_VIDEO_PATH, { throwIfNoEntry: false })?.size || 0) : 0;
+    const lcAdaptedBytes = wallpaperTranscoder.getCachedBytesForWallpaper("local_custom");
     items.push({
       id: "local_custom",
       builtin: false,
@@ -470,8 +567,10 @@ function buildWallpaperGalleryPayload() {
       descs: null,
       videoSpecs: "Local",
       videoSizeMB: lc.videoSizeMB,
+      diskBytes: lcImgBytes + lcVidBytes + lcAdaptedBytes,
       hasImage: lc.hasImage,
       hasVideo: lc.hasVideo,
+      canUninstall: !wallpaperUninstallingSet.has("local_custom"),
       canDownloadVideo: false,
       previewUrl: `/theme/gallery/local_custom/preview.jpg?v=${previewMtime}`,
       download: { downloading: false, progressPct: 0, downloadedBytes: 0, totalBytes: 0, error: "" },
@@ -583,6 +682,9 @@ async function startWallpaperVideoDownload(id, rawScope = "full", opts = {}) {
   const catalog = loadWallpaperCatalog();
   const item = catalog.find((w) => w.id === id);
   if (!item) return { ok: false, error: "Unknown wallpaper ID" };
+  if (wallpaperUninstallingSet.has(id)) {
+    return { ok: false, code: "uninstall_in_progress", error: "Wallpaper is currently being uninstalled" };
+  }
   const resolved = resolveWallpaperEntry(id);
   const needImg = (forceRefresh || !resolved.hasImage) && Boolean(item.imageDownloadUrl && isAllowedArchiveUrl(item.imageDownloadUrl) && resolved.imagePath);
   const needVid = scope === "full" && (forceRefresh || !resolved.hasVideo) && Boolean(item.videoDownloadUrl && isAllowedArchiveUrl(item.videoDownloadUrl) && resolved.videoPath);
@@ -635,6 +737,9 @@ async function startWallpaperVideoDownload(id, rawScope = "full", opts = {}) {
             if (!state.silent) broadcastWallpaperGallery();
           },
         });
+        if (wallpaperUninstallingSet.has(id)) {
+          throw new Error("Download aborted by wallpaper uninstall");
+        }
         await replaceFileWithRetry(partImg, resolved.imagePath);
         partImg = "";
         completedBase += resImg.bytes || 0;
@@ -644,6 +749,9 @@ async function startWallpaperVideoDownload(id, rawScope = "full", opts = {}) {
         }
       }
       if (needVid) {
+        if (wallpaperUninstallingSet.has(id)) {
+          throw new Error("Download aborted by wallpaper uninstall");
+        }
         fs.mkdirSync(path.dirname(resolved.videoPath), { recursive: true });
         partVid = `${resolved.videoPath}.part`;
         await httpDownloadFile(item.videoDownloadUrl, partVid, {
@@ -658,6 +766,9 @@ async function startWallpaperVideoDownload(id, rawScope = "full", opts = {}) {
             if (!state.silent) broadcastWallpaperGallery();
           },
         });
+        if (wallpaperUninstallingSet.has(id)) {
+          throw new Error("Download aborted by wallpaper uninstall");
+        }
         await replaceFileWithRetry(partVid, resolved.videoPath);
         partVid = "";
       }
@@ -689,6 +800,180 @@ async function startWallpaperVideoDownload(id, rawScope = "full", opts = {}) {
   return { ok: true, started: true, scope, gallery: buildWallpaperGalleryPayload() };
 }
 
+async function unlinkFileWithRetry(filePath, maxAttempts = 6) {
+  if (!filePath) return { removed: false, bytes: 0 };
+  let bytes = 0;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) return { removed: false, bytes: 0 };
+    bytes = st.size;
+  } catch {
+    return { removed: false, bytes: 0 };
+  }
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      fs.unlinkSync(filePath);
+      return { removed: true, bytes };
+    } catch (err) {
+      const code = err?.code || "";
+      if (code === "ENOENT") return { removed: true, bytes };
+      if ((code !== "EBUSY" && code !== "EPERM" && code !== "EACCES") || attempt === maxAttempts - 1) {
+        return { removed: false, bytes: 0, error: String(err?.message || err) };
+      }
+      await new Promise((r) => setTimeout(r, 80 * (attempt + 1)));
+    }
+  }
+  return { removed: false, bytes: 0 };
+}
+
+async function uninstallWallpaperAssets(id) {
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!cleanId) return { ok: false, code: "invalid_id", error: "Missing wallpaper ID" };
+  if (cleanId === "default") {
+    return { ok: false, code: "protected_default", error: "Default wallpaper cannot be uninstalled" };
+  }
+  if (wallpaperUninstallingSet.has(cleanId)) {
+    return { ok: false, code: "uninstall_in_progress", error: "Wallpaper uninstall already in progress" };
+  }
+  const existingDl = wallpaperDownloadRuntime.get(cleanId);
+  if (existingDl && existingDl.downloading) {
+    return { ok: false, code: "download_in_progress", error: "Wallpaper download in progress" };
+  }
+
+  const protectedPaths = new Set(
+    [BG_PATH, BG_VIDEO_PATH, BG_PREVIEW_PATH].filter(Boolean).map((p) => normalizeFsKey(p))
+  );
+  const targets = [];
+
+  if (cleanId === "local_custom") {
+    if (!hasLocalCustomAssets() && wallpaperTranscoder.getCachedBytesForWallpaper("local_custom") === 0) {
+      return { ok: false, code: "nothing_to_uninstall", error: "No local custom wallpaper files found" };
+    }
+    targets.push(USER_BG_VIDEO_PATH, `${USER_BG_VIDEO_PATH}.part`, USER_BG_PATH, `${USER_BG_PATH}.part`);
+  } else {
+    const catalog = loadWallpaperCatalog();
+    const item = catalog.find((w) => w.id === cleanId);
+    if (!item) return { ok: false, code: "unknown_id", error: "Unknown wallpaper ID" };
+    const resolved = resolveWallpaperEntry(cleanId);
+    const hasDedicatedPreview = Boolean(
+      item.previewRelPath &&
+      resolved.previewPath &&
+      (!resolved.imagePath || normalizeFsKey(resolved.previewPath) !== normalizeFsKey(resolved.imagePath))
+    );
+    if (hasDedicatedPreview) protectedPaths.add(normalizeFsKey(resolved.previewPath));
+    if (resolved.videoPath) targets.push(resolved.videoPath, `${resolved.videoPath}.part`);
+    if (resolved.imagePath) targets.push(resolved.imagePath, `${resolved.imagePath}.part`);
+  }
+
+  // Tombstone BEFORE any await so concurrent downloads or pack upgrades cannot start or resurrect files
+  wallpaperUninstallingSet.add(cleanId);
+  try {
+    const wasActive = currentPrefs.bgWallpaperId === cleanId;
+    let switchedToDefault = false;
+    let prefsDirty = false;
+    if (wasActive) {
+      const prevBgEnabled = currentPrefs.bgEnabled !== false;
+      currentPrefs.bgWallpaperId = "default";
+      currentPrefs.bgLastRotatedAt = Date.now();
+      reconcileWallpaperWithPerfPreset({ alignBgModeToTier: true });
+      syncDerivedPerfPreset();
+      savePrefs(currentPrefs);
+      broadcastEvent("prefs", publicPrefs(currentPrefs));
+      switchedToDefault = true;
+      triggerWallpaperTransitionOrRemount("uninstall", prevBgEnabled);
+      registeredVersions.clear();
+      scheduleNextTick(20);
+      // Allow Chromium/Windows media pipeline a short moment to release open video handles before unlinking
+      await new Promise((r) => setTimeout(r, 180));
+    }
+
+    // Abort & await any active transcoder job for cleanId FIRST so it cannot lock or recreate output
+    const purged = await wallpaperTranscoder.purgeForWallpaper(cleanId);
+    let freedBytes = purged.freedBytes || 0;
+    let removedCount = purged.removedCount || 0;
+    const errors = [...(purged.errors || [])];
+
+    const dedupTargets = [];
+    const seen = new Set();
+    for (const rawPath of targets) {
+      if (!rawPath) continue;
+      const abs = path.resolve(rawPath);
+      const key = normalizeFsKey(abs);
+      if (seen.has(key) || protectedPaths.has(key)) continue;
+      seen.add(key);
+      dedupTargets.push({ abs, key });
+    }
+
+    // Actively tear down any open HTTP ReadStreams serving the files being uninstalled (prevents Win EBUSY locks)
+    const closedStreams = closeActiveStreamsForPaths(dedupTargets.map((t) => t.key));
+    if (closedStreams > 0) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+
+    for (const { abs } of dedupTargets) {
+      const res = await unlinkFileWithRetry(abs);
+      if (res.removed) {
+        removedCount += 1;
+        freedBytes += res.bytes || 0;
+      } else if (res.error) {
+        errors.push(res.error);
+      }
+    }
+
+    // Re-verify all target paths on disk — never report full success if any file remained locked!
+    const remainingFiles = [];
+    for (const { abs } of dedupTargets) {
+      try {
+        if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+          remainingFiles.push(path.basename(abs));
+        }
+      } catch {}
+    }
+
+    wallpaperDownloadRuntime.delete(cleanId);
+
+    // Disable auto-rotation cleanly if fewer than 2 local wallpapers remain
+    if (currentPrefs.bgRotateMode !== "off" && getRotatableWallpaperIds().length < 2) {
+      currentPrefs.bgRotateMode = "off";
+      prefsDirty = true;
+    }
+    if (prefsDirty) {
+      savePrefs(currentPrefs);
+      broadcastEvent("prefs", publicPrefs(currentPrefs));
+    }
+
+    broadcastWallpaperGallery();
+
+    if (remainingFiles.length > 0 || (removedCount === 0 && errors.length > 0)) {
+      return {
+        ok: false,
+        partial: removedCount > 0,
+        code: remainingFiles.length > 0 ? "partial_unlink_failed" : "unlink_failed",
+        error: errors[0] || `Still locked: ${remainingFiles.join(", ")}`,
+        remainingFiles,
+        removedCount,
+        freedBytes,
+        freedMB: Number((freedBytes / 1048576).toFixed(1)),
+        switchedToDefault,
+        gallery: buildWallpaperGalleryPayload(),
+      };
+    }
+
+    return {
+      ok: true,
+      id: cleanId,
+      removedCount,
+      freedBytes,
+      freedMB: Number((freedBytes / 1048576).toFixed(1)),
+      switchedToDefault,
+      gallery: buildWallpaperGalleryPayload(),
+    };
+  } finally {
+    wallpaperUninstallingSet.delete(cleanId);
+    broadcastWallpaperGallery();
+  }
+}
+
 let packUpgradeRunning = false;
 async function upgradeOutdatedWallpaperPacksIfNeeded() {
   if (packUpgradeRunning) return;
@@ -701,6 +986,7 @@ async function upgradeOutdatedWallpaperPacksIfNeeded() {
       ...catalog.filter((w) => w.id !== activeId),
     ];
     for (const item of ordered) {
+      if (wallpaperUninstallingSet.has(item.id)) continue;
       const resolved = resolveWallpaperEntry(item.id);
       if (!resolved.needsPackUpgrade) continue;
       console.log(`[loop-companion] Auto-upgrading legacy v1 wallpaper pack '${item.id}' (${resolved.videoBytes} bytes) to seamless rev ${item.assetRev || 2}...`);
@@ -924,7 +1210,7 @@ const VALID_FESTIVAL_MODES = [
   "winter",
 ];
 const DEFAULT_PACK106_ZIP_URL =
-  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v4.zip";
+  "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip";
 
 function normalizeLocalTargetPath(rawInput) {
   if (typeof rawInput !== "string") return "";
@@ -1001,6 +1287,14 @@ const VALID_EGG_IDS = new Set([
   "zuck_open",
   "meme_2026_cn",
   "meme_2026_life",
+  "dizzy_slump",
+  "big_sleep_theory",
+  "yip_man_ten",
+  "ikun_jntm",
+  "rain_love",
+  "flower_of_hope",
+  "gunjou_blue",
+  "bilibili_2026_meta",
   // Play & Physics (7)
   "dizzy",
   "sky_high",
@@ -1275,6 +1569,7 @@ function publicQuotaConfig(cfg) {
 }
 
 const VALID_PET_DBLCLICK_ACTIONS = ["focusAgy", "panel", "pat"];
+const VALID_QUOTA_DISPLAY_MODES = ["gemini", "all"];
 
 function normalizeAccentHex(raw) {
   if (typeof raw !== "string") return "";
@@ -1424,6 +1719,7 @@ function loadPrefs() {
     lastFortuneText: "",
     care: defaultPetCare(),
     quotaConfig: defaultQuotaConfig(),
+    quotaDisplayMode: "all",
     contextLimitOverrides: {},
   };
   try {
@@ -1548,6 +1844,9 @@ function loadPrefs() {
       if (typeof j?.lastFortuneText === "string") defaults.lastFortuneText = j.lastFortuneText.slice(0, 120);
       defaults.care = sanitizePetCare(j?.care, defaults.affinity);
       defaults.quotaConfig = sanitizeQuotaConfig(j?.quotaConfig);
+      if (VALID_QUOTA_DISPLAY_MODES.includes(j?.quotaDisplayMode)) {
+        defaults.quotaDisplayMode = j.quotaDisplayMode;
+      }
       if (j?.contextLimitOverrides && typeof j.contextLimitOverrides === "object" && !Array.isArray(j.contextLimitOverrides)) {
         const cleanOv = {};
         for (const [k, v] of Object.entries(j.contextLimitOverrides)) {
@@ -1565,7 +1864,7 @@ function loadPrefs() {
           credits: typeof j.savedQuota.credits === "string" ? j.savedQuota.credits.slice(0, 48) : "",
           models: Array.isArray(j.savedQuota.models)
             ? j.savedQuota.models
-                .filter((m) => m && typeof m.name === "string" && Number.isFinite(Number(m.pct)))
+                .filter((m) => m && typeof m.name === "string" && isQuotaPercent(m.pct))
                 .slice(0, 8)
                 .map((m) => ({
                   name: m.name.slice(0, 44),
@@ -1811,6 +2110,7 @@ let lastTransientAt = 0;
 let transientResetTimer = null;
 const domWindowStates = new Map();
 const windowModelStates = new Map();
+let lastFocusedModelWindow = { wid: "", at: 0 };
 const seenThinkingEfforts = new Set();
 const sseClients = createEventStreamHub();
 let activeServer = null;
@@ -2326,6 +2626,7 @@ function buildBugDiagnosticBundle(opts = {}) {
       autoStroll: Boolean(currentPrefs.autoStroll),
       sizePx: currentPrefs.sizePx,
       unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
+      quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "all",
       hasCustomQuotaApi: Boolean(currentPrefs.quotaConfig?.apiUrl),
     };
   }
@@ -2786,7 +3087,9 @@ function buildDynamicSheetsManifest() {
     const meta = allClips[name];
     if (!meta || !Array.isArray(meta.files) || meta.files.length === 0) continue;
     const allPresent = meta.files.every((f) => ALLOWED_WEBP_RE.test(f) && present.has(f));
-    if (allPresent) availableClips[name] = meta;
+    if (allPresent && !(raw.layoutVersion === "wide-3x2-esrgan10" && isStaleStudioClip(SHEETS_DIR, name, meta))) {
+      availableClips[name] = meta;
+    }
   }
   const installedCount = Object.keys(availableClips).length;
   const totalCatalogCount = catalogClips.length;
@@ -2842,18 +3145,59 @@ function emitPack106Status() {
   broadcastEvent("pack106-status", publicPack106Status());
 }
 
-const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan9.stamp");
-function schedulePackRefresh() {
+const PACK106_HD_STAMP = path.join(SHEETS_DIR, ".pack106-esrgan10.stamp");
+const CORE_16_CLIP_SET = new Set([
+  "idle", "click_happy", "click_shy", "click_tickle", "click_tsundere", "click_wave",
+  "drag", "eat_token", "move_step", "turn", "work_think", "work_wait", "work_tool",
+  "work_result", "work_success", "work_error",
+]);
+function parsePack106ArchiveVer(url) {
+  const m = String(url || "").match(/106-pack-v(\d+)\.zip(?:[?#]|$)/i);
+  return m ? Number(m[1]) : 0;
+}
+function hasLegacyPack106OnDisk(sheetsDir = SHEETS_DIR) {
+  try {
+    if (
+      fs.existsSync(path.join(sheetsDir, ".pack106-esrgan9.stamp")) ||
+      fs.existsSync(path.join(sheetsDir, ".pack106-esrgan8.stamp"))
+    ) {
+      return true;
+    }
+    const entries = fs.readdirSync(sheetsDir);
+    let legacyExtSheet0 = 0;
+    for (const f of entries) {
+      if (f.endsWith("_0.webp") && !CORE_16_CLIP_SET.has(f.slice(0, -7))) {
+        legacyExtSheet0 += 1;
+      }
+    }
+    return legacyExtSheet0 >= 40;
+  } catch {
+    return false;
+  }
+}
+function schedulePackRefresh(busyAttempt = 0, errAttempt = 0) {
+  const totalAttempts = busyAttempt + errAttempt;
+  const delayMs = totalAttempts === 0 ? 9000 : Math.min(90000, 15000 * totalAttempts);
   setTimeout(() => {
     try {
-      if (uninstallingPauseTick || updateRuntime.installing || pack106Runtime.installing) return;
+      if (uninstallingPauseTick) return;
+      if (updateRuntime.installing || pack106Runtime.installing || updateRuntime.restarting) {
+        if (busyAttempt < 6) schedulePackRefresh(busyAttempt + 1, errAttempt);
+        return;
+      }
       const dyn = buildDynamicSheetsManifest();
-      if (dyn.pack106Installed && !fs.existsSync(PACK106_HD_STAMP)) {
-        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Studio HD (wide-3x2-esrgan9)...");
-        installPack106Archive().catch(() => {});
+      if ((dyn.pack106Installed || hasLegacyPack106OnDisk()) && !fs.existsSync(PACK106_HD_STAMP)) {
+        console.log("[loop-companion] Refreshing installed 106-action pack to Neural Dual-AA HD (wide-3x2-esrgan10)...");
+        installPack106Archive()
+          .then((st) => {
+            if (st?.stage === "error" && !fs.existsSync(PACK106_HD_STAMP) && errAttempt < 2) {
+              schedulePackRefresh(busyAttempt, errAttempt + 1);
+            }
+          })
+          .catch(() => {});
       }
     } catch {}
-  }, 9000);
+  }, delayMs);
 }
 
 async function installPack106Archive() {
@@ -2868,7 +3212,12 @@ async function installPack106Archive() {
   emitPack106Status();
 
   try {
-    let packUrl = updateRuntime.pack106ZipUrl || localVersionMeta.pack106ZipUrl || DEFAULT_PACK106_ZIP_URL;
+    const bundledUrl = localVersionMeta.pack106ZipUrl || DEFAULT_PACK106_ZIP_URL;
+    const bundledVer = parsePack106ArchiveVer(bundledUrl);
+    let packUrl =
+      updateRuntime.pack106ZipUrl && parsePack106ArchiveVer(updateRuntime.pack106ZipUrl) >= bundledVer
+        ? updateRuntime.pack106ZipUrl
+        : bundledUrl;
     try {
       const activeRepo = (localVersionMeta.repo || "hillarybeasley8876-dot/antigravity-hakimi-theme").trim();
       const activeBranch = resolveActiveUpdateBranch();
@@ -2878,24 +3227,36 @@ async function installPack106Archive() {
         branch: activeBranch,
         userAgent: `antigravity-hakimi-theme/${VERSION}`,
       });
-      if (fresh?.pack106ZipUrl) {
+      if (fresh?.pack106ZipUrl && parsePack106ArchiveVer(fresh.pack106ZipUrl) >= bundledVer) {
         packUrl = fresh.pack106ZipUrl;
         updateRuntime.pack106ZipUrl = fresh.pack106ZipUrl;
       }
     } catch {}
 
-    const res = await installPack106FromUrl({
-      packUrl,
-      sheetsDir: SHEETS_DIR,
-      userAgent: `antigravity-hakimi-theme/${VERSION}`,
-      onStage: (patch) => {
-        if (patch.stage) pack106Runtime.stage = patch.stage;
-        if (typeof patch.progressPct === "number") pack106Runtime.progressPct = patch.progressPct;
-        if (typeof patch.downloadedBytes === "number") pack106Runtime.downloadedBytes = patch.downloadedBytes;
-        if (typeof patch.totalBytes === "number") pack106Runtime.totalBytes = patch.totalBytes;
-        emitPack106Status();
-      },
-    });
+    const runInstall = (url) =>
+      installPack106FromUrl({
+        packUrl: url,
+        sheetsDir: SHEETS_DIR,
+        userAgent: `antigravity-hakimi-theme/${VERSION}`,
+        onStage: (patch) => {
+          if (patch.stage) pack106Runtime.stage = patch.stage;
+          if (typeof patch.progressPct === "number") pack106Runtime.progressPct = patch.progressPct;
+          if (typeof patch.downloadedBytes === "number") pack106Runtime.downloadedBytes = patch.downloadedBytes;
+          if (typeof patch.totalBytes === "number") pack106Runtime.totalBytes = patch.totalBytes;
+          emitPack106Status();
+        },
+      });
+    let res;
+    try {
+      res = await runInstall(packUrl);
+    } catch (firstErr) {
+      if (packUrl !== bundledUrl) {
+        console.warn("[loop-companion] Remote pack106 URL failed, falling back to bundled v5 URL:", firstErr?.message || firstErr);
+        res = await runInstall(bundledUrl);
+      } else {
+        throw firstErr;
+      }
+    }
     pack106Runtime.copied = res.copied || 0;
     pack106Runtime.stage = "installed";
     pack106Runtime.progressPct = 100;
@@ -4091,113 +4452,34 @@ async function refreshCustomQuotaIfNeeded(force = false) {
   }
 }
 
-function translateQuotaReset(raw, lang) {
-  const s = String(raw || "").trim();
-  if (!s || lang === "zh-CN") return s;
-  if (lang === "zh-TW") return I18N.toTradZh(s);
-  const dm = s.match(/(\d+)\s*(?:天|d)/i);
-  const hm = s.match(/(\d+)\s*(?:小时|小時|h)/i);
-  const mm = s.match(/(\d+)\s*(?:分钟|分|m)/i);
-  const parts = [];
-  if (lang === "en") {
-    if (dm) parts.push(`${dm[1]}d`);
-    if (hm) parts.push(`${hm[1]}h`);
-    if (mm) parts.push(`${mm[1]}m`);
-    return parts.length ? `Resets in ${parts.join(" ")}` : s;
-  }
-  if (lang === "ja") {
-    if (dm) parts.push(`${dm[1]}日`);
-    if (hm) parts.push(`${hm[1]}時間`);
-    if (mm) parts.push(`${mm[1]}分`);
-    return parts.length ? `${parts.join("")}後に更新` : s;
-  }
-  if (lang === "ko") {
-    if (dm) parts.push(`${dm[1]}일`);
-    if (hm) parts.push(`${hm[1]}시간`);
-    if (mm) parts.push(`${mm[1]}분`);
-    return parts.length ? `${parts.join(" ")} 후 초기화` : s;
-  }
-  return s;
-}
-
-function formatResetFromEpochSec(epochSec, lang) {
-  const sec = Number(epochSec) || 0;
-  if (sec <= 0) return "";
-  const diffMs = sec * 1000 - Date.now();
-  if (diffMs <= 0) return "";
-  const totalMin = Math.max(1, Math.round(diffMs / 60000));
-  const d = Math.floor(totalMin / 1440);
-  const h = Math.floor((totalMin % 1440) / 60);
-  const m = totalMin % 60;
-  if (lang === "en") {
-    const p = [];
-    if (d > 0) p.push(`${d}d`);
-    if (h > 0) p.push(`${h}h`);
-    if (d === 0 && m > 0) p.push(`${m}m`);
-    return p.length ? `Resets in ${p.join(" ")}` : "Resets soon";
-  }
-  if (lang === "ja") {
-    const p = [];
-    if (d > 0) p.push(`${d}日`);
-    if (h > 0) p.push(`${h}時間`);
-    if (d === 0 && m > 0) p.push(`${m}分`);
-    return p.length ? `${p.join("")}後に更新` : "まもなく更新";
-  }
-  if (lang === "ko") {
-    const p = [];
-    if (d > 0) p.push(`${d}일`);
-    if (h > 0) p.push(`${h}시간`);
-    if (d === 0 && m > 0) p.push(`${m}분`);
-    return p.length ? `${p.join(" ")} 후 초기화` : "곧 초기화";
-  }
-  const p = [];
-  if (d > 0) p.push(`${d}天`);
-  if (h > 0) p.push(`${h}小时`);
-  if (d === 0 && m > 0) p.push(`${m}分`);
-  const zh = p.length ? `${p.join("")}后刷新` : "即将刷新";
-  return lang === "zh-TW" ? I18N.toTradZh(zh) : zh;
-}
-
-function resolveEffectiveModelBucket(m, lang) {
-  if (!m) return null;
-  const sec = Number(m.resetEpochSec) || 0;
-  const expired = sec > 0 && Date.now() >= sec * 1000;
-  const pct = expired ? 100 : m.pct;
-  const liveReset = sec > 0 ? formatResetFromEpochSec(sec, lang) : translateQuotaReset(m.reset, lang);
-  return { ...m, pct, reset: expired ? "" : liveReset };
+function isQuotaPercent(value) {
+  return Number.isFinite(value) || (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)));
 }
 
 function localizeQuotaModels(models, lang) {
-  if (!Array.isArray(models) || models.length === 0) return [];
-  const winWeekly = I18N.t(lang, "quotaSrv.weekly");
-  const winMap = {
-    "zh-CN": { weekly: "周额度", h5: "5h额度" },
-    "zh-TW": { weekly: "週額度", h5: "5h額度" },
-    en: { weekly: "Weekly", h5: "5h" },
-    ja: { weekly: "週間枠", h5: "5時間" },
-    ko: { weekly: "주간 한도", h5: "5시간" },
-  }[lang] || { weekly: winWeekly, h5: "5h" };
-  return models.map((rawM) => {
-    const m = resolveEffectiveModelBucket(rawM, lang);
-    let name = String(m.name || "");
-    if (m.window === "weekly" || /周额度/i.test(name)) {
-      name = name.replace(/周额度/g, winMap.weekly);
-    }
-    if (m.window === "5h" || /5h额度/i.test(name)) {
-      name = name.replace(/5h额度/g, winMap.h5);
-    }
+  const weekly = I18N.t(lang, "set.quotaWinWeekly");
+  const short = I18N.t(lang, "set.quotaWin5h");
+  const now = Date.now();
+  return models.map((m) => {
+    const expired = m.resetEpochSec > 0 && now >= m.resetEpochSec * 1000;
+    const name = m.name.replace(/[周週]\s*[额額]度/g, weekly).replace(/5h\s*[额額]度/gi, short);
     return {
       ...m,
       name: lang === "zh-TW" ? I18N.toTradZh(name) : name,
+      pct: expired ? 100 : m.pct,
+      reset: I18N.formatQuotaReset(lang, m.reset, m.resetEpochSec, now),
     };
   });
 }
 
 async function buildQuotaPayload() {
+  const today = await transcripts.today();
   const lang = I18N.SUPPORTED_LANGS.includes(currentPrefs.language) ? currentPrefs.language : "zh-CN";
   const qt = (k, vars) => I18N.t(lang, `quotaSrv.${k}`, vars);
   const cfg = sanitizeQuotaConfig(currentPrefs.quotaConfig);
-  const today = await transcripts.today();
+  const quotaDisplayMode = VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode)
+    ? currentPrefs.quotaDisplayMode
+    : "all";
   const activeModel = quotaRuntime.activeModel || "";
   const shortModel = activeModel.replace(/\s+(Extra High|High|Medium|Low)$/i, "").trim();
 
@@ -4219,6 +4501,7 @@ async function buildQuotaPayload() {
     if (c.resetText) subParts.push(`${qt("refreshPrefix")} ${c.resetText}`);
     return {
       source: "custom_api",
+      quotaDisplayMode,
       planName: plan,
       activeModel,
       remainingPct: pct,
@@ -4238,69 +4521,21 @@ async function buildQuotaPayload() {
   const agy = quotaRuntime.antigravity;
   if (agy.models.length > 0 || agy.credits) {
     const plan = cfg.planName || agy.planName || qt("planAgy");
-    const isClaudeActive = /claude|gpt|opus|sonnet/i.test(shortModel);
     const localizedModels = localizeQuotaModels(agy.models, lang);
-    const findItem = (grpRe, win) =>
-      localizedModels.find((m) => grpRe.test(m.group || m.name) && (m.window === win || (win === "5h" ? /5h|5小时|5時間|5시간/i.test(m.name) : /周|週|weekly|週間|주간/i.test(m.name))));
-
-    const gem5h = findItem(/gemini/i, "5h");
-    const gemWk = findItem(/gemini/i, "weekly");
-    const cl5h = findItem(/claude|gpt/i, "5h");
-    const clWk = findItem(/claude|gpt/i, "weekly");
-
-    const active5h = isClaudeActive ? cl5h || gem5h : gem5h || cl5h;
-    const activeWk = isClaudeActive ? clWk || gemWk : gemWk || clWk;
-    let primary = activeWk || active5h || localizedModels[0] || null;
-    let pct = null;
-    if (activeWk && active5h && Number.isFinite(activeWk.pct) && Number.isFinite(active5h.pct)) {
-      pct = Math.min(activeWk.pct, active5h.pct);
-    } else if (primary && typeof primary.pct === "number" && Number.isFinite(primary.pct)) {
-      pct = primary.pct;
-    }
-
-    // Match Antigravity Usage popover order: Weekly first, 5h second!
-    const headParts = [];
-    if (gemWk || gem5h) {
-      const p = [];
-      if (gemWk) p.push(`${qt("weekly")} ${gemWk.pct}%`);
-      if (gem5h) p.push(`5h ${gem5h.pct}%`);
-      headParts.push(`Gemini ${p.join(" · ")}`);
-    }
-    if (clWk || cl5h) {
-      const p = [];
-      if (clWk) p.push(`${qt("weekly")} ${clWk.pct}%`);
-      if (cl5h) p.push(`5h ${cl5h.pct}%`);
-      headParts.push(`Claude/GPT ${p.join(" · ")}`);
-    }
-    const headline =
-      headParts.length > 0
-        ? headParts.join(" | ")
-        : pct !== null
-          ? `${plan} · ${localizedModels[0]?.name || primary?.name || ""} ${qt("remain")} ${pct}%`
-          : `${plan} · AI Credits ${agy.credits}`;
-
-    const activeFamShort = isClaudeActive ? "Claude/GPT" : "Gemini";
-    let tapSummary = "";
-    if (activeWk && active5h) {
-      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${activeWk.pct}% · 5h ${active5h.pct}%`;
-    } else if (activeWk) {
-      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${activeWk.pct}%`;
-    } else if (active5h) {
-      tapSummary = `⚡ ${activeFamShort} 5h ${active5h.pct}%`;
-    }
-
-    const subParts = [];
-    if (activeWk?.reset) subParts.push(`${qt("weekly")} ${activeWk.reset}`);
-    if (active5h?.reset) subParts.push(`5h ${active5h.reset}`);
-    if (agy.credits && agy.credits !== "0") subParts.push(`Credits: ${agy.credits}`);
+    const summary = I18N.summarizeQuotaModels(lang, {
+      models: localizedModels, activeModel, credits: agy.credits,
+    }, quotaDisplayMode) || {
+      remainingPct: null,
+      headline: `${plan} · AI Credits ${agy.credits}`,
+      tapSummary: "",
+      subline: shortModel ? qt("curModel", { m: shortModel }) : qt("syncedAgy"),
+    };
     return {
       source: "antigravity",
+      quotaDisplayMode,
       planName: plan,
       activeModel,
-      remainingPct: pct,
-      tapSummary,
-      headline,
-      subline: subParts.join(" · ") || (shortModel ? qt("curModel", { m: shortModel }) : qt("syncedAgy")),
+      ...summary,
       models: localizedModels,
       credits: agy.credits,
       todayConversations: today.conversations,
@@ -4320,6 +4555,7 @@ async function buildQuotaPayload() {
     const totStr = formatCompactNum(cfg.manualTotal, cfg.unit);
     return {
       source: "manual",
+      quotaDisplayMode,
       planName: plan,
       activeModel,
       remainingPct: pct,
@@ -4339,6 +4575,7 @@ async function buildQuotaPayload() {
   const modelLabel = shortModel || "Antigravity";
   return {
     source: "session",
+    quotaDisplayMode,
     planName: cfg.planName || qt("planAgy"),
     activeModel,
     remainingPct: null,
@@ -4844,6 +5081,7 @@ function serveFileWithRange(req, res, filePath, contentType, cacheControlOverrid
 
   const pipeSafely = (opts) => {
     const stream = opts ? fs.createReadStream(filePath, opts) : fs.createReadStream(filePath);
+    registerActiveFileStream(filePath, stream);
     const cleanup = () => {
       try {
         if (!stream.destroyed) stream.destroy();
@@ -4902,6 +5140,54 @@ async function evalInAllAppTargets(expression) {
     } catch {
       if (verifiedTargetMap.get(wsUrl) === verified) verifiedTargetMap.delete(wsUrl);
     }
+  }
+}
+
+async function probeActiveModelViaCdp() {
+  if (!cdpConnected || verifiedTargetMap.size === 0) return;
+  const targets = [...verifiedTargetMap];
+  const expr = "typeof window.__ghReadActiveModelNow === 'function' ? window.__ghReadActiveModelNow() : null";
+  let timer = null;
+  try {
+    const probes = await Promise.race([
+      Promise.all(
+        targets.map(async ([wsUrl, verified]) => {
+          if (verifiedTargetMap.get(wsUrl) !== verified) return null;
+          try {
+            const res = await cdpSend(wsUrl, [{ method: "Runtime.evaluate", params: { expression: expr, returnByValue: true } }]);
+            const val = res?.[0]?.result?.result?.value;
+            if (val && typeof val.activeModel === "string" && val.activeModel.trim()) {
+              return {
+                activeModel: val.activeModel.trim().slice(0, 80),
+                windowId: typeof val.windowId === "string" ? val.windowId.slice(0, 40) : "",
+                focused: Boolean(val.focused),
+              };
+            }
+          } catch {}
+          return null;
+        })
+      ),
+      new Promise((resolve) => { timer = setTimeout(() => resolve([]), 160); }),
+    ]);
+    const valid = Array.isArray(probes) ? probes.filter(Boolean) : [];
+    if (!valid.length) return;
+    const activeWid = latestAgyWindowRect?.windowId || lastFocusedModelWindow.wid || "";
+    const picked =
+      valid.find((p) => p.focused) ||
+      (activeWid ? valid.find((p) => p.windowId && p.windowId === activeWid) : null) ||
+      valid[0];
+    if (picked?.activeModel && picked.activeModel !== quotaRuntime.activeModel) {
+      quotaRuntime.activeModel = picked.activeModel;
+      const nextFam = classifyModelFamily(picked.activeModel);
+      if (nextFam) lastDetectedModelFamily = nextFam;
+      if (picked.focused && picked.windowId) {
+        lastFocusedModelWindow = { wid: picked.windowId, at: Date.now() };
+      }
+      return true;
+    }
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -5231,6 +5517,7 @@ function createHttpServer() {
           perfSnowFx: currentPrefs.perfSnowFx !== false,
           macosLauncherPath: findMacosLauncherPath(),
           language: currentPrefs.language || "zh-CN",
+          quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "all",
           workState: currentWorkState,
           unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
           update: publicUpdateStatus(),
@@ -6210,9 +6497,14 @@ function createHttpServer() {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
         let langChanged = false;
+        let quotaDisplayChanged = false;
         if (typeof body.language === "string" && I18N.SUPPORTED_LANGS.includes(body.language) && body.language !== currentPrefs.language) {
           currentPrefs.language = body.language;
           langChanged = true;
+        }
+        if (VALID_QUOTA_DISPLAY_MODES.includes(body.quotaDisplayMode) && body.quotaDisplayMode !== currentPrefs.quotaDisplayMode) {
+          currentPrefs.quotaDisplayMode = body.quotaDisplayMode;
+          quotaDisplayChanged = true;
         }
         if (typeof body.boundToAgy === "boolean") currentPrefs.boundToAgy = body.boundToAgy;
         if (VALID_PET_DBLCLICK_ACTIONS.includes(body.petDblClickAction)) {
@@ -6472,9 +6764,9 @@ function createHttpServer() {
         }
         savePrefs(currentPrefs);
         broadcastEvent("prefs", publicPrefs(currentPrefs));
-        if (langChanged) {
+        if (langChanged || quotaDisplayChanged) {
           broadcastEvent("quota", await buildQuotaPayload());
-          emitUpdateStatus();
+          if (langChanged) emitUpdateStatus();
         }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -6566,12 +6858,16 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/api/quota") {
       const force = reqUrl.searchParams.get("refresh") === "1";
+      let modelUpdated = false;
       await refreshCustomQuotaIfNeeded(force);
-      if (force && cdpConnected && !sanitizeQuotaConfig(currentPrefs.quotaConfig).apiUrl) {
-        await silentSyncQuotaIfNeeded(true, { manual: true });
+      if (cdpConnected) {
+        if (force && !sanitizeQuotaConfig(currentPrefs.quotaConfig).apiUrl) {
+          await silentSyncQuotaIfNeeded(true, { manual: true });
+        }
+        modelUpdated = Boolean(await probeActiveModelViaCdp());
       }
       const payload = await buildQuotaPayload();
-      if (force) broadcastEvent("quota", payload);
+      if (force || modelUpdated) broadcastEvent("quota", payload);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(payload));
       return;
@@ -6599,9 +6895,23 @@ function createHttpServer() {
             Boolean(prevWinState && nextCid && prevCid && prevCid !== nextCid);
           const prevBaseKey = prevWinState?.base ? normalizeModelBaseKey(prevWinState.base) : "";
           const modelBaseSwitched = Boolean(prevBaseKey && nextBase && prevBaseKey !== nextBase);
+          const winModelChanged = Boolean(body?.modelChanged) || modelBaseSwitched || Boolean(prevWindowFam && nextFam && prevWindowFam !== nextFam) || (prevWinState && prevWinState.label && prevWinState.label !== m);
+          const isFocusedWin = body?.focused === true;
+          const nowModelAt = Date.now();
+          if (isFocusedWin && wid !== "default") {
+            lastFocusedModelWindow = { wid, at: nowModelAt };
+          }
+          const otherFocusedRecently = Boolean(
+            body?.focused === false &&
+            wid !== "default" &&
+            !winModelChanged &&
+            lastFocusedModelWindow.wid &&
+            lastFocusedModelWindow.wid !== wid &&
+            nowModelAt - lastFocusedModelWindow.at < 60000
+          );
           windowModelStates.delete(wid);
           if (windowModelStates.size >= 64) windowModelStates.delete(windowModelStates.keys().next().value);
-          if (m !== quotaRuntime.activeModel) {
+          if (m !== quotaRuntime.activeModel && !otherFocusedRecently) {
             quotaRuntime.activeModel = m;
             if (nextFam) lastDetectedModelFamily = nextFam;
             changed = true;
@@ -6639,6 +6949,7 @@ function createHttpServer() {
             family: nextFam || prevWindowFam,
             effort: effectiveNextEffort,
             base: nextBase,
+            label: m,
             isThinkingVariant: nextIsThinkingVariant,
             cid: nextCid || prevCid,
           });
@@ -6792,9 +7103,8 @@ function createHttpServer() {
         if (Array.isArray(body?.models) && body.models.length > 0) {
           const clean = [];
           for (const item of body.models.slice(0, 8)) {
-            if (!item || typeof item.name !== "string") continue;
+            if (!item || typeof item.name !== "string" || !isQuotaPercent(item.pct)) continue;
             const pct = Number(item.pct);
-            if (!Number.isFinite(pct)) continue;
             clean.push({
               name: item.name.trim().slice(0, 44),
               group: typeof item.group === "string" ? item.group.trim().slice(0, 24) : "",
@@ -6949,6 +7259,21 @@ function createHttpServer() {
       return;
     }
 
+    if (reqUrl.pathname === "/api/wallpaper/uninstall") {
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const wpId = typeof body?.id === "string" ? body.id.trim() : "";
+        const result = await uninstallWallpaperAssets(wpId);
+        const status = result.ok ? 200 : (result.code === "partial_unlink_failed" || result.code === "unlink_failed" || result.code === "uninstall_in_progress" ? 409 : 400);
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
+        return;
+      }
+      res.writeHead(405);
+      res.end("Method not allowed");
+      return;
+    }
+
     if (reqUrl.pathname === "/api/wallpaper/rotate") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
@@ -7039,8 +7364,13 @@ function createHttpServer() {
           await pushBgDimToAntigravity(currentPrefs.bgDim);
         }
         if (body.bgBlur !== undefined && BLUR_LEVELS.includes(Number(body.bgBlur))) {
+          const prevStrongBlur = Number(currentPrefs.bgBlur) >= 16;
           currentPrefs.bgBlur = Number(body.bgBlur);
+          const nextStrongBlur = Number(currentPrefs.bgBlur) >= 16;
           await pushBgBlurToAntigravity(currentPrefs.bgBlur);
+          if (prevStrongBlur !== nextStrongBlur && currentPrefs.bgMode !== "image" && (currentPrefs.bgVideoRes || "auto") === "auto") {
+            needBgSwap = true;
+          }
         }
         if (THEME_PRESETS.includes(body.themePreset) && body.themePreset !== currentPrefs.themePreset) {
           currentPrefs.themePreset = body.themePreset;
@@ -7223,11 +7553,25 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/api/bg-blur") {
       if (req.method === "POST") {
+        const prevStrongBlur = Number(currentPrefs.bgBlur) >= 16;
         const idx = BLUR_LEVELS.indexOf(currentPrefs.bgBlur);
         currentPrefs.bgBlur = BLUR_LEVELS[(idx + 1) % BLUR_LEVELS.length];
+        const nextStrongBlur = Number(currentPrefs.bgBlur) >= 16;
+        const shouldSwapAdapt =
+          prevStrongBlur !== nextStrongBlur &&
+          currentPrefs.bgEnabled !== false &&
+          currentPrefs.bgMode !== "image" &&
+          (currentPrefs.bgVideoRes || "auto") === "auto";
+        if (shouldSwapAdapt) {
+          getActiveVideoAdaptStatus(true);
+        }
         savePrefs(currentPrefs);
         broadcastEvent("prefs", publicPrefs(currentPrefs));
+        broadcastWallpaperGallery();
         await pushBgBlurToAntigravity(currentPrefs.bgBlur);
+        if (shouldSwapAdapt) {
+          triggerWallpaperTransitionOrRemount("blur-adapt", true);
+        }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ bgBlur: currentPrefs.bgBlur }));
@@ -7310,11 +7654,12 @@ function createHttpServer() {
         res.end("Video not installed");
         return;
       }
+      const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
       const resolved = wallpaperTranscoder.resolveVideoForServing({
         wpId: activeWp.id,
         srcPath: activeWp.videoPath,
-        screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-        screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+        screenW: effScreen.w,
+        screenH: effScreen.h,
         resMode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
         triggerBackground: true,
       });
@@ -7540,11 +7885,12 @@ function getAssetVersion(activeWp = resolveActiveWallpaper(currentPrefs)) {
   let adaptTag = "raw";
   if (activeWp.hasVideo && activeWp.videoPath && currentPrefs.bgMode !== "image") {
     try {
+      const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
       const st = wallpaperTranscoder.resolveVideoForServing({
         wpId: activeWp.id,
         srcPath: activeWp.videoPath,
-        screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-        screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+        screenW: effScreen.w,
+        screenH: effScreen.h,
         resMode,
         triggerBackground: false,
       });
@@ -8029,7 +8375,7 @@ function buildInjectionScript(
   let petPerchPct = ${Math.max(6, Math.min(94, Math.round(Number(currentPrefs.petPerchPct) || 16)))};
   let peekSizePx = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   let peekWorkState = ${JSON.stringify(currentWorkState || "idle")};
-  let peekQuotaRemain = null;
+  let peekQuotaData = null;
   const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
   const WORK_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].work])))};
   let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
@@ -9598,6 +9944,15 @@ function buildInjectionScript(
         inset 0 -1px 0 rgba(248, 176, 224, 0.16) !important;
     }
 
+    /* Chat-stream cards sit inside Antigravity's mask-image + isolation scroller (Backdrop Root),
+       so backdrop-filter cannot blur the live wallpaper behind them and accumulates D3D11/Skia
+       RenderPass textures over long conversations. Disable ineffective backdrop-filter without
+       paint containment so popovers/overflowing children are never clipped. */
+    html :is([data-main-content-body], [data-testid="agent-response"], [data-testid="conversation-turns"], [role="log"]) .bg-card:not(:is(.surface-composer-card, .animate-overview-panel, .agy-dialog, [role="dialog"], [role="alertdialog"], [data-modal-shell], .agy-overlay, [data-hover-card-popup], [data-select-popup], .compact-tooltip, .bg-popover, [role="menu"], [role="listbox"])):not(:is([data-hover-card-popup], [data-select-popup], .bg-popover, [role="menu"], [role="listbox"], .agy-overlay) .bg-card) {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+
     /* Crisp elevated frosted inner surfaces & sticky headers inside modals/dialogs (placed AFTER generic .bg-card so inner cards stay cleanly frosted!) */
     html body :is(.agy-dialog, [role="dialog"]:not([data-hover-card-popup]), [role="alertdialog"], .aux-drawer-popup) .bg-background {
       background-color: var(--gh-modal-solid, rgba(18, 21, 46, 0.95)) !important;
@@ -9996,18 +10351,18 @@ function buildInjectionScript(
       margin-top: 2px !important;
       color: rgba(196, 208, 244, 0.68) !important;
     }
-    /* Model Selector Trigger Pill: Seamless Active Glow while Menu is Open */
-    html [data-testid="model-selector-trigger"] {
+    /* Model Selector Trigger Pill: Seamless Active Glow while Menu is Open (suppressed during silent quota sync) */
+    html :is([data-testid="model-selector-trigger"], button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]) {
       border: 1px solid transparent !important;
       transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.14s ease !important;
     }
-    html [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) {
+    html:not([data-gh-silent-quota="1"]) :is([data-testid="model-selector-trigger"], button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]):is(:hover, [data-popup-open], [aria-expanded="true"]) {
       background: var(--gh-menu-item-hover) !important;
       border-color: var(--gh-menu-item-border, rgba(202, 220, 255, 0.28)) !important;
       color: #f6f8ff !important;
       box-shadow: inset 0 1px 0 rgba(246, 250, 255, 0.22), 0 0 14px rgba(146, 196, 255, 0.20) !important;
     }
-    html [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
+    html:not([data-gh-silent-quota="1"]) :is([data-testid="model-selector-trigger"], button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]):is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
       color: #f6f8ff !important;
     }
 
@@ -10654,8 +11009,15 @@ function buildInjectionScript(
     html[data-gh-preset="daylight"][data-gh-gpu="0"] #\${BG_LAYER_ID} .gh-bg-media-stage {
       filter: brightness(calc(0.65 + var(--gh-bg-dim, 0.52) * 0.40)) !important;
     }
-    html[data-gh-preset="daylight"] #gemini-hakimi-bg-ambient {
+    html[data-gh-preset="daylight"] #gemini-hakimi-bg-ambient,
+    html[data-gh-preset="daylight"] .gh-bg-ambient-el {
       filter: blur(9px) saturate(1.12) brightness(calc(0.70 + var(--gh-bg-dim, 0.52) * 0.34));
+      opacity: 0.62;
+    }
+    html[data-gh-preset="daylight"] .gh-bg-ambient-el.gh-bg-stage-incoming {
+      opacity: 0;
+    }
+    html[data-gh-preset="daylight"] .gh-bg-ambient-el.gh-bg-stage-incoming.gh-bg-stage-visible {
       opacity: 0.62;
     }
     html[data-gh-preset="daylight"] #\${BG_LAYER_ID}::before {
@@ -11103,11 +11465,11 @@ function buildInjectionScript(
       html[data-gh-preset="daylight"] [data-testid="model-quota-panel"] .grid > span.col-span-2 {
         color: #55668f !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) {
+      html[data-gh-preset="daylight"]:not([data-gh-silent-quota="1"]) :is([data-testid="model-selector-trigger"], button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]):is(:hover, [data-popup-open], [aria-expanded="true"]) {
         color: #101a38 !important;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 10px rgba(74, 124, 228, 0.14) !important;
       }
-      html[data-gh-preset="daylight"] [data-testid="model-selector-trigger"]:is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
+      html[data-gh-preset="daylight"]:not([data-gh-silent-quota="1"]) :is([data-testid="model-selector-trigger"], button[aria-label^="Select model, current:"], button[aria-label^="选择模型"], button[aria-label^="選擇模型"]):is(:hover, [data-popup-open], [aria-expanded="true"]) [data-testid="model-selector-trigger-label"] {
         color: #101a38 !important;
       }
     }
@@ -11586,11 +11948,12 @@ function buildInjectionScript(
     }
     #gemini-hakimi-composer-peek .gh-peek-bubble {
       position: absolute !important;
-      left: 50% !important;
+      left: calc(50% + var(--gh-bubble-shift, 0px)) !important;
       bottom: var(--gh-bub-y, 122px) !important;
       transform: translateX(-50%) translateY(4px) scale(0.92) !important;
+      box-sizing: border-box !important;
       width: max-content !important;
-      max-width: 310px !important;
+      max-width: min(310px, calc(100vw - 16px)) !important;
       white-space: normal !important;
       text-align: center !important;
       word-break: break-word !important;
@@ -11642,7 +12005,8 @@ function buildInjectionScript(
       left: 50%;
       top: 16px;
       transform: translateX(-50%) translateY(4px) scale(0.94);
-      max-width: 360px !important;
+      box-sizing: border-box !important;
+      max-width: min(360px, calc(100vw - 16px)) !important;
       width: max-content !important;
       padding: 7px 14px !important;
       border-radius: 14px !important;
@@ -11672,6 +12036,24 @@ function buildInjectionScript(
     #gemini-hakimi-composer-peek .gh-peek-bubble.gh-bub-show {
       opacity: 1 !important;
       transform: translateX(-50%) translateY(0px) scale(1) !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble .gh-bub-vp,
+    #\${PEEK_TOAST_ID} .gh-bub-vp {
+      display: block !important;
+      max-height: 4.35em !important;
+      overflow: hidden !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble .gh-bub-vp.gh-bub-scrolling,
+    #\${PEEK_TOAST_ID} .gh-bub-vp.gh-bub-scrolling {
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%) !important;
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%) !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-bubble .gh-bub-track,
+    #\${PEEK_TOAST_ID} .gh-bub-track {
+      display: block !important;
+      will-change: transform !important;
+      white-space: normal !important;
+      overflow-wrap: anywhere !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-orb {
       position: absolute !important;
@@ -13997,6 +14379,21 @@ function buildInjectionScript(
     { kw: "showmethecode", eggId: "linus_kernel", themeFx: "matrix" },
     { kw: "zuckerberg", eggId: "zuck_open", themeFx: "zerog" },
     { kw: "zuck", eggId: "zuck_open", themeFx: "zerog" },
+    { kw: "dizzyslump", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "bigsleeptheory", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "yipman", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "fightten", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "kaikaikitan", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "ikun", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "kunkun", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "jinitaimei", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "rainlove", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "freesia", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "stopdontstop", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "gunjou", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "yoasobi", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "ultramarine", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "dongniyisi", eggId: "bilibili_2026_meta", themeFx: "gold" },
     // AI Mascot Girls English Keywords
     { kw: "deepseek", eggId: "deepseek_fish", themeFx: "deepsea" },
     { kw: "claude", eggId: "claude_ojou", themeFx: "ojou" },
@@ -14141,6 +14538,10 @@ function buildInjectionScript(
     { kw: "黑闪", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "虚式茈", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "天上天下唯我独尊", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "廻廻奇谭", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "廻廻奇譚", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "回回奇谭", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "回回奇譚", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "你被骗了", eggId: "rickroll_never", themeFx: "konami" },
     { kw: "诈骗神曲", eggId: "rickroll_never", themeFx: "konami" },
     { kw: "棍母", eggId: "log_meme_storm", themeFx: "sunset" },
@@ -14256,6 +14657,97 @@ function buildInjectionScript(
     { kw: "幸福者退让", eggId: "meme_2026_life", themeFx: "twinstar" },
     { kw: "我不对劲", eggId: "meme_2026_life", themeFx: "twinstar" },
     { kw: "奶蛙", eggId: "meme_2026_life", themeFx: "twinstar" },
+    { kw: "眩晕瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "震惊瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "震撼瘫坐", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "原子弹震撼", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "坐地上", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "cpu烧了", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "脑子过载", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "晕了晕了", eggId: "dizzy_slump", themeFx: "midnight" },
+    { kw: "大睡理论", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "睡大觉理论", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "把身体留给更强的模型", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "ai负责卷人负责睡", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "睡觉等新模型", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "大睡特睡", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "十点睡觉", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "技术通缩", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "大水理论", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "喝大水", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "强者喝大水", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "冯骥睡觉", eggId: "big_sleep_theory", themeFx: "midnight" },
+    { kw: "我要打十个", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "一个打十个", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "打十个", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "咏春叶问", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "佛山叶问", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "叶问", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "咏春", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "男儿当自强", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "男兒當自強", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "将军令", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "將軍令", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "黄飞鸿", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "黃飛鴻", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "还有谁", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "一起上吧", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "鸡你太美", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "只因你太美", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "只因", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "练习两年半", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "唱跳rap篮球", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "铁山靠", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "你干嘛哈哈哎哟", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "你干嘛", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "食不食油饼", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "小黑子", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "荔枝", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "律师函", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "中分背带裤", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "坤坤", eggId: "ikun_jntm", themeFx: "konami" },
+    { kw: "雨爱", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "窗外的天气", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "像你心忐忑不定", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "相信你只是怕伤害我", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "一滴滴清晰", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "怀玉玉折", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "唯一的挚友", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "五夏", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "涩谷事变", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "雨天emo", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "听雨", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "杨丞琳", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "下雨了", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "雨爱二创", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "屋檐下的雨", eggId: "rain_love", themeFx: "deepsea" },
+    { kw: "希望之花", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "不要停下来啊", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "不要停下来", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "团长你在干什么", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "道路就会不断延伸", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "奥尔加", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "团长", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "车夫", eggId: "flower_of_hope", themeFx: "sunset" },
+    { kw: "群青", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "蓝色时期", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "群青二创", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "哈基米群青", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "群青合唱", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "知らず知らず", eggId: "gunjou_blue", themeFx: "twinstar" },
+    { kw: "懂你意思", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "老叟戏顽童", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "一穿四", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "一串四", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "汗流浃背了老弟", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "汗流浃背", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "退退退", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "恐龙抗狼", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "鼠鼠我呀", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "急急国王", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "真香定律", eggId: "bilibili_2026_meta", themeFx: "gold" },
+    { kw: "真香", eggId: "bilibili_2026_meta", themeFx: "gold" },
     { kw: "考据", eggId: "mita_scholar", themeFx: "gold" },
     { kw: "机娘", eggId: "coding_sisters", themeFx: "zerog" },
     { kw: "大ai和小ai", eggId: "ai_girls_party", themeFx: "konami" },
@@ -14278,7 +14770,7 @@ function buildInjectionScript(
     "黑神话", "天命人", "犹豫就会败北", "赞美太阳",
     "奶龙", "我是奶龙", "何意味", "已老实", "求放过", "红温", "草台班子",
     "疯狂星期四", "v我50", "赛博功德", "木鱼", "包过的", "手拿把掐", "那很有生活了",
-    "抽象", "神人", "尊嘟假嘟", "泰裤辣", "遥遥领先", "优雅永不过时", "只因", "小黑子",
+    "抽象", "神人", "尊嘟假嘟", "泰裤辣", "遥遥领先", "优雅永不过时",
     "thisisfine", "doge", "nyancat", "pressf", "skillissue", "lgtm", "worksonmymachine",
     "letitcook", "lockin", "chatisthisreal", "aislop", "降智", "token刺客", "上下文爆炸", "sixseven", "买显卡", "刀法",
     "小南梁", "yolo", "acceptall", "shipit", "活人感", "回旋镖", "电子榨菜", "留友看",
@@ -14292,7 +14784,14 @@ function buildInjectionScript(
     "饺子", "冬至", "汤圆", "元宵", "南瓜", "万圣节", "七夕", "腊八", "重阳", "青团", "清明",
     "魔方", "小提琴", "吹笛子", "笛子", "宅舞", "跳舞", "华尔兹", "泡泡", "撸猫", "五子棋",
     "荡秋千", "秋千", "放风筝", "风筝", "魔术", "扑克", "水枪", "杂耍", "陀螺", "踢毽子", "双子星",
-    "深度思考", "写代码", "刷牙", "伸懒腰", "照镜子", "发呆", "擦屏幕",
+    "写代码", "刷牙", "伸懒腰", "照镜子", "发呆", "擦屏幕",
+    "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
+    "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
+    "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
+    "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
+    "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
+    "躺平", "摆烂", "内卷", "社恐", "显眼包", "city不city", "已购买小孩爱吃", "那我问你",
+    "包的", "稳了", "寄了", "卡顿", "丝滑",
   ];
   let konamiIdx = 0;
   let konamiLastAt = 0;
@@ -14314,6 +14813,7 @@ function buildInjectionScript(
         )
     );
   const onKonamiKey = (ev) => {
+    if (typeof lastBgUserInteractAt === "number") lastBgUserInteractAt = Date.now();
     if (isInsidePasswordField(ev.target)) return;
     if (ev.key === "Escape" && agvWandActive) {
       agvWandActive = false;
@@ -14458,34 +14958,49 @@ function buildInjectionScript(
     const insertEnd = clean.length - lcs;
     if (insertEnd <= lcp && !committed) return;
 
+    const SONG_EGG_IDS = new Set([
+      "ikun_jntm", "rain_love", "flower_of_hope", "gunjou_blue",
+      "rickroll_never", "hakimi_mantra", "mygo_gravity", "yip_man_ten",
+      "jjk_domain", "big_sleep_theory", "meme_2026_life",
+    ]);
+    const SONG_MINI_KWS = new Set([
+      "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大",
+      "孤勇者", "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火",
+      "夜驱", "向夜晚奔去", "blingbangbangborn", "反方向的钟", "稻香", "nyancat",
+    ]);
     const hits = [];
     const seenKeys = new Set();
+    const takenSpans = [];
     for (const sp of allComposerCameos) {
       const seenKey = "egg:" + sp.eggId + ":" + sp.kw;
+      const eggCoolMs = SONG_EGG_IDS.has(sp.eggId) ? 3600 : 650;
       if (
         seenKeys.has("egg:" + sp.eggId) ||
         now - (agySpellCool["kw:" + sp.kw] || 0) <= 2600 ||
-        now - (agySpellCool[sp.eggId] || 0) <= 650
+        now - (agySpellCool[sp.eggId] || 0) <= eggCoolMs
       ) {
         continue;
       }
       const pos = findNewKwPos(clean, lcp, insertEnd, committed, sp.kw);
       if (pos >= 0) {
+        const end = pos + sp.kw.length;
+        if (takenSpans.some(([s, e]) => pos < e && end > s)) continue;
+        takenSpans.push([pos, end]);
         seenKeys.add("egg:" + sp.eggId);
         seenKeys.add(seenKey);
         hits.push({ kind: "egg", eggId: sp.eggId, kw: sp.kw, themeFx: sp.themeFx, pos });
       }
     }
     const sortedMiniSp = [...AGY_CN_MINISPELLS].sort((a, b) => b.length - a.length);
-    const takenMiniSpans = [];
     for (const kw of sortedMiniSp) {
       const seenKey = "mini:" + kw;
-      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= 2600) continue;
+      const miniCoolMs = SONG_MINI_KWS.has(kw) ? 3600 : 2600;
+      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= miniCoolMs) continue;
       const pos = findNewKwPos(clean, lcp, insertEnd, committed, kw);
       if (pos >= 0) {
         const end = pos + kw.length;
-        if (takenMiniSpans.some(([s, e]) => pos < e && end > s)) continue;
-        takenMiniSpans.push([pos, end]);
+        if (takenSpans.some(([s, e]) => pos < e && end > s)) continue;
+        takenSpans.push([pos, end]);
         seenKeys.add(seenKey);
         hits.push({ kind: "mini", key: seenKey, kw, pos });
       }
@@ -14855,13 +15370,32 @@ function buildInjectionScript(
     ghHeldAnimations = [];
   }
 
-  // Mount 4K Seamless Looping Live Wallpaper Video Layer (with silky cross-fade transitions on wallpaper swap)
+  // Mount 4K Seamless Looping Live Wallpaper Video Layer (with silky cross-fade transitions & periodic D3D11 decoder recycling)
   let bgLayer = null;
   let bgVideo = null;
   let onBgVisibility = null;
   let bgSwapSeq = 0;
-  let bgSwapTimers = [];
+  const bgSwapTimers = new Set();
   let bgVideoFallbackDone = false;
+  let bgVideoMountedAt = 0;
+  let bgVideoLastRecycleAt = 0;
+  let lastBgUserInteractAt = 0;
+  const BG_VIDEO_RECYCLE_MS = 20 * 60 * 1000;
+  const BG_VIDEO_RECYCLE_MIN_GAP_MS = 10 * 60 * 1000;
+
+  function scheduleBgSwapTimer(fn, delayMs) {
+    const id = setTimeout(() => {
+      bgSwapTimers.delete(id);
+      fn();
+    }, delayMs);
+    bgSwapTimers.add(id);
+    return id;
+  }
+  function cancelBgSwapTimer(id) {
+    if (!id) return;
+    clearTimeout(id);
+    bgSwapTimers.delete(id);
+  }
 
   const isBgVideoPausedByState = () => {
     if (isWorkbenchUnseen()) return true;
@@ -14903,6 +15437,44 @@ function buildInjectionScript(
     }
   };
   window.__ghSyncBgVideoState = syncBgVideoState;
+
+  // Seamless zero-flicker D3D11/MediaFoundation video decoder recycle: prevents long-uptime
+  // Chromium GPU process texture/frame-pool bloat on Windows without visible flash or page remount.
+  function recycleBgVideoIfStale(reason = "periodic") {
+    if (
+      instanceDisposed ||
+      !BG_ENABLED ||
+      !HAS_BG_VIDEO ||
+      bgVideoFallbackDone ||
+      !bgVideo ||
+      !bgLayer ||
+      !bgLayer.isConnected ||
+      window.__ghSplashActive ||
+      isBgVideoPausedByState() ||
+      bgSwapTimers.size > 0
+    ) {
+      return false;
+    }
+    const now = Date.now();
+    if (!bgVideoMountedAt || now - bgVideoMountedAt < BG_VIDEO_RECYCLE_MS) return false;
+    if (bgVideoLastRecycleAt && now - bgVideoLastRecycleAt < BG_VIDEO_RECYCLE_MIN_GAP_MS) return false;
+    if (reason === "periodic") {
+      const lastInteract = Math.max(lastBgUserInteractAt, Number(window.__ghLastKeyAt) || 0);
+      if (lastInteract && now - lastInteract < 5000) return false;
+    }
+    bgVideoLastRecycleAt = now;
+    crossfadeWallpaper({
+      framing: BG_FRAMING,
+      focalX: BG_FOCAL_X,
+      imgUrl: BG_URL,
+      videoUrl: BG_VIDEO_URL,
+      hasVideo: true,
+      customWallpaper: CUSTOM_WALLPAPER,
+      bgEnabled: true,
+      isRecycle: true,
+    });
+    return true;
+  }
 
   function disposeVideoNode(vid) {
     if (!vid) return;
@@ -14957,7 +15529,8 @@ function buildInjectionScript(
     }
   }
 
-  function buildBgStageElements(cfg, incoming) {
+  function buildBgStageElements(cfg, incoming, opts = null) {
+    const isRecycle = Boolean(opts && opts.isRecycle);
     const stage = document.createElement("div");
     stage.className = "gh-bg-media-stage" + (incoming ? " gh-bg-stage-incoming" : "");
     stage.dataset.ghFraming = cfg.framing || "center";
@@ -14965,18 +15538,20 @@ function buildInjectionScript(
 
     let amb = null;
     if (cfg.framing === "canvas-fit" || cfg.framing === "canvas-cover") {
-      amb = document.createElement("div");
-      amb.id = "gemini-hakimi-bg-ambient";
-      amb.className = "gh-bg-ambient-el" + (incoming ? " gh-bg-stage-incoming" : "");
-      amb.style.setProperty("--gh-stage-img", 'url("' + cfg.imgUrl + '")');
+      if (!isRecycle) {
+        amb = document.createElement("div");
+        amb.id = "gemini-hakimi-bg-ambient";
+        amb.className = "gh-bg-ambient-el" + (incoming ? " gh-bg-stage-incoming" : "");
+        amb.style.setProperty("--gh-stage-img", 'url("' + cfg.imgUrl + '")');
+      }
     }
 
     let vid = null;
     if (cfg.hasVideo) {
       vid = document.createElement("video");
-      vid.id = BG_VIDEO_ID;
+      if (!isRecycle) vid.id = BG_VIDEO_ID;
       vid.className = "gh-bg-media-el";
-      vid.autoplay = !willPlayBootSplash && !isBgVideoPausedByState();
+      vid.autoplay = !isRecycle && !willPlayBootSplash && !isBgVideoPausedByState();
       vid.loop = true;
       vid.muted = true;
       vid.playsInline = true;
@@ -14986,19 +15561,21 @@ function buildInjectionScript(
         if (!vid || !vid.isConnected) return;
         if (vid.videoWidth > 0 && vid.videoHeight > 0) {
           vid.style.backgroundImage = "none";
-        } else if (vid.readyState >= 2) {
+        } else if (!isRecycle && vid.readyState >= 2) {
           fallbackActiveBgVideoToStatic("no-video-track", stage, vid);
         }
       };
       vid.addEventListener("playing", clearPoster);
       vid.addEventListener("loadeddata", clearPoster);
-      vid.addEventListener("canplay", () => {
-        if (vid === bgVideo) ensureBgPlay();
-      });
-      vid.addEventListener("error", () => {
-        const code = vid?.error?.code || 0;
-        fallbackActiveBgVideoToStatic("media-error-" + code, stage, vid);
-      });
+      if (!isRecycle) {
+        vid.addEventListener("canplay", () => {
+          if (vid === bgVideo) ensureBgPlay();
+        });
+        vid.addEventListener("error", () => {
+          const code = vid?.error?.code || 0;
+          fallbackActiveBgVideoToStatic("media-error-" + code, stage, vid);
+        });
+      }
       stage.appendChild(vid);
     } else {
       const imgDiv = document.createElement("div");
@@ -15011,6 +15588,7 @@ function buildInjectionScript(
 
   function crossfadeWallpaper(payload) {
     if (instanceDisposed || !BG_ENABLED || !bgLayer || !bgLayer.isConnected || !payload || typeof payload !== "object") return;
+    const isRecycle = Boolean(payload.isRecycle && bgVideo && bgVideo.isConnected && !bgVideoFallbackDone);
     const seq = ++bgSwapSeq;
     const nextFraming = typeof payload.framing === "string" && payload.framing ? payload.framing : "center";
     const nextFocalX = Number.isFinite(Number(payload.focalX)) ? Number(payload.focalX) : 0.5;
@@ -15025,7 +15603,163 @@ function buildInjectionScript(
     });
 
     const outgoingStages = Array.from(bgLayer.querySelectorAll(".gh-bg-media-stage"));
-    const outgoingAmbs = Array.from(bgLayer.querySelectorAll(".gh-bg-ambient-el, #gemini-hakimi-bg-ambient"));
+    const outgoingAmbs = isRecycle
+      ? []
+      : Array.from(bgLayer.querySelectorAll(".gh-bg-ambient-el, #gemini-hakimi-bg-ambient"));
+
+    if (isRecycle) {
+      // Safe non-destructive decoder recycle: keep existing live bgVideo & ambient intact until
+      // the replacement has sought to the live timestamp and decoded a valid video frame.
+      const prevVid = bgVideo;
+      const { stage: inStage, vid: inVid } = buildBgStageElements(
+        { framing: nextFraming, imgUrl: nextImgUrl, videoUrl: nextVideoUrl, hasVideo: true },
+        true,
+        { isRecycle: true }
+      );
+      if (!inVid) return;
+      bgLayer.appendChild(inStage);
+
+      let settled = false;
+      let timeoutId = null;
+      const abortRecycle = () => {
+        if (settled) return;
+        settled = true;
+        cancelBgSwapTimer(timeoutId);
+        disposeVideoNode(inVid);
+        try { inStage.remove(); } catch {}
+      };
+      const promoteAndReveal = () => {
+        if (settled) return;
+        if (
+          instanceDisposed ||
+          seq !== bgSwapSeq ||
+          isBgVideoPausedByState() ||
+          !inVid.isConnected ||
+          !(inVid.videoWidth > 0 && inVid.videoHeight > 0)
+        ) {
+          abortRecycle();
+          return;
+        }
+        settled = true;
+        cancelBgSwapTimer(timeoutId);
+        for (const st of outgoingStages) {
+          freezeStageFramingInline(st);
+          st.style.zIndex = "1";
+          st.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+        }
+        inVid.id = BG_VIDEO_ID;
+        inVid.style.backgroundImage = "none";
+        bgVideo = inVid;
+        bgVideoMountedAt = Date.now();
+        inVid.addEventListener("canplay", () => {
+          if (inVid === bgVideo) ensureBgPlay();
+        });
+        inVid.addEventListener("error", () => {
+          if (inVid === bgVideo) {
+            const code = inVid?.error?.code || 0;
+            fallbackActiveBgVideoToStatic("media-error-" + code, inStage, inVid);
+          }
+        });
+        for (const oldSt of outgoingStages) {
+          oldSt.querySelectorAll("video").forEach((v) => { try { if (!v.paused) v.pause(); } catch {} });
+        }
+        ensureBgPlay();
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (instanceDisposed || seq !== bgSwapSeq) return;
+            inStage.classList.add("gh-bg-stage-visible");
+            scheduleBgSwapTimer(() => {
+              if (instanceDisposed) return;
+              for (const oldSt of outgoingStages) {
+                oldSt.querySelectorAll("video").forEach(disposeVideoNode);
+                try { oldSt.remove(); } catch {}
+              }
+              if (seq === bgSwapSeq) {
+                inStage.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
+                inStage.style.zIndex = "";
+              }
+            }, 430);
+          });
+        });
+      };
+
+      const startPlayAndReveal = () => {
+        if (settled) return;
+        if (instanceDisposed || seq !== bgSwapSeq || isBgVideoPausedByState()) {
+          abortRecycle();
+          return;
+        }
+        const finishWhenFrameDecoded = () => {
+          if (settled) return;
+          if (typeof inVid.requestVideoFrameCallback === "function") {
+            let rvfcDone = false;
+            const fallbackReveal = scheduleBgSwapTimer(() => {
+              if (!rvfcDone) {
+                rvfcDone = true;
+                promoteAndReveal();
+              }
+            }, 320);
+            try {
+              inVid.requestVideoFrameCallback(() => {
+                if (rvfcDone) return;
+                rvfcDone = true;
+                cancelBgSwapTimer(fallbackReveal);
+                promoteAndReveal();
+              });
+            } catch {
+              cancelBgSwapTimer(fallbackReveal);
+              promoteAndReveal();
+            }
+          } else {
+            promoteAndReveal();
+          }
+        };
+        const p = inVid.play();
+        if (p && typeof p.then === "function") {
+          p.then(finishWhenFrameDecoded, abortRecycle);
+        } else {
+          finishWhenFrameDecoded();
+        }
+      };
+
+      const onMetaReady = () => {
+        if (settled) return;
+        if (instanceDisposed || seq !== bgSwapSeq || isBgVideoPausedByState()) {
+          abortRecycle();
+          return;
+        }
+        let didSeek = false;
+        try {
+          const liveT = prevVid && prevVid.isConnected && Number.isFinite(prevVid.currentTime) ? prevVid.currentTime : 0;
+          const dur = inVid.duration;
+          if (liveT > 0.25 && Number.isFinite(dur) && liveT < dur - 0.55) {
+            inVid.currentTime = Math.min(dur - 0.35, liveT + 0.08);
+            didSeek = true;
+          }
+        } catch {}
+        const waitFrameAfterSeek = () => {
+          if (settled) return;
+          if (inVid.readyState >= 2) {
+            startPlayAndReveal();
+          } else {
+            inVid.addEventListener("loadeddata", startPlayAndReveal, { once: true });
+            inVid.addEventListener("canplay", startPlayAndReveal, { once: true });
+          }
+        };
+        if (didSeek) {
+          inVid.addEventListener("seeked", waitFrameAfterSeek, { once: true });
+        } else {
+          waitFrameAfterSeek();
+        }
+      };
+
+      timeoutId = scheduleBgSwapTimer(abortRecycle, 3200);
+      inVid.addEventListener("error", abortRecycle, { once: true });
+      if (inVid.readyState >= 1) onMetaReady();
+      else inVid.addEventListener("loadedmetadata", onMetaReady, { once: true });
+      return;
+    }
+
     for (const st of outgoingStages) {
       freezeStageFramingInline(st);
       st.style.zIndex = "1";
@@ -15058,6 +15792,7 @@ function buildInjectionScript(
       true
     );
     bgVideo = inVid;
+    bgVideoMountedAt = inVid ? Date.now() : 0;
     if (inAmb) bgLayer.insertBefore(inAmb, bgLayer.firstChild);
     bgLayer.appendChild(inStage);
 
@@ -15094,7 +15829,7 @@ function buildInjectionScript(
           if (instanceDisposed || seq !== bgSwapSeq) return;
           inStage.classList.add("gh-bg-stage-visible");
           if (inAmb) inAmb.classList.add("gh-bg-stage-visible");
-          const cleanupTimer = setTimeout(() => {
+          scheduleBgSwapTimer(() => {
             if (instanceDisposed) return;
             for (const oldSt of outgoingStages) {
               oldSt.querySelectorAll("video").forEach(disposeVideoNode);
@@ -15109,15 +15844,13 @@ function buildInjectionScript(
               if (inAmb) inAmb.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
             }
           }, 430);
-          bgSwapTimers.push(cleanupTimer);
         });
       });
     };
 
-    const safetyTimer = setTimeout(revealNow, 900);
-    bgSwapTimers.push(safetyTimer);
+    const safetyTimer = scheduleBgSwapTimer(revealNow, 900);
     if (inVid) {
-      const onVidReady = () => { clearTimeout(safetyTimer); revealNow(); };
+      const onVidReady = () => { cancelBgSwapTimer(safetyTimer); revealNow(); };
       if (inVid.readyState >= 2) {
         onVidReady();
       } else {
@@ -15133,7 +15866,7 @@ function buildInjectionScript(
       }
     } else {
       const pre = new Image();
-      const onImgReady = () => { clearTimeout(safetyTimer); revealNow(); };
+      const onImgReady = () => { cancelBgSwapTimer(safetyTimer); revealNow(); };
       pre.onload = () => {
         if (typeof pre.decode === "function") pre.decode().then(onImgReady, onImgReady);
         else onImgReady();
@@ -15153,6 +15886,7 @@ function buildInjectionScript(
       smoothMount
     );
     bgVideo = initVid;
+    bgVideoMountedAt = initVid ? Date.now() : 0;
     if (initAmb) bgLayer.appendChild(initAmb);
     bgLayer.appendChild(initStage);
     document.body.insertBefore(bgLayer, document.body.firstChild);
@@ -15160,7 +15894,15 @@ function buildInjectionScript(
 
     window.addEventListener("focus", syncBgVideoState);
     window.addEventListener("blur", syncBgVideoState);
-    onBgVisibility = syncBgVideoState;
+    let wasDocHidden = Boolean(document.hidden);
+    onBgVisibility = () => {
+      const hiddenNow = Boolean(document.hidden);
+      syncBgVideoState();
+      if (wasDocHidden && !hiddenNow) {
+        recycleBgVideoIfStale("resume");
+      }
+      wasDocHidden = hiddenNow;
+    };
     document.addEventListener("visibilitychange", onBgVisibility);
     if (HAS_BG_VIDEO) syncBgVideoState();
 
@@ -15170,11 +15912,10 @@ function buildInjectionScript(
           if (instanceDisposed) return;
           initStage.classList.add("gh-bg-stage-visible");
           if (initAmb) initAmb.classList.add("gh-bg-stage-visible");
-          const t = setTimeout(() => {
+          scheduleBgSwapTimer(() => {
             initStage.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
             if (initAmb) initAmb.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
           }, 560);
-          bgSwapTimers.push(t);
         });
       });
     }
@@ -15481,7 +16222,9 @@ function buildInjectionScript(
       updateBgFraming();
       if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState();
       if (BG_ENABLED) ensureSidebarArtMounted();
-      syncSnowCanvases();
+      if (document.documentElement.dataset.ghSnow !== "0" && (snowHooks.size > 0 || document.querySelector('[data-testid="holiday-snow-overlay"]'))) {
+        syncSnowCanvases();
+      }
       const needsPeek = sidebarVisible && petDockMode === "composer" && !document.getElementById(COMPOSER_PEEK_ID);
       const needsSlider = codexEffortSliderEnabled && !document.getElementById(CODEX_SLIDER_ID);
       const needsMeter = contextMeterDockEnabled && !document.getElementById(CTX_DOCK_ID);
@@ -15491,7 +16234,7 @@ function buildInjectionScript(
         if (composer && needsSlider) syncCodexEffortSlider(composer);
         if (composer && needsMeter) syncContextMeterDock(false, composer);
       }
-    }, 80);
+    }, 160);
   }
 
   let titleBarSyncTimer = null;
@@ -15662,7 +16405,7 @@ function buildInjectionScript(
         if (
           el === document.body ||
           el.id === "root" ||
-          !(el.closest && el.closest('[data-testid="agent-response"], .md-divider-spacing, pre, code, [data-gh-composer-peek]'))
+          !(el.closest && el.closest('[data-testid="agent-response"], [data-testid="conversation-turns"], [role="log"], .md-divider-spacing, pre, code, [data-gh-composer-peek], [data-hover-card-popup], [role="tooltip"], .monaco-editor, .xterm, #gemini-hakimi-bg-layer, #gemini-hakimi-sidebar-art, #gemini-hakimi-sparkles-layer, #gemini-hakimi-fx-veil, #gemini-hakimi-theme-veil, #gemini-hakimi-peek-toast, #gh-hover-tip, #gh-ctx-dock, #gh-ctx-popover, #gh-ctx-subrow, #gh-codex-effort, #gh-splash-host'))
         ) {
           needFraming = true;
         }
@@ -15696,6 +16439,7 @@ function buildInjectionScript(
   const frameInterval = setInterval(() => {
     if (instanceDisposed || window.__ghSplashActive || workbenchSleeping || isWorkbenchMinimized()) return;
     updateBgFraming();
+    recycleBgVideoIfStale("periodic");
   }, 3500);
   if (!window.__ghSplashActive) updateBgFraming();
 
@@ -17729,7 +18473,6 @@ function buildInjectionScript(
   // --- Unified Single-Cat Live Animated Composer Perch + Radial Hover Switch Halo (v10.63) ---
   let peekCloseTimer = null;
   let peekHopTimer = null;
-  let peekBubTimer = null;
   let peekBlinkTimer = null;
   let peekClipRaf = 0;
   let peekFrameTimer = null;
@@ -17833,7 +18576,19 @@ function buildInjectionScript(
     }
   }
 
-  // Phase-locked Sheet-0 sustain loop ranges matching WORK_LOOP_RANGES in pet-window.html
+  // Same grids as pet-window.html. A 3600-wide v5 sheet is not a 4050-wide compact sheet.
+  const resolveSheetFrameGrid = (bmp, cols, rows, fw, fh) => {
+    const bw = bmp?.naturalWidth || bmp?.width || 0;
+    const bh = bmp?.naturalHeight || bmp?.height || 0;
+    if (bw === 4050 && bh === 2400) return { cols: 9, fw: 450, fh: 300, cap: 72 };
+    if (bw === 4800 && bh === 3600) return { cols: 8, fw: 600, fh: 400, cap: 72 };
+    if (bw === 4800 && bh === 2400) return { cols: 8, fw: 600, fh: 400, cap: 48 };
+    if (bw === 3600 && bh === 2400) return { cols: 6, fw: 600, fh: 400, cap: 36 };
+    if (bw === cols * fw && bh === rows * fh) return { cols, fw, fh, cap: cols * rows };
+    return null;
+  };
+
+  // Sustain windows matching WORK_LOOP_RANGES, including clips that span two sheets.
   const PEEK_SUSTAIN_RANGES = {
     work_tool: [27, 47],
     work_think: [27, 47],
@@ -17850,8 +18605,8 @@ function buildInjectionScript(
     }
     const clipKey = fileName.endsWith(".webp") ? fileName.replace(/_[01]\.webp$/, "") : "";
     const clipVer = clipKey ? (peekManifestCache?.clips?.[clipKey]?.ver || "") : "";
-    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan9";
-    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan9";
+    const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan10";
+    const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan10";
     const cacheKey = fileName + "@" + assetVer;
     const now = Date.now();
     const cached = peekImgCache.get(cacheKey);
@@ -17967,14 +18722,15 @@ function buildInjectionScript(
   function ensurePeekManifest(force = false) {
     if (!force && peekManifestCache) return Promise.resolve(peekManifestCache);
     if (!force && peekManifestPromise) return peekManifestPromise;
-    peekManifestPromise = fetch("http://127.0.0.1:${PORT}/sheets/manifest.json", { cache: "no-store" })
+    const pending = fetch("http://127.0.0.1:${PORT}/sheets/manifest.json", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((m) => {
-        if (m && m.clips) peekManifestCache = m;
+        if (peekManifestPromise === pending && m && m.clips) peekManifestCache = m;
         return peekManifestCache;
       })
       .catch(() => peekManifestCache)
-      .finally(() => { peekManifestPromise = null; });
+      .finally(() => { if (peekManifestPromise === pending) peekManifestPromise = null; });
+    peekManifestPromise = pending;
     return peekManifestPromise;
   }
   ensurePeekManifest();
@@ -18001,6 +18757,15 @@ function buildInjectionScript(
       const root = peekManifestCache || {};
       const meta = root?.clips?.[clipName] || null;
       const sheetFiles = Array.isArray(meta?.files) && meta.files.length > 0 ? meta.files : [clipName + "_0.webp"];
+      const fallbackClip = clipName.startsWith("move_") ? "move_step" : "click_happy";
+      const fallback = () => {
+        if (request !== peekRequest) return;
+        peekPendingWorkClip = "";
+        peekPendingWorkClipAt = 0;
+        if (clipName !== fallbackClip) playPeekClip(fallbackClip, loop, isWorkClip);
+        else stopPeekClip(true);
+      };
+      if (!meta && root.catalogClips?.includes(clipName)) return fallback();
       const startWith = (sheet0) => {
         if (request !== peekRequest || !peekCtx || !peekCanvas?.isConnected || workbenchSleeping) {
           if (request === peekRequest) {
@@ -18011,17 +18776,21 @@ function buildInjectionScript(
         }
         peekPendingWorkClip = "";
         peekPendingWorkClipAt = 0;
+        const cols = Number(meta?.cols) || Number(root.cols) || 8;
+        const rows = Number(meta?.rows) || Number(root.rows) || 6;
+        const fw = Number(meta?.frameW || meta?.frameWidth) || Number(root.frameW) || 600;
+        const fh = Number(meta?.frameH || meta?.frameHeight) || Number(root.frameH) || 400;
+        const firstGrid = resolveSheetFrameGrid(sheet0, cols, rows, fw, fh);
+        if (!firstGrid) return fallback();
         cancelPeekFrame();
-        const isCompact = sheet0.naturalWidth > 0 && sheet0.naturalWidth <= 4200;
-        const cols = Number(meta?.cols) || Number(root.cols) || (isCompact ? 9 : 8);
-        const fw = Number(meta?.frameW || meta?.frameWidth) || Number(root.frameW) || (isCompact ? 450 : 600);
-        const fh = Number(meta?.frameH || meta?.frameHeight) || Number(root.frameH) || (isCompact ? 300 : 400);
-        const framesPerSheet = Number(meta?.framesPerSheet) || Number(root.framesPerSheet) || (isCompact ? 72 : 48);
+        const declaredPerSheet = Number(meta?.framesPerSheet) || Number(root.framesPerSheet);
+        const framesPerSheet = !meta || firstGrid.cap >= Number(meta.frames)
+          ? firstGrid.cap : declaredPerSheet || firstGrid.cap;
         const totalFrames = Math.min(
           Number(meta?.frames) || Number(root.frames) || sheetFiles.length * framesPerSheet,
           sheetFiles.length * framesPerSheet
         );
-        const fps = Number(meta?.fps) || Number(root.fps) || (isCompact ? 10.5 : 12.13);
+        const fps = Number(meta?.fps) || Number(root.fps) || (firstGrid.fw === 450 ? 10.5 : 12.13);
         const rawScale = Number(meta?.renderScale);
         const rScale = Number.isFinite(rawScale) && rawScale >= 0.5 && rawScale <= 2.0 ? rawScale : 1;
         const rawOx = Number(meta?.renderOffsetX);
@@ -18037,10 +18806,6 @@ function buildInjectionScript(
         const cSu1 = Math.max(cSu0, Math.min(1, su1));
         const cSv0 = Math.max(0, Math.min(1, sv0));
         const cSv1 = Math.max(cSv0, Math.min(1, sv1));
-        const sxOff = cSu0 * fw;
-        const syOff = cSv0 * fh;
-        const sw = Math.max(1, (cSu1 - cSu0) * fw);
-        const sh = Math.max(1, (cSv1 - cSv0) * fh);
         const dstX = ((cSu0 - su0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
         const dstY = ((cSv0 - sv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
         const dstW = ((cSu1 - cSu0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
@@ -18071,7 +18836,7 @@ function buildInjectionScript(
             if (!clip.loop) peekActiveClip = null;
             return;
           }
-          const elapsed = (now - clip.startedAt) / 1000;
+          const elapsed = Math.max(0, now - clip.startedAt) / 1000;
           const rawIdx = Math.floor(elapsed * fps);
           if (!clip.loop && rawIdx >= totalFrames) {
             peekClipRaf = 0;
@@ -18094,15 +18859,21 @@ function buildInjectionScript(
             : (rawIdx <= loopEnd ? rawIdx : loopStart + ((rawIdx - loopStart) % loopSpan));
           if (idx !== clip.lastIdx) {
             const sIdx = Math.min(sheets.length - 1, Math.floor(idx / framesPerSheet));
-            const localIdx = idx - sIdx * framesPerSheet;
             const activeImg = sheets[sIdx];
-            if (activeImg && activeImg.complete && activeImg.naturalWidth > 0) {
+            if (activeImg?.complete) {
+              const grid = sIdx === 0 && activeImg.naturalWidth > 0 ? firstGrid : resolveSheetFrameGrid(activeImg, cols, rows, fw, fh);
+              if (!grid) return fallback();
+              const localIdx = (idx - sIdx * framesPerSheet) % grid.cap;
               clip.lastIdx = idx;
-              const col = localIdx % cols;
-              const row = (localIdx / cols) | 0;
+              const col = localIdx % grid.cols;
+              const row = Math.floor(localIdx / grid.cols);
+              const sw = Math.max(1, (cSu1 - cSu0) * grid.fw);
+              const sh = Math.max(1, (cSv1 - cSv0) * grid.fh);
               peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
-              peekCtx.drawImage(activeImg, col * fw + sxOff, row * fh + syOff, sw, sh, dstX, dstY, dstW, dstH);
+              peekCtx.drawImage(activeImg, (col + cSu0) * grid.fw, (row + cSv0) * grid.fh, sw, sh, dstX, dstY, dstW, dstH);
               peekHasPainted = true;
+            } else if (!activeImg || activeImg.__failedAt || Date.now() - activeImg.__startedAt >= 8000) {
+              return fallback();
             }
           }
           // Wake just before the next cel, retaining rAF alignment and immediate decode retries.
@@ -18119,19 +18890,7 @@ function buildInjectionScript(
         };
         peekClipRaf = requestAnimationFrame(step);
       };
-      const fallbackClip = clipName.startsWith("move_") ? "move_step" : "click_happy";
-      loadPeekAsset(
-        sheetFiles[0],
-        startWith,
-        () => {
-          if (request === peekRequest) {
-            peekPendingWorkClip = "";
-            peekPendingWorkClipAt = 0;
-            if (clipName !== fallbackClip) playPeekClip(fallbackClip, loop, isWorkClip);
-          }
-        },
-        "clip"
-      );
+      loadPeekAsset(sheetFiles[0], startWith, fallback, "clip");
     };
     if (peekManifestCache) launchWithManifest();
     else ensurePeekManifest().then(launchWithManifest);
@@ -18276,9 +19035,65 @@ function buildInjectionScript(
     });
   }
 
-  function playPeekTones(tones, synthKind = "", arg = 0) {
+  const peekChipWaveCache = new WeakMap();
+  const peekChipNoiseCache = new WeakMap();
+  const peekActiveSongStops = new Set();
+  let peekActiveSongKind = "";
+  let peekActiveSongStartedAt = 0;
+  let peekActiveSongUntilMs = 0;
+  function getPeekChipPulseWave(ac, duty) {
+    let map = peekChipWaveCache.get(ac);
+    if (!map) {
+      map = new Map();
+      peekChipWaveCache.set(ac, map);
+    }
+    if (map.has(duty)) return map.get(duty);
+    const N = 24;
+    const real = new Float32Array(N + 1);
+    const imag = new Float32Array(N + 1);
+    for (let n = 1; n <= N; n++) {
+      real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * duty);
+    }
+    const pw = ac.createPeriodicWave(real, imag, { disableNormalization: false });
+    map.set(duty, pw);
+    return pw;
+  }
+  function getPeekChipNoiseBuffer(ac) {
+    let buf = peekChipNoiseCache.get(ac);
+    if (buf) return buf;
+    const sr = ac.sampleRate || 44100;
+    const len = Math.floor(sr * 0.45);
+    buf = ac.createBuffer(1, len, sr);
+    const ch = buf.getChannelData(0);
+    let lfsr = 0x7fff;
+    for (let i = 0; i < len; i++) {
+      if ((i & 3) === 0) {
+        const bit = (lfsr ^ (lfsr >> 1)) & 1;
+        lfsr = (lfsr >> 1) | (bit << 14);
+      }
+      ch[i] = (lfsr & 1) ? 0.8 : -0.8;
+    }
+    peekChipNoiseCache.set(ac, buf);
+    return buf;
+  }
+  function stopPeekActiveSongs() {
+    const fns = Array.from(peekActiveSongStops);
+    peekActiveSongStops.clear();
+    peekActiveSongKind = "";
+    peekActiveSongStartedAt = 0;
+    peekActiveSongUntilMs = 0;
+    for (const fn of fns) {
+      try { fn(); } catch {}
+    }
+  }
+  function playPeekTones(tones, synthKind = "", arg = 0, forceRestart = false, fromCombo = false) {
     if (!peekSoundEnabled || !Array.isArray(tones) || !tones.length) return;
     const now = performance.now();
+    const isSong = tones.length >= 16;
+    if (isSong && !forceRestart && now < peekActiveSongUntilMs) {
+      if (synthKind && peekActiveSongKind === synthKind) return;
+      if (fromCombo) return;
+    }
     const k = "s:" + (synthKind || "tones");
     const minGap = synthKind === "purrNote" ? 35 : 70;
     const prevAt = peekLastAudioAt.get(k);
@@ -18291,29 +19106,94 @@ function buildInjectionScript(
       return;
     }
     try {
+      let songDurSec = 0;
+      if (isSong) {
+        for (const it of tones) if (Array.isArray(it) && it.length >= 3) songDurSec = Math.max(songDurSec, (Number(it[1]) || 0) + (Number(it[2]) || 0));
+        stopPeekActiveSongs();
+        peekActiveSongKind = synthKind || "song";
+        peekActiveSongStartedAt = now;
+        peekActiveSongUntilMs = now + songDurSec * 1000 + 200;
+      }
       const baseT0 = ac.currentTime + 0.014;
       for (const item of tones) {
-        if (!Array.isArray(item) || item.length < 3) continue;
-        const freq = Number(item[0]);
-        const off = Number(item[1]) || 0;
-        const dur = Number(item[2]) || 0.18;
-        const peak = Math.min(0.16, (Number(item[3]) || 0.055) * 1.45);
-        const wave = typeof item[4] === "string" ? item[4] : "sine";
-        const freqEnd = Number(item[5]) || 0;
-        if (!(freq > 20) || !(dur > 0.005)) continue;
-        const t0 = Math.max(ac.currentTime + 0.004, baseT0 + off);
-        const osc = ac.createOscillator();
-        const gain = ac.createGain();
-        osc.type = wave;
-        osc.frequency.setValueAtTime(freq, t0);
-        if (freqEnd > 20) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.linearRampToValueAtTime(peak, t0 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        osc.connect(gain);
-        gain.connect(ac.destination);
-        osc.start(t0);
-        osc.stop(t0 + dur + 0.025);
+        try {
+          if (!Array.isArray(item) || item.length < 3) continue;
+          const freq = Number(item[0]);
+          const off = Number(item[1]) || 0;
+          const dur = Number(item[2]) || 0.18;
+          const peak = Math.min(0.16, (Number(item[3]) || 0.055) * 1.45);
+          const wave = typeof item[4] === "string" ? item[4] : "sine";
+          const freqEnd = Number(item[5]) || 0;
+          if (!(freq > 20) || !(dur > 0.005)) continue;
+          const t0 = Math.max(ac.currentTime + 0.004, baseT0 + off);
+          const gain = ac.createGain();
+          if (wave === "noise") {
+            const src = ac.createBufferSource();
+            src.buffer = getPeekChipNoiseBuffer(ac);
+            src.loop = true;
+            const flt = ac.createBiquadFilter();
+            flt.type = freq >= 3600 ? "highpass" : "bandpass";
+            flt.frequency.setValueAtTime(Math.max(120, Math.min(12000, freq)), t0);
+            flt.Q.setValueAtTime(freq >= 3600 ? 0.8 : 1.4, t0);
+            const noiseEnd = t0 + Math.max(0.02, dur);
+            gain.gain.setValueAtTime(0.0001, t0);
+            gain.gain.linearRampToValueAtTime(peak, t0 + 0.003);
+            gain.gain.exponentialRampToValueAtTime(0.0001, noiseEnd);
+            src.connect(flt);
+            flt.connect(gain);
+            gain.connect(ac.destination);
+            if (isSong) {
+              const stopFn = () => {
+                peekActiveSongStops.delete(stopFn);
+                try { gain.gain.cancelScheduledValues(ac.currentTime); gain.gain.setValueAtTime(0.0001, ac.currentTime); } catch {}
+                try { src.stop(); } catch {}
+              };
+              peekActiveSongStops.add(stopFn);
+              src.onended = () => { peekActiveSongStops.delete(stopFn); };
+            }
+            src.start(t0);
+            src.stop(noiseEnd + 0.02);
+            continue;
+          }
+          const osc = ac.createOscillator();
+          const isChip = wave === "pulse25" || wave === "pulse12" || wave === "square" || wave === "tri8";
+          if (wave === "pulse25" && typeof ac.createPeriodicWave === "function") {
+            osc.setPeriodicWave(getPeekChipPulseWave(ac, 0.25));
+          } else if (wave === "pulse12" && typeof ac.createPeriodicWave === "function") {
+            osc.setPeriodicWave(getPeekChipPulseWave(ac, 0.125));
+          } else if (wave === "tri8") {
+            osc.type = "triangle";
+          } else {
+            osc.type = wave === "pulse25" || wave === "pulse12" ? "square" : wave;
+          }
+          osc.frequency.setValueAtTime(freq, t0);
+          if (freqEnd > 20) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
+          gain.gain.setValueAtTime(0.0001, t0);
+          if (isChip) {
+            const atk = Math.min(0.005, dur * 0.15);
+            const holdEnd = Math.min(t0 + dur - 0.001, Math.max(t0 + atk + 0.001, t0 + dur * 0.80));
+            gain.gain.linearRampToValueAtTime(peak, t0 + atk);
+            gain.gain.linearRampToValueAtTime(peak * 0.92, holdEnd);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          } else {
+            const atk = Math.min(0.015, dur * 0.35);
+            gain.gain.linearRampToValueAtTime(peak, t0 + atk);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          }
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          if (isSong) {
+            const stopFn = () => {
+              peekActiveSongStops.delete(stopFn);
+              try { gain.gain.cancelScheduledValues(ac.currentTime); gain.gain.setValueAtTime(0.0001, ac.currentTime); } catch {}
+              try { osc.stop(); } catch {}
+            };
+            peekActiveSongStops.add(stopFn);
+            osc.onended = () => { peekActiveSongStops.delete(stopFn); };
+          }
+          osc.start(t0);
+          osc.stop(t0 + dur + 0.025);
+        } catch {}
       }
     } catch {}
   }
@@ -18381,7 +19261,6 @@ function buildInjectionScript(
   }
 
   let peekNapUntil = 0;
-  let peekToastTimer = null;
 
   function schedulePeekBlink() {
     if (peekBlinkTimer) clearTimeout(peekBlinkTimer);
@@ -18397,46 +19276,96 @@ function buildInjectionScript(
     }, 3200 + Math.floor(Math.random() * 3200));
   }
 
-  function showPeekBubble(text, ms = 3000, tone = "") {
-    if (!text) return;
-    const wrap = document.getElementById(COMPOSER_PEEK_ID);
-    const bub = wrap ? wrap.querySelector(".gh-peek-bubble") : null;
-    if (peekPanelOpen && peekPanelHost && peekPanelHost.style.display === "block") {
-      if (bub) bub.classList.remove("gh-bub-show");
-      let toast = document.getElementById(PEEK_TOAST_ID);
-      if (!toast) {
-        toast = document.createElement("div");
-        toast.id = PEEK_TOAST_ID;
-        document.body.appendChild(toast);
-      }
-      toast.textContent = text;
-      if (tone) toast.dataset.tone = tone;
-      else toast.removeAttribute("data-tone");
-      const pr = peekPanelHost.getBoundingClientRect();
-      const cx = Math.max(190, Math.min(window.innerWidth - 190, Math.round(pr.left + pr.width / 2)));
-      const toastH = toast.offsetHeight || 36;
-      const ty = Math.max(6, Math.round(pr.top + 14 - toastH - 8));
-      toast.style.left = cx + "px";
-      toast.style.top = ty + "px";
-      toast.classList.add("gh-bub-show");
-      if (peekToastTimer) clearTimeout(peekToastTimer);
-      peekToastTimer = setTimeout(() => {
-        toast.classList.remove("gh-bub-show");
-        peekToastTimer = null;
-      }, ms);
-      return;
+  // The panel toast and the perched bubble share a single display slot.
+  let peekBubble = null;
+  function clearPeekBubbleScroll() {
+    if (!peekBubble) return;
+    const { el, hideTimer, scrollTimer, raf } = peekBubble;
+    peekBubble = null;
+    if (hideTimer != null) clearTimeout(hideTimer);
+    if (scrollTimer != null) clearTimeout(scrollTimer);
+    if (raf != null) cancelAnimationFrame(raf);
+    el.classList.remove("gh-bub-show");
+  }
+  function positionPeekBubble() {
+    if (!peekBubble) return;
+    const { el, anchor } = peekBubble;
+    if (!el.isConnected || !anchor.isConnected) return clearPeekBubbleScroll();
+    const r = anchor.getBoundingClientRect();
+    const center = r.left + r.width / 2;
+    const margin = el.offsetWidth / 2 + 8;
+    const x = Math.max(margin, Math.min(window.innerWidth - margin, center));
+    if (el.id === PEEK_TOAST_ID) {
+      el.style.left = x + "px";
+      el.style.top = Math.max(6, Math.round(r.top + 6 - el.offsetHeight)) + "px";
+    } else {
+      el.style.setProperty("--gh-bubble-shift", (x - center) + "px");
     }
-    document.getElementById(PEEK_TOAST_ID)?.classList.remove("gh-bub-show");
-    if (!bub) return;
-    bub.textContent = text;
-    if (tone) bub.dataset.tone = tone;
-    else bub.removeAttribute("data-tone");
-    bub.classList.add("gh-bub-show");
-    if (peekBubTimer) clearTimeout(peekBubTimer);
-    peekBubTimer = setTimeout(() => {
-      bub.classList.remove("gh-bub-show");
-      peekBubTimer = null;
-    }, ms);
+  }
+  function setPeekBubbleTextWithScroll(el, text, ms, anchor) {
+    const state = peekBubble = { el, anchor };
+    let vp = el.querySelector(".gh-bub-vp");
+    let track = vp ? vp.querySelector(".gh-bub-track") : null;
+    if (!vp || !track) {
+      el.textContent = "";
+      vp = document.createElement("span");
+      vp.className = "gh-bub-vp";
+      track = document.createElement("span");
+      track.className = "gh-bub-track";
+      vp.appendChild(track);
+      el.appendChild(vp);
+    }
+    vp.classList.remove("gh-bub-scrolling");
+    track.style.transition = "none";
+    track.style.transform = "translate3d(0, 0, 0)";
+    track.textContent = text;
+    el.classList.add("gh-bub-show");
+    state.hideTimer = setTimeout(clearPeekBubbleScroll, ms);
+    state.raf = requestAnimationFrame(() => {
+      state.raf = null;
+      if (state !== peekBubble) return;
+      if (!el.isConnected || !anchor.isConnected) return clearPeekBubbleScroll();
+      const overflow = Math.ceil(track.scrollHeight - vp.clientHeight);
+      if (overflow <= 2) return;
+      vp.classList.add("gh-bub-scrolling");
+      const leadMs = 1050;
+      const scrollMs = Math.max(1200, Math.min(7200, Math.round((overflow / 24) * 1000)));
+      const tailMs = 1400;
+      clearTimeout(state.hideTimer);
+      state.hideTimer = setTimeout(clearPeekBubbleScroll, Math.max(ms, leadMs + scrollMs + tailMs + 250));
+      state.scrollTimer = setTimeout(() => {
+        state.scrollTimer = null;
+        if (state !== peekBubble) return;
+        if (!el.isConnected || !anchor.isConnected) return clearPeekBubbleScroll();
+        track.style.transition = "transform " + scrollMs + "ms linear";
+        track.style.transform = "translate3d(0, " + (-overflow) + "px, 0)";
+      }, leadMs);
+    });
+    positionPeekBubble();
+  }
+
+  function showPeekBubble(text, ms = 3000, tone = "") {
+    clearPeekBubbleScroll();
+    text = String(text ?? "").trim();
+    if (!text) return;
+    const inPanel = peekPanelOpen && peekPanelHost?.isConnected && peekPanelHost.style.display === "block";
+    const anchor = inPanel ? peekPanelHost : document.getElementById(COMPOSER_PEEK_ID);
+    if (!anchor) return;
+    let el;
+    if (inPanel) {
+      el = document.getElementById(PEEK_TOAST_ID);
+      if (!el) {
+        el = document.createElement("div");
+        el.id = PEEK_TOAST_ID;
+        document.body.appendChild(el);
+      }
+    } else {
+      el = anchor.querySelector(".gh-peek-bubble");
+      if (!el) return;
+    }
+    if (tone) el.dataset.tone = tone;
+    else el.removeAttribute("data-tone");
+    setPeekBubbleTextWithScroll(el, text, ms, anchor);
   }
 
   function applyPeekFx(fx) {
@@ -18594,8 +19523,7 @@ function buildInjectionScript(
   function closePeekPanel(destroy = false) {
     peekPanelOpen = false;
     syncPeekPanelOrbState();
-    if (peekToastTimer) { clearTimeout(peekToastTimer); peekToastTimer = null; }
-    document.getElementById(PEEK_TOAST_ID)?.classList.remove("gh-bub-show");
+    if (peekBubble?.el.id === PEEK_TOAST_ID) clearPeekBubbleScroll();
     if (!peekPanelHost) {
       if (destroy) {
         peekPanelReady = false;
@@ -18685,7 +19613,7 @@ function buildInjectionScript(
       if (d.payload.kind === "wav" && typeof d.payload.name === "string") {
         playPeekWav(d.payload.name, Number(d.payload.volume) || 0.34);
       } else if (d.payload.kind === "tones" && Array.isArray(d.payload.tones)) {
-        playPeekTones(d.payload.tones, String(d.payload.synthKind || ""), Number(d.payload.arg) || 0);
+        playPeekTones(d.payload.tones, String(d.payload.synthKind || ""), Number(d.payload.arg) || 0, Boolean(d.payload.forceRestart), Boolean(d.payload.fromCombo));
       }
       return;
     }
@@ -18705,6 +19633,7 @@ function buildInjectionScript(
   };
   const onPeekPanelResize = () => {
     if (peekPanelOpen) positionPeekPanel();
+    positionPeekBubble();
     if (sidebarStylePopOpen) positionSidebarStylePop();
   };
   window.addEventListener("message", onPeekPanelMessage);
@@ -18926,6 +19855,7 @@ function buildInjectionScript(
       }
     } else {
       if (!workbenchSleeping && !workbenchMinimizedApplied) return;
+      const wasSleeping = workbenchSleeping;
       workbenchSleeping = false;
       window.__ghWorkbenchSleeping = false;
       workbenchMinimizedApplied = false;
@@ -18935,6 +19865,9 @@ function buildInjectionScript(
         syncBgVideoState();
       } else if (bgVideo && bgVideo.paused && !window.__ghSplashActive && !isBgVideoPausedByState()) {
         bgVideo.play().catch(() => {});
+      }
+      if (wasSleeping && typeof recycleBgVideoIfStale === "function") {
+        recycleBgVideoIfStale("resume");
       }
       if (BG_ENABLED && !artRaf && !window.__ghSplashActive) {
         ensureSidebarArtMounted();
@@ -19510,9 +20443,9 @@ function buildInjectionScript(
 
   function cleanupComposerPeek() {
     renderComposerSnapPreview(false);
+    if (typeof clearPeekBubbleScroll === "function") clearPeekBubbleScroll();
     if (!window.__ghKeepPeekPanelOnRemount && !(peekPanelOpen && peekPanelAnchor === "sidebar")) {
       closePeekPanel(true);
-      if (peekToastTimer) { clearTimeout(peekToastTimer); peekToastTimer = null; }
       document.getElementById(PEEK_TOAST_ID)?.remove();
     }
     if (typeof peekDragWinCleanup === "function") {
@@ -19521,7 +20454,6 @@ function buildInjectionScript(
     }
     if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
     if (peekHopTimer) { clearTimeout(peekHopTimer); peekHopTimer = null; }
-    if (peekBubTimer) { clearTimeout(peekBubTimer); peekBubTimer = null; }
     if (peekBlinkTimer) { clearTimeout(peekBlinkTimer); peekBlinkTimer = null; }
     if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
     if (peekDodgeCheckTimer) { clearTimeout(peekDodgeCheckTimer); peekDodgeCheckTimer = null; }
@@ -19884,21 +20816,29 @@ function buildInjectionScript(
       peekPatCount += 1;
       const wantQuotaMsg = peekPatCount % 2 === 1;
       dispatchToPeekEngine({ kind: "cmd", cmd: "pat", arg: null });
-      // Trigger live silent Gemini + Claude/GPT quota refresh on pat (throttled to >= 2.5s)
-      if (!window.__ghLastPeekQuotaRefreshAt || now - window.__ghLastPeekQuotaRefreshAt >= 2500) {
+      // Read only cached Redux data on casual pats. Don't let a late fetch
+      // supersede a mode change received over SSE, or target a detached pet.
+      const previous = peekQuotaData;
+      const displayQuota = (q) => {
+        if (!wantQuotaMsg || !catBtn.isConnected || lastClickAt !== now || !Number.isFinite(q?.remainingPct)) return;
+        const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"];
+        showPeekBubble(q.tapSummary || L.peekQuotaFmt.replace("{n}", String(q.remainingPct)), 3400);
+      };
+      if (!window.__ghLastPeekQuotaRefreshAt || now - window.__ghLastPeekQuotaRefreshAt >= 1200) {
         window.__ghLastPeekQuotaRefreshAt = now;
-        const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
-        fetch("http://127.0.0.1:${PORT}/api/quota?refresh=1", { cache: "no-store" })
+        const fastSnap = typeof checkModelSelectorFast === "function" ? checkModelSelectorFast() : null;
+        Promise.resolve(typeof window.__ghScanQuotaNow === "function" ? window.__ghScanQuotaNow(false, fastSnap) : false)
+          .catch(() => false)
+          .then(() => fetch("http://127.0.0.1:${PORT}/api/quota", { cache: "no-store" }))
           .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
           .then((q) => {
-            if (!q || typeof q.remainingPct !== "number") return;
-            peekQuotaRemain = q.remainingPct;
-            if (wantQuotaMsg) {
-              const liveTxt = q.tapSummary || String(L.peekQuotaFmt || "⚡ 套餐剩余 {n}% · 摸头 +1 ♥").replace("{n}", String(q.remainingPct));
-              showPeekBubble(liveTxt, 3400);
-            }
-          })
-          .catch(() => {});
+            if (!catBtn.isConnected || lastClickAt !== now) return;
+            if (peekQuotaData === previous && q) peekQuotaData = q;
+            displayQuota(peekQuotaData);
+          });
+      } else {
+        displayQuota(peekQuotaData);
       }
     });
 
@@ -20250,10 +21190,7 @@ function buildInjectionScript(
         } catch {}
       });
       sidebarEs.addEventListener("quota", (ev) => {
-        try {
-          const q = JSON.parse(ev.data);
-          if (typeof q?.remainingPct === "number") peekQuotaRemain = Math.round(q.remainingPct);
-        } catch {}
+        try { peekQuotaData = JSON.parse(ev.data); } catch {}
       });
       sidebarEs.addEventListener("prefs", (ev) => {
         try {
@@ -20623,6 +21560,9 @@ function buildInjectionScript(
   let lastQuotaConvSwitchAt = 0;
   let effortCheckTimer1 = null;
   let effortCheckTimer2 = null;
+  let convModelCheckTimer1 = null;
+  let convModelCheckTimer2 = null;
+  let lastReportedActiveModel = "";
 
   function readActiveQuotaConversationKey() {
     const comp = typeof findActiveComposer === "function" ? findActiveComposer() : null;
@@ -20659,6 +21599,10 @@ function buildInjectionScript(
       lastQuotaConvSwitchAt = Date.now();
       clearPendingEffortIntent();
       noteTaskConversationSwitch();
+      if (convModelCheckTimer1) clearTimeout(convModelCheckTimer1);
+      if (convModelCheckTimer2) clearTimeout(convModelCheckTimer2);
+      convModelCheckTimer1 = setTimeout(() => { checkModelSelectorFast(); syncContextMeterDock(true); }, 90);
+      convModelCheckTimer2 = setTimeout(() => { checkModelSelectorFast(); syncContextMeterDock(true); }, 300);
     }
   };
   document.addEventListener("click", onConversationNavInteract, true);
@@ -20723,8 +21667,38 @@ function buildInjectionScript(
     const activeComp = explicitScope || (typeof findActiveComposer === "function" ? findActiveComposer() : null);
     const modelBtn =
       (activeComp && findVisibleModelSelector(activeComp)) ||
-      (!explicitScope && !activeComp ? findVisibleModelSelector(document) : null);
-    if (!modelBtn) return { activeModel: "", thinkingEffort: "", modelBaseId: "" };
+      (!explicitScope ? findVisibleModelSelector(document) : null);
+    if (!modelBtn) {
+      // Zero-DOM-mutation Redux fallback when composer trigger is temporarily unmounted (e.g. Home/Settings view).
+      // Skip while a DOM effort-click intent is awaiting continuous stability so missing selectors still reset stability.
+      const hasPendingIntent = Boolean(pendingEffortIntent && Date.now() < pendingEffortIntent.until);
+      if (!explicitScope && !hasPendingIntent && typeof getAntigravityReduxStore === "function") {
+        try {
+          const st = getAntigravityReduxStore()?.getState?.();
+          const ms = st?.modelSelection;
+          const cfgs = st?.userStatus?.cascadeModelConfigData?.clientModelConfigs;
+          if (ms && Array.isArray(cfgs) && cfgs.length > 0) {
+            const cid = typeof readActiveQuotaConversationKey === "function" ? readActiveQuotaConversationKey() : "";
+            const chosenId = (cid && ms.byConversation?.[cid]?.model) ?? ms.default?.model;
+            if (chosenId !== undefined && chosenId !== null) {
+              const cfg = cfgs.find((c) => {
+                const mo = c?.modelOrAlias;
+                return mo?.choice?.value === chosenId || mo?.model === chosenId || mo?.alias === chosenId;
+              });
+              const reduxLabel = String(cfg?.label || "").trim().slice(0, 80);
+              if (reduxLabel) {
+                return {
+                  activeModel: reduxLabel,
+                  thinkingEffort: extractDomModelEffort(reduxLabel),
+                  modelBaseId: stripDomModelEffortBase(reduxLabel),
+                };
+              }
+            }
+          }
+        } catch {}
+      }
+      return { activeModel: "", thinkingEffort: "", modelBaseId: "" };
+    }
     let activeModel = (modelBtn.getAttribute("data-model-label") || "").trim();
     if (!activeModel) {
       const aria = modelBtn.getAttribute("aria-label") || "";
@@ -20884,9 +21858,8 @@ function buildInjectionScript(
     const eff = sameSliderOrigin ? activeIntent.effort : thinkingEffort;
     const key = convKey + "|" + modelBaseId + "|" + activeModel + "|" + eff;
     if (activeModel && key !== lastFastModelKey) {
-      const hadPrev = Boolean(lastFastModelKey);
       lastFastModelKey = key;
-      scanVisibleQuotaDom(hadPrev, snapshot);
+      scanVisibleQuotaDom(true, snapshot);
     }
     return snapshot;
   }
@@ -20904,7 +21877,19 @@ function buildInjectionScript(
     const opt =
       t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') ||
       (menuItem && menuItem.querySelector ? menuItem.querySelector('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') : null);
-    if (!opt && !menuItem) return;
+    if (!opt && !menuItem) {
+      // Custom portal picker buttons without ARIA menuitem roles still switch models — recheck fast without creating any effort intent.
+      if (
+        t.closest('[role="menu"], [role="listbox"], [data-base-ui-portal], [data-floating-ui-portal], [data-radix-popper-content-wrapper]') &&
+        !t.closest('#gemini-hakimi-pet-host, #gemini-hakimi-panel-host, #gh-file-ctx-menu, #gh-ctx-popover')
+      ) {
+        if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
+        if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
+        effortCheckTimer1 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 80);
+        effortCheckTimer2 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 260);
+      }
+      return;
+    }
     if (!t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]')) {
       ctxLastUserModelInteractAt = Date.now();
     }
@@ -21340,14 +22325,28 @@ function buildInjectionScript(
       const sig = JSON.stringify(sigObj);
       if (sig === "{}" || (!force && sig === lastQuotaSig)) return Promise.resolve(false);
       lastQuotaSig = sig;
+      const modelChanged = Boolean(activeModel && typeof lastReportedActiveModel === "string" && lastReportedActiveModel && activeModel !== lastReportedActiveModel);
+      if (activeModel && typeof lastReportedActiveModel === "string") lastReportedActiveModel = activeModel;
+      const focused = typeof document !== "undefined" && typeof document.hasFocus === "function" ? Boolean(document.hasFocus()) : true;
       return fetch("http://127.0.0.1:${PORT}/api/quota-snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...sigObj, explicitEffortClick, explicitEffortTarget, recentConvSwitch, windowId: WINDOW_ID }),
+        body: JSON.stringify({ ...sigObj, explicitEffortClick, explicitEffortTarget, recentConvSwitch, modelChanged, focused, windowId: WINDOW_ID }),
       }).then((r) => r.ok).catch(() => { lastQuotaSig = ""; return false; });
     } catch { return Promise.resolve(false); }
   }
   window.__ghScanQuotaNow = scanVisibleQuotaDom;
+  window.__ghReadActiveModelNow = () => {
+    const snap = readActiveModelAndEffortDom();
+    const focused = typeof document !== "undefined" && typeof document.hasFocus === "function" ? Boolean(document.hasFocus()) : false;
+    return { activeModel: snap.activeModel || "", focused, windowId: WINDOW_ID };
+  };
+  const onQuotaWindowFocus = () => {
+    if (instanceDisposed) return;
+    const snap = checkModelSelectorFast();
+    if (snap?.activeModel) scanVisibleQuotaDom(true, snap);
+  };
+  window.addEventListener("focus", onQuotaWindowFocus);
 
   // Ultra-fast invisible Weekly + 5h quota sync via RTK Query cache eviction + Model Selector -> View Usage
   let silentRefreshBusy = false;
@@ -21439,10 +22438,60 @@ function buildInjectionScript(
     const prevFocus = document.activeElement;
     const store = getAntigravityReduxStore();
     const beforeTs = getLatestModelQuotaFulfilledTs(store);
+    // Snapshot trigger's exact resting appearance via inline !important (beats all author stylesheet rules,
+    // including non-testid aria-label fallback triggers and Tailwind hover utilities) + preserve any pre-existing menus.
+    const lockedStyleProps = ["background-color", "background-image", "border-color", "box-shadow", "color", "outline", "transition", "animation"];
+    const savedInlineStyles = [];
+    let triggerLockCss = "";
+    try {
+      const tcs = getComputedStyle(trigger);
+      const lockValues = {
+        "background-color": tcs.backgroundColor,
+        "background-image": tcs.backgroundImage,
+        "border-color": tcs.borderColor,
+        "box-shadow": tcs.boxShadow,
+        "color": tcs.color,
+        "outline": "none",
+        "transition": "none",
+        "animation": "none",
+      };
+      if (trigger.style && typeof trigger.style.setProperty === "function") {
+        for (const prop of lockedStyleProps) {
+          savedInlineStyles.push([
+            prop,
+            typeof trigger.style.getPropertyValue === "function" ? trigger.style.getPropertyValue(prop) : "",
+            typeof trigger.style.getPropertyPriority === "function" ? trigger.style.getPropertyPriority(prop) : "",
+          ]);
+          if (lockValues[prop]) trigger.style.setProperty(prop, lockValues[prop], "important");
+        }
+      }
+      triggerLockCss =
+        'html[data-gh-silent-quota="1"] [data-gh-silent-quota-trigger="1"], html[data-gh-silent-quota="1"] [data-gh-silent-quota-trigger="1"]:is(:hover, [data-popup-open], [aria-expanded="true"], [data-state="open"], :focus, :focus-visible) { ' +
+        "background-color: " + tcs.backgroundColor + " !important; " +
+        "background-image: " + tcs.backgroundImage + " !important; " +
+        "border-color: " + tcs.borderColor + " !important; " +
+        "box-shadow: " + tcs.boxShadow + " !important; " +
+        "color: " + tcs.color + " !important; " +
+        "outline: none !important; transition: none !important; animation: none !important; } ";
+    } catch {}
+    // Tag pre-existing menus/portals so hideStyle ONLY hides the popup spawned by this silent sync
+    const preservedNodes = [];
+    try {
+      const existingMenus = document.querySelectorAll('[role="menu"], [data-base-ui-portal], [data-floating-ui-portal], [data-radix-popper-content-wrapper]');
+      for (const el of existingMenus) {
+        if (!el.hasAttribute("data-gh-quota-preserve")) {
+          el.setAttribute("data-gh-quota-preserve", "1");
+          preservedNodes.push(el);
+        }
+      }
+    } catch {}
+    document.documentElement.dataset.ghSilentQuota = "1";
+    trigger.setAttribute("data-gh-silent-quota-trigger", "1");
     const hideStyle = document.createElement("style");
     hideStyle.id = "gh-silent-quota-sync";
     hideStyle.textContent =
-      '[role="menu"]:not([data-modal-shell] *), [data-floating-ui-portal]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])), [data-radix-popper-content-wrapper]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])) { opacity: 0 !important; pointer-events: none !important; transition: none !important; animation: none !important; }';
+      triggerLockCss +
+      'html[data-gh-silent-quota="1"] :is([role="menu"]:not([data-modal-shell] *):not(#gh-file-ctx-menu):not(#gh-ctx-popover *), [data-base-ui-portal]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])), [data-floating-ui-portal]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell])), [data-radix-popper-content-wrapper]:not(:has([role="dialog"], [role="alertdialog"], [data-modal-shell]))):not([data-gh-quota-preserve="1"]) { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; transition: none !important; animation: none !important; }';
     document.head.appendChild(hideStyle);
     try {
       // Force RTK Query to fetch fresh Weekly + 5h data from backend instead of serving stale cached results
@@ -21501,7 +22550,7 @@ function buildInjectionScript(
       if (setIsOpen) setIsOpen(false);
       else window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await wait(20);
-      if (prevFocus && typeof prevFocus.focus === "function" && prevFocus !== document.body) {
+      if (prevFocus && document.activeElement !== prevFocus && typeof prevFocus.focus === "function" && prevFocus !== document.body) {
         try { prevFocus.focus({ preventScroll: true }); } catch {}
       }
       if (gotFresh) {
@@ -21513,6 +22562,17 @@ function buildInjectionScript(
     } catch (err) {
       return "err:" + String(err?.message || err).slice(0, 40);
     } finally {
+      for (const [prop, prevVal, prevPrio] of savedInlineStyles) {
+        try {
+          if (prevVal) trigger.style.setProperty(prop, prevVal, prevPrio || "");
+          else trigger.style.removeProperty(prop);
+        } catch {}
+      }
+      for (const el of preservedNodes) {
+        try { el.removeAttribute("data-gh-quota-preserve"); } catch {}
+      }
+      try { trigger.removeAttribute("data-gh-silent-quota-trigger"); } catch {}
+      delete document.documentElement.dataset.ghSilentQuota;
       hideStyle.remove();
       document.getElementById("gh-silent-quota-sync")?.remove();
       silentRefreshBusy = false;
@@ -24508,6 +25568,7 @@ function buildInjectionScript(
 
   // Click anywhere inside Antigravity cleanly dismisses the pet quick panel ONLY when the panel is actually open
   const onAgyPointerDown = (ev) => {
+    lastBgUserInteractAt = Date.now();
     if (sidebarStylePopOpen) {
       const inStylePop = ev.target && ev.target.closest && (
         ev.target.closest("#" + SIDEBAR_STYLE_POP_ID) ||
@@ -25032,10 +26093,14 @@ ${getSplashScriptSource()}
     document.removeEventListener("keydown", onModelEffortInteract, true);
     document.removeEventListener("click", onConversationNavInteract, true);
     document.removeEventListener("keydown", onConversationNavInteract, true);
+    window.removeEventListener("focus", onQuotaWindowFocus);
+    delete window.__ghReadActiveModelNow;
     window.removeEventListener("popstate", onTaskLocationNav);
     window.removeEventListener("hashchange", onTaskLocationNav);
     if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
     if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
+    if (convModelCheckTimer1) clearTimeout(convModelCheckTimer1);
+    if (convModelCheckTimer2) clearTimeout(convModelCheckTimer2);
     clearComposerPeekConvSyncTimers();
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);
@@ -25097,7 +26162,7 @@ ${getSplashScriptSource()}
     window.removeEventListener("resize", scheduleScreenMetricsReport);
     if (screenReportTimer) { clearTimeout(screenReportTimer); screenReportTimer = null; }
     for (const tm of bgSwapTimers) clearTimeout(tm);
-    bgSwapTimers.length = 0;
+    bgSwapTimers.clear();
     delete window.__ghCrossfadeWallpaper;
     document.getElementById(SIDEBAR_ART_ID)?.remove();
     document.getElementById(SIDEBAR_CTRL_ID)?.remove();
@@ -25115,7 +26180,6 @@ ${getSplashScriptSource()}
     cleanupComposerPeek();
     if (!window.__ghKeepPeekPanelOnRemount) {
       closePeekPanel(true);
-      if (peekToastTimer) { clearTimeout(peekToastTimer); peekToastTimer = null; }
       document.getElementById(PEEK_TOAST_ID)?.remove();
     }
     if (bgVideo) {

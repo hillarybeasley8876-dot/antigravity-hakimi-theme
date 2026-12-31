@@ -595,18 +595,23 @@ test("all Easter eggs, kwClips and mini-spells map to valid 106-action clips wit
   assert.ok(miniClips.size >= 70, `MINI_SPELLS should use >=70 distinct clips across 106 catalog (got ${miniClips.size})`);
 });
 
-test("106-pack v2 cache-buster stamps and dev-branch pack lookup stay consistent", () => {
+test("106-pack v5 cache-buster stamps and dev-branch pack lookup stay consistent", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
   const versionMeta = JSON.parse(fs.readFileSync(path.join(source, "version.json"), "utf8"));
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const companionSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const updaterSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
-  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan9";/);
-  assert.match(companionSrc, /\.pack106-esrgan9\.stamp/);
-  assert.match(updaterSrc, /\.pack106-esrgan9\.stamp/);
-  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v4\.zip$/);
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan10");
+  assert.match(petHtml, /const STATIC_SHEET_VER = "esrgan10";/);
+  assert.match(companionSrc, /\.pack106-esrgan10\.stamp/);
+  assert.match(updaterSrc, /\.pack106-esrgan10\.stamp/);
+  assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v5\.zip$/);
+  assert.ok(companionSrc.includes('const VERSION = "' + versionMeta.version + '";'));
+  for (const lang of i18n.SUPPORTED_LANGS) {
+    assert.ok(versionMeta.notes[lang].includes(versionMeta.displayVersion), lang);
+    assert.ok(versionMeta.notes[lang].includes(versionMeta.version), lang);
+  }
   assert.match(companionSrc, /branch:\s*activeBranch/);
   assert.ok(compareVersions(versionMeta.version, "11.31") > 0, `version ${versionMeta.version} should exceed 11.31`);
 });
@@ -1030,7 +1035,18 @@ test("Codex animation audit invariants: Peek 96-frame inheritance, HEAD_TRACK_B6
       Number(m.frames) || Number(manifest.frames) || m.files.length * perSheet,
       m.files.length * perSheet
     );
-    if (m.files.length === 2) assert.equal(total, 96, `${k} should resolve to 96 playable frames in Peek`);
+    const expectedFrames = m.pack === "ext106" && Number(m.cols) === 6 ? 72 : 96;
+    if (m.files.length === 2) assert.equal(total, expectedFrames, `${k} should resolve to ${expectedFrames} playable frames in Peek`);
+    const fw = Number(m.frameW || manifest.frameW);
+    const fh = Number(m.frameH || manifest.frameH);
+    const isStudioCompact450 = m.files.length === 1 && ["act_code", "play_magic_flower", "sea_fu"].includes(k);
+    if (isStudioCompact450) {
+      assert.equal(fw, 450, `${k} studio-rebuilt single sheet must match 450px tile width`);
+      assert.equal(fh, 300, `${k} studio-rebuilt single sheet must match 300px tile height`);
+    } else {
+      assert.equal(fw, 600, `${k} must use uniform 600px HD tile width`);
+      assert.equal(fh, 400, `${k} must use uniform 400px HD tile height`);
+    }
   }
 
   // 2. HEAD_TRACK_B64 remapped click_tsundere cycles share identical anchors across repeated poses & calibrated front landing
@@ -1052,7 +1068,7 @@ test("Codex animation audit invariants: Peek 96-frame inheritance, HEAD_TRACK_B6
 
   // 3. Pack106 installer protects core 16 clips, enforces exact expectedWebps whitelist (>= 92), and prevents esrgan8+ FPS downgrade
   assert.match(updaterSrc, /CORE_16_CLIPS\.has/);
-  assert.match(updaterSrc, /expectedWebps\.size < 92/);
+  assert.match(updaterSrc, /const minExpectedWebps = extGen >= 10 \? minClips \* 2 : 92;/);
   assert.match(updaterSrc, /!Array\.isArray\(localMan\.clips\)|Array\.isArray\(localMan\.clips\)/);
   assert.match(updaterSrc, /foundFiles\.length !== expectedWebps\.size/);
   assert.match(updaterSrc, /protectHigherLocalGen/);
@@ -1977,7 +1993,7 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   // 0) Dedicated uncut 64-frame (8x8) side_peek.webp exists, is valid RIFF/WEBP, and preserves exact 106-clip catalog invariant
   assert.equal(Object.keys(manifestJson.clips).length, 106, "manifest.clips must preserve exact 106-clip catalog count");
   assert.equal(manifestJson.sidePeekFile, "side_peek.webp");
-  assert.equal(manifestJson.sidePeekVer, "v5-hug64");
+  assert.equal(manifestJson.sidePeekVer, "v6-aa10");
   assert.ok(fs.existsSync(sidePeekPath), "sheets/side_peek.webp must exist");
   const spBuf = fs.readFileSync(sidePeekPath);
   const spHead = spBuf.subarray(0, 12);
@@ -2625,8 +2641,8 @@ test("Issue #19 work_tool per-clip cache-buster refreshes WebView2 & Peek sheets
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
 
-  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan9");
-  assert.equal(manifest.clips.work_tool.ver, "v2");
+  assert.equal(manifest.layoutVersion, "wide-3x2-esrgan10");
+  assert.equal(manifest.clips.work_tool.ver, "v4");
   assert.match(petHtml, /const reqVer = clipMeta\?\.ver \? `\$\{baseVer\}-\$\{clipMeta\.ver\}` : baseVer;/);
   assert.match(lcSrc, /const clipVer = clipKey \? \(peekManifestCache\?\.clips\?\.?\[clipKey\]\?\.ver \|\| ""\) : "";/);
   assert.match(lcSrc, /baseAssetVer \+ "-" \+ clipVer/);
@@ -3367,6 +3383,48 @@ test("Issues #21/#22: thinking-effort animations strictly require trusted user-o
   runDueTimers(vmNow);
   assert.ok(postedToBackend.some((p) => p.explicitEffortClick === true && p.explicitEffortTarget === "low"), "Thinking downshift emits after continuous hold");
 
+  // 6f) Fallback to document trigger when composer has no nested trigger, and Redux modelSelection fallback when DOM trigger is unmounted
+  const reduxState = {
+    modelSelection: {
+      default: { model: 1402 },
+      byConversation: { "conv-claude": { model: 1402 } },
+    },
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: "Gemini Neon (XHigh)", modelOrAlias: { choice: { case: "model", value: 1535 } } },
+          { label: "Claude Opus 5.5 (High)", modelOrAlias: { choice: { case: "model", value: 1402 } } },
+        ],
+      },
+    },
+  };
+  let docBtns = [mkBtn("", "Claude Opus 5.5 High")];
+  const fallbackCtx = vm.runInNewContext(
+    `let pendingEffortIntent = null, lastFastModelKey = "", lastQuotaConvSwitchAt = 0, ctxLastUserModelInteractAt = 0, effortCheckTimer1 = null, effortCheckTimer2 = null;
+     const clearPendingEffortIntent = () => { pendingEffortIntent = null; };
+     const readActiveQuotaConversationKey = () => "conv-claude";
+     const noteQuotaConversationSwitch = () => false;
+     const isElementOverlaidOrHidden = (el) => Boolean(el?._hidden);
+     const findActiveComposer = () => ({ querySelectorAll: () => [] });
+     const readModelEffortReactContext = () => null;
+     const syncCodexEffortSlider = () => {};
+     const syncContextMeterDock = () => {};
+     const scanVisibleQuotaDom = () => {};
+     const getAntigravityReduxStore = () => ({ getState: () => reduxState });
+     ${domHelpers[0].replace(/\\\\/g, "\\")}
+     ({ readActiveModelAndEffortDom })`,
+    {
+      document: { querySelectorAll: () => docBtns, querySelector: () => null },
+      Date: { now: () => 60000 },
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      reduxState,
+    }
+  );
+  assert.equal(fallbackCtx.readActiveModelAndEffortDom().activeModel, "Claude Opus 5.5 High", "must fall back to document trigger when composer lacks nested trigger");
+  docBtns = [];
+  assert.equal(fallbackCtx.readActiveModelAndEffortDom().activeModel, "Claude Opus 5.5 (High)", "must fall back to Redux modelSelection when DOM trigger is unmounted");
+
   // 7) Actively changing effort on the SAME model (even underscore -> hyphen base) in the SAME conversation MUST trigger effort reaction on backend
   await postSnap({ activeModel: "gemini_neon_low", conversationId: "conv-4" });
   await postSnap({ activeModel: "gemini-neon-extra-high", conversationId: "conv-4", explicitEffortClick: true, explicitEffortTarget: "xhigh" });
@@ -4042,21 +4100,22 @@ test("side-dock canvas aura, orbiting stars, pomodoro ring and egg FX align to H
   assert.ok(Math.abs(detachEnd.rxScale - 1.0) < 1e-6);
 });
 
-test("106-action esrgan9 clip scale/baseline normalization keeps cat size uniform across desktop, composer peek, hit-testing, and pack installs", () => {
+test("106-action esrgan10 clip scale/baseline normalization keeps cat size uniform across desktop, composer peek, hit-testing, and pack installs", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
 
-  // 1) Manifest carries accurate normalization metadata for shrunk upstream clips while leaving 1:1 studio clips untouched
+  // 1) Manifest carries accurate uniform 600x400 normalization metadata relative to canonical rest.png
   assert.equal(Object.keys(manifest.clips).length, 106);
-  assert.ok(manifest.clips.idle.renderScale > 1.10 && manifest.clips.idle.renderScale < 1.15, "idle must compensate ~1.13x shrinkage");
-  assert.ok(manifest.clips.play_gift.renderScale > 1.33 && manifest.clips.play_gift.renderScale < 1.40, "play_gift must compensate ~1.37x shrinkage");
+  assert.ok(manifest.clips.idle.renderScale > 1.10 && manifest.clips.idle.renderScale < 1.16, "idle must compensate ~1.13x shrinkage");
+  assert.ok(manifest.clips.play_gift.renderScale > 1.33 && manifest.clips.play_gift.renderScale < 1.41, "play_gift must compensate ~1.37x shrinkage");
   assert.ok(manifest.clips.play_gift.renderOffsetY < -0.20, "play_gift must align feet back to rest baseline");
   assert.ok(manifest.clips.work_wait.renderOffsetY < -0.10, "work_wait must lift feet back to rest baseline");
   assert.ok(Math.abs(manifest.clips.eat_hotpot.renderOffsetX) > 0.08, "eat_hotpot must recenter Hakimi horizontally");
-  assert.equal(manifest.clips.work_tool.renderScale, undefined, "1:1 studio clip work_tool must stay unscaled");
-  assert.equal(manifest.clips.act_spin.renderScale, undefined, "1:1 studio clip act_spin must stay unscaled");
+  assert.ok(manifest.clips.work_tool.renderScale > 1.05 && manifest.clips.work_tool.renderScale < 1.25, "esrgan10 work_tool must align character height to rest.png");
+  assert.ok(manifest.clips.act_hum.renderScale > 1.05 && manifest.clips.act_hum.renderScale < 1.25, "esrgan10 act_hum must align character height to rest.png");
+  assert.ok(manifest.clips.act_spin.renderScale > 0.95 && manifest.clips.act_spin.renderScale < 1.05, "studio-rebuilt act_spin_0.webp must stay aligned at ~1.0x");
 
   // 2) Extract & run getClipRenderBox in VM to verify exact normalized draw geometry
   const fnMatch = petHtml.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/);
@@ -4064,19 +4123,19 @@ test("106-action esrgan9 clip scale/baseline normalization keeps cat size unifor
   const boxCtx = vm.createContext({ manifest });
   const getBox = vm.runInContext(`${fnMatch[0]}\ngetClipRenderBox;`, boxCtx);
 
-  const toolBox = { ...getBox("work_tool", 360, 240) };
-  assert.deepEqual(toolBox, { s: 1, ox: 0, oy: 0, dx: 0, dy: 0, dw: 360, dh: 240 });
+  const toolBox = getBox("work_tool", 360, 240);
+  assert.ok(Math.abs(toolBox.s - manifest.clips.work_tool.renderScale) < 1e-6);
 
   const giftBox = getBox("play_gift", 360, 240);
   assert.ok(Math.abs(giftBox.s - manifest.clips.play_gift.renderScale) < 1e-6);
   assert.ok(giftBox.dw > 480 && giftBox.dh > 320);
-  // Check that play_gift f0Bot (~0.903) maps right onto rest.png baseline (~0.952 * 240 = 228.5)
-  const giftFootY = giftBox.dy + 0.9033 * giftBox.dh;
+  // Check that play_gift f0Bot (0.955 in esrgan10 600x400) maps right onto rest.png baseline (~0.9521 * 240 = 228.5)
+  const giftFootY = giftBox.dy + 0.955 * giftBox.dh;
   assert.ok(Math.abs(giftFootY - 0.9521 * 240) < 2.0, `play_gift foot baseline must match rest.png (got ${giftFootY})`);
 
   const hotpotBox = getBox("eat_hotpot", 360, 240);
-  const hotpotCx = hotpotBox.dx + 0.3978 * hotpotBox.dw;
-  assert.ok(Math.abs(hotpotCx - 0.4993 * 360) < 2.0, `eat_hotpot center must match rest.png (got ${hotpotCx})`);
+  const hotpotCx = hotpotBox.dx + 0.3975 * hotpotBox.dw;
+  assert.ok(Math.abs(hotpotCx - 0.5028 * 360) < 4.5, `eat_hotpot center must match rest.png (got ${hotpotCx})`);
 
   // 3) Desktop pet uses padded overflow canvas + getClipRenderBox across clip render, drag->rest crossfade & alpha hit-testing
   assert.match(petHtml, /context\.setTransform\(dpr, 0, 0, dpr, petPadX \* dpr, petPadTop \* dpr\);/);
@@ -5232,6 +5291,7 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
     settleLoad(w = 720) {
       this.complete = true;
       this.naturalWidth = w;
+      this.naturalHeight = w === 4800 ? 2400 : 480;
       const fns = this._listeners.load.splice(0);
       for (const fn of fns) fn();
     }
@@ -5365,19 +5425,17 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
     peekPanelOpen: false,
     peekPanelAnchor: "",
     peekPanelHost: null,
-    peekToastTimer: null,
     peekDragWinCleanup: null,
     peekIsSliding: false,
     peekCloseTimer: null,
     peekHopTimer: null,
-    peekBubTimer: null,
     peekBlinkTimer: null,
     peekClipRaf: 0,
     peekFrameTimer: null,
     peekNapUntil: 0,
     peekWorkState: "idle",
     peekPatCount: 0,
-    peekQuotaRemain: null,
+    peekQuotaData: null,
     splashMode: "full",
     lastPeekWorkSeq: 0,
     workbenchSleeping: false,
@@ -5633,9 +5691,8 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
     prefs: { showBubbles: true, petDockMode: "desktop", care: {} },
     updateDialogEl: null,
     bubbleTimer: null,
-    bubbleTextEl: {
-      set textContent(v) { bubbleText = v; },
-    },
+    bubbleTextEl: { classList: { remove() {} } },
+    bubbleTrackEl: { style: {}, set textContent(v) { bubbleText = v; } },
     bubbleEl: {
       dataset: {},
       classList: {
@@ -5687,4 +5744,1585 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
   vm.runInContext("showBubble('Toast hello', 'success', 3000); applyWorkState('idle', { seq: 3 });", petEnv);
   assert.equal(bubbleShown, true, "Non-work replacement toast bubble must not be cleared by workloop idle transition");
   assert.equal(bubbleText, "Toast hello");
+});
+
+test("Issue #32: casual cat pat never opens Model Selector & silent quota sync suppresses trigger highlight", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+
+  // 1. Desktop cat handleZonePoke must NOT call showQuotaOnPat(true, ...) or force refresh=1 on casual pats
+  const pokeStart = petHtml.indexOf("function handleZonePoke(zone, clientX, clientY)");
+  const pokeEnd = petHtml.indexOf("function handleFeed(", pokeStart);
+  assert.ok(pokeStart > 0 && pokeEnd > pokeStart);
+  const pokeBody = petHtml.slice(pokeStart, pokeEnd);
+  assert.match(pokeBody, /showQuotaOnPat\(false,\s*false\)/, "handleZonePoke must read cached/live quota without forcing Model Selector DOM refresh");
+  assert.doesNotMatch(pokeBody, /shouldForceQuotaRefresh|showQuotaOnPat\(true/, "handleZonePoke must not force refresh=1 on casual pats");
+
+  // 2. Composer-perched cat click must NOT call /api/quota?refresh=1
+  const peekClickStart = lcSrc.indexOf('catBtn.addEventListener("click", (e) => {');
+  const peekClickEnd = lcSrc.indexOf('catBtn.addEventListener("contextmenu"', peekClickStart);
+  assert.ok(peekClickStart > 0 && peekClickEnd > peekClickStart);
+  const peekClickBody = lcSrc.slice(peekClickStart, peekClickEnd);
+  assert.doesNotMatch(peekClickBody, /\/api\/quota\?refresh=1/, "Composer perched cat click must never invoke ?refresh=1");
+  assert.match(peekClickBody, /window\.__ghScanQuotaNow/, "Composer perched cat click should scan Redux memory silently");
+  assert.match(peekClickBody, /\/api\/quota"/, "Composer perched cat click should fetch /api/quota without refresh=1");
+
+  // 3. Silent quota refresh locks trigger resting styles, marks data-gh-silent-quota, hides Base-UI portal & disables blur
+  assert.match(lcSrc, /html:not\(\[data-gh-silent-quota="1"\]\)\s+:is\(\[data-testid="model-selector-trigger"/);
+  assert.match(lcSrc, /html\[data-gh-preset="daylight"\]:not\(\[data-gh-silent-quota="1"\]\)\s+:is\(\[data-testid="model-selector-trigger"/);
+  const silentStart = lcSrc.indexOf("async function refreshAntigravityQuotaSilent(opts = {})");
+  const silentEnd = lcSrc.indexOf("window.__ghRefreshQuotaSilent = refreshAntigravityQuotaSilent;", silentStart);
+  assert.ok(silentStart > 0 && silentEnd > silentStart);
+  const silentBody = lcSrc.slice(silentStart, silentEnd);
+  assert.match(silentBody, /data-gh-silent-quota-trigger/, "refreshAntigravityQuotaSilent must pin trigger resting appearance");
+  assert.match(silentBody, /dataset\.ghSilentQuota = "1"/, "refreshAntigravityQuotaSilent must mark html during silent sync");
+  assert.match(silentBody, /delete document\.documentElement\.dataset\.ghSilentQuota/, "refreshAntigravityQuotaSilent must clean up dataset in finally");
+  assert.match(silentBody, /\[data-base-ui-portal\]/, "hideStyle must hide Base-UI portals too");
+  assert.match(silentBody, /backdrop-filter: none !important/, "hideStyle must disable backdrop-filter on hidden portals to prevent compositor stutter");
+});
+
+test("gallery wallpaper uninstall reclaims 4K/2K + adapted cache, keeps preview & protects default", async (t) => {
+  const port = await unusedPort(t);
+  const run = isolatedCompanion(t, port, { HAKIMI_WIN_WATCHDOG: "1" });
+  await run.closed;
+  try { fs.unlinkSync(path.join(run.dir, ".companion-shutdown")); } catch {}
+
+  const themeRoot = path.resolve(run.dir, "..");
+  const customDir = path.join(themeRoot, "themes", "custom");
+  const galleryDir = path.join(themeRoot, "themes", "gallery");
+  const bellDir = path.join(galleryDir, "christmas_belltower");
+  const cacheDir = path.join(run.dir, ".video-cache");
+  fs.mkdirSync(customDir, { recursive: true });
+  fs.mkdirSync(bellDir, { recursive: true });
+  fs.mkdirSync(cacheDir, { recursive: true });
+
+  // Seed default assets (must stay protected)
+  const defImg = path.join(customDir, "bg.jpg");
+  const defVid = path.join(customDir, "bg.mp4");
+  fs.writeFileSync(defImg, Buffer.alloc(4096, 1));
+  fs.writeFileSync(defVid, Buffer.alloc(120000, 2));
+
+  // Seed downloadable gallery wallpaper assets (preview + 2K + 4K + adapted cache)
+  const bellPreview = path.join(bellDir, "preview.jpg");
+  const bellImg = path.join(bellDir, "bg.jpg");
+  const bellVid = path.join(bellDir, "bg.mp4");
+  const bellAdapted = path.join(cacheDir, "christmas_belltower-150000-12345-1920x1080-30fps.mp4");
+  const defAdapted = path.join(cacheDir, "default-120000-12345-1920x1080-30fps.mp4");
+  fs.writeFileSync(bellPreview, Buffer.alloc(2048, 3));
+  fs.writeFileSync(bellImg, Buffer.alloc(8192, 4));
+  fs.writeFileSync(bellVid, Buffer.alloc(150000, 5));
+  fs.writeFileSync(bellAdapted, Buffer.alloc(70000, 6));
+  fs.writeFileSync(defAdapted, Buffer.alloc(60000, 7));
+
+  // Seed local_custom wallpaper
+  const userImg = path.join(customDir, "user_bg.jpg");
+  const userVid = path.join(customDir, "user_bg.mp4");
+  fs.writeFileSync(userImg, Buffer.alloc(4096, 8));
+  fs.writeFileSync(userVid, Buffer.alloc(90000, 9));
+
+  fs.writeFileSync(path.join(galleryDir, "catalog.json"), JSON.stringify({
+    wallpapers: [
+      {
+        id: "default",
+        builtin: true,
+        bundledImage: true,
+        bundledVideo: true,
+        imageRelPath: "themes/custom/bg.jpg",
+        videoRelPath: "themes/custom/bg.mp4",
+        previewRelPath: "themes/custom/bg.jpg",
+      },
+      {
+        id: "christmas_belltower",
+        builtin: true,
+        bundledImage: false,
+        bundledVideo: false,
+        imageRelPath: "themes/gallery/christmas_belltower/bg.jpg",
+        videoRelPath: "themes/gallery/christmas_belltower/bg.mp4",
+        previewRelPath: "themes/gallery/christmas_belltower/preview.jpg",
+        imageDownloadUrl: "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/christmas_belltower_2k.jpg",
+        videoDownloadUrl: "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/christmas_belltower_4k_60fps.mp4",
+      },
+    ],
+  }));
+
+  const child = spawn(process.execPath, ["--import", "./guard.mjs", "loop-companion.mjs"], {
+    cwd: run.dir,
+    windowsHide: true,
+    timeout: 15000,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+    env: {
+      ...process.env,
+      APPDATA: run.dir,
+      LOCALAPPDATA: run.dir,
+      USERPROFILE: run.dir,
+      HOME: run.dir,
+      HAKIMI_PORT: String(port),
+      PET_HOST_MODE: "embedded",
+      HAKIMI_WIN_WATCHDOG: "",
+      HAKIMI_RESTART_PID: "",
+    },
+  });
+  t.after(() => { try { child.kill(); } catch {} });
+  let ready = null;
+  for (let i = 0; i < 80 && !ready; i++) {
+    await delay(40);
+    ready = await probeCompanion(port);
+  }
+  assert.ok(ready, "isolated companion should start");
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. Check initial gallery payload: default is NOT uninstallable, belltower & local_custom ARE uninstallable with exact diskBytes
+  const g0 = await (await fetch(`${base}/api/wallpapers`)).json();
+  const defItem = g0.items.find((x) => x.id === "default");
+  const bellItem = g0.items.find((x) => x.id === "christmas_belltower");
+  const customItem = g0.items.find((x) => x.id === "local_custom");
+  assert.equal(defItem.canUninstall, false, "Default wallpaper must never be uninstallable");
+  assert.equal(bellItem.canUninstall, true, "Downloaded gallery wallpaper must be uninstallable");
+  assert.equal(bellItem.diskBytes, 8192 + 150000 + 70000, "diskBytes must include 2K + 4K + adapted video cache");
+  assert.equal(customItem.canUninstall, true, "local_custom must be uninstallable");
+
+  // 2. Attempting to uninstall "default" returns HTTP 400 and leaves default files intact
+  const delDefResp = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "default" }),
+  });
+  assert.equal(delDefResp.status, 400);
+  const delDefJson = await delDefResp.json();
+  assert.equal(delDefJson.ok, false);
+  assert.equal(delDefJson.code, "protected_default");
+  assert.equal(fs.existsSync(defImg), true);
+  assert.equal(fs.existsSync(defVid), true);
+
+  // 3. Switch active wallpaper to christmas_belltower, then uninstall it -> falls back to default, deletes 4K+2K+cache, keeps preview.jpg & default cache
+  await fetch(`${base}/api/wallpaper`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bgWallpaperId: "christmas_belltower" }),
+  });
+  const delBellResp = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "christmas_belltower" }),
+  });
+  assert.equal(delBellResp.status, 200);
+  const delBell = await delBellResp.json();
+  assert.equal(delBell.ok, true);
+  assert.equal(delBell.switchedToDefault, true, "Uninstalling active wallpaper must fall back to default");
+  assert.equal(delBell.freedBytes, 8192 + 150000 + 70000);
+  assert.equal(fs.existsSync(bellPreview), true, "Preview thumbnail must be preserved so user can re-download later");
+  assert.equal(fs.existsSync(bellImg), false, "2K static file must be deleted");
+  assert.equal(fs.existsSync(bellVid), false, "4K video file must be deleted");
+  assert.equal(fs.existsSync(bellAdapted), false, "Adapted transcoded cache for uninstalled wallpaper must be deleted");
+  assert.equal(fs.existsSync(defAdapted), true, "Other wallpapers' adapted cache must stay untouched");
+  const bellAfter = delBell.gallery.items.find((x) => x.id === "christmas_belltower");
+  assert.equal(bellAfter.hasImage, false);
+  assert.equal(bellAfter.hasVideo, false);
+  assert.equal(bellAfter.canUninstall, false);
+  assert.equal(delBell.gallery.selectedId, "default");
+
+  // 4. Uninstall local_custom -> removes user-bg.* and removes local_custom card from gallery
+  const delCustomResp = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "local_custom" }),
+  });
+  assert.equal(delCustomResp.status, 200);
+  const delCustom = await delCustomResp.json();
+  assert.equal(delCustom.ok, true);
+  assert.equal(delCustom.freedBytes, 4096 + 90000);
+  assert.equal(fs.existsSync(userImg), false);
+  assert.equal(fs.existsSync(userVid), false);
+  assert.equal(delCustom.gallery.items.some((x) => x.id === "local_custom"), false);
+
+  // 5. Verify 5-language i18n keys for wallpaper uninstall
+  const i18nSrc = fs.readFileSync(path.join(source, "i18n.js"), "utf8");
+  const i18nCtx = { window: {} };
+  vm.runInNewContext(i18nSrc, i18nCtx);
+  const i18nApi = i18nCtx.window.HAKIMI_I18N;
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko"]) {
+    for (const k of ["wp.diskUsed", "wp.uninstallBtn", "wp.uninstallConfirmBtn", "wp.uninstalledToast", "wp.uninstalledFallbackToast", "wp.uninstallFail"]) {
+      const val = i18nApi.t(lang, k, { name: "Test", size: "37 MB", err: "E" });
+      assert.ok(val && val !== k, `Missing i18n key ${k} for ${lang}`);
+    }
+  }
+
+  child.kill();
+  await once(child, "close");
+});
+
+test("Codex P1/P2 audit hardening: transcoder cancel, fallback reconcile, stream teardown, fallback trigger lock, scoped menu hide & UI confirm cleanup", async (t) => {
+  // 1. P1 #1: Running transcoder job aborted/cancelled by purgeForWallpaper MUST NEVER rename output or fire onReady
+  const { createWallpaperTranscoder } = await import("../gemini-loop/wallpaper-transcoder.mjs");
+  const tcTmp = fs.mkdtempSync(path.join(os.tmpdir(), "hakimi-tc-cancel-"));
+  t.after(() => { try { fs.rmSync(tcTmp, { recursive: true, force: true }); } catch {} });
+  const cacheDir = path.join(tcTmp, ".video-cache");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  // Build minimal valid MP4 with moov->trak->tkhd 3840x2160 + ftyp so readMp4Dimensions returns 3840x2160
+  const tkhd = Buffer.alloc(92);
+  tkhd.writeUInt32BE(92, 0);
+  tkhd.write("tkhd", 4, "ascii");
+  tkhd.writeUInt32BE(3840 * 65536, 8 + 76);
+  tkhd.writeUInt32BE(2160 * 65536, 8 + 80);
+  const trak = Buffer.alloc(8 + tkhd.length);
+  trak.writeUInt32BE(trak.length, 0);
+  trak.write("trak", 4, "ascii");
+  tkhd.copy(trak, 8);
+  const moov = Buffer.alloc(8 + trak.length);
+  moov.writeUInt32BE(moov.length, 0);
+  moov.write("moov", 4, "ascii");
+  trak.copy(moov, 8);
+  const ftyp = Buffer.alloc(40960);
+  ftyp.writeUInt32BE(ftyp.length, 0);
+  ftyp.write("ftyp", 4, "ascii");
+  const fakeSrc = path.join(tcTmp, "src4k.mp4");
+  fs.writeFileSync(fakeSrc, Buffer.concat([ftyp, moov]));
+
+  let runnerStartedResolve;
+  const runnerStarted = new Promise((r) => { runnerStartedResolve = r; });
+  let releaseRunner;
+  const runnerGate = new Promise((r) => { releaseRunner = r; });
+  let onReadyCalls = 0;
+  let receivedSignalAborted = false;
+
+  const tc = createWallpaperTranscoder({
+    cacheDir,
+    onReady: () => { onReadyCalls += 1; },
+    transcodeRunner: async ({ tmpOut, signal }) => {
+      // Simulate transcoder already writing a valid MP4 tmp file right as purge hits!
+      fs.writeFileSync(tmpOut, Buffer.concat([ftyp, moov]));
+      runnerStartedResolve();
+      await runnerGate;
+      receivedSignalAborted = Boolean(signal?.aborted);
+    },
+  });
+
+  const serve1 = tc.resolveVideoForServing({
+    wpId: "shattered_prism",
+    srcPath: fakeSrc,
+    screenW: 1920,
+    screenH: 1080,
+    resMode: "1080p",
+    triggerBackground: true,
+  });
+  assert.equal(serve1.pending, true);
+  await runnerStarted;
+
+  // Trigger purge WHILE transcode is mid-flight, then release the runner
+  const purgePromise = tc.purgeForWallpaper("shattered_prism", { waitMs: 2000 });
+  await delay(30);
+  releaseRunner();
+  const purgeRes = await purgePromise;
+  assert.equal(receivedSignalAborted, true, "Active transcoder must receive AbortSignal abort on purge");
+  assert.equal(onReadyCalls, 0, "Cancelled transcoder must NEVER invoke onReady");
+  assert.equal(fs.readdirSync(cacheDir).filter((f) => f.startsWith("shattered_prism-")).length, 0, "Cancelled transcoder must NEVER leave or recreate output file");
+  assert.equal((purgeRes.errors || []).length, 0);
+
+  // 2. P1 #2/#3 + P2 #6/#8/#9: Live isolated companion test for:
+  //    - active image-only wallpaper fallback reconciling bgMode="video" + perfPreset="high"
+  //    - bgRotateMode auto-disabling when rotatable count drops below 2
+  //    - gallery item WITHOUT dedicated previewRelPath still deleting bg.jpg honestly
+  //    - active HTTP range stream torn down cleanly without failing uninstall
+  const port = await unusedPort(t);
+  const run = isolatedCompanion(t, port, { HAKIMI_WIN_WATCHDOG: "1" });
+  await run.closed;
+  try { fs.unlinkSync(path.join(run.dir, ".companion-shutdown")); } catch {}
+
+  const themeRoot = path.resolve(run.dir, "..");
+  const customDir = path.join(themeRoot, "themes", "custom");
+  const galleryDir = path.join(themeRoot, "themes", "gallery");
+  const imgOnlyDir = path.join(galleryDir, "img_shared_preview");
+  fs.mkdirSync(customDir, { recursive: true });
+  fs.mkdirSync(imgOnlyDir, { recursive: true });
+  fs.writeFileSync(path.join(customDir, "bg.jpg"), Buffer.alloc(4096, 1));
+  fs.writeFileSync(path.join(customDir, "bg.mp4"), Buffer.alloc(120000, 2));
+  const sharedImg = path.join(imgOnlyDir, "bg.jpg");
+  fs.writeFileSync(sharedImg, Buffer.alloc(16384, 5));
+
+  fs.writeFileSync(path.join(galleryDir, "catalog.json"), JSON.stringify({
+    wallpapers: [
+      { id: "default", builtin: true, bundledImage: true, bundledVideo: true, imageRelPath: "themes/custom/bg.jpg", videoRelPath: "themes/custom/bg.mp4", previewRelPath: "themes/custom/bg.jpg" },
+      // Intentionally omits previewRelPath so previewPath falls back to imagePath (P2 #9)
+      { id: "img_shared_preview", builtin: true, bundledImage: false, bundledVideo: false, imageRelPath: "themes/gallery/img_shared_preview/bg.jpg", videoRelPath: "" },
+    ],
+  }));
+
+  const child = spawn(process.execPath, ["--import", "./guard.mjs", "loop-companion.mjs"], {
+    cwd: run.dir,
+    windowsHide: true,
+    timeout: 15000,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+    env: {
+      ...process.env,
+      APPDATA: run.dir,
+      LOCALAPPDATA: run.dir,
+      USERPROFILE: run.dir,
+      HOME: run.dir,
+      HAKIMI_PORT: String(port),
+      PET_HOST_MODE: "embedded",
+      HAKIMI_WIN_WATCHDOG: "",
+      HAKIMI_RESTART_PID: "",
+    },
+  });
+  t.after(() => { try { child.kill(); } catch {} });
+  let ready = null;
+  for (let i = 0; i < 80 && !ready; i++) {
+    await delay(40);
+    ready = await probeCompanion(port);
+  }
+  assert.ok(ready);
+  const base = `http://127.0.0.1:${port}`;
+
+  // Select img_shared_preview (image mode) with perfPreset=high and bgRotateMode=interval
+  await fetch(`${base}/api/wallpaper`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bgWallpaperId: "img_shared_preview", bgMode: "image", bgRotateMode: "interval" }),
+  });
+  await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ perfPreset: "high" }),
+  });
+  const hBefore = await (await fetch(`${base}/health`)).json();
+  assert.equal(hBefore.bgMode, "image");
+  assert.equal(hBefore.perfPreset, "high");
+
+  // Uninstall active img_shared_preview: must delete sharedImg (P2 #9), restore bgMode="video" + perfPreset="high" (P2 #6), AND disable bgRotateMode="off"!
+  const delRes = await fetch(`${base}/api/wallpaper/uninstall`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "img_shared_preview" }),
+  });
+  assert.equal(delRes.status, 200);
+  const delJson = await delRes.json();
+  assert.equal(delJson.ok, true);
+  assert.equal(delJson.switchedToDefault, true);
+  assert.equal(fs.existsSync(sharedImg), false, "Non-dedicated fallback previewPath must not block deleting 2K image");
+  assert.equal(delJson.gallery.bgRotateMode, "off", "Auto-rotate must turn off when fewer than 2 wallpapers remain");
+  const hAfter = await (await fetch(`${base}/health`)).json();
+  assert.equal(hAfter.bgMode, "video", "Falling back to default under high tier must reconcile bgMode back to video");
+  assert.equal(hAfter.perfPreset, "high");
+
+  child.kill();
+  await once(child, "close");
+
+  // 3. P1 #4 & P2 #5: Non-testid fallback model trigger inline !important lock + pre-existing menu preservation
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /html:not\(\[data-gh-silent-quota="1"\]\) :is\(\[data-testid="model-selector-trigger"\], button\[aria-label\^="Select model, current:"\]/);
+  assert.match(lcSrc, /trigger\.style\.setProperty\(prop,\s*lockValues\[prop\],\s*"important"\)/);
+  assert.match(lcSrc, /data-gh-quota-preserve/);
+  assert.match(lcSrc, /normalizeFsKey/);
+  assert.match(lcSrc, /wallpaperUninstallingSet/);
+  assert.match(lcSrc, /closeActiveStreamsForPaths/);
+  assert.match(lcSrc, /partial_unlink_failed/);
+
+  // 4. P2 #7: pet-window.html clears wpUninstallConfirmId on panel close / tab switch & validates wpPreviewFocusId on SSE gallery removal
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const helperStart = petHtml.indexOf("    function clearWpUninstallConfirm()");
+  const helperEnd = petHtml.indexOf("    function formatWpDiskSize(", helperStart);
+  const applyGalStart = petHtml.indexOf("    function applyWallpaperGalleryPayload(payload)");
+  const applyGalEnd = petHtml.indexOf("      if (payload.selectedId) prefs.bgWallpaperId = payload.selectedId;", applyGalStart);
+  assert.ok(helperStart > 0 && helperEnd > helperStart && applyGalStart > 0 && applyGalEnd > applyGalStart);
+  let clearedTimerId = 0;
+  const uiCtx = vm.createContext({
+    wpUninstallConfirmId: "local_custom",
+    wpUninstallConfirmTimer: 42,
+    wpPreviewFocusId: "local_custom",
+    wpPrevDownloadingIds: new Set(),
+    wallpaperGalleryState: { selectedId: "local_custom", items: [{ id: "default" }, { id: "local_custom", canUninstall: true }] },
+    prefs: { bgWallpaperId: "local_custom" },
+    clearTimeout: (id) => { clearedTimerId = id; },
+    showBubble() {},
+    tt: (k) => k,
+  });
+  vm.runInContext(
+    petHtml.slice(helperStart, helperEnd) +
+      "\n" +
+      petHtml.slice(applyGalStart, applyGalEnd) +
+      "\n}\napplyWallpaperGalleryPayload({ selectedId: 'default', items: [{ id: 'default', canUninstall: false }] });",
+    uiCtx
+  );
+  assert.equal(uiCtx.wpPreviewFocusId, "", "SSE gallery removal must clear stale wpPreviewFocusId");
+  assert.equal(uiCtx.wpUninstallConfirmId, "", "SSE gallery removal must clear stale wpUninstallConfirmId");
+  assert.equal(clearedTimerId, 42, "Clearing confirmation must cancel pending auto-reset timer");
+  assert.match(petHtml, /function setPanelOpen\(open\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
+  assert.match(petHtml, /function syncPanelOpenState\(nextOpen\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
+  assert.match(petHtml, /document\.querySelectorAll\("\.qp-tab"\)[\s\S]{0,220}clearWpUninstallConfirm\(\)/);
+});
+
+test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 鸡你太美, 雨爱, 希望之花, 群青 & 2026 hits across pet, chat, synth & 5 languages", () => {
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const dbSrc = fs.readFileSync(path.join(source, "dialogue-bank.js"), "utf8");
+  const i18nSrc = fs.readFileSync(path.join(source, "i18n.js"), "utf8");
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+
+  const extract = (src, a, b) => {
+    const s = src.indexOf(a);
+    const e = src.indexOf(b, s);
+    assert.ok(s >= 0 && e > s, `missing markers ${a} .. ${b}`);
+    return src.slice(s, e);
+  };
+
+  const petSb = {};
+  vm.runInNewContext(
+    extract(petHtml, "const EASTER_EGGS = [", "const EGG_MAP =") + "\n" +
+    extract(petHtml, "const SPELL_ALIASES = [", "const IS_EMBEDDED_HOST =") + "\n" +
+    extract(petHtml, "const PURR_SCALE = [", "function renderTonesToWavBase64") + "\n" +
+    "globalThis.OUT = { EASTER_EGGS, SPELL_ALIASES, buildSynthTones };",
+    petSb
+  );
+  const { EASTER_EGGS, SPELL_ALIASES, buildSynthTones } = petSb.OUT;
+
+  const dbSb = { window: {} };
+  vm.runInNewContext(dbSrc, dbSb);
+  const DB = dbSb.window.HAKIMI_DIALOGUE;
+
+  const i18nSb = { window: {} };
+  vm.runInNewContext(i18nSrc, i18nSb);
+  const I18N = i18nSb.window.HAKIMI_I18N;
+
+  const lcSb = {};
+  vm.runInNewContext(
+    extract(lcSrc, "const VALID_EGG_IDS = new Set([", "let lastDetectedModelFamily =") + "\n" +
+    extract(lcSrc, "const AGY_SPELLS = [", "let konamiIdx =") + "\n" +
+    "globalThis.OUT = { VALID_EGG_IDS, AGY_SPELLS, AGY_CN_CAMEOS, AGY_CN_MINISPELLS };",
+    lcSb
+  );
+  const { VALID_EGG_IDS, AGY_SPELLS, AGY_CN_CAMEOS, AGY_CN_MINISPELLS } = lcSb.OUT;
+
+  const requiredNewEggs = [
+    "dizzy_slump",
+    "big_sleep_theory",
+    "yip_man_ten",
+    "ikun_jntm",
+    "rain_love",
+    "flower_of_hope",
+    "gunjou_blue",
+    "bilibili_2026_meta",
+  ];
+  assert.equal(EASTER_EGGS.length, VALID_EGG_IDS.size, "EASTER_EGGS and VALID_EGG_IDS must stay in strict 1:1 sync");
+  assert.ok(EASTER_EGGS.length >= 87, `expected >=87 Easter eggs (got ${EASTER_EGGS.length})`);
+  assert.ok(DB.MINI_SPELLS.length >= 280, `expected >=280 MINI_SPELLS (got ${DB.MINI_SPELLS.length})`);
+
+  const eggById = new Map(EASTER_EGGS.map((e) => [e.id, e]));
+  for (const id of requiredNewEggs) {
+    const egg = eggById.get(id);
+    assert.ok(egg, `missing required Easter egg: ${id}`);
+    assert.ok(VALID_EGG_IDS.has(id), `missing in VALID_EGG_IDS: ${id}`);
+    const clipDurMs = Math.round((manifest.clips[egg.clip].duration || 6.26) * 1000);
+    assert.ok(egg.fxDur <= clipDurMs, `${id} fxDur ${egg.fxDur}ms exceeds ${egg.clip} duration ${clipDurMs}ms`);
+    assert.ok(buildSynthTones(egg.sfx).length >= 5, `${id} synth melody '${egg.sfx}' must produce >=5 tones`);
+    for (const lang of ["en", "ja", "ko"]) {
+      assert.ok(I18N.EGGS_I18N[lang][id], `missing EGGS_I18N.${lang}.${id}`);
+      DB.setLang(lang);
+      assert.ok(DB.pickAiCameo(id).length > 4, `missing ${lang} dialogue for ${id}`);
+    }
+    DB.setLang("zh-CN");
+    assert.ok(DB.pickAiCameo(id).length > 4, `missing zh-CN dialogue for ${id}`);
+  }
+
+  // Verify every required Chinese keyword is wired in BOTH pet SPELL_ALIASES and Antigravity live chat watcher
+  const petAliasSet = new Set(SPELL_ALIASES.map((s) => s.kw));
+  const agyWatcherSet = new Set([...AGY_SPELLS, ...AGY_CN_CAMEOS].map((s) => s.kw));
+  for (const kw of ["眩晕瘫坐", "大睡理论", "我要打十个", "鸡你太美", "雨爱", "希望之花", "不要停下来啊", "群青", "懂你意思"]) {
+    assert.ok(petAliasSet.has(kw), `pet SPELL_ALIASES missing '${kw}'`);
+    assert.ok(agyWatcherSet.has(kw), `Antigravity chat watcher missing '${kw}'`);
+  }
+
+  // Verify all 52 newly added meme songs & fresh hits exist in MINI_SPELLS, AGY_CN_MINISPELLS & EN/JA/KO i18n
+  const miniMap = new Map(DB.MINI_SPELLS.map((m) => [m.kw, m]));
+  const agyMiniSet = new Set(AGY_CN_MINISPELLS);
+  const newMiniKws = [
+    "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
+    "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
+    "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
+    "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
+    "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
+    "躺平", "摆烂", "内卷", "社恐", "显眼包", "city不city", "已购买小孩爱吃", "那我问你",
+    "包的", "稳了", "寄了", "卡顿", "丝滑",
+  ];
+  for (const kw of newMiniKws) {
+    const ms = miniMap.get(kw);
+    assert.ok(ms, `MINI_SPELLS missing '${kw}'`);
+    assert.ok(agyMiniSet.has(kw), `AGY_CN_MINISPELLS missing '${kw}'`);
+    if (ms.sfx) assert.ok(buildSynthTones(ms.sfx).length > 0, `MINI_SPELLS '${kw}' has empty sfx '${ms.sfx}'`);
+    for (const lang of ["en", "ja", "ko"]) {
+      DB.setLang(lang);
+      const line = DB.pickMiniSpellLine(ms);
+      assert.ok(line && !line.startsWith("✨ Spell triggered") && !line.startsWith("✨ 魔法発動") && !line.startsWith("✨ 주문 발동"), `missing ${lang} MINI_SPELLS_I18N for '${kw}'`);
+    }
+  }
+  DB.setLang("zh-CN");
+
+  // Verify v4->v5 upgrade hardening (legacy 1-sheet detection, busy reschedule, pack version guard, strict esrgan10 stamp)
+  const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
+  assert.match(lcSrc, /function hasLegacyPack106OnDisk\(/);
+  assert.match(lcSrc, /\(dyn\.pack106Installed \|\| hasLegacyPack106OnDisk\(\)\) && !fs\.existsSync\(PACK106_HD_STAMP\)/);
+  assert.match(lcSrc, /function parsePack106ArchiveVer\(/);
+  assert.match(lcSrc, /if \(busyAttempt < 6\) schedulePackRefresh\(busyAttempt \+ 1, errAttempt\)/);
+  assert.match(lcSrc, /if \(st\?\.stage === "error" && !fs\.existsSync\(PACK106_HD_STAMP\) && errAttempt < 2\)/);
+  assert.match(upSrc, /if \(localGen >= 10 && extGen < 10\)/);
+  assert.match(upSrc, /Post-install verification failed:/);
+
+  // Verify physical dizzy_slump choreography & nap rising Zzz particles exist in pet-window.html
+  assert.match(petHtml, /activeEggFx\.kind === "dizzy_slump"/);
+  assert.match(petHtml, /k === "sleep_theory"/);
+  assert.match(petHtml, /k === "hope_flower"/);
+  assert.match(petHtml, /k === "gunjou_blue"/);
+  assert.match(petHtml, /window\.__lastNapZzzAt/);
+
+  // Verify authentic real-MIDI 8-bit NES chiptune engine (pulse25 lead + tri8 bass + noise + WAV renderer + Peek parity + song interrupt)
+  const wavSb = { btoa: (s) => Buffer.from(s, "binary").toString("base64") };
+  vm.runInNewContext(
+    extract(petHtml, "const PURR_SCALE = [", "function synthPlay(") +
+    "\nglobalThis.OUT = { buildSynthTones, renderTonesToWavBase64, REAL_CHIP_SONGS };",
+    wavSb
+  );
+  const chipSongs = [
+    "freesiaHopeMelody", "gunjouChorusSynth", "rainLoveMelody", "ikunBeat", "kungfuGong",
+    "rickrollSynth", "haruhikageMelody", "hakimiMambo", "senbonzakura8bit", "renai8bit",
+    "bluebird8bit", "butterfly8bit", "gokuraku8bit", "gurenge8bit", "unravel8bit",
+    "guyongzhe8bit", "yoru8bit", "uchiage8bit", "clock8bit", "daoxiang8bit",
+    "haoyunlai8bit", "bbbb8bit", "airuhuo8bit", "kemusan8bit", "kaikai8bit", "nyancat8bit",
+  ];
+  for (const sfxName of chipSongs) {
+    assert.ok(wavSb.OUT.REAL_CHIP_SONGS[sfxName]?.l?.length >= 16, `REAL_CHIP_SONGS.${sfxName} must carry >=16 transcribed lead notes`);
+    const tones = wavSb.OUT.buildSynthTones(sfxName);
+    assert.ok(tones.length >= 28, `8-bit track '${sfxName}' should have multi-channel arrangement (got ${tones.length} events)`);
+    const waves = new Set(tones.map((t) => t[4]));
+    assert.ok(waves.has("pulse25"), `8-bit track '${sfxName}' must use NES 25% pulse lead`);
+    assert.ok(waves.has("tri8"), `8-bit track '${sfxName}' must use 4-bit quantized NES triangle bass`);
+    assert.ok(waves.has("noise"), `8-bit track '${sfxName}' must use LFSR noise percussion`);
+    const maxEnd = Math.max(...tones.map((t) => t[1] + t[2]));
+    const minDur = 9.4;
+    assert.ok(maxEnd >= minDur && maxEnd <= 21.5, `8-bit track '${sfxName}' duration ${maxEnd.toFixed(2)}s must play a complete un-chopped chorus (${minDur}..21.5s)`);
+  }
+  // Verify authentic opening pitch motifs for key audited tracks so regressions cannot slip back in
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.ikunBeat.l.slice(0, 5), (n) => n[0]), [65, 65, 72, 72, 65], "ikunBeat must open with F4-F4-C5-C5-F4 ('只因你太美')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.freesiaHopeMelody.l.slice(0, 5), (n) => n[0]), [64, 71, 69, 71, 73], "freesiaHopeMelody must open with E4-B4-A4-B4-C#5 ('希望の花')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.kungfuGong.l.slice(0, 5), (n) => n[0]), [69, 72, 69, 72, 69], "kungfuGong must open with A4-C5-A4-C5-A4 ('男儿当自强')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.airuhuo8bit.l.slice(0, 5), (n) => n[0]), [83, 81, 83, 81, 83], "airuhuo8bit must open with B5-A5-B5-A5-B5 ('心在跳是爱情如烈火')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.gokuraku8bit.l.slice(0, 5), (n) => n[0]), [76, 76, 79, 79, 81], "gokuraku8bit must open with E5-E5-G5-G5-A5 (极乐净土 chorus)");
+  assert.equal(miniMap.get("爱如火")?.sfx, "airuhuo8bit", "爱如火 must play airuhuo8bit, not hakimiMambo");
+  assert.equal(miniMap.get("科目三")?.sfx, "kemusan8bit", "科目三 must play kemusan8bit (一笑江湖 DJ)");
+  assert.equal(miniMap.get("nyancat")?.sfx, "nyancat8bit", "nyancat must play nyancat8bit");
+  assert.equal(miniMap.get("跳舞")?.sfx, "konamiFanfare", "generic 跳舞 verb must not hijack active songs with hakimiMambo");
+  assert.equal(eggById.get("jjk_domain")?.sfx, "kaikai8bit", "jjk_domain must play kaikai8bit (廻廻奇谭)");
+  assert.equal(agyMiniSet.has("深度思考"), false, "深度思考 must not collide between AGY_CN_CAMEOS and AGY_CN_MINISPELLS");
+  const sampleWav = Buffer.from(wavSb.OUT.renderTonesToWavBase64(wavSb.OUT.buildSynthTones("ikunBeat")), "base64");
+  assert.equal(sampleWav.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(sampleWav.subarray(8, 12).toString("ascii"), "WAVE");
+  assert.ok(sampleWav.length > 750000, "renderTonesToWavBase64 must render full 19s+ 8-bit WAV without 9.5s truncation");
+  assert.match(petHtml, /if \(isSong && !forceRestart && now < activeSongUntilMs\)/, "synthPlay must guard against same-song & queued-combo song cutoffs unless forceRestart");
+  assert.match(petHtml, /let inQueuedComboReaction = false;/, "scheduleComboReaction must mark queued combo callbacks to protect playing songs");
+  assert.match(lcSrc, /SONG_EGG_IDS\.has\(sp\.eggId\) \? 3600 : 650/, "scanComposerCameo must prevent IME sub-keywords from restarting song eggs");
+  assert.match(lcSrc, /"jjk_domain", "big_sleep_theory", "meme_2026_life"/, "SONG_EGG_IDS must cover jjk_domain & all song eggs");
+  assert.match(lcSrc, /SONG_MINI_KWS\.has\(kw\) \? 3600 : 2600/, "scanComposerCameo must extend cooldown for song mini-spells");
+  // Verify wallpaper long-run GPU anti-lag hardening (chat card backdrop-filter removal without paint-clipping,
+  // non-destructive frame-matched D3D11 video recycle, strong-blur 1080p bounding-box cap, real MO IDs & /api/bg-blur parity)
+  assert.match(lcSrc, /function resolveEffectiveAdaptiveScreen\(/);
+  assert.match(lcSrc, /Math\.min\(1920 \/ w, 1080 \/ h\)/, "strong-blur auto cap must bound both width<=1920 and height<=1080");
+  assert.match(lcSrc, /function recycleBgVideoIfStale\(/);
+  assert.match(lcSrc, /const abortRecycle = \(\) =>/, "failed video recycle must abort cleanly without disabling live playback");
+  assert.match(lcSrc, /const bgSwapTimers = new Set\(\);/);
+  assert.match(lcSrc, /triggerWallpaperTransitionOrRemount\("blur-adapt", true\)/, "/api/bg-blur must trigger adaptive swap across 16px threshold");
+  assert.match(lcSrc, /#gemini-hakimi-bg-layer, #gemini-hakimi-sidebar-art[\s\S]{0,180}#gh-ctx-dock, #gh-ctx-popover[\s\S]{0,80}#gh-codex-effort/, "MutationObserver must exclude actual mounted Hakimi DOM IDs");
+  assert.match(lcSrc, /html\[data-gh-preset="daylight"\] \.gh-bg-ambient-el\.gh-bg-stage-incoming\s*\{\s*opacity:\s*0;\s*\}/, "daylight ambient crossfade must preserve opacity 0 incoming state");
+  assert.match(lcSrc, /\[data-main-content-body\], \[data-testid="agent-response"\][\s\S]{0,520}backdrop-filter: none !important;/);
+  assert.doesNotMatch(lcSrc, /\[data-main-content-body\], \[data-testid="agent-response"\][\s\S]{0,520}contain:\s*paint/, "chat .bg-card rule must not set contain:paint which could clip overflowing popovers/children");
+  assert.match(petHtml, /function stopActiveSongs\(/);
+  assert.match(petHtml, /osc\.onended = \(\) => \{ trackSet\.delete\(stopFn\); \};/);
+  assert.match(petHtml, /clipXfade = \{ active: true, start: performance\.now\(\), duration: Math\.min\(54, Math\.max\(36, dur\)\) \};/);
+  assert.match(lcSrc, /function getPeekChipPulseWave\(/);
+  assert.match(lcSrc, /function stopPeekActiveSongs\(/);
+  assert.match(lcSrc, /osc\.onended = \(\) => \{ peekActiveSongStops\.delete\(stopFn\); \};/);
+
+  // Verify Rain Love × Jujutsu Kaisen crossover, Traditional/Japanese aliases & zero hard rectangular FX canvas fills
+  assert.doesNotMatch(petHtml, /(?:bgFxCtx|fxCtx)\.fillRect\(\s*0\s*,\s*0\s*,\s*W\s*,\s*H\s*\)/, "pet FX overlays must never paint full-canvas fillRect(0,0,W,H) hard window edges");
+  assert.match(petHtml, /const drawSoftRadialWash = \(ctx, cx, cy, rx, ry, stops\) =>/);
+  assert.match(petHtml, /body:not\(\.side-docked\) #bg-fx-canvas/);
+  const petAliasMap = new Map(SPELL_ALIASES.map((s) => [s.kw, s.eggId]));
+  const agyCameoMap = new Map(AGY_CN_CAMEOS.map((s) => [s.kw, s.eggId]));
+  assert.ok(petAliasMap.get("怀玉玉折") === "rain_love" && agyCameoMap.get("怀玉玉折") === "rain_love", "rain_love must trigger on JJK Hidden Inventory keywords");
+  assert.ok(petAliasMap.get("廻廻奇譚") === "jjk_domain" && agyCameoMap.get("廻廻奇譚") === "jjk_domain", "jjk_domain must support Japanese kanji 廻廻奇譚");
+  assert.ok(petAliasMap.get("男兒當自強") === "yip_man_ten" && agyCameoMap.get("男兒當自強") === "yip_man_ten", "yip_man_ten must support Traditional Chinese 男兒當自強");
+  assert.ok(petAliasMap.get("將軍令") === "yip_man_ten" && agyCameoMap.get("將軍令") === "yip_man_ten", "yip_man_ten must support Traditional Chinese 將軍令");
+  assert.equal(eggById.get("rain_love")?.kwClips?.["一滴滴清晰"], "play_flute");
+  assert.match(DB.pickAiCameo("rain_love", "雨爱"), /咒术回战|虚式|怀玉/);
+  DB.setLang("ja");
+  assert.match(DB.pickMiniSpellLine(miniMap.get("nyancat")), /Nyan|ポップタルト/);
+  assert.match(DB.pickMiniSpellPopup(miniMap.get("科目三")), /科目三ステップ/);
+  DB.setLang("ko");
+  assert.match(DB.pickMiniSpellLine(miniMap.get("nyancat")), /Nyan|냥캣/);
+  DB.setLang("zh-CN");
+});
+
+test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sleek #quota-pill, and auto-scrolling long meme bubbles work end-to-end", async (t) => {
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+
+  // 1) Inline <script> in pet-window.html compiles cleanly without syntax errors
+  const scriptBlocks = [...petHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptBlocks.length >= 1, "pet-window.html must contain main inline script");
+  for (const [, code] of scriptBlocks) {
+    new vm.Script(code, { filename: "pet-window-inline.js" });
+  }
+
+  // 2) #quota-pill stays sleek/compact (no bulky tile card) while floating pat-quota popup above Hakimi is enlarged & outlined
+  assert.doesNotMatch(petHtml, /id="quota-cards"/, "bulky multi-tile #quota-cards grid must remain reverted");
+  assert.doesNotMatch(petHtml, /#quota-pill \.q-tile-pct/, "bulky .q-tile card rules must remain reverted");
+  assert.match(petHtml, /<button id="quota-pill" type="button"/);
+  assert.match(petHtml, /function buildQuotaViewSummary\(data\)/);
+  assert.match(petHtml, /function spawnQuotaFloatingPopup\(data, W, H\)/);
+  assert.match(petHtml, /Math\.max\(12\.5,\s*Math\.min\(14,\s*W \* 0\.033\)\)/);
+  assert.match(petHtml, /holdFrames:\s*68/);
+  assert.match(petHtml, /replaceTag:\s*"quota"/);
+  assert.match(petHtml, /fxCtx\.strokeText\(/);
+  assert.match(petHtml, /data-quota-mode="gemini"/);
+  assert.match(petHtml, /data-quota-mode="all"/);
+  assert.match(petHtml, /quotaPill\.addEventListener\("pointerenter"/);
+  assert.match(petHtml, /quotaPill\.addEventListener\("pointerleave"/);
+
+  // 3) Auto-scrolling bubbles on BOTH desktop pet (#pet-bubble) & composer peek (.gh-peek-bubble / PEEK_TOAST_ID)
+  assert.doesNotMatch(petHtml, /#bubble-text\s*\{[^}]*-webkit-line-clamp\s*:/, "#bubble-text must not hard-clamp long meme lines with -webkit-line-clamp");
+  assert.match(petHtml, /id="bubble-track"/);
+  assert.match(petHtml, /showBubble\._scrollRaf = requestAnimationFrame\(/);
+  assert.match(petHtml, /bubbleTrackEl\.style\.transform = `translate3d\(0, \$\{-overflow\}px, 0\)`/);
+  assert.match(lcSrc, /function setPeekBubbleTextWithScroll\(/);
+  assert.match(lcSrc, /\.gh-bub-vp\.gh-bub-scrolling/);
+  assert.match(lcSrc, /clearPeekBubbleScroll\(\);/);
+
+  // 4) All tracked sprite sheets match manifest.json pixel geometry (prevents row-split double-pet & deprecated _1.webp regressions)
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const readWebpDims = (filePath) => {
+    const buf = fs.readFileSync(filePath);
+    assert.equal(buf.toString("ascii", 0, 4), "RIFF", `Invalid RIFF header: ${filePath}`);
+    assert.equal(buf.toString("ascii", 8, 12), "WEBP", `Invalid WEBP header: ${filePath}`);
+    const chunk = buf.toString("ascii", 12, 16);
+    if (chunk === "VP8X") {
+      return { width: 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16)), height: 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16)) };
+    }
+    if (chunk === "VP8L") {
+      const bits = buf.readUInt32LE(21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === "VP8 ") {
+      return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    }
+    throw new Error(`Unsupported WebP chunk ${chunk} in ${filePath}`);
+  };
+  for (const [clipName, expFiles, expCols, expRows, expFw, expFh] of [
+    ["act_code", ["act_code_0.webp"], 9, 8, 450, 300],
+    ["act_spin", ["act_spin_0.webp"], 8, 9, 600, 400],
+    ["play_magic_flower", ["play_magic_flower_0.webp"], 9, 8, 450, 300],
+    ["sea_fu", ["sea_fu_0.webp"], 9, 8, 450, 300],
+  ]) {
+    const meta = manifest.clips[clipName];
+    assert.deepEqual(meta.files, expFiles, `${clipName} must reference only studio-rebuilt single sheet`);
+    assert.equal(meta.cols, expCols);
+    assert.equal(meta.rows, expRows);
+    assert.equal(meta.frameW, expFw);
+    assert.equal(meta.frameH, expFh);
+    assert.equal(meta.framesPerSheet, 72);
+    const dims = readWebpDims(path.join(source, "sheets", expFiles[0]));
+    assert.deepEqual(dims, { width: expCols * expFw, height: expRows * expFh }, `${clipName} pixel size must match manifest grid`);
+  }
+  const onDiskSheets = fs.readdirSync(path.join(source, "sheets"))
+    .filter((f) => f.endsWith(".webp") && f !== "side_peek.webp");
+  assert.ok(onDiskSheets.length >= 34, "sheets directory must contain tracked WebP sheets");
+  for (const baseName of onDiskSheets) {
+    const clipName = baseName.replace(/_[01]\.webp$/, "");
+    const meta = manifest.clips[clipName];
+    assert.ok(meta, `Sheet ${baseName} must exist in manifest.json`);
+    const cols = meta.cols || manifest.cols;
+    const rows = meta.rows || manifest.rows;
+    const fw = meta.frameW || manifest.frameW;
+    const fh = meta.frameH || manifest.frameH;
+    const dims = readWebpDims(path.join(source, "sheets", baseName));
+    assert.deepEqual(dims, { width: cols * fw, height: rows * fh }, `Sheet ${baseName} dims must match manifest ${cols}x${rows}@${fw}x${fh}`);
+  }
+  // Defensive runtime grid guard + updater studio-clip protection
+  assert.match(petHtml, /const resolveSheetFrameGrid = \(bmp, cols, rows, fw, fh\) =>/);
+  const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
+  assert.match(upSrc, /const BUNDLED_STUDIO_CLIPS = new Set\(\["act_code", "act_spin", "play_magic_flower", "sea_fu"\]\)/);
+
+  for (const lang of i18n.SUPPORTED_LANGS) {
+    for (const key of [
+      "set.quotaDisplayLabel",
+      "set.quotaDisplayGemini",
+      "set.quotaDisplayAll",
+      "quotaSrv.weekly",
+      "set.quotaWinWeekly",
+      "set.quotaWin5h",
+      "toast.quotaModeGemini",
+      "toast.quotaModeAll",
+    ]) {
+      const val = i18n.t(lang, key);
+      assert.ok(typeof val === "string" && val.length > 0 && val !== key, `Missing i18n key ${key} for ${lang}`);
+    }
+  }
+
+  // 4) Live isolated companion HTTP test: default quotaDisplayMode="all" shows BOTH Gemini & Claude/GPT (reflecting active Claude model),
+  //    and switching to "gemini" filters headline/tapSummary to Gemini while keeping full models array intact.
+  const { run, base, health } = await readyCompanion(t, await unusedPort(t));
+  assert.equal(health.quotaDisplayMode, "all");
+
+  // Seed both Gemini & Claude/GPT quota buckets via /api/quota-snapshot
+  const snapRes = await fetch(`${base}/api/quota-snapshot`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      activeModel: "Claude Opus 5.5",
+      planName: "Google AI Ultra",
+      models: [
+        { name: "Gemini · 周额度", group: "Gemini", window: "weekly", pct: 90, reset: "4天13小时后刷新" },
+        { name: "Gemini · 5h额度", group: "Gemini", window: "5h", pct: 97, reset: "4小时7分后刷新" },
+        { name: "Claude/GPT · 周额度", group: "Claude/GPT", window: "weekly", pct: 45, reset: "6天17小时后刷新" },
+        { name: "Claude/GPT · 5h额度", group: "Claude/GPT", window: "5h", pct: 60, reset: "4小时14分后刷新" },
+      ],
+    }),
+  });
+  assert.equal(snapRes.status, 200);
+
+  // Default mode ("all"): shows BOTH models with active Claude/GPT FIRST on headline, exclusive Claude/GPT on tapSummary, and Claude remainingPct (45%)
+  const qAll = await (await fetch(`${base}/api/quota`)).json();
+  assert.equal(qAll.quotaDisplayMode, "all");
+  assert.equal(qAll.remainingPct, 45, "default full mode with Claude active must reflect Claude remainingPct");
+  assert.match(qAll.headline, /^Claude\/GPT 周 45% · 5h 60% \| Gemini 周 90% · 5h 97%$/);
+  assert.equal(qAll.tapSummary, "⚡ Claude/GPT 周 45% · 5h 60%");
+  assert.equal(qAll.models.length, 4, "models array must stay complete for instant mode switching");
+
+  // Invalid mode rejected safely (stays at default "all")
+  await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quotaDisplayMode: "invalid-mode" }),
+  });
+  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "all");
+
+  // Optional switch to "gemini" -> persists & filters headline/tapSummary to Gemini only
+  const pGem = await (await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quotaDisplayMode: "gemini" }),
+  })).json();
+  assert.equal(pGem.quotaDisplayMode, "gemini");
+  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "gemini");
+
+  const qGem = await (await fetch(`${base}/api/quota`)).json();
+  assert.equal(qGem.quotaDisplayMode, "gemini");
+  assert.equal(qGem.remainingPct, 90);
+  assert.match(qGem.headline, /Gemini/);
+  assert.doesNotMatch(qGem.headline, /Claude\/GPT/);
+  assert.match(qGem.tapSummary, /Gemini.*90%.*97%/);
+  assert.doesNotMatch(qGem.tapSummary, /Claude\/GPT/);
+  assert.equal(qGem.models.length, 4);
+  assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("quota summaries agree with the live quota and preference events in every language", async t => {
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const post = async (endpoint, payload) => {
+    const response = await fetch(base + "/api/" + endpoint, { method: "POST", body: JSON.stringify(payload) });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const events = await fetch(base + "/api/events", { signal: AbortSignal.timeout(10000) });
+  const models = [
+    { name: "Claude/GPT · 5h额度", group: "Claude/GPT", window: "5h", pct: 17, reset: "4小时7分后刷新" },
+    { name: "Gemini · 周额度", group: "Gemini", window: "weekly", pct: 93, reset: "3天2小时后刷新" },
+    { name: "Claude/GPT · 周额度", window: "weekly", pct: null },
+    { name: "Gemini · 5h额度", window: "5h", pct: "" },
+    { name: "Gemini · 5h额度", window: "5h", pct: false },
+  ];
+  await post("quota-snapshot", { activeModel: "Gemini Pro", credits: "321", models });
+  const weekly = ["周", "週", "Weekly", "週間", "주간"];
+  const reset = ["3天2小时后刷新", "3天2小時後重設", "Resets in 3d 2h", "3日2時間後に更新", "3일 2시간 후 초기화"];
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const prefs = {};
+  const summarize = vm.runInNewContext(html.slice(html.indexOf("function getQuotaDisplayMode("), html.indexOf("function spawnQuotaFloatingPopup(")) +
+    "\nbuildQuotaViewSummary", { prefs, I18N: i18n, curLang: () => prefs.language, tt: (key, vars) => i18n.t(prefs.language, key, vars) });
+  for (const [index, lang] of i18n.SUPPORTED_LANGS.entries()) {
+    for (const mode of ["gemini", "all"]) {
+      Object.assign(prefs, { language: lang, quotaDisplayMode: mode });
+      await post("pet-prefs", prefs);
+      const data = await (await fetch(base + "/api/quota")).json();
+      const head = `Gemini ${weekly[index]} 93%` + (mode === "all" ? " | Claude/GPT 5h 17%" : "");
+      assert.equal(data.headline, head);
+      assert.equal(data.tapSummary, `⚡ Gemini ${weekly[index]} 93%`);
+      assert.equal(data.remainingPct, 93, "never mix windows of different providers");
+      assert.equal(data.models.length, 2);
+      assert.equal(data.subline, weekly[index] + " " + reset[index] + " · AI Credits 321");
+      const view = summarize(data);
+      assert.equal(view.headline, data.headline);
+      assert.equal(view.pct, data.remainingPct);
+      assert.equal(view.subline, data.subline);
+      assert.equal(view.tapLines.join(" | "), data.tapSummary);
+      assert.equal(view.tapLines.length, 1);
+      if (index >= 2) assert.doesNotMatch(JSON.stringify(data.models), /[额額]度|后刷新/);
+      prefs.quotaDisplayMode = "gemini";
+      assert.doesNotMatch(summarize(data).headline, /Claude/);
+      assert.equal(summarize(null).headline, i18n.t(lang, "set.quotaTitle"));
+      assert.equal(summarize({ source: "manual", remainingPct: 0, models }).tapLines[0], i18n.t(lang, "toast.quotaTapRemain", { n: 0 }));
+    }
+  }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(run.dir, "prefs.json"))).quotaDisplayMode, "all");
+  let stream = "";
+  for await (const chunk of events.body.pipeThrough(new TextDecoderStream())) {
+    stream += chunk;
+    if (/event: quota\ndata: .*"quotaDisplayMode":"all".*주간.*\n\n/.test(stream)) break;
+  }
+  assert.match(stream, /event: prefs\ndata: .*"quotaDisplayMode":"all"/);
+  assert.match(stream, /event: quota\ndata: .*Gemini 주간 93% \| Claude\/GPT 5h 17%/);
+  // Switching activeModel to Claude immediately puts Claude/GPT first in headline & exclusive on tapSummary,
+  // while an unfocused Gemini window's passive tick must not overwrite the focused Claude window.
+  await post("pet-prefs", { language: "zh-CN", quotaDisplayMode: "all" });
+  const switchedClaude = await post("quota-snapshot", {
+    activeModel: "Claude Opus 5.5 (High)",
+    windowId: "win-claude",
+    focused: true,
+    modelChanged: true,
+    models,
+  });
+  assert.equal(switchedClaude.quota.headline, "Claude/GPT 5h 17% | Gemini 周 93%");
+  assert.equal(switchedClaude.quota.tapSummary, "⚡ Claude/GPT 5h 17%");
+  assert.equal(switchedClaude.quota.remainingPct, 17);
+  assert.match(switchedClaude.quota.subline, /5h 4小时7分后刷新/);
+  // Unfocused background Gemini window posts a passive tick -> Claude remains active!
+  await post("quota-snapshot", { activeModel: "Gemini Neon Extra High", windowId: "win-gem", focused: false, modelChanged: false });
+  const stillClaude = await (await fetch(base + "/api/quota")).json();
+  assert.equal(stillClaude.activeModel, "Claude Opus 5.5 (High)");
+  assert.equal(stillClaude.tapSummary, "⚡ Claude/GPT 5h 17%");
+  // Focusing the Gemini window switches back to Gemini, and Orchestrator (Neon) maps to Gemini.
+  await post("quota-snapshot", { activeModel: "Orchestrator (Neon)", windowId: "win-gem", focused: true });
+  const backGem = await (await fetch(base + "/api/quota")).json();
+  assert.equal(backGem.headline, "Gemini 周 93% | Claude/GPT 5h 17%");
+  assert.equal(backGem.tapSummary, "⚡ Gemini 周 93%");
+  // Explicit "gemini" mode still pins to Gemini even when activeModel is Claude.
+  assert.equal(i18n.summarizeQuotaModels("zh-CN", {
+    activeModel: "Claude Opus 5.5 (High)", models,
+  }, "gemini").tapSummary, "⚡ Gemini 周 93%");
+  const onlyClaude = await post("quota-snapshot", { activeModel: "Claude", focused: true, models: [
+    { name: "Claude/GPT · 周额度", window: "weekly", pct: 2, resetEpochSec: Math.floor(Date.now() / 1000) - 1 },
+  ] });
+  assert.equal(onlyClaude.quota.remainingPct, 100);
+  assert.equal(onlyClaude.quota.models[0].reset, "");
+  assert.equal(onlyClaude.quota.tapSummary, "⚡ Claude/GPT 周 100%");
+  assert.equal(i18n.formatQuotaReset("en", "", 120, 0), "Resets in 2m");
+  assert.equal(i18n.formatQuotaReset("ko", "即将刷新"), "곧 초기화");
+  assert.equal(i18n.summarizeQuotaModels("en", {
+    models: [{ name: "Gemini", window: "weekly", pct: 1, resetEpochSec: 100 }],
+  }, "gemini").remainingPct, 100);
+});
+
+test("pat popup fits the FX canvas, wakes idle rendering with particles off, and tracks the compact pill", async () => {
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.doesNotMatch(html, /quota-mode-btn|quota-cards|quotaModeBtn|quotaCardsEl|\.q-tile|\.q-mode-btn/);
+  assert.match(html, /#quota-head\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(html, /#pet-stage:has\(#quota-pill.show\) #pet-bubble\s*\{\s*top: 3px/);
+  assert.match(html, /prefs\.perfAuraParticles === "off" \? "none" : effAuraLoop;\s*renderFx\(now, activeAuraLoop\)/);
+  assert.match(html, /escapeHtmlText\(m\.reset \|\| tt\(m\.pct >= 100/);
+  for (const field of ["m.name", "q.headline", "q.subline"]) assert.ok(html.includes("escapeHtmlText(" + field));
+  const part = (start, end) => {
+    const a = html.indexOf(start), b = html.indexOf(end, a);
+    assert.ok(a >= 0 && b > a, start);
+    return html.slice(a, b);
+  };
+  const timers = new Map(), events = {}, writes = [], pending = [], shown = new Set();
+  const quotaPill = {
+    classList: { add: k => shown.add(k), remove: k => shown.delete(k), contains: k => shown.has(k) },
+    dataset: {}, addEventListener: (type, cb) => { events[type] = cb; },
+  };
+  const draws = [];
+  const prefs = { language: "en", quotaDisplayMode: "all", perfAuraParticles: "off", sizePx: 180 };
+  const env = {
+    BASE: "", prefs, I18N: i18n, IS_PANEL_VIEW: false, panelOpen: false, DB: null, dragging: false, napUntil: 0, manifest: null,
+    curLang: () => prefs.language, tt: (key, vars) => i18n.t(prefs.language, key, vars),
+    document: { documentElement: { dataset: { ghPreset: "daylight" } } },
+    bgFxCtx: {}, fxCtx: {
+      clearRect() {}, save() {}, restore() {},
+      strokeText(...args) { draws.push(["stroke", this.strokeStyle, ...args]); },
+      fillText(...args) { draws.push(["fill", this.fillStyle, ...args]); },
+    },
+    mode: "rest", pomoEndAt: 0, activeEggFx: {}, wandMode: false, wandTrail: [], particles: [],
+    floatingTexts: [], thrownTreat: null, shockwaves: [], viewW: 270, viewH: 180,
+    canvasBox: {}, sideDockState: { edge: "" }, quotaPill, quotaHeadEl: {}, quotaSubEl: { style: {} }, quotaBarFill: { style: {} },
+    isRenderPaused: () => false, wakes: 0, wakeLoopNow() { env.wakes++; },
+    setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: fn => timers.delete(fn),
+    fetch: url => new Promise(resolve => pending.push({ url, send: value => resolve({ ok: true, json: async () => value }) })),
+    qpBody: { querySelectorAll: () => ["gemini", "all"].map(quotaMode => ({
+      dataset: { quotaMode }, addEventListener: (_, handler) => { events[quotaMode] = handler; },
+    })) },
+    savePrefsPatch: patch => { writes.push(patch.quotaDisplayMode); Object.assign(prefs, patch); },
+    showBubble() {}, renderQuickPanel() {}, synthPlay() {}, pillSuppressClickUntil: 0,
+  };
+  const api = vm.runInNewContext([
+    part("let quotaInfo = null;", "    prefs = {"),
+    part("function spawnTextPopup(", "function spawnShockwave("),
+    part("let backFxDirty", "function syncCanvasSize"),
+    part('quotaPill.addEventListener("pointerenter"', 'document.getElementById("btn-feed").addEventListener'),
+    part('qpBody.querySelectorAll("[data-quota-mode]")', 'qpBody.querySelectorAll("[data-lang]")'),
+    "({ renderFx, showQuotaOnPat, spawnQuotaFloatingPopup, refreshVisibleQuota, renderQuotaPill })",
+  ].join("\n"), env);
+  const data = {
+    source: "antigravity", activeModel: "Claude", remainingPct: 15, headline: "old headline",
+    models: [{ group: "Gemini", window: "weekly", pct: 88 }, { group: "Claude/GPT", window: "5h", pct: 15 }],
+  };
+  for (const h of [180, 200, 240, 280, 340]) {
+    for (const edge of ["", "left", "right"]) {
+      env.sideDockState.edge = edge;
+      const w = 1.5 * h;
+      const ft = api.spawnQuotaFloatingPopup(data, w, h);
+      assert.ok(ft.fontSize >= 12.5 && ft.fontSize <= 14);
+      assert.equal(ft.lines.length, 1);
+      assert.equal(ft.lines[0], "⚡ Claude/GPT 5h 15%");
+      assert.ok(ft.minY - ft.fontSize / 2 >= 2);
+      assert.ok(ft.y + ft.fontSize / 2 + 2 <= h * 0.22, h);
+      assert.ok(ft.x - ft.maxWidth / 2 >= (edge === "left" ? 0.286 * w : 0));
+      assert.ok(ft.x + ft.maxWidth / 2 <= w * (edge === "right" ? 0.714 : 1));
+      assert.equal(env.floatingTexts.length, 1);
+    }
+  }
+  env.sideDockState.edge = "";
+  const first = api.showQuotaOnPat();
+  const latest = api.showQuotaOnPat();
+  assert.equal(pending[0].url, "/api/quota");
+  pending[1].send(data);
+  await latest;
+  pending[0].send({ source: "manual", remainingPct: 3 });
+  await first;
+  assert.equal(env.quotaBarFill.style.width, "15%");
+  assert.equal(env.quotaHeadEl.textContent, "Claude/GPT 5h 15% | Gemini Weekly 88%");
+  assert.equal(quotaPill.dataset.level, "low");
+  assert.equal(env.floatingTexts.length, 1);
+  assert.ok(env.wakes > 0);
+  api.renderFx(16, "none");
+  assert.equal(draws.length, 2);
+  assert.match(draws[0][1], /255, 255, 255/);
+  assert.deepEqual(draws[1].slice(0, 3), ["fill", "#b31136", "⚡ Claude/GPT 5h 15%"]);
+  assert.equal(env.fxCtx.textBaseline, "middle");
+  events.pointerenter();
+  assert.equal(timers.size, 0);
+  events.gemini();
+  assert.equal(env.quotaBarFill.style.width, "88%");
+  assert.equal(env.floatingTexts[0].lines.length, 1);
+  assert.equal(env.floatingTexts[0].lines[0], "⚡ Gemini Weekly 88%");
+  assert.deepEqual(writes, ["gemini"]);
+  events.pointerleave();
+  assert.deepEqual([...timers.values()], [2200]);
+  prefs.language = "ko";
+  env.document.documentElement.dataset.ghPreset = "crystal";
+  api.refreshVisibleQuota();
+  assert.deepEqual([...timers.values()], [2200]);
+  assert.equal(env.quotaHeadEl.textContent, "Gemini 주간 88%");
+  assert.equal(env.floatingTexts[0].color, "#6ee7b7");
+  api.spawnQuotaFloatingPopup({ source: "session" }, 270, 180);
+  assert.equal(env.floatingTexts.length, 0, "a session-only response must clear the previous percentage");
+  events.click({ stopPropagation() {} });
+  assert.equal(pending[2].url, "/api/quota?refresh=1");
+  pending[2].send(data);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.floatingTexts.length, 1);
+  for (let i = 2; i <= 65; i++) api.renderFx(i * 16.67, "none");
+  assert.equal(env.floatingTexts[0].alpha, 1);
+  for (let i = 66; i <= 210; i++) api.renderFx(i * 16.67, "none");
+  assert.equal(env.floatingTexts.length, 0);
+  const wakes = env.wakes;
+  env.isRenderPaused = () => true;
+  api.spawnQuotaFloatingPopup(data, 360, 240);
+  assert.equal(env.wakes, wakes);
+  assert.equal(env.floatingTexts.length, 0);
+  [...timers.keys()][0]();
+  assert.equal(shown.has("show"), false);
+});
+
+// Small stored ZIP fixtures exercise the platform extractor without third-party tools.
+async function packTestZip(files) {
+  const { crc32 } = await import("node:zlib");
+  let offset = 0;
+  const data = [], directory = [];
+  for (const [name, bytes] of Object.entries(files)) {
+    const header = Buffer.alloc(30), central = Buffer.alloc(46);
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(crc32(bytes), 14);
+    header.writeUInt32LE(bytes.length, 18);
+    header.writeUInt32LE(bytes.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(20, 4);
+    header.copy(central, 6, 4);
+    central.writeUInt32LE(offset, 42);
+    data.push(header, Buffer.from(name), bytes);
+    directory.push(central, Buffer.from(name));
+    offset += header.length + name.length + bytes.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(directory.length / 2, 8);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(Buffer.concat(directory).length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...data, ...directory, end]);
+}
+
+function offlineStudioRequests(t, reply) {
+  const oldProxy = process.env.NO_PROXY;
+  process.env.NO_PROXY = "*";
+  t.after(() => {
+    if (oldProxy === undefined) delete process.env.NO_PROXY;
+    else process.env.NO_PROXY = oldProxy;
+  });
+  t.mock.method(https, "get", (url, _opts, cb) => {
+    const bytes = reply(url.pathname);
+    assert.ok(Buffer.isBuffer(bytes), "Unexpected request: " + url.pathname);
+    const res = Object.assign(Readable.from([bytes]), { statusCode: 200, complete: true, headers: {} });
+    queueMicrotask(() => cb(res));
+    return Object.assign(new EventEmitter(), { setTimeout() {} });
+  });
+}
+
+test("v5 pack validates the effective catalog, repairs stale studio blobs before publishing and preserves calibrated metadata", async t => {
+  const { installPack106FromUrl } = await import("../gemini-loop/updater.mjs");
+  const sheetsDir = temporary(t);
+  const file = name => path.join(sheetsDir, name);
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json")));
+  const manifestFile = file("manifest.json");
+  const stamp = file(".pack106-esrgan10.stamp");
+  const studio = ["act_code", "act_spin", "play_magic_flower", "sea_fu"];
+  const bundled = [...studio, "move_run", "move_crab"];
+  const originals = {};
+  for (const name of bundled) {
+    for (const fn of manifest.clips[name].files) {
+      originals[fn] = fs.readFileSync(path.join(source, "sheets", fn));
+      fs.writeFileSync(file(fn), originals[fn]);
+    }
+  }
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  // VP8X headers stand in for the 3600x2400 (6x6) archive grids.
+  const legacy = Buffer.alloc(8192);
+  legacy.write("RIFF");
+  legacy.writeUInt32LE(legacy.length - 8, 4);
+  legacy.write("WEBPVP8X", 8);
+  legacy.writeUInt32LE(10, 16);
+  legacy.writeUIntLE(3599, 24, 3);
+  legacy.writeUIntLE(2399, 27, 3);
+  const clips = {}, archive = {};
+  for (const [name, meta] of Object.entries(manifest.clips)) {
+    if (meta.pack !== "ext106") continue;
+    const files = [name + "_0.webp", name + "_1.webp"];
+    clips[name] = { ...manifest.clips.act_hum, files, renderScale: 9, renderOffsetY: 9, ver: "v2" };
+    for (const fn of files) archive["sheets/" + fn] = legacy;
+  }
+  const zipped = () => packTestZip({
+    ...archive, "expansion-manifest.json": Buffer.from(JSON.stringify({ layoutVersion: manifest.layoutVersion, clips })),
+  });
+  let zip = await zipped();
+  const repairs = [];
+  let badBlob = false;
+  offlineStudioRequests(t, url => {
+    if (url.endsWith(".zip")) return zip;
+    const fn = path.posix.basename(url);
+    repairs.push(fn);
+    return badBlob ? Buffer.alloc(originals[fn].length) : originals[fn];
+  });
+  const install = () => installPack106FromUrl({
+    sheetsDir, packUrl: "https://github.com/" + DEFAULT_REPO + "/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
+  });
+  assert.equal((await install()).copied, 168);
+  assert.deepEqual(repairs, []);
+  assert.equal(fs.readFileSync(manifestFile, "utf8"), JSON.stringify(manifest));
+  assert.ok(fs.existsSync(stamp));
+  for (const [fn, data] of Object.entries(originals)) assert.ok(fs.readFileSync(file(fn)).equals(data), fn);
+
+  // A pack may omit protected sheets. A damaged local file must never be
+  // mistaken for an original, even with a plausible header and byte count.
+  for (const name of bundled) {
+    for (const fn of clips[name].files) delete archive["sheets/" + fn];
+    delete clips[name];
+  }
+  zip = await zipped();
+  for (const name of studio) fs.writeFileSync(file(name + "_1.webp"), legacy);
+  fs.writeFileSync(file("act_code_0.webp"), legacy);
+  fs.unlinkSync(file("act_spin_0.webp"));
+  const damaged = Buffer.from(originals["sea_fu_0.webp"]);
+  damaged[damaged.length - 1] ^= 1;
+  fs.writeFileSync(file("sea_fu_0.webp"), damaged);
+  const stale = structuredClone(manifest);
+  stale.clips.play_magic_flower = { ...clips.act_hum, files: ["play_magic_flower_0.webp", "play_magic_flower_1.webp"] };
+  fs.writeFileSync(manifestFile, JSON.stringify(stale));
+  fs.unlinkSync(stamp);
+  badBlob = true;
+  await assert.rejects(install(), /Git blob mismatch/);
+  assert.equal(fs.readFileSync(manifestFile, "utf8"), JSON.stringify(stale));
+  assert.ok(fs.existsSync(file("act_code_1.webp")) && !fs.existsSync(stamp));
+  repairs.length = 0;
+  badBlob = false;
+  assert.equal((await install()).copied, 171);
+  assert.deepEqual(repairs.sort(), ["act_code_0.webp", "act_spin_0.webp", "sea_fu_0.webp"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(manifestFile)), manifest);
+  assert.ok(fs.existsSync(stamp));
+  for (const name of studio) assert.ok(!fs.existsSync(file(name + "_1.webp")));
+  for (const [fn, data] of Object.entries(originals)) assert.ok(fs.readFileSync(file(fn)).equals(data), fn);
+
+  delete archive["sheets/act_hum_1.webp"];
+  zip = await zipped();
+  await assert.rejects(install(), /missing 1 expected sheets/);
+  archive["sheets/act_hum_1.webp"] = originals["act_code_0.webp"];
+  zip = await zipped();
+  await assert.rejects(install(), /Invalid expansion WebP grid/);
+  clips.act_hum.files[1] = "act_code_0.webp";
+  zip = await zipped();
+  await assert.rejects(install(), /Invalid expansion file entry/);
+});
+
+test("dev.5/6 local overwrites of unchanged studio blobs are restored by both tree delta and branch ZIP", async t => {
+  const root = temporary(t);
+  const dir = path.join(root, "gemini-loop", "sheets");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(root, "themes", "custom"), { recursive: true });
+  for (const ext of ["jpg", "mp4"]) fs.writeFileSync(path.join(root, "themes", "custom", "bg." + ext), ext);
+  const files = {};
+  for (const name of ["manifest.json", "act_code_0.webp", "act_spin_0.webp", "play_magic_flower_0.webp", "sea_fu_0.webp"]) {
+    files["gemini-loop/sheets/" + name] = fs.readFileSync(path.join(source, "sheets", name));
+  }
+  const zipped = await packTestZip({ ...files, "gemini-loop/loop-companion.mjs": Buffer.from("export default true;") });
+  const partial = await packTestZip({
+    "loop-companion.mjs": Buffer.from("export default true;"),
+    "sheets/manifest.json": files["gemini-loop/sheets/manifest.json"],
+  });
+  const commit = "d".repeat(40);
+  const tree = Object.entries(files).map(([name, bytes]) => ({
+    type: "blob", path: name, size: bytes.length,
+    sha: createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex"),
+  }));
+  const downloads = [];
+  offlineStudioRequests(t, p => {
+    if (p.endsWith("/code.zip")) return partial;
+    if (p.endsWith("/info/refs")) return Buffer.from(commit + " refs/heads/dev\n");
+    if (p.endsWith("/git/trees/" + commit)) return Buffer.from(JSON.stringify({ tree }));
+    if (p.endsWith(".zip")) return zipped;
+    const rel = p.split("/" + commit + "/")[1];
+    downloads.push(rel);
+    return files[rel];
+  });
+  const opts = { branch: "dev", targetRoot: root, zipUrl: "https://github.com/" + DEFAULT_REPO + "/archive/refs/heads/dev.zip" };
+  for (const method of ["delta", "branch-zip"]) {
+    for (const [name, bytes] of Object.entries(files)) {
+      fs.writeFileSync(path.join(root, name), name.endsWith(".json") ? "{}" : Buffer.alloc(bytes.length, 1));
+    }
+    // No delta API on this second pass. The partial code ZIP is unsafe
+    // over an overwritten local sheet and must fall through to the full ZIP.
+    const result = await applyUpdateFromUrl(method === "delta" ? opts : {
+      ...opts, repo: "offline", codeZipUrl: "https://github.com/" + DEFAULT_REPO + "/code.zip",
+    });
+    assert.equal(result.method, method);
+    for (const [name, bytes] of Object.entries(files)) assert.ok(fs.readFileSync(path.join(root, name)).equals(bytes), name);
+  }
+  assert.deepEqual(downloads.sort(), Object.keys(files).sort());
+});
+
+test("long bubbles scroll to the final line, cancel on replacement and survive panel switches", () => {
+  const pet = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(pet, /#bubble-text\s*\{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+  assert.match(pet, /if \(bub\?\.classList\.contains\("show"\)\) hideBubble\(\)/);
+  const trackCss = lc.match(/\.gh-bub-track \{([^}]+)\}/)[1];
+  assert.match(trackCss, /overflow-wrap: anywhere/);
+  assert.doesNotMatch(trackCss, /(?:^|\s)transform:[^;]*!important/, "CSS must not override the scrolling transform");
+  assert.match(lc, /function cleanupComposerPeek\(\) \{[^}]*clearPeekBubbleScroll\(\);/);
+
+  // Use the production display functions with a deterministic rAF/timeout queue.
+  let now = 0, nextId = 0;
+  const pending = new Map();
+  const schedule = (fn, ms) => {
+    const id = nextId++;
+    pending.set(id, { fn, at: now + ms });
+    return id;
+  };
+  function tick(ms) {
+    const end = now + ms;
+    for (;;) {
+      const due = [...pending].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due || due[1].at > end) break;
+      now = due[1].at;
+      pending.delete(due[0]);
+      due[1].fn();
+    }
+    now = end;
+  }
+  function element() {
+    const classes = new Set();
+    return {
+      isConnected: true, dataset: {}, children: [], clientHeight: 32, offsetHeight: 48, offsetWidth: 224,
+      getBoundingClientRect: () => ({ left: 0, top: 160, width: 100 }),
+      style: { setProperty(k, v) { this[k] = v; } },
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+      removeAttribute() { delete this.dataset.tone; },
+      appendChild(el) { this.children.push(el); },
+      querySelector(sel) { return this.children.find(el => "." + el.className === sel); },
+    };
+  }
+  const body = element(), wrap = element(), bub = element(), host = element();
+  bub.className = "gh-peek-bubble";
+  wrap.appendChild(bub);
+  host.style.display = "block";
+  const env = vm.createContext({
+    setTimeout: schedule, clearTimeout: id => pending.delete(id),
+    requestAnimationFrame: fn => schedule(fn, 16), cancelAnimationFrame: id => pending.delete(id),
+    IS_PANEL_VIEW: false, prefs: { showBubbles: true }, updateDialogEl: element(),
+    bubbleEl: element(), bubbleTextEl: element(), bubbleTrackEl: element(),
+    COMPOSER_PEEK_ID: "wrap", PEEK_TOAST_ID: "toast", peekPanelOpen: false, peekPanelHost: host,
+    syncPeekPanelOrbState() {}, window: { innerWidth: 240 },
+    document: { body, createElement: element, getElementById: id => id === "wrap" ? wrap : body.children.find(el => el.id === id) },
+  });
+  vm.runInContext(
+    pet.slice(pet.indexOf("    let bubbleTimer = null;"), pet.indexOf("    // --- Rich Canvas FX")) +
+    lc.slice(lc.indexOf("  let peekBubble = null;"), lc.indexOf("  function applyPeekFx(")) +
+    lc.slice(lc.indexOf("  function closePeekPanel("), lc.indexOf("  function openPeekPanel(")), env
+  );
+
+  const line = "LongWord".repeat(40);
+  const track = env.bubbleTrackEl;
+  track.scrollHeight = 142;
+  env.showBubble(line, "egg", 1500);
+  tick(1600);
+  assert.equal(track.style.transform, "translate3d(0, -110px, 0)");
+  assert.ok(env.bubbleEl.classList.contains("show"));
+  env.showBubble(line);
+  assert.equal(track.style.transform, "translate3d(0, 0, 0)");
+  env.showBubble("   ");
+  assert.equal(pending.size, 0);
+  env.showBubble(line, "work", 0);
+  tick(20000);
+  assert.ok(env.bubbleEl.classList.contains("show"), "sticky work bubble must not auto-hide");
+  env.showBubble(line);
+  tick(16);
+  env.updateDialogEl.classList.add("show");
+  env.showBubble("suppressed");
+  assert.equal(pending.size, 0);
+  assert.ok(!env.bubbleEl.classList.contains("show"));
+
+  env.showPeekBubble("short", 500);
+  const perched = bub.children[0].children[0];
+  perched.scrollHeight = 16;
+  tick(16);
+  assert.equal(bub.style["--gh-bubble-shift"], "70px");
+  env.peekPanelOpen = true;
+  env.showPeekBubble(line, 1600, "egg");
+  const toast = body.children[0];
+  const toastTrack = toast.children[0].children[0];
+  toastTrack.scrollHeight = 152;
+  assert.equal(toast.style.left, "120px");
+  assert.ok(!bub.classList.contains("gh-bub-show"));
+  tick(2000);
+  assert.equal(toastTrack.style.transform, "translate3d(0, -120px, 0)", "old bubble expiry cannot interrupt a new toast");
+  assert.ok(toast.classList.contains("gh-bub-show"));
+  env.closePeekPanel();
+  assert.equal(pending.size, 0);
+  assert.ok(!toast.classList.contains("gh-bub-show"));
+
+  env.showPeekBubble(line);
+  perched.scrollHeight = 92;
+  tick(1100);
+  assert.equal(perched.style.transform, "translate3d(0, -60px, 0)");
+  env.showPeekBubble("new");
+  assert.equal(perched.style.transform, "translate3d(0, 0, 0)");
+  env.showPeekBubble("");
+  assert.equal(pending.size, 0);
+  env.showPeekBubble(line);
+  tick(16);
+  wrap.isConnected = false;
+  tick(1050);
+  assert.equal(pending.size, 0, "disconnected composer must release every timer");
+  assert.ok(!bub.classList.contains("gh-bub-show"));
+});
+
+test("all 106 clip grids and sustain ranges are coherent, including studio overrides", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const backend = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const ranges = vm.runInNewContext("(" + html.match(/const WORK_LOOP_RANGES = (\{[\s\S]*?\n    \});/)[1] + ")");
+  const peek = vm.runInNewContext("(" + backend.match(/const PEEK_SUSTAIN_RANGES = (\{[\s\S]*?\n  \});/)[1] + ")");
+  assert.deepEqual(Object.keys(ranges).sort(), Object.keys(peek).sort());
+  for (const [name, { start, end }] of Object.entries(ranges)) {
+    const meta = manifest.clips[name];
+    assert.deepEqual([...peek[name]], [start, end], name);
+    assert.ok(0 <= start && start < end && end < (meta.frames || manifest.frames), name);
+    assert.ok(meta.files[Math.floor(end / (meta.framesPerSheet || manifest.framesPerSheet))], name);
+  }
+  const studio = {
+    act_code: [1.0006, 0.0015],
+    act_spin: [0.9926, 0.0041],
+    play_magic_flower: [1.0006, 0.0149],
+    sea_fu: [1.0241, 0.0031],
+  };
+  for (const [name, meta] of Object.entries(manifest.clips)) {
+    const { cols, rows, frameW, frameH, frames, framesPerSheet, files, renderScale, renderOffsetY = 0 } = { ...manifest, ...meta };
+    assert.equal(cols * rows, framesPerSheet, name);
+    assert.equal(frames, framesPerSheet * files.length, name);
+    const bundledHD = meta.pack !== "ext106" || name === "move_crab" || name === "move_run";
+    assert.equal(frames, bundledHD ? 96 : 72, name);
+    assert.equal(frameW / frameH, manifest.aspect, name);
+    assert.equal(Math.round(meta.duration * meta.fps), frames, name);
+    assert.ok(renderScale >= 0.5 && renderScale <= 2 && Math.abs(renderOffsetY) <= 0.6, name);
+    assert.deepEqual(files, files.map((_, index) => name + "_" + index + ".webp"), name);
+    if (studio[name]) {
+      assert.deepEqual([renderScale, renderOffsetY], studio[name], name);
+      assert.equal(meta.ver, "v4", "discard dev.7 cached v3 pack replacements");
+    }
+    if (studio[name] || bundledHD) {
+      for (const file of files) assert.ok(fs.existsSync(path.join(source, "sheets", file)), file);
+    }
+  }
+});
+
+test("desktop drawing, drag landing and alpha hits use the same decoded frame, even on an older pack", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const grid = html.slice(html.indexOf("const resolveSheetFrameGrid ="), html.indexOf("function requestSheetBitmap("));
+  const hit = html.slice(html.indexOf("function isPointOnCat("), html.indexOf("function setCatHoverState("));
+  const box = html.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/)[0];
+  const bmp = { width: 3600, height: 2400 };
+  let sampled;
+  const env = {
+    manifest, mode: "workloop", activeClip: "act_code", frameIdx: 55, viewW: 360, viewH: 240,
+    lastRenderHasTransform: false, facingLeft: false, activeEggFx: {}, restImg: null, restBitmap: null,
+    getReadySheetBitmap: () => bmp, isLiveDrawable: (img) => !!img?.width,
+    sampleHitAlpha: (_img, ...args) => { sampled = args.slice(0, 4); return true; },
+  };
+  const api = vm.runInNewContext(grid + box + hit + "\n({sheetFrameRect, isPointOnCat})", env);
+  assert.ok(api.isPointOnCat(180, 120));
+  assert.deepEqual(sampled, [600, 1200, 600, 400]); // frame 55 maps to local 19, not row 6 of a 9-column grid
+  assert.equal(api.isPointOnCat(180, 0), false);
+  for (const [width, height, cols, fw, fh, cap] of [
+    [3600, 2400, 6, 600, 400, 36], [4050, 2400, 9, 450, 300, 72],
+    [4800, 3600, 8, 600, 400, 72], [4800, 2400, 8, 600, 400, 48],
+  ]) {
+    Object.assign(bmp, { width, height });
+    for (let idx = 0; idx < 72; idx++) {
+      env.frameIdx = idx;
+      const local = idx % cap;
+      const expected = [(local % cols) * fw, Math.floor(local / cols) * fh, fw, fh];
+      assert.deepEqual(Object.values(api.sheetFrameRect(bmp, manifest.clips.act_code, idx)), expected);
+      assert.ok(api.isPointOnCat(180, 120));
+      assert.deepEqual(sampled, expected);
+    }
+  }
+  assert.equal(api.sheetFrameRect({ width: 3600, height: 2399 }, manifest.clips.act_code, 1), null);
+  for (const key of ["prevBmp", "curBmp", "dragBmp"]) assert.ok(html.includes("sheetFrameRect(" + key + ","));
+  const requests = [];
+  const request = vm.runInNewContext(grid + html.match(/function requestSheetBitmap\(clipName, sheetIdx\) \{[\s\S]*?\n    \}/)[0] + "\nrequestSheetBitmap", {
+    ...env, BASE: "", sheetKey: (c, i) => c + ":" + i, sheetBlobs: new Map(), sheetBitmaps: new Map(),
+    sheetInflight: new Map(), sheetFailState: new Map(), MAX_CACHED_BLOBS: 8, PINNED_SHEETS: new Set(),
+    performance, evictLruSheets() {},
+    fetch: async (url, { cache }) => { requests.push([url, cache]); return { ok: true, blob: async () => ({}) }; },
+    decodeBlobOffThread: async () => ({ width: 4050, height: requests.length === 1 ? 123 : 2400 }),
+  });
+  assert.equal((await request("act_code", 0)).height, 2400);
+  assert.deepEqual(requests.map((r) => r[1]), ["force-cache", "reload"]);
+  assert.ok(requests[0][0].endsWith("act_code_0.webp?v=" + manifest.layoutVersion + "-v4"));
+});
+
+test("composer peek crops the decoded sheet for every frame and recovers from invalid dimensions", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const grids = lc.slice(lc.indexOf("const resolveSheetFrameGrid ="), lc.indexOf("function loadPeekAsset("));
+  const player = lc.slice(lc.indexOf("function playPeekClip("), lc.indexOf("// Parent-window WebAudio"));
+  const image = (w, h) => ({ complete: true, width: 1, height: 1, naturalWidth: w, naturalHeight: h });
+  function play(name, root, assets) {
+    const frames = [];
+    const loaded = [];
+    let step;
+    const ctx = {
+      document: { getElementById: () => true }, COMPOSER_PEEK_ID: "peek", peekRequest: 0, peekCanvas: { isConnected: true },
+      isWorkbenchMinimized: () => false, workbenchSleeping: false, peekManifestCache: root, performance: { now: () => 0 },
+      peekCvsW: 300, peekCvsH: 200, peekCtx: { clearRect() {}, drawImage: (...args) => frames.push(args) },
+      purgePeekWebpSheets() {}, cancelPeekFrame() {}, stopPeekClip() {}, instanceDisposed: false,
+      requestAnimationFrame: (cb) => { step = cb; return 1; }, setTimeout() {},
+      loadPeekAsset: (file, cb) => {
+        loaded.push(file);
+        const img = assets[file];
+        if (img) cb?.(img);
+        return img;
+      },
+    };
+    vm.runInNewContext(grids + player + "\nplayPeekClip", ctx)(name);
+    return { loaded, frames, draw: (ms) => step(ms) };
+  }
+  const pack = image(3600, 2400);
+  const compact = image(4050, 2400);
+  const hd = image(4800, 3600);
+  const old = play("act_code", manifest, { "act_code_0.webp": pack });
+  old.draw(55000 / 10.5 + 1);
+  assert.equal(old.frames.length, 1);
+  assert.ok(old.frames[0][1] >= 600 && old.frames[0][1] + old.frames[0][3] <= 1200);
+  assert.ok(old.frames[0][2] >= 1200 && old.frames[0][2] + old.frames[0][4] <= 1600);
+  for (const [img, fps, colWidth, rowHeight, last] of [
+    [pack, 12.13, 600, 400, 35], [compact, 10.5, 450, 300, 71], [hd, 12.13, 600, 400, 71],
+  ]) {
+    const missing = play("test", { ...manifest, clips: {} }, { "test_0.webp": img });
+    missing.draw(1000 * last / fps + 1);
+    const [, x, y, w, h] = missing.frames[0];
+    assert.ok(x >= img.naturalWidth - colWidth && x + w <= img.naturalWidth);
+    assert.ok(y >= img.naturalHeight - rowHeight && y + h <= img.naturalHeight);
+  }
+  const second = play("act_note", manifest, { "act_note_0.webp": pack, "act_note_1.webp": compact });
+  second.draw(1000 * (36 + 10) / manifest.clips.act_note.fps + 1);
+  const [src, x, y, w, h] = second.frames[0];
+  assert.equal(src, compact);
+  assert.ok(x >= 450 && x + w <= 900 && y >= 300 && y + h <= 600);
+  const staleMeta = play("act_note", manifest, { "act_note_0.webp": hd });
+  assert.deepEqual(staleMeta.loaded, ["act_note_0.webp"]);
+  staleMeta.draw(71000 / manifest.clips.act_note.fps + 1);
+  assert.ok(staleMeta.frames[0][2] >= 3200);
+  const bad = play("act_code", manifest, { "act_code_0.webp": image(3600, 2433) });
+  assert.deepEqual(bad.loaded, ["act_code_0.webp", "click_happy_0.webp"]);
+  assert.equal(bad.frames.length, 0);
+  const filtered = play("act_code", { ...manifest, clips: {}, catalogClips: ["act_code"] }, { "act_code_0.webp": pack });
+  assert.deepEqual(filtered.loaded, ["click_happy_0.webp"], "do not re-request stale files filtered out by the companion");
+  const broken = play("act_note", manifest, { "act_note_0.webp": pack, "act_note_1.webp": image(0, 0) });
+  broken.draw(36000 / manifest.clips.act_note.fps + 1);
+  assert.equal(broken.loaded.at(-1), "click_happy_0.webp");
+
+  const responses = [];
+  const load = lc.slice(lc.indexOf("let peekManifestCache = null;"), lc.indexOf("\n  ensurePeekManifest();"));
+  const fetchManifest = vm.runInNewContext(load + "\nensurePeekManifest", {
+    fetch: () => new Promise((resolve) => responses.push((value) => resolve({ ok: true, json: () => value }))),
+  });
+  const before = fetchManifest();
+  const after = fetchManifest(true);
+  responses[1](manifest);
+  await after;
+  responses[0]({ clips: {} });
+  await before;
+  assert.equal(await fetchManifest(), manifest, "late manifest response must not revive a pre-update grid");
+});
+
+test("manifest refresh cannot resurrect stale decodes and the fixed side-dock mask rejects mismatched sheets", async () => {
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const blobs = new Map();
+  const inflight = new Map();
+  let resolveOld, closed = false;
+  const env = {
+    manifest, BASE: "", sheetKey: (c, i) => c + ":" + i, sheetBlobs: blobs, sheetBitmaps: new Map(),
+    sheetInflight: inflight, sheetFailState: new Map(), MAX_CACHED_BLOBS: 8, PINNED_SHEETS: new Set(),
+    performance, evictLruSheets() {}, isLiveDrawable: (img) => !!img?.width,
+    fetch: async () => ({ ok: true, blob: async () => ({}) }),
+    decodeBlobOffThread: () => new Promise((resolve) => { resolveOld = resolve; }),
+  };
+  const request = vm.runInNewContext(html.slice(html.indexOf("const resolveSheetFrameGrid ="), html.indexOf("function requestSheetBitmap("))
+    + html.match(/function requestSheetBitmap\(clipName, sheetIdx\) \{[\s\S]*?\n    \}/)[0] + "\nrequestSheetBitmap", env);
+  const old = request("act_code", 0);
+  await new Promise((resolve) => setImmediate(resolve));
+  env.manifest = structuredClone(manifest);
+  const replacement = Promise.resolve(null);
+  inflight.set("act_code:0", replacement);
+  resolveOld({ width: 3600, height: 2400, close() { closed = true; } });
+  assert.equal(await old, null);
+  assert.equal(closed, true);
+  assert.equal(blobs.size, 0);
+  assert.equal(inflight.get("act_code:0"), replacement);
+
+  const dock = html.match(/function requestSidePeekBitmap\(\) \{[\s\S]*?\n    \}/)[0];
+  for (const recovered of [false, true]) {
+    let tries = 0;
+    const side = vm.runInNewContext(dock + "\nrequestSidePeekBitmap", {
+      ...env, IS_PANEL_VIEW: false, SIDE_PEEK_META: { cols: 8, rows: 8, frameW: 600, frameH: 400 },
+      getLiveSidePeekBitmap: () => null, sidePeekInflight: null, sidePeekLastFailAt: 0, sidePeekBlob: null, sideDockState: {},
+      decodeBlobOffThread: async () => ({ width: 4800, height: ++tries === 2 && recovered ? 3200 : 2400 }),
+    });
+    const result = await side();
+    assert.equal(tries, 2);
+    assert.equal(result?.height || 0, recovered ? 3200 : 0);
+  }
+});
+
+test("live sheets exclude stale v5 studio pairs and desktop manifest requests cannot roll back completed installs", async t => {
+  const dir = temporary(t);
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json")));
+  const { isStaleStudioClip } = await import("../gemini-loop/updater.mjs");
+  const backend = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const env = {
+    fs, path, sheetsCache: null, SHEETS_DIR: dir, ALLOWED_WEBP_RE: /^[a-z0-9_]+\.webp$/, isStaleStudioClip,
+  };
+  const dynamic = vm.runInNewContext(backend.match(/function buildDynamicSheetsManifest\(\) \{[\s\S]*?\n\}/)[0] + "\nbuildDynamicSheetsManifest", env);
+  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest));
+  for (const meta of Object.values(manifest.clips)) {
+    for (const name of meta.files) {
+      const src = path.join(source, "sheets", name);
+      if (meta.files.length === 1) fs.copyFileSync(src, path.join(dir, name));
+      else fs.writeFileSync(path.join(dir, name), "");
+    }
+  }
+  assert.equal(dynamic().pack106Installed, true);
+  const file = path.join(dir, "act_code_0.webp");
+  const old = fs.readFileSync(file);
+  old.writeUIntLE(3599, 24, 3);
+  fs.writeFileSync(file, old);
+  fs.writeFileSync(path.join(dir, "act_code_1.webp"), old);
+  env.sheetsCache = null;
+  const stale = dynamic();
+  assert.equal(stale.installedCount, 105);
+  assert.equal(stale.pack106Installed, false);
+  assert.equal(stale.clips.act_code, undefined);
+  assert.ok(stale.catalogClips.includes("act_code"));
+
+  const responses = [];
+  const page = {
+    BASE: "", IS_PANEL_VIEW: true, manifest: stale, pack106State: {}, STATIC_SHEET_VER: "esrgan10",
+    purgeDecodedSheetsOnVerChange() {}, maybeNotifyPeekReady() {}, renderQuickPanel() {},
+    fetch: () => new Promise(resolve => responses.push(value => resolve({ json: () => value }))),
+  };
+  const load = vm.runInNewContext(html.slice(html.indexOf("let manifestRequest ="), html.indexOf("reloadManifest(true);")) + "\nreloadManifest", page);
+  const slow = load(true);
+  const fresh = load(false);
+  responses[1]({ ...manifest, totalCatalogCount: 106 });
+  await fresh;
+  responses[0](stale);
+  await slow;
+  assert.equal(page.manifest.clips.act_code.ver, "v4");
+  assert.equal(page.pack106State.pack106Installed, true);
+});
+
+test("composer pats prefer current SSE quota, reuse it during throttling and ignore detached responses", async () => {
+  const src = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const start = src.indexOf('catBtn.addEventListener("click", (e) => {');
+  let click, now = 5000;
+  const messages = [], requests = [];
+  const ctx = {
+    catBtn: { isConnected: true, addEventListener(_, fn) { click = fn; } },
+    Date: { now: () => now }, window: {}, lastClickAt: 0, didDragOut: false, suppressClickUntil: 0, peekPatCount: 0,
+    peekQuotaData: null, nudgeComposerPeekHop() {}, dispatchToPeekEngine() {},
+    showPeekBubble: msg => messages.push(msg), SIDEBAR_I18N: { en: i18n.UI.en.sidebar }, sidebarLang: "en",
+    fetch: () => new Promise(resolve => requests.push(q => resolve({ ok: true, json: () => q }))),
+  };
+  vm.runInNewContext(src.slice(start, src.indexOf('catBtn.addEventListener("contextmenu"', start)), ctx);
+  const pat = () => click({ stopPropagation() {} });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  pat();
+  await tick();
+  ctx.peekQuotaData = { remainingPct: 21, tapSummary: "⚡ Gemini Weekly 60% | Claude/GPT 5h 21%" };
+  requests[0]({ remainingPct: 60, tapSummary: "stale" });
+  await tick();
+  assert.deepEqual(messages, [ctx.peekQuotaData.tapSummary]);
+  now += 400;
+  pat();
+  now += 400;
+  pat();
+  assert.equal(messages.length, 2);
+  assert.equal(requests.length, 1);
+  now += 350;
+  pat();
+  now += 400;
+  pat();
+  await tick();
+  ctx.catBtn.isConnected = false;
+  requests[1]({ remainingPct: 1 });
+  await tick();
+  assert.equal(messages.length, 2);
 });

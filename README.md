@@ -48,9 +48,9 @@
 ## 🎬 实机动态演示
 
 <div align="center">
-  <img src="docs/showcase/pet-actions-demo.webp" alt="106-Action esrgan9 Neural HD Pet Animations Demo" width="96%" />
+  <img src="docs/showcase/pet-actions-demo.webp" alt="106-Action esrgan10 Neural HD Pet Animations Demo" width="96%" />
   <br/>
-  <sub>▲ 实机 <code>esrgan9</code> 超分 106 动作雪碧图预览：互动招手 · 星际思考 · 极客敲码 · 魔法星花（Web Worker 后台解码 + 双缓冲无损溶解，拖动切换零闪烁）</sub>
+  <sub>▲ 实机 <code>esrgan10</code> 双通道 RGB+Alpha 4× 抗锯齿超分 &amp; Nano Banana 重绘 106 动作雪碧图预览：互动招手 · 星际思考 · 极客敲码 · 魔法星花（全量统一 600×400 高清 + Web Worker 后台解码，拖动切换零闪烁）</sub>
 </div>
 
 ---
@@ -105,7 +105,7 @@
 
 - **单宠三形态无缝切换（全屏永不重复）**：**桌面自由悬浮**（多屏漂浮 + 2D 四边弹射散步）⇄ **屏幕边缘考拉抱**（64 帧完整贴边探头动画，零遮挡）⇄ **聊天输入框顶沿蹲守**（拖近输入框自动磁吸，鼠标靠近灵巧避让，双击秒回桌面）。
 - **AI 全生命周期实时演出**：DOM + Transcript 双通道精准感知 **思考中 / 工具执行 / 请求授权审批 / 等待用户回答 / 主任务完成（防子任务误报提示音）/ 闭眼小憩**，情绪与动作实时同步。
-- **星尘养成 2.0 & 59 星海彩蛋**：三项体征与 8 种星尘补给道具、Lv.1–Lv.100 十一阶星环光环、10 款逐帧追头配饰、番茄钟、60Hz 逗猫星光棒、15 位 AI 娘宇宙联动与 **912+ 条语录**。
+- **星尘养成 2.0 & 87 星海彩蛋**：三项体征与 8 种星尘补给道具、Lv.1–Lv.100 十一阶星环光环、10 款逐帧追头配饰、番茄钟、60Hz 逗猫星光棒、15 位 AI 娘宇宙联动、热门梗与 **26 首原曲副歌 8-bit 芯片合成器**（鸡你太美 · 雨爱×咒术回战 · 希望之花 · 群青 · 男儿当自强 · 廻廻奇谭 · 爱如火 · 科目三 · 极乐净土 · Unravel 等）及 **1,176+ 条语录**。
 
 ---
 
@@ -126,10 +126,10 @@
     <td width="50%" valign="top">
       <h4>🐱 106 动作高帧率星穹桌宠</h4>
       <ul>
-        <li>核心 18 组 + 一键热解锁 88 组扩展 = 全量 <b>106 组 esrgan9 超分动作</b></li>
+        <li>核心 16 组 + 一键热解锁 90 组扩展 = 全量 <b>106 组 esrgan10 全统一 600×400 双通道抗锯齿超分动作</b></li>
         <li>二阶弹簧阻尼 Q 弹物理、6 分区触控、头顶顺毛八音盒与自然眨眼</li>
-        <li>轻拍猫猫零卡顿秒查实时多模型额度，支持自定义 API 与手动预算</li>
-        <li>公历 + 中国农历全节日时节引擎、65+ 聊天彩蛋咒语与 59 星海彩蛋</li>
+        <li>轻拍猫猫零卡顿秒查实时多模型额度（Claude/GPT 切换秒显），支持自定义 API 与手动预算</li>
+        <li>公历 + 中国农历全节日时节引擎、282+ 聊天彩蛋咒语、26 首原曲 8-bit 彩蛋与 87 星海彩蛋</li>
         <li>内置 <b>🐛 一键脱敏 Bug 诊断上报</b>（自动剔除 Key 与隐私路径）</li>
       </ul>
     </td>
@@ -238,7 +238,7 @@ node ~/.agent-theme/gemini-loop/relaunch-antigravity-themed.mjs
 ## 💖 致谢与开源许可（MIT）
 
 - 桌宠全量 106 组动作序列帧雪碧图与 7 个互动音频素材源自开源 MIT 项目 [`Chenxuan-Xie/antigravity-gemini-pet`](https://github.com/Chenxuan-Xie/antigravity-gemini-pet)、[`oliverpan0755/antigravity-pet`](https://github.com/oliverpan0755/antigravity-pet) 与 [`PC2005-cloud/dsh-pet`](https://github.com/PC2005-cloud/dsh-pet)（完整许可与致谢清单见 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)），特此致谢各位原作者。
-- 本仓库在此基础上独立构建了 Antigravity 全套 4K 动态/静态星穹玻璃主题引擎、四套光学材质预设与模型菜单美化、思考力度滑块与上下文/WSL 仪表盘、macOS AppKit & Windows Win32/WebView2 原生悬浮与系统托盘宿主、单宠三形态磁吸物理引擎、59 个星海彩蛋与 5 语言双通道热更新系统。
+- 本仓库在此基础上独立构建了 Antigravity 全套 4K 动态/静态星穹玻璃主题引擎（含长时 GPU 防卡顿自动解码回收与壁纸一键卸载）、四套光学材质预设与模型菜单美化、思考力度滑块与上下文/WSL 仪表盘、macOS AppKit & Windows Win32/WebView2 原生悬浮与系统托盘宿主、单宠三形态磁吸物理引擎、87 个星海彩蛋与 5 语言双通道热更新系统。
 
 <div align="center">
   <br/>
