@@ -58,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.37-dev.8";
+const VERSION = "11.37-dev.9";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -14801,14 +14801,20 @@ function buildInjectionScript(
     const insertEnd = clean.length - lcs;
     if (insertEnd <= lcp && !committed) return;
 
+    const SONG_EGG_IDS = new Set([
+      "ikun_jntm", "rain_love", "flower_of_hope", "gunjou_blue",
+      "rickroll_never", "hakimi_mantra", "mygo_gravity", "yip_man_ten",
+      "unitree_bot", "bilibili_2026_meta", "big_sleep_theory", "meme_2026_life",
+    ]);
     const hits = [];
     const seenKeys = new Set();
     for (const sp of allComposerCameos) {
       const seenKey = "egg:" + sp.eggId + ":" + sp.kw;
+      const eggCoolMs = SONG_EGG_IDS.has(sp.eggId) ? 3600 : 650;
       if (
         seenKeys.has("egg:" + sp.eggId) ||
         now - (agySpellCool["kw:" + sp.kw] || 0) <= 2600 ||
-        now - (agySpellCool[sp.eggId] || 0) <= 650
+        now - (agySpellCool[sp.eggId] || 0) <= eggCoolMs
       ) {
         continue;
       }
@@ -18637,6 +18643,9 @@ function buildInjectionScript(
   const peekChipWaveCache = new WeakMap();
   const peekChipNoiseCache = new WeakMap();
   const peekActiveSongStops = new Set();
+  let peekActiveSongKind = "";
+  let peekActiveSongStartedAt = 0;
+  let peekActiveSongUntilMs = 0;
   function getPeekChipPulseWave(ac, duty) {
     let map = peekChipWaveCache.get(ac);
     if (!map) {
@@ -18675,13 +18684,20 @@ function buildInjectionScript(
   function stopPeekActiveSongs() {
     const fns = Array.from(peekActiveSongStops);
     peekActiveSongStops.clear();
+    peekActiveSongKind = "";
+    peekActiveSongStartedAt = 0;
+    peekActiveSongUntilMs = 0;
     for (const fn of fns) {
       try { fn(); } catch {}
     }
   }
-  function playPeekTones(tones, synthKind = "", arg = 0) {
+  function playPeekTones(tones, synthKind = "", arg = 0, forceRestart = false) {
     if (!peekSoundEnabled || !Array.isArray(tones) || !tones.length) return;
     const now = performance.now();
+    const isSong = tones.length >= 16;
+    if (isSong && synthKind && peekActiveSongKind === synthKind && now < peekActiveSongUntilMs && !forceRestart) {
+      return;
+    }
     const k = "s:" + (synthKind || "tones");
     const minGap = synthKind === "purrNote" ? 35 : 70;
     const prevAt = peekLastAudioAt.get(k);
@@ -18694,86 +18710,94 @@ function buildInjectionScript(
       return;
     }
     try {
-      const isSong = tones.length >= 16;
-      if (isSong) stopPeekActiveSongs();
+      let songDurSec = 0;
+      if (isSong) {
+        for (const it of tones) if (Array.isArray(it) && it.length >= 3) songDurSec = Math.max(songDurSec, (Number(it[1]) || 0) + (Number(it[2]) || 0));
+        stopPeekActiveSongs();
+        peekActiveSongKind = synthKind || "song";
+        peekActiveSongStartedAt = now;
+        peekActiveSongUntilMs = now + songDurSec * 1000 + 200;
+      }
       const baseT0 = ac.currentTime + 0.014;
       for (const item of tones) {
-        if (!Array.isArray(item) || item.length < 3) continue;
-        const freq = Number(item[0]);
-        const off = Number(item[1]) || 0;
-        const dur = Number(item[2]) || 0.18;
-        const peak = Math.min(0.16, (Number(item[3]) || 0.055) * 1.45);
-        const wave = typeof item[4] === "string" ? item[4] : "sine";
-        const freqEnd = Number(item[5]) || 0;
-        if (!(freq > 20) || !(dur > 0.005)) continue;
-        const t0 = Math.max(ac.currentTime + 0.004, baseT0 + off);
-        const gain = ac.createGain();
-        if (wave === "noise") {
-          const src = ac.createBufferSource();
-          src.buffer = getPeekChipNoiseBuffer(ac);
-          src.loop = true;
-          const flt = ac.createBiquadFilter();
-          flt.type = freq >= 3600 ? "highpass" : "bandpass";
-          flt.frequency.setValueAtTime(Math.max(120, Math.min(12000, freq)), t0);
-          flt.Q.setValueAtTime(freq >= 3600 ? 0.8 : 1.4, t0);
-          const noiseEnd = t0 + Math.max(0.02, dur);
+        try {
+          if (!Array.isArray(item) || item.length < 3) continue;
+          const freq = Number(item[0]);
+          const off = Number(item[1]) || 0;
+          const dur = Number(item[2]) || 0.18;
+          const peak = Math.min(0.16, (Number(item[3]) || 0.055) * 1.45);
+          const wave = typeof item[4] === "string" ? item[4] : "sine";
+          const freqEnd = Number(item[5]) || 0;
+          if (!(freq > 20) || !(dur > 0.005)) continue;
+          const t0 = Math.max(ac.currentTime + 0.004, baseT0 + off);
+          const gain = ac.createGain();
+          if (wave === "noise") {
+            const src = ac.createBufferSource();
+            src.buffer = getPeekChipNoiseBuffer(ac);
+            src.loop = true;
+            const flt = ac.createBiquadFilter();
+            flt.type = freq >= 3600 ? "highpass" : "bandpass";
+            flt.frequency.setValueAtTime(Math.max(120, Math.min(12000, freq)), t0);
+            flt.Q.setValueAtTime(freq >= 3600 ? 0.8 : 1.4, t0);
+            const noiseEnd = t0 + Math.max(0.02, dur);
+            gain.gain.setValueAtTime(0.0001, t0);
+            gain.gain.linearRampToValueAtTime(peak, t0 + 0.003);
+            gain.gain.exponentialRampToValueAtTime(0.0001, noiseEnd);
+            src.connect(flt);
+            flt.connect(gain);
+            gain.connect(ac.destination);
+            if (isSong) {
+              const stopFn = () => {
+                peekActiveSongStops.delete(stopFn);
+                try { gain.gain.cancelScheduledValues(ac.currentTime); gain.gain.setValueAtTime(0.0001, ac.currentTime); } catch {}
+                try { src.stop(); } catch {}
+              };
+              peekActiveSongStops.add(stopFn);
+              src.onended = () => { peekActiveSongStops.delete(stopFn); };
+            }
+            src.start(t0);
+            src.stop(noiseEnd + 0.02);
+            continue;
+          }
+          const osc = ac.createOscillator();
+          const isChip = wave === "pulse25" || wave === "pulse12" || wave === "square" || wave === "tri8";
+          if (wave === "pulse25" && typeof ac.createPeriodicWave === "function") {
+            osc.setPeriodicWave(getPeekChipPulseWave(ac, 0.25));
+          } else if (wave === "pulse12" && typeof ac.createPeriodicWave === "function") {
+            osc.setPeriodicWave(getPeekChipPulseWave(ac, 0.125));
+          } else if (wave === "tri8") {
+            osc.type = "triangle";
+          } else {
+            osc.type = wave === "pulse25" || wave === "pulse12" ? "square" : wave;
+          }
+          osc.frequency.setValueAtTime(freq, t0);
+          if (freqEnd > 20) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
           gain.gain.setValueAtTime(0.0001, t0);
-          gain.gain.linearRampToValueAtTime(peak, t0 + 0.003);
-          gain.gain.exponentialRampToValueAtTime(0.0001, noiseEnd);
-          src.connect(flt);
-          flt.connect(gain);
+          if (isChip) {
+            const atk = Math.min(0.005, dur * 0.15);
+            const holdEnd = Math.min(t0 + dur - 0.001, Math.max(t0 + atk + 0.001, t0 + dur * 0.80));
+            gain.gain.linearRampToValueAtTime(peak, t0 + atk);
+            gain.gain.linearRampToValueAtTime(peak * 0.92, holdEnd);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          } else {
+            const atk = Math.min(0.015, dur * 0.35);
+            gain.gain.linearRampToValueAtTime(peak, t0 + atk);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          }
+          osc.connect(gain);
           gain.connect(ac.destination);
           if (isSong) {
             const stopFn = () => {
               peekActiveSongStops.delete(stopFn);
               try { gain.gain.cancelScheduledValues(ac.currentTime); gain.gain.setValueAtTime(0.0001, ac.currentTime); } catch {}
-              try { src.stop(); } catch {}
+              try { osc.stop(); } catch {}
             };
             peekActiveSongStops.add(stopFn);
-            src.onended = () => { peekActiveSongStops.delete(stopFn); };
+            osc.onended = () => { peekActiveSongStops.delete(stopFn); };
           }
-          src.start(t0);
-          src.stop(noiseEnd + 0.02);
-          continue;
-        }
-        const osc = ac.createOscillator();
-        const isChip = wave === "pulse25" || wave === "pulse12" || wave === "square" || wave === "tri8";
-        if (wave === "pulse25" && typeof ac.createPeriodicWave === "function") {
-          osc.setPeriodicWave(getPeekChipPulseWave(ac, 0.25));
-        } else if (wave === "pulse12" && typeof ac.createPeriodicWave === "function") {
-          osc.setPeriodicWave(getPeekChipPulseWave(ac, 0.125));
-        } else if (wave === "tri8") {
-          osc.type = "triangle";
-        } else {
-          osc.type = wave === "pulse25" || wave === "pulse12" ? "square" : wave;
-        }
-        osc.frequency.setValueAtTime(freq, t0);
-        if (freqEnd > 20) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
-        gain.gain.setValueAtTime(0.0001, t0);
-        if (isChip) {
-          const atk = Math.min(0.005, dur * 0.15);
-          const holdEnd = Math.min(t0 + dur - 0.001, Math.max(t0 + atk + 0.001, t0 + dur * 0.80));
-          gain.gain.linearRampToValueAtTime(peak, t0 + atk);
-          gain.gain.linearRampToValueAtTime(peak * 0.92, holdEnd);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        } else {
-          const atk = Math.min(0.015, dur * 0.35);
-          gain.gain.linearRampToValueAtTime(peak, t0 + atk);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        }
-        osc.connect(gain);
-        gain.connect(ac.destination);
-        if (isSong) {
-          const stopFn = () => {
-            peekActiveSongStops.delete(stopFn);
-            try { gain.gain.cancelScheduledValues(ac.currentTime); gain.gain.setValueAtTime(0.0001, ac.currentTime); } catch {}
-            try { osc.stop(); } catch {}
-          };
-          peekActiveSongStops.add(stopFn);
-          osc.onended = () => { peekActiveSongStops.delete(stopFn); };
-        }
-        osc.start(t0);
-        osc.stop(t0 + dur + 0.025);
+          osc.start(t0);
+          osc.stop(t0 + dur + 0.025);
+        } catch {}
       }
     } catch {}
   }
@@ -19193,7 +19217,7 @@ function buildInjectionScript(
       if (d.payload.kind === "wav" && typeof d.payload.name === "string") {
         playPeekWav(d.payload.name, Number(d.payload.volume) || 0.34);
       } else if (d.payload.kind === "tones" && Array.isArray(d.payload.tones)) {
-        playPeekTones(d.payload.tones, String(d.payload.synthKind || ""), Number(d.payload.arg) || 0);
+        playPeekTones(d.payload.tones, String(d.payload.synthKind || ""), Number(d.payload.arg) || 0, Boolean(d.payload.forceRestart));
       }
       return;
     }

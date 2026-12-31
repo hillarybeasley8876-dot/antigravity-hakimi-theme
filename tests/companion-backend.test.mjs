@@ -6254,12 +6254,19 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
     assert.ok(waves.has("tri8"), `8-bit track '${sfxName}' must use 4-bit quantized NES triangle bass`);
     assert.ok(waves.has("noise"), `8-bit track '${sfxName}' must use LFSR noise percussion`);
     const maxEnd = Math.max(...tones.map((t) => t[1] + t[2]));
-    assert.ok(maxEnd >= 4.0 && maxEnd <= 9.4, `8-bit track '${sfxName}' duration ${maxEnd.toFixed(2)}s must stay within 4.0..9.4s`);
+    const minDur = sfxName === "kungfuGong" ? 8.0 : 9.4;
+    assert.ok(maxEnd >= minDur && maxEnd <= 21.5, `8-bit track '${sfxName}' duration ${maxEnd.toFixed(2)}s must play a complete un-chopped chorus (${minDur}..21.5s)`);
   }
-  const sampleWav = Buffer.from(wavSb.OUT.renderTonesToWavBase64(wavSb.OUT.buildSynthTones("freesiaHopeMelody")), "base64");
+  // Verify ikunBeat starts with the authentic 0:00 F-minor "只因你太美" hook (F4 F4 C5 C5 F4), not the mid-song verse
+  const ikunLeadHead = Array.from(wavSb.OUT.REAL_CHIP_SONGS.ikunBeat.l.slice(0, 5), (n) => n[0]);
+  assert.deepEqual(ikunLeadHead, [65, 65, 72, 72, 65], "ikunBeat must open with F4-F4-C5-C5-F4 ('只因你太美')");
+  const sampleWav = Buffer.from(wavSb.OUT.renderTonesToWavBase64(wavSb.OUT.buildSynthTones("ikunBeat")), "base64");
   assert.equal(sampleWav.subarray(0, 4).toString("ascii"), "RIFF");
   assert.equal(sampleWav.subarray(8, 12).toString("ascii"), "WAVE");
-  assert.ok(sampleWav.length > 200000, "renderTonesToWavBase64 must render full multi-second 8-bit WAV without 5s truncation");
+  assert.ok(sampleWav.length > 750000, "renderTonesToWavBase64 must render full 19s+ 8-bit WAV without 9.5s truncation");
+  assert.match(petHtml, /activeSongKind === kind && now < activeSongUntilMs && !forceRestart/, "synthPlay must guard against same-song self-cutoff for the full song duration unless forceRestart");
+  assert.match(lcSrc, /SONG_EGG_IDS\.has\(sp\.eggId\) \? 3600 : 650/, "scanComposerCameo must prevent IME sub-keywords from restarting song eggs");
+  assert.match(lcSrc, /"unitree_bot", "bilibili_2026_meta"/, "SONG_EGG_IDS must include hakimiMambo eggs unitree_bot & bilibili_2026_meta");
   assert.match(petHtml, /function stopActiveSongs\(/);
   assert.match(petHtml, /osc\.onended = \(\) => \{ trackSet\.delete\(stopFn\); \};/);
   assert.match(petHtml, /clipXfade = \{ active: true, start: performance\.now\(\), duration: Math\.min\(54, Math\.max\(36, dur\)\) \};/);
