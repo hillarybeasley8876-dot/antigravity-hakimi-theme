@@ -1,7 +1,7 @@
 {
-  "version": "11.37-dev.9",
+  "version": "11.37-dev.10",
   "versionEpoch": 1,
-  "displayVersion": "2.5-dev.9",
+  "displayVersion": "2.5-dev.10",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.4",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-31T11:05:00+08:00",
+  "updatedAt": "2026-12-31T11:12:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.5-dev.9 (v11.37-dev.9)] ① 彻底修复《只因你太美 (鸡你太美)》之前错取 40 秒间奏的问题，现直接提取原版 0:00–0:18 完整四句招牌副歌（F 小调 107 BPM「只因你太美 baby ×2 / 只因你实在是太美 baby / 只因你太美 baby」+ 原曲魔性合成器 Hook，双轨纯净分层零伴奏串音）；② 解除 22 首 8-bit 神曲 8 秒硬截断，全部扩展为 8.4~19.7 秒完整不截断的副歌乐句并收尾于自然主音终止（完整唱完《Never Gonna Give You Up》六句、《雨爱》全副歌至「彩虹的美丽」、《希望之花》双段、《群青》至「確かにそこにある」、《稻香》至「继续奔跑 微微笑」、《孤勇者》八句、《千本樱》《恋爱循环》《青鸟》《Butter-Fly》《红莲华》《Unravel》《夜に駆ける》《打上花火》《反方向的钟》《好运来》《Bling-Bang-Bang-Born》等全部 22 首），同时将 macOS 原生 WAV 渲染上限提至 22 秒；③ 修复输入法延迟分次上屏子关键词（如「只因」→「只因你太美」「汗流浃背」→「汗流浃背了老弟」）在同曲播放期内自我打断重播的问题，并加固单音符异常隔离确保整段 BGM 完整播完。",
-    "zh-TW": "[Dev 分支更新 v2.5-dev.9 (v11.37-dev.9)] ① 徹底修復《只因你太美 (雞你太美)》錯取 40 秒間奏的問題，改採原版 0:00–0:18 完整四句招牌副歌與魔性合成器 Hook（F 小調 107 BPM 雙軌純淨分層）；② 解除 22 首 8-bit 神曲 8 秒硬截斷，全部擴展為 8.4~19.7 秒完整收尾副歌並提升 WAV 渲染上限至 22 秒；③ 修復輸入法延遲子關鍵詞連觸導致同曲自我打斷的問題，確保整段 BGM 完整播完。",
-    "en": "[Dev v2.5-dev.9 (v11.37-dev.9)] (1) Fixed ikunBeat ('只因你太美') which previously extracted a mid-song 40s section instead of the iconic 0:00–0:18 4-bar F-minor 107 BPM chorus + signature synth hook (clean dual-layer separation); (2) Removed the ~8s mid-phrase truncation across all 22 real-MIDI 8-bit tracks so every chorus plays through to a complete musical & lyrical cadence (8.4–19.7s, raising macOS WAV cap to 22s); (3) Prevented delayed IME sub-keyword commits from self-restarting an already-playing track across all song eggs (while explicit Rewatch still restarts and switching to another song interrupts immediately).",
-    "ja": "[Dev v2.5-dev.9 (v11.37-dev.9)] ①『只因你太美』が誤って40秒付近の間奏を抽出していた不具合を修正し、原曲0:00〜0:18の象徴的なサビ4小節＋シンセフック（Fマイナー 107 BPM・2レイヤー分離）へ置換；② 全22曲の8-bitサビの8秒途中切断を撤廃し、歌詞・終止形まで完全に鳴り切る8.4〜19.7秒フルサビへ拡張（WAV上限も22秒へ拡大）；③ IME入力時のサブキーワード遅延発火による同曲の自己中断を全曲で防止しました。",
-    "ko": "[Dev v2.5-dev.9 (v11.37-dev.9)] ① '只因你太美'가 40초 구간을 잘못 추출하던 문제를 수정하여 원곡 0:00~0:18 핵심 4마디 후렴구+신스 훅(F단조 107 BPM 듀얼 레이어 분리)으로 복원; ② 22곡 전체의 8초 중도 절단을 해제하고 가사·종지부까지 완벽히 끝나는 8.4~19.7초 풀 후렴구로 확장(WAV 상한 22초); ③ IME 지연 부분 키워드 중복 발화로 인한 자가 끊김을 전 곡에서 차단했습니다."
+    "zh-CN": "[Dev 分支更新 v2.5-dev.10 (v11.37-dev.10)] 修复切换到 Claude/GPT 后摸头仍优先显示 Gemini 额度的问题：① 切到 Claude 时头顶飘字与输入框趴姿气泡立即切换展示 Claude/GPT 额度，底部额度胶囊在默认「全部显示」下将当前激活模型置顶（Claude 在前不截断、Gemini 紧随其后；切回 Gemini 或开启「仅 Gemini」时对应展示）；② 加固模型切换即时检测：支持全门户菜单点击、会话切换、多窗口焦点感知、Redux 选模兜底与摸头时无侵入瞬时校对当前模型，切完立刻摸头也秒级生效。",
+    "zh-TW": "[Dev 分支更新 v2.5-dev.10 (v11.37-dev.10)] 修復切換至 Claude/GPT 後摸頭仍優先顯示 Gemini 額度的問題：① 切換到 Claude 時頭頂飄字與輸入框趴姿氣泡立即改顯 Claude/GPT 額度，底部額度膠囊在預設「全部顯示」下將目前使用模型置前（Claude 在前不被截斷，Gemini 緊接在後；切回 Gemini 或開啟「僅 Gemini」時對應顯示）；② 加固模型切換即時偵測：支援所有選單點擊、對話切換、多視窗焦點感知、Redux 選模兜底與摸頭無侵入即時校對，切完立刻摸頭即刻生效。",
+    "en": "[Dev v2.5-dev.10 (v11.37-dev.10)] Fixed switching to Claude/GPT still showing Gemini quota on pat: (1) floating pat text and Composer Peek bubble now immediately switch to the active model family (showing Claude/GPT on Claude, Gemini on Gemini), and the compact pill in default 'all' mode places the active model first so Claude/GPT is never clipped while Gemini stays visible alongside it ('Gemini Only' remains available in Settings); (2) hardened instant model-switch detection across portal menus, conversation switches, multi-window focus tracking, Redux modelSelection fallback, and zero-mutation live model probing on pat.",
+    "ja": "[Dev v2.5-dev.10 (v11.37-dev.10)] Claude/GPT へ切り替えてもなでた際に Gemini 残量が優先表示される不具合を修正：① Claude 切替時は頭上フローティング文字と Composer Peek 吹き出しが即座に Claude/GPT 残量へ切り替わり、下部ピルでも既定「すべて表示」時はアクティブモデルを先頭に配置（切替直後も省略されず表示、「Gemini のみ」設定も維持）；② ポータルメニュー・会話切替・マルチウィンドウのフォーカス管理・Redux 選択モデルのフォールバックと非侵入な即時モデル確認を強化しました。",
+    "ko": "[Dev v2.5-dev.10 (v11.37-dev.10)] Claude/GPT로 전환해도 쓰다듬기 시 Gemini 잔량이 먼저 표시되던 문제를 수정했습니다: ① Claude 전환 시 머리 위 플로팅 텍스트와 Composer Peek 말풍선이 즉시 Claude/GPT 잔량으로 전환되며, 하단 알약도 기본 '전체 표시'에서 현재 활성 모델을 맨 앞에 배치합니다('Gemini만' 옵션 유지); ② 포털 메뉴 클릭·대화 전환·멀티 윈도우 포커스 보호·Redux modelSelection 폴백 및 쓰다듬기 시 무침습 실시간 모델 확인을 강화했습니다."
   }
 }

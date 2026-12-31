@@ -58,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.37-dev.9";
+const VERSION = "11.37-dev.10";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -2069,6 +2069,7 @@ let lastTransientAt = 0;
 let transientResetTimer = null;
 const domWindowStates = new Map();
 const windowModelStates = new Map();
+let lastFocusedModelWindow = { wid: "", at: 0 };
 const seenThinkingEfforts = new Set();
 const sseClients = createEventStreamHub();
 let activeServer = null;
@@ -5101,6 +5102,54 @@ async function evalInAllAppTargets(expression) {
   }
 }
 
+async function probeActiveModelViaCdp() {
+  if (!cdpConnected || verifiedTargetMap.size === 0) return;
+  const targets = [...verifiedTargetMap];
+  const expr = "typeof window.__ghReadActiveModelNow === 'function' ? window.__ghReadActiveModelNow() : null";
+  let timer = null;
+  try {
+    const probes = await Promise.race([
+      Promise.all(
+        targets.map(async ([wsUrl, verified]) => {
+          if (verifiedTargetMap.get(wsUrl) !== verified) return null;
+          try {
+            const res = await cdpSend(wsUrl, [{ method: "Runtime.evaluate", params: { expression: expr, returnByValue: true } }]);
+            const val = res?.[0]?.result?.result?.value;
+            if (val && typeof val.activeModel === "string" && val.activeModel.trim()) {
+              return {
+                activeModel: val.activeModel.trim().slice(0, 80),
+                windowId: typeof val.windowId === "string" ? val.windowId.slice(0, 40) : "",
+                focused: Boolean(val.focused),
+              };
+            }
+          } catch {}
+          return null;
+        })
+      ),
+      new Promise((resolve) => { timer = setTimeout(() => resolve([]), 160); }),
+    ]);
+    const valid = Array.isArray(probes) ? probes.filter(Boolean) : [];
+    if (!valid.length) return;
+    const activeWid = latestAgyWindowRect?.windowId || lastFocusedModelWindow.wid || "";
+    const picked =
+      valid.find((p) => p.focused) ||
+      (activeWid ? valid.find((p) => p.windowId && p.windowId === activeWid) : null) ||
+      valid[0];
+    if (picked?.activeModel && picked.activeModel !== quotaRuntime.activeModel) {
+      quotaRuntime.activeModel = picked.activeModel;
+      const nextFam = classifyModelFamily(picked.activeModel);
+      if (nextFam) lastDetectedModelFamily = nextFam;
+      if (picked.focused && picked.windowId) {
+        lastFocusedModelWindow = { wid: picked.windowId, at: Date.now() };
+      }
+      return true;
+    }
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 let composerProbe;
 function probeComposerRectViaCdp() {
   return composerProbe ??= readComposerRectViaCdp().finally(() => { composerProbe = null; });
@@ -6768,12 +6817,16 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/api/quota") {
       const force = reqUrl.searchParams.get("refresh") === "1";
+      let modelUpdated = false;
       await refreshCustomQuotaIfNeeded(force);
-      if (force && cdpConnected && !sanitizeQuotaConfig(currentPrefs.quotaConfig).apiUrl) {
-        await silentSyncQuotaIfNeeded(true, { manual: true });
+      if (cdpConnected) {
+        if (force && !sanitizeQuotaConfig(currentPrefs.quotaConfig).apiUrl) {
+          await silentSyncQuotaIfNeeded(true, { manual: true });
+        }
+        modelUpdated = Boolean(await probeActiveModelViaCdp());
       }
       const payload = await buildQuotaPayload();
-      if (force) broadcastEvent("quota", payload);
+      if (force || modelUpdated) broadcastEvent("quota", payload);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(payload));
       return;
@@ -6801,9 +6854,23 @@ function createHttpServer() {
             Boolean(prevWinState && nextCid && prevCid && prevCid !== nextCid);
           const prevBaseKey = prevWinState?.base ? normalizeModelBaseKey(prevWinState.base) : "";
           const modelBaseSwitched = Boolean(prevBaseKey && nextBase && prevBaseKey !== nextBase);
+          const winModelChanged = Boolean(body?.modelChanged) || modelBaseSwitched || Boolean(prevWindowFam && nextFam && prevWindowFam !== nextFam) || (prevWinState && prevWinState.label && prevWinState.label !== m);
+          const isFocusedWin = body?.focused === true;
+          const nowModelAt = Date.now();
+          if (isFocusedWin && wid !== "default") {
+            lastFocusedModelWindow = { wid, at: nowModelAt };
+          }
+          const otherFocusedRecently = Boolean(
+            body?.focused === false &&
+            wid !== "default" &&
+            !winModelChanged &&
+            lastFocusedModelWindow.wid &&
+            lastFocusedModelWindow.wid !== wid &&
+            nowModelAt - lastFocusedModelWindow.at < 60000
+          );
           windowModelStates.delete(wid);
           if (windowModelStates.size >= 64) windowModelStates.delete(windowModelStates.keys().next().value);
-          if (m !== quotaRuntime.activeModel) {
+          if (m !== quotaRuntime.activeModel && !otherFocusedRecently) {
             quotaRuntime.activeModel = m;
             if (nextFam) lastDetectedModelFamily = nextFam;
             changed = true;
@@ -6841,6 +6908,7 @@ function createHttpServer() {
             family: nextFam || prevWindowFam,
             effort: effectiveNextEffort,
             base: nextBase,
+            label: m,
             isThinkingVariant: nextIsThinkingVariant,
             cid: nextCid || prevCid,
           });
@@ -20426,7 +20494,8 @@ function buildInjectionScript(
       };
       if (!window.__ghLastPeekQuotaRefreshAt || now - window.__ghLastPeekQuotaRefreshAt >= 1200) {
         window.__ghLastPeekQuotaRefreshAt = now;
-        Promise.resolve(typeof window.__ghScanQuotaNow === "function" ? window.__ghScanQuotaNow(false) : false)
+        const fastSnap = typeof checkModelSelectorFast === "function" ? checkModelSelectorFast() : null;
+        Promise.resolve(typeof window.__ghScanQuotaNow === "function" ? window.__ghScanQuotaNow(false, fastSnap) : false)
           .catch(() => false)
           .then(() => fetch("http://127.0.0.1:${PORT}/api/quota", { cache: "no-store" }))
           .then((r) => (r.ok ? r.json() : null))
@@ -21159,6 +21228,9 @@ function buildInjectionScript(
   let lastQuotaConvSwitchAt = 0;
   let effortCheckTimer1 = null;
   let effortCheckTimer2 = null;
+  let convModelCheckTimer1 = null;
+  let convModelCheckTimer2 = null;
+  let lastReportedActiveModel = "";
 
   function readActiveQuotaConversationKey() {
     const comp = typeof findActiveComposer === "function" ? findActiveComposer() : null;
@@ -21195,6 +21267,10 @@ function buildInjectionScript(
       lastQuotaConvSwitchAt = Date.now();
       clearPendingEffortIntent();
       noteTaskConversationSwitch();
+      if (convModelCheckTimer1) clearTimeout(convModelCheckTimer1);
+      if (convModelCheckTimer2) clearTimeout(convModelCheckTimer2);
+      convModelCheckTimer1 = setTimeout(() => { checkModelSelectorFast(); syncContextMeterDock(true); }, 90);
+      convModelCheckTimer2 = setTimeout(() => { checkModelSelectorFast(); syncContextMeterDock(true); }, 300);
     }
   };
   document.addEventListener("click", onConversationNavInteract, true);
@@ -21259,8 +21335,38 @@ function buildInjectionScript(
     const activeComp = explicitScope || (typeof findActiveComposer === "function" ? findActiveComposer() : null);
     const modelBtn =
       (activeComp && findVisibleModelSelector(activeComp)) ||
-      (!explicitScope && !activeComp ? findVisibleModelSelector(document) : null);
-    if (!modelBtn) return { activeModel: "", thinkingEffort: "", modelBaseId: "" };
+      (!explicitScope ? findVisibleModelSelector(document) : null);
+    if (!modelBtn) {
+      // Zero-DOM-mutation Redux fallback when composer trigger is temporarily unmounted (e.g. Home/Settings view).
+      // Skip while a DOM effort-click intent is awaiting continuous stability so missing selectors still reset stability.
+      const hasPendingIntent = Boolean(pendingEffortIntent && Date.now() < pendingEffortIntent.until);
+      if (!explicitScope && !hasPendingIntent && typeof getAntigravityReduxStore === "function") {
+        try {
+          const st = getAntigravityReduxStore()?.getState?.();
+          const ms = st?.modelSelection;
+          const cfgs = st?.userStatus?.cascadeModelConfigData?.clientModelConfigs;
+          if (ms && Array.isArray(cfgs) && cfgs.length > 0) {
+            const cid = typeof readActiveQuotaConversationKey === "function" ? readActiveQuotaConversationKey() : "";
+            const chosenId = (cid && ms.byConversation?.[cid]?.model) ?? ms.default?.model;
+            if (chosenId !== undefined && chosenId !== null) {
+              const cfg = cfgs.find((c) => {
+                const mo = c?.modelOrAlias;
+                return mo?.choice?.value === chosenId || mo?.model === chosenId || mo?.alias === chosenId;
+              });
+              const reduxLabel = String(cfg?.label || "").trim().slice(0, 80);
+              if (reduxLabel) {
+                return {
+                  activeModel: reduxLabel,
+                  thinkingEffort: extractDomModelEffort(reduxLabel),
+                  modelBaseId: stripDomModelEffortBase(reduxLabel),
+                };
+              }
+            }
+          }
+        } catch {}
+      }
+      return { activeModel: "", thinkingEffort: "", modelBaseId: "" };
+    }
     let activeModel = (modelBtn.getAttribute("data-model-label") || "").trim();
     if (!activeModel) {
       const aria = modelBtn.getAttribute("aria-label") || "";
@@ -21420,9 +21526,8 @@ function buildInjectionScript(
     const eff = sameSliderOrigin ? activeIntent.effort : thinkingEffort;
     const key = convKey + "|" + modelBaseId + "|" + activeModel + "|" + eff;
     if (activeModel && key !== lastFastModelKey) {
-      const hadPrev = Boolean(lastFastModelKey);
       lastFastModelKey = key;
-      scanVisibleQuotaDom(hadPrev, snapshot);
+      scanVisibleQuotaDom(true, snapshot);
     }
     return snapshot;
   }
@@ -21440,7 +21545,19 @@ function buildInjectionScript(
     const opt =
       t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') ||
       (menuItem && menuItem.querySelector ? menuItem.querySelector('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') : null);
-    if (!opt && !menuItem) return;
+    if (!opt && !menuItem) {
+      // Custom portal picker buttons without ARIA menuitem roles still switch models — recheck fast without creating any effort intent.
+      if (
+        t.closest('[role="menu"], [role="listbox"], [data-base-ui-portal], [data-floating-ui-portal], [data-radix-popper-content-wrapper]') &&
+        !t.closest('#gemini-hakimi-pet-host, #gemini-hakimi-panel-host, #gh-file-ctx-menu, #gh-ctx-popover')
+      ) {
+        if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
+        if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
+        effortCheckTimer1 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 80);
+        effortCheckTimer2 = setTimeout(() => { checkModelSelectorFast(); syncCodexEffortSlider(); syncContextMeterDock(true); }, 260);
+      }
+      return;
+    }
     if (!t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]')) {
       ctxLastUserModelInteractAt = Date.now();
     }
@@ -21876,14 +21993,28 @@ function buildInjectionScript(
       const sig = JSON.stringify(sigObj);
       if (sig === "{}" || (!force && sig === lastQuotaSig)) return Promise.resolve(false);
       lastQuotaSig = sig;
+      const modelChanged = Boolean(activeModel && typeof lastReportedActiveModel === "string" && lastReportedActiveModel && activeModel !== lastReportedActiveModel);
+      if (activeModel && typeof lastReportedActiveModel === "string") lastReportedActiveModel = activeModel;
+      const focused = typeof document !== "undefined" && typeof document.hasFocus === "function" ? Boolean(document.hasFocus()) : true;
       return fetch("http://127.0.0.1:${PORT}/api/quota-snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...sigObj, explicitEffortClick, explicitEffortTarget, recentConvSwitch, windowId: WINDOW_ID }),
+        body: JSON.stringify({ ...sigObj, explicitEffortClick, explicitEffortTarget, recentConvSwitch, modelChanged, focused, windowId: WINDOW_ID }),
       }).then((r) => r.ok).catch(() => { lastQuotaSig = ""; return false; });
     } catch { return Promise.resolve(false); }
   }
   window.__ghScanQuotaNow = scanVisibleQuotaDom;
+  window.__ghReadActiveModelNow = () => {
+    const snap = readActiveModelAndEffortDom();
+    const focused = typeof document !== "undefined" && typeof document.hasFocus === "function" ? Boolean(document.hasFocus()) : false;
+    return { activeModel: snap.activeModel || "", focused, windowId: WINDOW_ID };
+  };
+  const onQuotaWindowFocus = () => {
+    if (instanceDisposed) return;
+    const snap = checkModelSelectorFast();
+    if (snap?.activeModel) scanVisibleQuotaDom(true, snap);
+  };
+  window.addEventListener("focus", onQuotaWindowFocus);
 
   // Ultra-fast invisible Weekly + 5h quota sync via RTK Query cache eviction + Model Selector -> View Usage
   let silentRefreshBusy = false;
@@ -25629,10 +25760,14 @@ ${getSplashScriptSource()}
     document.removeEventListener("keydown", onModelEffortInteract, true);
     document.removeEventListener("click", onConversationNavInteract, true);
     document.removeEventListener("keydown", onConversationNavInteract, true);
+    window.removeEventListener("focus", onQuotaWindowFocus);
+    delete window.__ghReadActiveModelNow;
     window.removeEventListener("popstate", onTaskLocationNav);
     window.removeEventListener("hashchange", onTaskLocationNav);
     if (effortCheckTimer1) clearTimeout(effortCheckTimer1);
     if (effortCheckTimer2) clearTimeout(effortCheckTimer2);
+    if (convModelCheckTimer1) clearTimeout(convModelCheckTimer1);
+    if (convModelCheckTimer2) clearTimeout(convModelCheckTimer2);
     clearComposerPeekConvSyncTimers();
     document.removeEventListener("pointermove", onSpecMove);
     document.removeEventListener("pointerleave", onSpecLeave);

@@ -3383,6 +3383,48 @@ test("Issues #21/#22: thinking-effort animations strictly require trusted user-o
   runDueTimers(vmNow);
   assert.ok(postedToBackend.some((p) => p.explicitEffortClick === true && p.explicitEffortTarget === "low"), "Thinking downshift emits after continuous hold");
 
+  // 6f) Fallback to document trigger when composer has no nested trigger, and Redux modelSelection fallback when DOM trigger is unmounted
+  const reduxState = {
+    modelSelection: {
+      default: { model: 1402 },
+      byConversation: { "conv-claude": { model: 1402 } },
+    },
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: "Gemini Neon (XHigh)", modelOrAlias: { choice: { case: "model", value: 1535 } } },
+          { label: "Claude Opus 5.5 (High)", modelOrAlias: { choice: { case: "model", value: 1402 } } },
+        ],
+      },
+    },
+  };
+  let docBtns = [mkBtn("", "Claude Opus 5.5 High")];
+  const fallbackCtx = vm.runInNewContext(
+    `let pendingEffortIntent = null, lastFastModelKey = "", lastQuotaConvSwitchAt = 0, ctxLastUserModelInteractAt = 0, effortCheckTimer1 = null, effortCheckTimer2 = null;
+     const clearPendingEffortIntent = () => { pendingEffortIntent = null; };
+     const readActiveQuotaConversationKey = () => "conv-claude";
+     const noteQuotaConversationSwitch = () => false;
+     const isElementOverlaidOrHidden = (el) => Boolean(el?._hidden);
+     const findActiveComposer = () => ({ querySelectorAll: () => [] });
+     const readModelEffortReactContext = () => null;
+     const syncCodexEffortSlider = () => {};
+     const syncContextMeterDock = () => {};
+     const scanVisibleQuotaDom = () => {};
+     const getAntigravityReduxStore = () => ({ getState: () => reduxState });
+     ${domHelpers[0].replace(/\\\\/g, "\\")}
+     ({ readActiveModelAndEffortDom })`,
+    {
+      document: { querySelectorAll: () => docBtns, querySelector: () => null },
+      Date: { now: () => 60000 },
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      reduxState,
+    }
+  );
+  assert.equal(fallbackCtx.readActiveModelAndEffortDom().activeModel, "Claude Opus 5.5 High", "must fall back to document trigger when composer lacks nested trigger");
+  docBtns = [];
+  assert.equal(fallbackCtx.readActiveModelAndEffortDom().activeModel, "Claude Opus 5.5 (High)", "must fall back to Redux modelSelection when DOM trigger is unmounted");
+
   // 7) Actively changing effort on the SAME model (even underscore -> hyphen base) in the SAME conversation MUST trigger effort reaction on backend
   await postSnap({ activeModel: "gemini_neon_low", conversationId: "conv-4" });
   await postSnap({ activeModel: "gemini-neon-extra-high", conversationId: "conv-4", explicitEffortClick: true, explicitEffortTarget: "xhigh" });
@@ -6412,12 +6454,12 @@ test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sle
   });
   assert.equal(snapRes.status, 200);
 
-  // Default mode ("all"): shows BOTH Gemini & Claude/GPT and reflects active Claude remainingPct (45%)
+  // Default mode ("all"): shows BOTH models with active Claude/GPT FIRST on headline, exclusive Claude/GPT on tapSummary, and Claude remainingPct (45%)
   const qAll = await (await fetch(`${base}/api/quota`)).json();
   assert.equal(qAll.quotaDisplayMode, "all");
   assert.equal(qAll.remainingPct, 45, "default full mode with Claude active must reflect Claude remainingPct");
-  assert.match(qAll.headline, /Gemini.*\|.*Claude\/GPT/);
-  assert.match(qAll.tapSummary, /Gemini.*\|.*Claude\/GPT/);
+  assert.match(qAll.headline, /^Claude\/GPT 周 45% · 5h 60% \| Gemini 周 90% · 5h 97%$/);
+  assert.equal(qAll.tapSummary, "⚡ Claude/GPT 周 45% · 5h 60%");
   assert.equal(qAll.models.length, 4, "models array must stay complete for instant mode switching");
 
   // Invalid mode rejected safely (stays at default "all")
@@ -6477,7 +6519,7 @@ test("quota summaries agree with the live quota and preference events in every l
       const data = await (await fetch(base + "/api/quota")).json();
       const head = `Gemini ${weekly[index]} 93%` + (mode === "all" ? " | Claude/GPT 5h 17%" : "");
       assert.equal(data.headline, head);
-      assert.equal(data.tapSummary, "⚡ " + head);
+      assert.equal(data.tapSummary, `⚡ Gemini ${weekly[index]} 93%`);
       assert.equal(data.remainingPct, 93, "never mix windows of different providers");
       assert.equal(data.models.length, 2);
       assert.equal(data.subline, weekly[index] + " " + reset[index] + " · AI Credits 321");
@@ -6486,7 +6528,7 @@ test("quota summaries agree with the live quota and preference events in every l
       assert.equal(view.pct, data.remainingPct);
       assert.equal(view.subline, data.subline);
       assert.equal(view.tapLines.join(" | "), data.tapSummary);
-      assert.equal(view.tapLines.length, mode === "all" ? 2 : 1);
+      assert.equal(view.tapLines.length, 1);
       if (index >= 2) assert.doesNotMatch(JSON.stringify(data.models), /[额額]度|后刷新/);
       prefs.quotaDisplayMode = "gemini";
       assert.doesNotMatch(summarize(data).headline, /Claude/);
@@ -6502,12 +6544,40 @@ test("quota summaries agree with the live quota and preference events in every l
   }
   assert.match(stream, /event: prefs\ndata: .*"quotaDisplayMode":"all"/);
   assert.match(stream, /event: quota\ndata: .*Gemini 주간 93% \| Claude\/GPT 5h 17%/);
-  const onlyClaude = await post("quota-snapshot", { models: [
+  // Switching activeModel to Claude immediately puts Claude/GPT first in headline & exclusive on tapSummary,
+  // while an unfocused Gemini window's passive tick must not overwrite the focused Claude window.
+  await post("pet-prefs", { language: "zh-CN", quotaDisplayMode: "all" });
+  const switchedClaude = await post("quota-snapshot", {
+    activeModel: "Claude Opus 5.5 (High)",
+    windowId: "win-claude",
+    focused: true,
+    modelChanged: true,
+    models,
+  });
+  assert.equal(switchedClaude.quota.headline, "Claude/GPT 5h 17% | Gemini 周 93%");
+  assert.equal(switchedClaude.quota.tapSummary, "⚡ Claude/GPT 5h 17%");
+  assert.equal(switchedClaude.quota.remainingPct, 17);
+  assert.match(switchedClaude.quota.subline, /5h 4小时7分后刷新/);
+  // Unfocused background Gemini window posts a passive tick -> Claude remains active!
+  await post("quota-snapshot", { activeModel: "Gemini Neon Extra High", windowId: "win-gem", focused: false, modelChanged: false });
+  const stillClaude = await (await fetch(base + "/api/quota")).json();
+  assert.equal(stillClaude.activeModel, "Claude Opus 5.5 (High)");
+  assert.equal(stillClaude.tapSummary, "⚡ Claude/GPT 5h 17%");
+  // Focusing the Gemini window switches back to Gemini, and Orchestrator (Neon) maps to Gemini.
+  await post("quota-snapshot", { activeModel: "Orchestrator (Neon)", windowId: "win-gem", focused: true });
+  const backGem = await (await fetch(base + "/api/quota")).json();
+  assert.equal(backGem.headline, "Gemini 周 93% | Claude/GPT 5h 17%");
+  assert.equal(backGem.tapSummary, "⚡ Gemini 周 93%");
+  // Explicit "gemini" mode still pins to Gemini even when activeModel is Claude.
+  assert.equal(i18n.summarizeQuotaModels("zh-CN", {
+    activeModel: "Claude Opus 5.5 (High)", models,
+  }, "gemini").tapSummary, "⚡ Gemini 周 93%");
+  const onlyClaude = await post("quota-snapshot", { activeModel: "Claude", focused: true, models: [
     { name: "Claude/GPT · 周额度", window: "weekly", pct: 2, resetEpochSec: Math.floor(Date.now() / 1000) - 1 },
   ] });
   assert.equal(onlyClaude.quota.remainingPct, 100);
   assert.equal(onlyClaude.quota.models[0].reset, "");
-  assert.equal(onlyClaude.quota.tapSummary, "⚡ Claude/GPT 주간 100%");
+  assert.equal(onlyClaude.quota.tapSummary, "⚡ Claude/GPT 周 100%");
   assert.equal(i18n.formatQuotaReset("en", "", 120, 0), "Resets in 2m");
   assert.equal(i18n.formatQuotaReset("ko", "即将刷新"), "곧 초기화");
   assert.equal(i18n.summarizeQuotaModels("en", {
@@ -6574,9 +6644,10 @@ test("pat popup fits the FX canvas, wakes idle rendering with particles off, and
       const w = 1.5 * h;
       const ft = api.spawnQuotaFloatingPopup(data, w, h);
       assert.ok(ft.fontSize >= 12.5 && ft.fontSize <= 14);
-      assert.equal(ft.lines.length, 2);
+      assert.equal(ft.lines.length, 1);
+      assert.equal(ft.lines[0], "⚡ Claude/GPT 5h 15%");
       assert.ok(ft.minY - ft.fontSize / 2 >= 2);
-      assert.ok(ft.y + ft.lineHeight + ft.fontSize / 2 + 2 <= h * 0.22, h);
+      assert.ok(ft.y + ft.fontSize / 2 + 2 <= h * 0.22, h);
       assert.ok(ft.x - ft.maxWidth / 2 >= (edge === "left" ? 0.286 * w : 0));
       assert.ok(ft.x + ft.maxWidth / 2 <= w * (edge === "right" ? 0.714 : 1));
       assert.equal(env.floatingTexts.length, 1);
@@ -6591,20 +6662,21 @@ test("pat popup fits the FX canvas, wakes idle rendering with particles off, and
   pending[0].send({ source: "manual", remainingPct: 3 });
   await first;
   assert.equal(env.quotaBarFill.style.width, "15%");
+  assert.equal(env.quotaHeadEl.textContent, "Claude/GPT 5h 15% | Gemini Weekly 88%");
   assert.equal(quotaPill.dataset.level, "low");
   assert.equal(env.floatingTexts.length, 1);
   assert.ok(env.wakes > 0);
   api.renderFx(16, "none");
-  assert.equal(draws.length, 4);
+  assert.equal(draws.length, 2);
   assert.match(draws[0][1], /255, 255, 255/);
-  assert.deepEqual(draws[1].slice(0, 3), ["fill", "#b31136", "⚡ Gemini Weekly 88%"]);
-  assert.equal(draws[3][2], "Claude/GPT 5h 15%");
+  assert.deepEqual(draws[1].slice(0, 3), ["fill", "#b31136", "⚡ Claude/GPT 5h 15%"]);
   assert.equal(env.fxCtx.textBaseline, "middle");
   events.pointerenter();
   assert.equal(timers.size, 0);
   events.gemini();
   assert.equal(env.quotaBarFill.style.width, "88%");
   assert.equal(env.floatingTexts[0].lines.length, 1);
+  assert.equal(env.floatingTexts[0].lines[0], "⚡ Gemini Weekly 88%");
   assert.deepEqual(writes, ["gemini"]);
   events.pointerleave();
   assert.deepEqual([...timers.values()], [2200]);

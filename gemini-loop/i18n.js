@@ -2875,12 +2875,12 @@
   }
 
   // Shared by /api/quota, the desktop pill and the pat popup. The active family owns
-  // both the bar and its resets, even when that family has just one reported window.
+  // the floating pat summary, progress bar and resets, and leads headline in "all" mode.
   function summarizeQuotaModels(lang, { models, activeModel, credits }, mode) {
     const now = Date.now();
     const groups = new Map();
-    const family = (name) => /gemini/i.test(name) ? "Gemini" :
-      /claude|gpt|opus|sonnet|haiku/i.test(name) ? "Claude/GPT" : name;
+    const family = (name) => /gemini|\b(?:neon|carbon|helium|hydrogen|oxygen|lithium)\b/i.test(name) ? "Gemini" :
+      /claude|anthropic|opus|sonnet|haiku|openai|\bgpt\b|\bo[134](?:[- ]|$)/i.test(name) ? "Claude/GPT" : name;
     for (const m of models || []) {
       if (!Number.isFinite(m?.pct)) continue;
       const name = String(m.name || "");
@@ -2896,23 +2896,28 @@
       });
     }
     if (!groups.size) return null;
+    const active = family(String(activeModel || ""));
     const geminiOnly = mode === "gemini" && groups.has("Gemini");
-    const ordered = [...groups.keys()].sort((a, b) => Number(b === "Gemini") - Number(a === "Gemini"));
+    const ordered = [...groups.keys()].sort((a, b) =>
+      (Number(b === active) - Number(a === active)) ||
+      (Number(b === "Gemini") - Number(a === "Gemini"))
+    );
     const visible = geminiOnly ? ["Gemini"] : ordered;
     const describe = (item, value) => item.label ? item.label + " " + value : value;
     const rows = visible.map((name) => {
       const items = groups.get(name).sort((a, b) => a.rank - b.rank);
       return (name + " " + items.map((m) => describe(m, m.pct + "%")).join(" · ")).trim();
     });
-    const active = family(String(activeModel || ""));
-    const focus = groups.get(visible.includes(active) ? active : visible[0]);
+    const focusName = visible.includes(active) ? active : visible[0];
+    const focus = groups.get(focusName);
+    const focusRow = rows[visible.indexOf(focusName)] || rows[0];
     const resets = focus.filter((m) => m.reset).map((m) => describe(m, m.reset));
     if (credits && credits !== "0") resets.push("AI Credits " + credits);
     const headline = rows.join(" | ");
     return {
       remainingPct: Math.min(...focus.map((m) => m.pct)),
       headline,
-      tapSummary: "⚡ " + headline,
+      tapSummary: "⚡ " + focusRow,
       subline: resets.join(" · ") || (activeModel && visible.includes(active)
         ? t(lang, "quotaSrv.curModel", { m: activeModel }) : t(lang, "quotaSrv.syncedAgy")),
     };
