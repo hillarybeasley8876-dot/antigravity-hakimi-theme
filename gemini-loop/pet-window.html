@@ -3286,7 +3286,7 @@
       { id: "bilibili_2026_meta", cat: "spell", rarity: "rare", title: "懂你意思·热梗大乱炖", hint: "输入 懂你意思 / 老叟戏顽童 / 一穿四 / 汗流浃背 / 退退退 / 真香 …", desc: "收录 B 站年度弹幕『懂你意思』、老叟戏顽童、汗流浃背了老弟、退退退与真香全套名梗", themeFx: "gold", bonus: 10, clip: "play_swing_dance", kwClips: { "懂你意思": "act_curtsy", "老叟戏顽童": "play_gomoku", "一穿四": "fireworks", "一串四": "eat_tanghulu", "汗流浃背": "act_fan", "汗流浃背了老弟": "act_fan", "退退退": "act_knock", "恐龙抗狼": "play_animals", "鼠鼠我呀": "act_squish", "急急国王": "move_run", "真香": "eat_hotpot", "真香定律": "eat_hotpot" }, sfx: "konamiFanfare", fxKind: "aiparty", fxDur: 5600, popup: "🤝 懂你意思!!", line: "🤝 眼神交汇一秒确认共识——『懂你意思！』多余的话不用说了，这波默契直接拉满✨🔥" },
 
       // 3. 物理与道具玩法 (7)
-      { id: "dizzy", cat: "play", rarity: "common", title: "反重力陀螺仪·眩晕瘫坐", hint: "拎起哈基米在空中快速左右晃动几下…", desc: "猫耳陀螺仪过载，头顶旋转蚊香圈与 3D 金星软趴趴瘫坐缓神", themeFx: "", bonus: 6, clip: "act_squish", sfx: "dizzySlumpFx", fxKind: "dizzy_slump", fxDur: 5400, popup: "💫 眩晕瘫坐中…", line: "哇啊啊——停止旋转！猫耳陀螺仪彻底过载，本喵要瘫坐缓十秒💫😵‍💫" },
+      { id: "dizzy", cat: "play", rarity: "common", title: "反重力陀螺仪", hint: "拎起哈基米在空中快速左右晃动几下…", desc: "猫耳陀螺仪过载，头顶旋转 3D 金星", themeFx: "", bonus: 6, clip: "play_top", sfx: "dizzyWhirl", fxKind: "dizzy", fxDur: 5400, popup: "💫 陀螺仪过载", line: "哇啊啊——停止旋转！我的猫耳陀螺仪过载了💫" },
       { id: "sky_high", cat: "play", rarity: "rare", title: "触及平流层", hint: "把哈基米一口气拖到屏幕最顶部边缘…", desc: "登上云端平流层，触发星雾云朵轻盈飘浮", themeFx: "zerog", bonus: 8, clip: "play_kite", sfx: "zeroGWoosh", fxKind: "skyhigh", fxDur: 5200, popup: "☁ 海拔 12,000m", line: "好高呀！已经进入反重力平流层，风景绝美☁" },
       { id: "wall_bonk", cat: "play", rarity: "common", title: "角落壁咚反弹", hint: "把哈基米拖到屏幕最左或最右边缘轻轻一撞…", desc: "弹性撞击次元壁，猫耳自带 Q 弹缓冲", themeFx: "", bonus: 6, clip: "act_squish", wav: "bonk", fxKind: "dizzy", fxDur: 3400, popup: "💥 次元壁咚!", line: "咚！撞到次元壁了喵，还好猫耳很有弹性💫" },
       { id: "wand_master", cat: "play", rarity: "rare", title: "捕光大师", hint: "开启「逗猫星光棒」并让她成功扑中 3 次…", desc: "加冕星海捕光金冠，解锁猎手荣耀", themeFx: "gold", bonus: 10, clip: "play_pop_orb", sfx: "konamiFanfare", fxKind: "crown", fxDur: 6200, popup: "👑 星海捕光王", line: "三连扑击达成！本喵就是星海第一捕光猎手👑" },
@@ -6435,8 +6435,15 @@
             drawFourPointStar(sCtx, Math.cos(ang) * erx, Math.sin(ang) * ery, 6, elapsed * 3);
             sCtx.restore();
           }
-        } else if (k === "dizzy" || k === "dizzy_slump") {
-          const cx = W * 0.5, cy = H * (k === "dizzy_slump" ? 0.28 : 0.24);
+        } else if (k === "dizzy") {
+          const cx = W * 0.5, cy = H * 0.24;
+          for (let i = 0; i < 4; i++) {
+            const a = elapsed * 4.8 + (i * Math.PI) / 2;
+            fxCtx.fillStyle = i % 2 === 0 ? "#fde68a" : "#f5a6d8";
+            drawFourPointStar(fxCtx, cx + Math.cos(a) * W * 0.14, cy + Math.sin(a) * H * 0.045, 5.5 + Math.sin(a) * 1.4, a);
+          }
+        } else if (k === "dizzy_slump") {
+          const cx = W * 0.5, cy = H * 0.28;
           // Swirling hypnotic vertigo spiral halo above head
           fxCtx.save();
           fxCtx.translate(cx, cy);
@@ -6465,16 +6472,14 @@
           }
           fxCtx.shadowBlur = 0;
           // Cute anime shock sweat-drop on dizzy_slump
-          if (k === "dizzy_slump") {
-            const dropP = (elapsed * 1.1) % 1;
-            const dx = W * 0.64, dy = H * (0.34 + dropP * 0.12);
-            fxCtx.fillStyle = `rgba(125, 211, 252, ${(0.88 * (1 - dropP * 0.5)).toFixed(2)})`;
-            fxCtx.beginPath();
-            fxCtx.moveTo(dx, dy - 7);
-            fxCtx.quadraticCurveTo(dx + 6, dy + 2, dx, dy + 6);
-            fxCtx.quadraticCurveTo(dx - 6, dy + 2, dx, dy - 7);
-            fxCtx.fill();
-          }
+          const dropP = (elapsed * 1.1) % 1;
+          const dx = W * 0.64, dy = H * (0.34 + dropP * 0.12);
+          fxCtx.fillStyle = `rgba(125, 211, 252, ${(0.88 * (1 - dropP * 0.5)).toFixed(2)})`;
+          fxCtx.beginPath();
+          fxCtx.moveTo(dx, dy - 7);
+          fxCtx.quadraticCurveTo(dx + 6, dy + 2, dx, dy + 6);
+          fxCtx.quadraticCurveTo(dx - 6, dy + 2, dx, dy - 7);
+          fxCtx.fill();
         } else if (k === "sleep_theory") {
           // Dreamy aurora sleep cloud halo (soft feathered ellipse, zero window border!) + crescent moon + rising Zzz bubbles
           drawSoftRadialWash(bgFxCtx, W * 0.5, H * 0.52, W * 0.43, H * 0.43, [
@@ -9770,10 +9775,10 @@
       } else if (eggId === "meme_2026_life") {
         spawnBurst(W / 2, H * 0.44, 20, ["#f9a8d4", "#fde68a", "#bae6fd"], "heart");
         setTimeout(() => spawnTextPopup(W * 0.5, H * 0.25, "♥ 爱你老己 · 明天见!", "#f9a8d4"), 280);
-      } else if (eggId === "dizzy_slump" || eggId === "dizzy") {
-        squashX = 1.22; squashY = 0.78;
+      } else if (eggId === "dizzy_slump") {
+        squashX = 1.12; squashY = 0.88;
         spawnBurst(W / 2, H * 0.34, 18, ["#fde68a", "#f5a6d8", "#7dd3fc"], "star4");
-        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.24, eggId === "dizzy_slump" ? "😵‍💫 震撼到原地眩晕瘫坐!" : "💫 陀螺仪过载 · 瘫坐缓神", "#fde68a"), 260);
+        setTimeout(() => spawnTextPopup(W * 0.5, H * 0.24, "😵‍💫 震撼到原地眩晕瘫坐!", "#fde68a"), 260);
       } else if (eggId === "big_sleep_theory") {
         ["💤 AI负责卷", "🌙 人负责睡", "☁️ 等更强模型"].forEach((txt, idx) => {
           setTimeout(() => {
@@ -10788,11 +10793,11 @@
           const slumpIn = Math.min(1, (t - 0.55) / 0.35);
           const slumpOut = Math.min(1, Math.max(0, dur - t) / 0.95);
           const env = slumpIn * slumpOut;
-          wantPivotY = 0.92;
-          extraY = 10 * env;
-          squashTargetX = 1.0 + 0.14 * env;
-          squashTargetY = 1.0 - 0.14 * env + Math.sin(t * 4.6) * 0.025 * env;
-          extraRotDeg = (7.5 + Math.sin(t * 4.2) * 4.0) * env;
+          wantPivotY = 0.90;
+          extraY = 8 * env;
+          squashTargetX = 1.0 + 0.08 * env;
+          squashTargetY = 1.0 - 0.08 * env + Math.sin(t * 4.6) * 0.02 * env;
+          extraRotDeg = Math.sin(t * 5.0) * 5.5 * env;
         }
       } else if (activeEggFx.kind === "sleep_theory" && now < activeEggFx.until) {
         const t = (now - activeEggFx.start) / 1000;

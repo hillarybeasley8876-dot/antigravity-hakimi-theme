@@ -1,20 +1,20 @@
 {
-  "version": "11.37.1",
+  "version": "11.38-dev.1",
   "versionEpoch": 1,
-  "displayVersion": "2.5.1",
+  "displayVersion": "2.6-dev.1",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
-  "branch": "main",
+  "branch": "dev",
   "stableBranch": "release/v2.5",
-  "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/main.zip",
-  "releaseZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v11.37.1/antigravity-hakimi-theme-v11.37.1.zip",
-  "codeZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/v11.37.1/antigravity-hakimi-code-v11.37.1.zip",
+  "zipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/archive/refs/heads/dev.zip",
+  "releaseZipUrl": "",
+  "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-31T15:15:00+08:00",
+  "updatedAt": "2026-12-31T15:36:00+08:00",
   "notes": {
-    "zh-CN": "[正式热修复版 v2.5.1 (v11.37.1)] 根治长时运行下输入框吸附猫猫卡顿与 macOS Retina 壁纸 GPU 高占用：1) 重构输入框避让扫描，移除 innerText 强制回流，单次扫描共享祖先样式与几何缓存，并加入视口带剪枝、有界文本遍历、命中去重及普通打字/无关滚动过滤；2) 吸附猫猫接入异步 img.decode() 与活动期 4 张表 LRU 缓存（空闲 8 秒/最小化全量释放），同步帧节拍与阴影合成并在遮挡时暂停循环，高配仍保留 2× Retina 画质；3) 隐藏控制面板 iframe 暂停后台 DOM 重建（保持 SSE 数据与互动存活，打开时一次刷新）并补齐长时资源清理；4) 仅在 Windows 启用 D3D11 视频重建，新增 macOS 原生 AVFoundation Retina 目标分辨率转码与失败退避；新增 22 项专项性能压力回归测试。",
-    "zh-TW": "[正式熱修復版 v2.5.1 (v11.37.1)] 根治長時間執行下輸入框吸附貓貓卡頓與 macOS Retina 桌布 GPU 高佔用：1) 重構輸入框避讓掃描，移除 innerText 強制回流，單次掃描共享祖先樣式與幾何快取，並加入視口帶剪枝、有界文本遍歷、命中去重與普通打字／無關捲動過濾；2) 吸附貓貓接入非同步 img.decode() 與活動期 4 張表 LRU 快取（閒置 8 秒／最小化全量釋放），同步幀節拍與陰影合成並於遮擋時暫停迴圈，高配保留 2× Retina 畫質；3) 隱藏控制面板 iframe 暫停背景 DOM 重建（維持 SSE 與互動存活，開啟時一次刷新）並補齊長時資源清理；4) 僅於 Windows 啟用 D3D11 影片重建，新增 macOS 原生 AVFoundation Retina 目標解析度轉碼與失敗退避；新增 22 項效能壓力回歸測試。",
-    "en": "[Release Hotfix v2.5.1 (v11.37.1)] Eliminated long-session composer-docked pet lag and macOS Retina wallpaper GPU overhead: 1) Removed innerText forced reflows in composer dodge detection, added per-scan shared ancestor style/geometry caches, viewport-band culling, bounded text walks, hit-test deduplication, and typing/unrelated-scroll filtering; 2) Added async img.decode() and a bounded 4-sheet LRU cache for composer-docked 4800x2400 WebP sheets (fully purged after 8s idle/minimize/cleanup), frame-paced animation & shadow compositing, and obscured-loop suspension while preserving 2x Retina quality; 3) Suspended hidden Quick Panel iframe DOM rebuilds while keeping SSE state/commands live and hardened long-session bitmap/timer cleanup; 4) Restricted D3D11 video recycling to Windows and added native macOS AVFoundation Retina-target transcoding with failure backoff, backed by 22 new stress regression tests.",
-    "ja": "[正式ホットフィックス v2.5.1 (v11.37.1)] 長時間稼働時の入力欄吸着ペットのラグと macOS Retina 壁紙の GPU 高負荷を根本解消：1) 入力欄回避スキャンから innerText 強制リフローを除去し、祖先スタイル／ジオメトリ共有キャッシュ・ビューポート帯域枝刈り・有界テキスト走査・重複ヒット排除・通常入力／無関係スクロール除外を導入；2) 吸着ペットに非同期 img.decode() と稼働時 4 シート LRU キャッシュ（8秒無操作・最小化で全解放）、フレーム同期描画・影合成最適化・遮蔽時ループ停止を追加（高配 2× Retina 画質維持）；3) 非表示クイックパネル iframe の背景 DOM 再構築を停止し（SSE／コマンド維持、再表示時に一括更新）、長時間リソース解放を強化；4) D3D11 動画再生成を Windows 限定にし、macOS ネイティブ AVFoundation の Retina 目標解像度変換と失敗バックオフを追加（新規性能回帰テスト 22 件追加）。",
-    "ko": "[정식 핫픽스 v2.5.1 (v11.37.1)] 장시간 실행 시 입력창 부착 펫 끊김과 macOS Retina 배경화면 GPU 과부하를 근본 해결했습니다: 1) 입력창 회피 스캔에서 innerText 강제 리플로를 제거하고 스캔 단위 조상 스타일·기하 캐시, 뷰포트 대역 가지치기, 제한 텍스트 순회, 히트 중복 제거 및 일반 입력/무관 스크롤 필터링을 적용; 2) 부착 펫에 비동기 img.decode()와 활성 4시트 LRU 캐시(8초 유휴·최소화 시 전량 해제), 프레임 동기 렌더링·그림자 합성 최적화·가림 시 루프 일시정지를 도입(고급 2× Retina 화질 유지); 3) 숨겨진 퀵 패널 iframe의 백그라운드 DOM 재구축을 중단하고(SSE·명령 유지, 재오픈 시 1회 갱신) 장시간 리소스 정리를 강화; 4) D3D11 영상 재생성을 Windows로 한정하고 macOS 네이티브 AVFoundation Retina 목표 해상도 트랜스코딩 및 실패 백오프를 추가했으며 성능 스트레스 회귀 테스트 22건을 신설했습니다."
+    "zh-CN": "[Dev 分支更新 v2.6-dev.1 (v11.38-dev.1)] 恢复拎起猫猫左右摇晃时的经典「反重力陀螺仪」手感：1) 还原 `dizzy` 彩蛋为原版 `play_top` 抽陀螺动作 + `dizzyWhirl` 陀螺音效 + 头顶 3D 旋转四角星与对称陀螺仪摇摆（不再被 `dizzy_slump` 的 `act_squish` 侧倾压扁覆盖）；2) 保留输入「眩晕瘫坐」专属彩蛋并柔化其晃动幅度，避免僵硬歪斜感。",
+    "zh-TW": "[Dev 分支更新 v2.6-dev.1 (v11.38-dev.1)] 恢復拎起貓貓左右搖晃時的經典「反重力陀螺儀」手感：1) 還原 `dizzy` 彩蛋為原版 `play_top` 抽陀螺動作 + `dizzyWhirl` 陀螺音效 + 頭頂 3D 旋轉四角星與對稱陀螺儀搖擺（不再被 `dizzy_slump` 的 `act_squish` 側傾壓扁覆蓋）；2) 保留輸入「眩暈癱坐」專屬彩蛋並柔化其晃動幅度，避免僵硬歪斜感。",
+    "en": "[Dev v2.6-dev.1 (v11.38-dev.1)] Restored the classic spinning-top gyroscope feel when shaking Hakimi left & right: (1) restored the `dizzy` shake Easter egg to its original `play_top` spinning-top animation, `dizzyWhirl` sound, clean orbiting 3D stars, and balanced gyroscope wobble instead of being overridden by `dizzy_slump`'s sideways squash/tilt; (2) kept the separate `dizzy_slump` chat meme egg intact with softer, more natural centered wobble.",
+    "ja": "[Dev v2.6-dev.1 (v11.38-dev.1)] ハキミを左右に振った際のクラシックなジャイロ・コマ演出を復元：1) `dizzy` イースターエッグを元の `play_top` コマ回しアクション＋`dizzyWhirl` 効果音＋頭上3D四芒星と対称なジャイロ揺れに戻し、`dizzy_slump` による横倒し潰れの上書きを解消；2) チャット呪文「眩晕瘫坐」専用エッグは独立維持しつつ自然な揺れへ調整しました。",
+    "ko": "[Dev v2.6-dev.1 (v11.38-dev.1)] 하키미를 좌우로 흔들 때의 클래식 자이로·팽이 연출 복원: 1) `dizzy` 이스터에그를 원래의 `play_top` 팽이 돌리기 모션 + `dizzyWhirl` 효과음 + 머리 위 3D 회전 별 및 균형 잡힌 자이로 흔들림으로 복구(`dizzy_slump` 측면 기울어짐 덮어쓰기 제거); 2) 채팅 주문 전용 `dizzy_slump` 이스터에그는 독립 유지하되 더 자연스럽게 완화했습니다."
   }
 }

@@ -6266,8 +6266,12 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.match(upSrc, /if \(localGen >= 10 && extGen < 10\)/);
   assert.match(upSrc, /Post-install verification failed:/);
 
-  // Verify physical dizzy_slump choreography & nap rising Zzz particles exist in pet-window.html
+  // Verify physical dizzy_slump choreography & nap rising Zzz particles exist in pet-window.html,
+  // while shaking Hakimi left/right ("dizzy") preserves the classic spinning-top gyroscope (play_top + dizzyWhirl + dizzy FX)
   assert.match(petHtml, /activeEggFx\.kind === "dizzy_slump"/);
+  assert.equal(eggById.get("dizzy")?.clip, "play_top", "shake-dizzy egg must preserve classic play_top spinning-top animation");
+  assert.equal(eggById.get("dizzy")?.sfx, "dizzyWhirl", "shake-dizzy egg must use dizzyWhirl sound");
+  assert.equal(eggById.get("dizzy")?.fxKind, "dizzy", "shake-dizzy egg must use clean dizzy gyroscope FX, not dizzy_slump");
   assert.match(petHtml, /k === "sleep_theory"/);
   assert.match(petHtml, /k === "hope_flower"/);
   assert.match(petHtml, /k === "gunjou_blue"/);
