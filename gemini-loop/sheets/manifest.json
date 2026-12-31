@@ -206,20 +206,20 @@
     },
     "act_code": {
       "files": [
-        "act_code_0.webp",
-        "act_code_1.webp"
+        "act_code_0.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 6,
-      "rows": 6,
-      "framesPerSheet": 36,
+      "cols": 9,
+      "rows": 8,
+      "framesPerSheet": 72,
       "frames": 72,
-      "frameW": 600,
-      "frameH": 400,
+      "frameW": 450,
+      "frameH": 300,
       "pack": "ext106",
-      "renderScale": 1.1261,
-      "ver": "v2"
+      "renderScale": 1.0006,
+      "renderOffsetY": 0.0015,
+      "ver": "v3"
     },
     "act_knock": {
       "files": [
@@ -407,21 +407,20 @@
     },
     "act_spin": {
       "files": [
-        "act_spin_0.webp",
-        "act_spin_1.webp"
+        "act_spin_0.webp"
       ],
       "duration": 6.261,
       "fps": 11.5,
-      "cols": 6,
-      "rows": 6,
-      "framesPerSheet": 36,
+      "cols": 8,
+      "rows": 9,
+      "framesPerSheet": 72,
       "frames": 72,
       "frameW": 600,
       "frameH": 400,
       "pack": "ext106",
-      "renderScale": 1.1305,
-      "renderOffsetY": -0.0032,
-      "ver": "v2"
+      "renderScale": 0.9926,
+      "renderOffsetY": 0.0041,
+      "ver": "v3"
     },
     "act_startled": {
       "files": [
@@ -1097,21 +1096,20 @@
     },
     "play_magic_flower": {
       "files": [
-        "play_magic_flower_0.webp",
-        "play_magic_flower_1.webp"
+        "play_magic_flower_0.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 6,
-      "rows": 6,
-      "framesPerSheet": 36,
+      "cols": 9,
+      "rows": 8,
+      "framesPerSheet": 72,
       "frames": 72,
-      "frameW": 600,
-      "frameH": 400,
+      "frameW": 450,
+      "frameH": 300,
       "pack": "ext106",
-      "renderScale": 1.1305,
-      "renderOffsetY": -0.0032,
-      "ver": "v2"
+      "renderScale": 1.0006,
+      "renderOffsetY": 0.0149,
+      "ver": "v3"
     },
     "play_shuttlecock": {
       "files": [
@@ -1337,21 +1335,20 @@
     },
     "sea_fu": {
       "files": [
-        "sea_fu_0.webp",
-        "sea_fu_1.webp"
+        "sea_fu_0.webp"
       ],
       "duration": 6.857,
       "fps": 10.5,
-      "cols": 6,
-      "rows": 6,
-      "framesPerSheet": 36,
+      "cols": 9,
+      "rows": 8,
+      "framesPerSheet": 72,
       "frames": 72,
-      "frameW": 600,
-      "frameH": 400,
+      "frameW": 450,
+      "frameH": 300,
       "pack": "ext106",
-      "renderScale": 1.1261,
-      "renderOffsetY": -0.022,
-      "ver": "v2"
+      "renderScale": 1.0241,
+      "renderOffsetY": 0.0031,
+      "ver": "v3"
     },
     "sea_ghost": {
       "files": [

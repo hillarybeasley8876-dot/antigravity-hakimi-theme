@@ -2489,14 +2489,38 @@ export async function installPack106FromUrl({
       throw new Error(`Incomplete 106-action pack archive: missing ${missing.length} expected sheets (${missing.slice(0, 5).join(", ")})`);
     }
 
+    const BUNDLED_STUDIO_CLIPS = new Set(["act_code", "act_spin", "play_magic_flower", "sea_fu"]);
+    const protectedBundledClips = new Set();
+    if (localMan?.clips) {
+      for (const clipName of BUNDLED_STUDIO_CLIPS) {
+        const curMeta = localMan.clips[clipName];
+        if (
+          curMeta &&
+          Array.isArray(curMeta.files) &&
+          curMeta.files.length === 1 &&
+          curMeta.files[0] &&
+          fs.existsSync(path.join(sheetsDir, curMeta.files[0]))
+        ) {
+          protectedBundledClips.add(clipName);
+        }
+      }
+    }
+
     fs.mkdirSync(sheetsDir, { recursive: true });
     emit({ stage: "installing", progressPct: 82 });
     let copied = 0;
     for (let i = 0; i < foundFiles.length; i++) {
       const f = foundFiles[i];
+      const mClip = String(f.name || "").match(webpRe);
+      const isProtectedBundled = Boolean(mClip && protectedBundledClips.has(mClip[1]));
       const destPath = path.join(sheetsDir, f.name);
-      // Do not downgrade already-upgraded local sheets (e.g. esrgan8+) with an older pack archive unless missing on disk
-      if (!protectHigherLocalGen || !fs.existsSync(destPath)) {
+      if (isProtectedBundled) {
+        // Keep the git-tracked studio-rebuilt single-sheet WebP intact and remove any deprecated _1.webp from the pack
+        if (f.name.endsWith("_1.webp") && fs.existsSync(destPath)) {
+          try { fs.unlinkSync(destPath); } catch {}
+        }
+      } else if (!protectHigherLocalGen || !fs.existsSync(destPath)) {
+        // Do not downgrade already-upgraded local sheets (e.g. esrgan8+) with an older pack archive unless missing on disk
         writeFileAtomicallyRobust(f.src, destPath, `gemini-loop/sheets/${f.name}`);
         copied += 1;
       }
@@ -2514,7 +2538,7 @@ export async function installPack106FromUrl({
       if (extClips && typeof extClips === "object") {
         let changed = 0;
         for (const [clipName, meta] of Object.entries(extClips)) {
-          if (CORE_16_CLIPS.has(clipName)) continue;
+          if (CORE_16_CLIPS.has(clipName) || protectedBundledClips.has(clipName)) continue;
           if (meta && Array.isArray(meta.files)) {
             const cur = localMan.clips[clipName];
             const nextMeta = (protectHigherLocalGen && cur && typeof cur.fps === "number")
@@ -2546,7 +2570,11 @@ export async function installPack106FromUrl({
     }
 
     if (!protectHigherLocalGen && extGen >= 10) {
-      const missingOnDisk = [...expectedWebps].filter((fn) => !fs.existsSync(path.join(sheetsDir, fn)));
+      const missingOnDisk = [...expectedWebps].filter((fn) => {
+        const mClip = String(fn || "").match(webpRe);
+        if (mClip && protectedBundledClips.has(mClip[1]) && fn.endsWith("_1.webp")) return false;
+        return !fs.existsSync(path.join(sheetsDir, fn));
+      });
       if (missingOnDisk.length > 0) {
         throw new Error(`Post-install verification failed: ${missingOnDisk.length} esrgan10 sheets missing (${missingOnDisk.slice(0, 5).join(", ")})`);
       }

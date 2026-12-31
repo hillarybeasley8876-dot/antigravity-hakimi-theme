@@ -1034,8 +1034,14 @@ test("Codex animation audit invariants: Peek 96-frame inheritance, HEAD_TRACK_B6
     if (m.files.length === 2) assert.equal(total, expectedFrames, `${k} should resolve to ${expectedFrames} playable frames in Peek`);
     const fw = Number(m.frameW || manifest.frameW);
     const fh = Number(m.frameH || manifest.frameH);
-    assert.equal(fw, 600, `${k} must use uniform 600px HD tile width`);
-    assert.equal(fh, 400, `${k} must use uniform 400px HD tile height`);
+    const isStudioCompact450 = m.files.length === 1 && ["act_code", "play_magic_flower", "sea_fu"].includes(k);
+    if (isStudioCompact450) {
+      assert.equal(fw, 450, `${k} studio-rebuilt single sheet must match 450px tile width`);
+      assert.equal(fh, 300, `${k} studio-rebuilt single sheet must match 300px tile height`);
+    } else {
+      assert.equal(fw, 600, `${k} must use uniform 600px HD tile width`);
+      assert.equal(fh, 400, `${k} must use uniform 400px HD tile height`);
+    }
   }
 
   // 2. HEAD_TRACK_B64 remapped click_tsundere cycles share identical anchors across repeated poses & calibrated front landing
@@ -4061,7 +4067,8 @@ test("106-action esrgan10 clip scale/baseline normalization keeps cat size unifo
   assert.ok(manifest.clips.work_wait.renderOffsetY < -0.10, "work_wait must lift feet back to rest baseline");
   assert.ok(Math.abs(manifest.clips.eat_hotpot.renderOffsetX) > 0.08, "eat_hotpot must recenter Hakimi horizontally");
   assert.ok(manifest.clips.work_tool.renderScale > 1.05 && manifest.clips.work_tool.renderScale < 1.25, "esrgan10 work_tool must align character height to rest.png");
-  assert.ok(manifest.clips.act_spin.renderScale > 1.05 && manifest.clips.act_spin.renderScale < 1.25, "esrgan10 act_spin must align character height to rest.png");
+  assert.ok(manifest.clips.act_hum.renderScale > 1.05 && manifest.clips.act_hum.renderScale < 1.25, "esrgan10 act_hum must align character height to rest.png");
+  assert.ok(manifest.clips.act_spin.renderScale > 0.95 && manifest.clips.act_spin.renderScale < 1.05, "studio-rebuilt act_spin_0.webp must stay aligned at ~1.0x");
 
   // 2) Extract & run getClipRenderBox in VM to verify exact normalized draw geometry
   const fnMatch = petHtml.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/);
@@ -6268,7 +6275,7 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.match(DB.pickAiCameo("rain_love", "雨爱"), /咒术回战|虚式|怀玉/);
 });
 
-test("enlarged pat-quota card (Gemini-only default + Full toggle) and auto-scrolling long meme bubbles work end-to-end", async (t) => {
+test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sleek #quota-pill, and auto-scrolling long meme bubbles work end-to-end", async (t) => {
   const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
 
@@ -6279,11 +6286,16 @@ test("enlarged pat-quota card (Gemini-only default + Full toggle) and auto-scrol
     new vm.Script(code, { filename: "pet-window-inline.js" });
   }
 
-  // 2) Enlarged #quota-pill UI, in-card quick toggle, hover-pause, Settings selector, and 5-language localization
-  assert.match(petHtml, /#quota-pill\s*\{[\s\S]{0,600}min-width:\s*248px;[\s\S]{0,600}border-radius:\s*14px;/);
-  assert.match(petHtml, /#quota-pill \.q-tile-pct\s*\{[\s\S]{0,120}font-size:\s*17px;/);
-  assert.match(petHtml, /id="quota-mode-btn"/);
-  assert.match(petHtml, /id="quota-cards"/);
+  // 2) #quota-pill stays sleek/compact (no bulky tile card) while floating pat-quota popup above Hakimi is enlarged & outlined
+  assert.doesNotMatch(petHtml, /id="quota-cards"/, "bulky multi-tile #quota-cards grid must remain reverted");
+  assert.doesNotMatch(petHtml, /#quota-pill \.q-tile-pct/, "bulky .q-tile card rules must remain reverted");
+  assert.match(petHtml, /<button id="quota-pill" type="button"/);
+  assert.match(petHtml, /function buildQuotaViewSummary\(data\)/);
+  assert.match(petHtml, /function spawnQuotaFloatingPopup\(data, W, H\)/);
+  assert.match(petHtml, /Math\.max\(15\.5,\s*Math\.min\(19\.5,\s*W \* 0\.046\)\)/);
+  assert.match(petHtml, /holdFrames:\s*72/);
+  assert.match(petHtml, /replaceTag:\s*"quota"/);
+  assert.match(petHtml, /fxCtx\.strokeText\(/);
   assert.match(petHtml, /data-quota-mode="gemini"/);
   assert.match(petHtml, /data-quota-mode="all"/);
   assert.match(petHtml, /quotaPill\.addEventListener\("pointerenter"/);
@@ -6297,6 +6309,60 @@ test("enlarged pat-quota card (Gemini-only default + Full toggle) and auto-scrol
   assert.match(lcSrc, /function setPeekBubbleTextWithScroll\(/);
   assert.match(lcSrc, /\.gh-bub-vp\.gh-bub-scrolling/);
   assert.match(lcSrc, /clearPeekBubbleScroll\(\);/);
+
+  // 4) All tracked sprite sheets match manifest.json pixel geometry (prevents row-split double-pet & deprecated _1.webp regressions)
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const readWebpDims = (filePath) => {
+    const buf = fs.readFileSync(filePath);
+    assert.equal(buf.toString("ascii", 0, 4), "RIFF", `Invalid RIFF header: ${filePath}`);
+    assert.equal(buf.toString("ascii", 8, 12), "WEBP", `Invalid WEBP header: ${filePath}`);
+    const chunk = buf.toString("ascii", 12, 16);
+    if (chunk === "VP8X") {
+      return { width: 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16)), height: 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16)) };
+    }
+    if (chunk === "VP8L") {
+      const bits = buf.readUInt32LE(21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === "VP8 ") {
+      return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    }
+    throw new Error(`Unsupported WebP chunk ${chunk} in ${filePath}`);
+  };
+  for (const [clipName, expFiles, expCols, expRows, expFw, expFh] of [
+    ["act_code", ["act_code_0.webp"], 9, 8, 450, 300],
+    ["act_spin", ["act_spin_0.webp"], 8, 9, 600, 400],
+    ["play_magic_flower", ["play_magic_flower_0.webp"], 9, 8, 450, 300],
+    ["sea_fu", ["sea_fu_0.webp"], 9, 8, 450, 300],
+  ]) {
+    const meta = manifest.clips[clipName];
+    assert.deepEqual(meta.files, expFiles, `${clipName} must reference only studio-rebuilt single sheet`);
+    assert.equal(meta.cols, expCols);
+    assert.equal(meta.rows, expRows);
+    assert.equal(meta.frameW, expFw);
+    assert.equal(meta.frameH, expFh);
+    assert.equal(meta.framesPerSheet, 72);
+    const dims = readWebpDims(path.join(source, "sheets", expFiles[0]));
+    assert.deepEqual(dims, { width: expCols * expFw, height: expRows * expFh }, `${clipName} pixel size must match manifest grid`);
+  }
+  const onDiskSheets = fs.readdirSync(path.join(source, "sheets"))
+    .filter((f) => f.endsWith(".webp") && f !== "side_peek.webp");
+  assert.ok(onDiskSheets.length >= 34, "sheets directory must contain tracked WebP sheets");
+  for (const baseName of onDiskSheets) {
+    const clipName = baseName.replace(/_[01]\.webp$/, "");
+    const meta = manifest.clips[clipName];
+    assert.ok(meta, `Sheet ${baseName} must exist in manifest.json`);
+    const cols = meta.cols || manifest.cols;
+    const rows = meta.rows || manifest.rows;
+    const fw = meta.frameW || manifest.frameW;
+    const fh = meta.frameH || manifest.frameH;
+    const dims = readWebpDims(path.join(source, "sheets", baseName));
+    assert.deepEqual(dims, { width: cols * fw, height: rows * fh }, `Sheet ${baseName} dims must match manifest ${cols}x${rows}@${fw}x${fh}`);
+  }
+  // Defensive runtime grid guard + updater studio-clip protection
+  assert.match(petHtml, /const resolveSheetFrameGrid = \(bmp, cols, rows, fw, fh\) =>/);
+  const upSrc = fs.readFileSync(path.join(source, "updater.mjs"), "utf8");
+  assert.match(upSrc, /const BUNDLED_STUDIO_CLIPS = new Set\(\["act_code", "act_spin", "play_magic_flower", "sea_fu"\]\)/);
 
   for (const lang of i18n.SUPPORTED_LANGS) {
     for (const key of [
