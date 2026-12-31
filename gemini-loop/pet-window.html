@@ -2634,6 +2634,9 @@
     const I18N = window.HAKIMI_I18N || null;
     const DB = window.HAKIMI_DIALOGUE || null;
     const IS_PANEL_VIEW = new URLSearchParams(window.location.search).get("view") === "panel";
+    // Keep the panel's event engine live while avoiding hidden DOM work.
+    let panelUiPaused = false;
+    let panelRefreshRaf = 0;
     if (IS_PANEL_VIEW) document.body.classList.add("panel-only");
     const IS_WIN_WEBVIEW = Boolean(window.chrome && window.chrome.webview) || /\bWindows\b/i.test(navigator.userAgent || "");
     if (IS_WIN_WEBVIEW) document.documentElement.dataset.ghWinWv2 = "1";
@@ -2838,13 +2841,14 @@
           }
         } catch {}
       }
+      if (panelUiPaused) return;
       if (!IS_PANEL_VIEW) renderUpdateDialog();
       const editingAccent =
         (typeof accentInputActiveUntil === "number" && Date.now() < accentInputActiveUntil) ||
         Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-accent-picker], [data-accent-hex]"));
       if (IS_PANEL_VIEW || panelOpen) {
         if (editingAccent) accentRerenderDeferred = true;
-        else renderQuickPanel();
+        else schedulePanelRefresh();
       }
     }
     let lastAutoNotifiedUpdateVer = "";
@@ -2920,6 +2924,7 @@
       return tt("set.updateNotesDefault");
     }
     function renderUpdateBanner() {
+      if (panelUiPaused) return;
       const ban = document.getElementById("qp-update-banner");
       const txt = document.getElementById("qp-update-banner-txt");
       const btn = document.getElementById("qp-update-banner-btn");
@@ -3028,9 +3033,10 @@
     }
     function updateStaticChromeLang() {
       const lang = curLang();
+      if (DB && typeof DB.setLang === "function") DB.setLang(lang);
+      if (panelUiPaused) return;
       if (document.documentElement) document.documentElement.lang = lang;
       document.title = tt("docTitle");
-      if (DB && typeof DB.setLang === "function") DB.setLang(lang);
       const setTitle = (id, path) => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -3847,6 +3853,10 @@
       try { return new URLSearchParams(window.location.search).get("host") === "peek"; } catch { return false; }
     })();
     if (IS_PEEK_PANEL_HOST) document.body.classList.add("peek-panel");
+    // Native and embedded panel windows are preloaded while still closed.
+    // Their initial and subsequent visibility arrive via the panel-state SSE.
+    const managedPanel = IS_PANEL_VIEW && Boolean(IS_EMBEDDED_HOST || window.webkit?.messageHandlers?.pet || window.chrome?.webview);
+    panelUiPaused = managedPanel;
     let hostPetMode = "";
     let desktopFloatingActive = true;
     let prefsHydratedForPeek = false;
@@ -3921,8 +3931,28 @@
       } catch {}
     }
 
+    function setPanelUiVisible(visible) {
+      if (!managedPanel) return;
+      const nextPaused = !visible;
+      if (panelUiPaused === nextPaused) return;
+      panelUiPaused = nextPaused;
+      if (panelUiPaused) {
+        if (panelRefreshRaf) cancelAnimationFrame(panelRefreshRaf);
+        panelRefreshRaf = 0;
+        wpDropdownOpen = false;
+        clearWpUninstallConfirm();
+      } else {
+        const scroll = qpBody?.scrollTop || 0;
+        updateCdpUi(cdpConnected, false);
+        renderQuickPanel(true);
+        if (scroll && qpBody) qpBody.scrollTop = scroll;
+        if (activeTab === "settings") maybeSilentRefreshUpdate();
+      }
+    }
+
     if (IS_EMBEDDED_HOST) {
       window.addEventListener("message", (ev) => {
+        if (ev.source !== window.parent) return;
         const d = ev.data;
         if (!d || d.__ghPetHost !== true) return;
         try {
@@ -3954,6 +3984,8 @@
           }
           else if (d.call === "__petWandMove" && typeof window.__petWandMove === "function" && d.arg) {
             window.__petWandMove(d.arg.x, d.arg.y, d.arg.inside, d.arg.near);
+          } else if (d.call === "__peekPanelVisible" && IS_PEEK_PANEL_HOST) {
+            setPanelUiVisible(d.arg === true);
           } else if (d.call === "__peekPing" && IS_PEEK_PANEL_HOST) {
             if (peekReadySent) postNative({ type: "peekReady" });
             else maybeNotifyPeekReady();
@@ -4688,19 +4720,24 @@
 
     function applyMaterialAttrs(p) {
       const preset = MATERIAL_PRESETS.includes(p?.themePreset) ? p.themePreset : "crystal";
-      const prevPreset = document.documentElement.dataset.ghPreset || "";
+      const dataset = document.documentElement.dataset;
+      const prevPreset = dataset.ghPreset || "";
       const glass = ["high", "lite", "off"].includes(p?.perfGlassQuality) ? p.perfGlassQuality : "high";
       const fx = ["full", "lite", "off"].includes(p?.perfAuraParticles) ? p.perfAuraParticles : "full";
-      document.documentElement.dataset.ghPreset = preset;
-      if (prevPreset && prevPreset !== preset) {
+      if (prevPreset !== preset) dataset.ghPreset = preset;
+      if (prevPreset && prevPreset !== preset && !panelUiPaused) {
         flashPanelThemeVeil(prevPreset, preset);
       }
-      document.documentElement.dataset.ghTexture = p?.textureEnabled !== false ? "1" : "0";
-      document.documentElement.dataset.ghSpecular = p?.specularGlow !== false ? "1" : "0";
-      document.documentElement.dataset.ghPetShadow = p?.petShadow !== false ? "1" : "0";
-      document.documentElement.dataset.ghGpu = p?.gpuAcceleration !== false ? "1" : "0";
-      document.documentElement.dataset.ghGlass = glass;
-      document.documentElement.dataset.ghFx = fx;
+      const texture = p?.textureEnabled !== false ? "1" : "0";
+      const specular = p?.specularGlow !== false ? "1" : "0";
+      const shadow = p?.petShadow !== false ? "1" : "0";
+      const gpu = p?.gpuAcceleration !== false ? "1" : "0";
+      if (dataset.ghTexture !== texture) dataset.ghTexture = texture;
+      if (dataset.ghSpecular !== specular) dataset.ghSpecular = specular;
+      if (dataset.ghPetShadow !== shadow) dataset.ghPetShadow = shadow;
+      if (dataset.ghGpu !== gpu) dataset.ghGpu = gpu;
+      if (dataset.ghGlass !== glass) dataset.ghGlass = glass;
+      if (dataset.ghFx !== fx) dataset.ghFx = fx;
       if (fx === "off") {
         if (typeof particles !== "undefined" && Array.isArray(particles)) particles.length = 0;
         if (typeof shockwaves !== "undefined" && Array.isArray(shockwaves)) shockwaves.length = 0;
@@ -4781,7 +4818,7 @@
       c.lastCareAt = now;
       savePrefsPatch({ care: c });
     }
-    setInterval(applyCareTimeDrift, 60000);
+    if (!IS_PANEL_VIEW) setInterval(applyCareTimeDrift, 60000);
 
     function mutateCare(delta = {}) {
       const c = ensureCareObj();
@@ -4826,6 +4863,7 @@
     }
 
     function updateHeaderMeta() {
+      if (panelUiPaused) return;
       const g = getGrowthInfo(prefs.care?.exp || 0);
       qpAff.textContent = String(prefs.affinity || 0);
       if (qpRank) qpRank.textContent = `Lv.${g.lv} ${g.stage.name}`;
@@ -8145,6 +8183,7 @@
     }
 
     function releaseSidePeekBitmap(clearBlob = false) {
+      sidePeekInflight = null;
       if (sidePeekBitmap && typeof sidePeekBitmap.close === "function") {
         try { sidePeekBitmap.close(); } catch {}
       }
@@ -8153,7 +8192,8 @@
     }
 
     function requestSidePeekBitmap() {
-      if (IS_PANEL_VIEW) return Promise.resolve(null);
+      const paused = () => IS_PANEL_VIEW || (typeof isRenderPaused === "function" && isRenderPaused());
+      if (paused()) return Promise.resolve(null);
       const liveBmp = getLiveSidePeekBitmap();
       if (liveBmp) return Promise.resolve(liveBmp);
       if (sidePeekInflight) return sidePeekInflight;
@@ -8166,50 +8206,45 @@
       const fitsDock = (bmp) => isLiveDrawable(bmp)
         && (bmp.naturalWidth || bmp.width) === SIDE_PEEK_META.cols * SIDE_PEEK_META.frameW
         && (bmp.naturalHeight || bmp.height) === SIDE_PEEK_META.rows * SIDE_PEEK_META.frameH;
-      sidePeekInflight = (async () => {
+      // Releasing or replacing the in-flight request invalidates all old continuations.
+      const stale = () => sidePeekInflight !== pending || paused();
+      const pending = Promise.resolve().then(async () => {
         try {
-          let blob = sidePeekBlob;
-          if (!blob) {
-            const res = await fetch(`${BASE}/sheets/${file}?v=${ver}`, { cache: "force-cache" });
-            if (!res.ok) {
-              sidePeekLastFailAt = performance.now();
-              return null;
+          for (const cache of ["force-cache", "no-store"]) {
+            if (stale()) return null;
+            let blob = sidePeekBlob;
+            if (!blob) {
+              const res = await fetch(`${BASE}/sheets/${file}?v=${ver}`, { cache });
+              if (stale()) return null;
+              if (!res.ok) break;
+              blob = await res.blob();
+              if (stale()) return null;
             }
-            blob = await res.blob();
+            const bmp = await decodeBlobOffThread(blob);
+            if (stale() || !fitsDock(bmp)) {
+              try { bmp?.close?.(); } catch {}
+              if (stale()) return null;
+              sidePeekBlob = null;
+              continue;
+            }
+            sidePeekLastFailAt = 0;
             sidePeekBlob = blob;
+            sidePeekBitmap = bmp;
+            if (sideDockState.edge) publishSideDockAlphaMask(bmp, sideDockState.edge);
+            if (typeof wakeLoopNow === "function") wakeLoopNow();
+            return bmp;
           }
-          let bmp = await decodeBlobOffThread(blob);
-          if (!fitsDock(bmp)) {
-            try { bmp?.close?.(); } catch {}
-            sidePeekBlob = null;
-            const res2 = await fetch(`${BASE}/sheets/${file}?v=${ver}`, { cache: "no-store" });
-            if (res2.ok) {
-              const freshBlob = await res2.blob();
-              sidePeekBlob = freshBlob;
-              bmp = await decodeBlobOffThread(freshBlob);
-            }
-          }
-          if (!fitsDock(bmp)) {
-            try { bmp?.close?.(); } catch {}
-            sidePeekBlob = null;
-            sidePeekLastFailAt = performance.now();
-            return null;
-          }
-          sidePeekLastFailAt = 0;
-          sidePeekBitmap = bmp;
-          if (sideDockState.edge) {
-            publishSideDockAlphaMask(bmp, sideDockState.edge);
-          }
-          if (typeof wakeLoopNow === "function") wakeLoopNow();
-          return bmp;
-        } catch {
           sidePeekLastFailAt = performance.now();
           return null;
+        } catch {
+          if (!stale()) sidePeekLastFailAt = performance.now();
+          return null;
         } finally {
-          sidePeekInflight = null;
+          if (sidePeekInflight === pending) sidePeekInflight = null;
         }
-      })();
-      return sidePeekInflight;
+      });
+      sidePeekInflight = pending;
+      return pending;
     }
 
     // Decode each still once, with error retry & safe GPU-resume refresh so rest pose can never vanish.
@@ -8219,10 +8254,18 @@
       { img: sleepImg, fn: "sleep.png", get: () => sleepBitmap, set: (b) => { sleepBitmap = b; }, retries: 0, timer: 0 },
     ];
     function refreshRestBitmapEntry(entry) {
-      if (IS_PANEL_VIEW || !entry || typeof createImageBitmap !== "function") return;
+      if (isRenderPaused() || !entry || typeof createImageBitmap !== "function") return;
       if (!entry.img.complete || !(entry.img.naturalWidth > 0)) return;
+      const decodeGeneration = sheetCacheGeneration;
       createImageBitmap(entry.img).then((nextBmp) => {
-        if (!isLiveDrawable(nextBmp)) return;
+        if (!isLiveDrawable(nextBmp)) {
+          try { nextBmp?.close?.(); } catch {}
+          return;
+        }
+        if (decodeGeneration !== sheetCacheGeneration || isRenderPaused()) {
+          try { nextBmp.close?.(); } catch {}
+          return;
+        }
         const prev = entry.get();
         entry.set(nextBmp);
         if (prev && prev !== nextBmp && typeof prev.close === "function") {
@@ -8232,7 +8275,7 @@
       }).catch(() => {});
     }
     function refreshRestBitmaps() {
-      if (IS_PANEL_VIEW) return;
+      if (isRenderPaused()) return;
       for (const entry of restPoseEntries) {
         if (entry.img.complete && entry.img.naturalWidth > 0) {
           refreshRestBitmapEntry(entry);
@@ -8275,6 +8318,7 @@
     const sheetInflight = new Map(); // key -> Promise<ImageBitmap|null>
     const sheetBlobs = new Map(); // key -> Blob
     const sheetFailState = new Map(); // key -> { at, count }
+    let sheetCacheGeneration = 0;
     let missingCurBmpSince = 0;
     let mode = "rest";
     let activeClip = null;
@@ -8332,10 +8376,12 @@
     }
 
     function isRenderPaused() {
-      return IS_PANEL_VIEW || hostSuspended || document.hidden || document.body.classList.contains("orb-mode");
+      return IS_PANEL_VIEW || !desktopFloatingActive || hostSuspended || document.hidden || document.body.classList.contains("orb-mode");
     }
 
     function purgeIdleSheetBitmaps(forceClearBlobs = false) {
+      sheetCacheGeneration++;
+      sheetInflight.clear();
       for (const [k, entry] of Array.from(sheetBitmaps.entries())) {
         if (entry.pinned) continue;
         if (!forceClearBlobs && isSheetProtected(k)) continue;
@@ -8498,6 +8544,8 @@
       const targetVer = String(nextVer || STATIC_SHEET_VER);
       if (!forceAll && targetVer === activeSheetCacheVer) return;
       activeSheetCacheVer = targetVer;
+      sheetCacheGeneration++;
+      releaseSidePeekBitmap(true);
       sheetBlobs.clear();
       sheetInflight.clear();
       sheetFailState.clear();
@@ -8534,6 +8582,8 @@
     }
 
     function requestSheetBitmap(clipName, sheetIdx) {
+      const renderPaused = () => typeof isRenderPaused === "function" && isRenderPaused();
+      if (renderPaused()) return Promise.resolve(null);
       const clipMeta = manifest?.clips?.[clipName];
       const file = clipMeta?.files?.[sheetIdx];
       if (!file) return Promise.resolve(null);
@@ -8552,6 +8602,8 @@
         if (performance.now() - failInfo.at < backoff) return Promise.resolve(null);
       }
 
+      const requestGeneration = typeof sheetCacheGeneration === "number" ? sheetCacheGeneration : 0;
+      const generationChanged = () => typeof sheetCacheGeneration === "number" && requestGeneration !== sheetCacheGeneration;
       const p = (async () => {
         try {
           let blob = sheetBlobs.get(key);
@@ -8567,22 +8619,27 @@
           if (!fromCache) {
             blob = await fetchFreshBlob("force-cache");
           }
-          if (clipMeta !== manifest?.clips?.[clipName]) return null;
+          if (generationChanged() || renderPaused() || clipMeta !== manifest?.clips?.[clipName]) return null;
           if (!blob) {
             const prevF = sheetFailState.get(key);
             sheetFailState.set(key, { at: performance.now(), count: (prevF?.count || 0) + 1 });
             return null;
           }
           let bmp = await decodeBlobOffThread(blob);
+          if (generationChanged() || renderPaused()) {
+            try { bmp?.close?.(); } catch {}
+            return null;
+          }
           if (clipMeta === manifest?.clips?.[clipName] && (!isLiveDrawable(bmp) || !sheetFrameRect(bmp, clipMeta, 0))) {
             // Both the in-memory blob and the HTTP cache can contain a corrupt/unknown layout.
             try { bmp?.close?.(); } catch {}
             sheetBlobs.delete(key);
             blob = await fetchFreshBlob("reload");
+            if (generationChanged() || renderPaused() || clipMeta !== manifest?.clips?.[clipName]) return null;
             bmp = blob ? await decodeBlobOffThread(blob) : null;
           }
           // A manifest update can replace the file during decode without changing layoutVersion.
-          if (clipMeta !== manifest?.clips?.[clipName]) {
+          if (generationChanged() || renderPaused() || clipMeta !== manifest?.clips?.[clipName]) {
             try { bmp?.close?.(); } catch {}
             return null;
           }
@@ -8614,7 +8671,7 @@
           evictLruSheets();
           return bmp;
         } catch {
-          if (clipMeta !== manifest?.clips?.[clipName]) return null;
+          if (generationChanged() || renderPaused() || clipMeta !== manifest?.clips?.[clipName]) return null;
           sheetBlobs.delete(key);
           const prevF = sheetFailState.get(key);
           sheetFailState.set(key, { at: performance.now(), count: (prevF?.count || 0) + 1 });
@@ -8890,7 +8947,11 @@
         wpDropdownOpen = false;
         clearWpUninstallConfirm();
       }
-      if (IS_PANEL_VIEW) return;
+      if (IS_PANEL_VIEW) {
+        // A native panel closing must never suspend a visible composer panel.
+        if (!IS_PEEK_PANEL_HOST) setPanelUiVisible(next);
+        return;
+      }
       if (next) {
         if (strollActive && !strollPausedByPanel) {
           strollPausedByPanel = true;
@@ -11148,7 +11209,7 @@
             lastPomoShown = false;
             pomoPill.classList.remove("show");
           }
-          if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+          schedulePanelRefresh();
         } else {
           const sec = Math.ceil(remain / 1000);
           const nextTxt = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
@@ -12614,6 +12675,7 @@
 
     let lastSilentUpdateProbeAt = 0;
     function maybeSilentRefreshUpdate() {
+      if (panelUiPaused) return;
       const now = Date.now();
       if (now - lastSilentUpdateProbeAt < 15000) return;
       if (
@@ -13002,7 +13064,19 @@
       return `<label class="mac-switch"><input type="checkbox" ${attr} ${checked ? "checked" : ""} /><span class="mac-slider"></span></label>`;
     }
 
+    function schedulePanelRefresh() {
+      if (panelUiPaused || panelRefreshRaf || (!IS_PANEL_VIEW && !panelOpen)) return;
+      panelRefreshRaf = requestAnimationFrame(() => {
+        panelRefreshRaf = 0;
+        if (panelUiPaused || (!IS_PANEL_VIEW && !panelOpen)) return;
+        const scroll = qpBody?.scrollTop || 0;
+        renderQuickPanel();
+        if (scroll && qpBody) qpBody.scrollTop = scroll;
+      });
+    }
+
     function renderQuickPanel(force = false) {
+      if (panelUiPaused) return;
       updateHeaderMeta();
       updateStaticChromeLang();
       document.querySelectorAll(".qp-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === activeTab));
@@ -15237,15 +15311,16 @@
     }
 
     // --- SSE Live Connection ---
-    function updateCdpUi(connected) {
+    function updateCdpUi(connected, refresh = true) {
       cdpConnected = Boolean(connected);
+      if (panelUiPaused) return;
       if (!IS_PANEL_VIEW) {
         postNative({ type: "cdpStatus", connected: cdpConnected });
       }
       document.body.classList.toggle("need-relaunch", !cdpConnected);
       if (cdpConnected) relaunchBtn.classList.remove("show");
       else { relaunchTxt.textContent = tt("relaunchBtn"); relaunchBtn.disabled = false; relaunchBtn.classList.add("show"); }
-      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      if (refresh) schedulePanelRefresh();
     }
 
     let hostPlatform = "";
@@ -15312,6 +15387,7 @@
         prefsHydratedForPeek = true;
         maybeNotifyPeekReady();
       }
+      if (panelUiPaused) return;
       if (!IS_PANEL_VIEW) {
         renderUpdateDialog();
         if (quotaViewChanged) refreshVisibleQuota();
@@ -15321,7 +15397,7 @@
         Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-accent-picker], [data-accent-hex]"));
       if (IS_PANEL_VIEW || panelOpen) {
         if (editingAccent) accentRerenderDeferred = true;
-        else renderQuickPanel();
+        else schedulePanelRefresh();
       }
     }
 
@@ -15345,7 +15421,7 @@
         try {
           const d = JSON.parse(ev.data);
           quotaInfo = d;
-          if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+          schedulePanelRefresh();
           refreshVisibleQuota();
         } catch {}
       });
@@ -15355,7 +15431,7 @@
           pomoEndAt = Number(ps?.endAt) || 0;
           pomoTotalMs = Number(ps?.totalMs) || 0;
           if (!IS_PANEL_VIEW) updatePomodoroHud();
-          if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+          schedulePanelRefresh();
         } catch {}
       });
       es.addEventListener("pomo-done", (ev) => {
@@ -15391,7 +15467,7 @@
         try {
           const d = JSON.parse(ev.data);
           pack106State = { ...pack106State, ...d };
-          if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+          schedulePanelRefresh();
         } catch {}
       });
       es.addEventListener("manifest-updated", () => {
@@ -15421,7 +15497,7 @@
             waitForCompanionRestartAndReload(updateState?.currentVersion || "");
           }
           renderUpdateBanner();
-          if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+          schedulePanelRefresh();
           if (!IS_PANEL_VIEW && d.hasUpdate && !d.installing && !d.pendingRestart && d.remoteVersion && d.remoteVersion !== lastAutoNotifiedUpdateVer) {
             lastAutoNotifiedUpdateVer = d.remoteVersion;
             setTimeout(() => {
@@ -16422,7 +16498,7 @@
 
     setInterval(() => {
       if (!canDrivePetLogic()) return;
-      if (pomoEndAt > 0) updatePomodoroHud();
+      if (!panelUiPaused && pomoEndAt > 0) updatePomodoroHud();
       if (napWasActive && napUntil > 0 && Date.now() >= napUntil) {
         wakeFromNap(true, true);
       }

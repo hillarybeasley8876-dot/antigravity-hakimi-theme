@@ -58,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.37";
+const VERSION = "11.37.1";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -5219,7 +5219,7 @@ async function readComposerRectViaCdp() {
     return latestComposerRect;
   }
   const expr = `(() => {
-    const isHidden = (el) => {
+    const isHidden = (el, r) => {
       if (!el || typeof el.closest !== "function") return true;
       if (el.closest(${JSON.stringify(SPLIT_HIDDEN_CLOSEST_SELECTOR)})) return true;
       if (el.closest(${JSON.stringify(SPLIT_RESTORING_PANE_SELECTOR)})) return true;
@@ -5233,7 +5233,6 @@ async function readComposerRectViaCdp() {
         }
       } catch {}
       if (el.closest("[inert]")) return true;
-      const r = el.getBoundingClientRect();
       if (r.width <= 120 || r.height <= 20) return true;
       const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
       const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
@@ -5246,33 +5245,33 @@ async function readComposerRectViaCdp() {
     const list = document.querySelectorAll(".surface-composer");
     let sc = null;
     let scScore = -1;
-    let maxPanelSc = null;
+    let r = null;
     const vwPick = Number(window.innerWidth) || 0;
     const vhPick = Number(window.innerHeight) || 0;
     const activeEl = typeof document.activeElement !== "undefined" ? document.activeElement : null;
     for (let i = 0; i < list.length; i++) {
       const el = list[i];
-      if (isHidden(el)) continue;
-      if (!maxPanelSc && el.closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) {
-        maxPanelSc = el;
+      const bounds = el.getBoundingClientRect();
+      if (isHidden(el, bounds)) continue;
+      if (el.closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) {
+        sc = el;
+        r = bounds;
+        break;
       }
-      const r = el.getBoundingClientRect();
-      const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
-      const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
-      const visW = vwPick > 0 ? Math.max(0, Math.min(vwPick, rRight) - Math.max(0, r.left)) : r.width;
-      const visH = vhPick > 0 ? Math.max(0, Math.min(vhPick, rBottom) - Math.max(0, r.top)) : r.height;
+      const rRight = Number.isFinite(bounds.right) ? bounds.right : bounds.left + bounds.width;
+      const rBottom = Number.isFinite(bounds.bottom) ? bounds.bottom : bounds.top + bounds.height;
+      const visW = vwPick > 0 ? Math.max(0, Math.min(vwPick, rRight) - Math.max(0, bounds.left)) : bounds.width;
+      const visH = vhPick > 0 ? Math.max(0, Math.min(vhPick, rBottom) - Math.max(0, bounds.top)) : bounds.height;
       let score = visW * visH;
       if (activeEl && typeof el.contains === "function" && el.contains(activeEl)) score += 1e9;
       if (!el.closest('[aria-hidden="true"]')) score += 1e8;
       if (score > scScore) {
         scScore = score;
         sc = el;
+        r = bounds;
       }
     }
-    sc = maxPanelSc || sc;
     if (!sc || document.hidden || window.__ghWorkbenchSleeping) return { visible: false };
-    const r = sc.getBoundingClientRect();
-    if (r.width <= 120 || r.height <= 20) return { visible: false };
     const iw = Math.max(1, window.innerWidth || 1);
     const ih = Math.max(1, window.innerHeight || 1);
     const sx = Number(window.screenX) || 0;
@@ -7663,7 +7662,11 @@ function createHttpServer() {
         resMode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
         triggerBackground: true,
       });
-      serveFileWithRange(req, res, resolved.filePath || activeWp.videoPath, "video/mp4", resolved.pending ? "no-store" : "");
+      // During an encoder cooldown allow range reuse, but avoid marking the
+      // temporary original immutable. A completed encode has its own URL.
+      const fallback = !resolved.adapted && resolved.target?.needTranscode;
+      const videoCache = resolved.pending ? "no-store" : fallback ? "private, max-age=300" : "";
+      serveFileWithRange(req, res, resolved.filePath || activeWp.videoPath, "video/mp4", videoCache);
       return;
     }
 
@@ -11931,11 +11934,15 @@ function buildInjectionScript(
       user-select: none !important;
       filter: drop-shadow(0 0 5px rgba(154, 198, 255, 0.34)) drop-shadow(0 3px 8px rgba(10, 8, 28, 0.46)) !important;
       animation: ghPeekBreathe 3.8s ease-in-out infinite !important;
-      transition: bottom 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease, filter 0.22s ease !important;
+      transition: translate 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease, filter 0.22s ease !important;
+    }
+    #gemini-hakimi-composer-peek .gh-peek-canvas.gh-peek-playing {
+      animation: none !important;
+      filter: drop-shadow(0 2px 7px rgba(55, 69, 111, 0.52)) !important;
     }
     #gemini-hakimi-composer-peek.gh-peek-open .gh-peek-canvas,
     #gemini-hakimi-composer-peek:focus-within .gh-peek-canvas {
-      bottom: 3px !important;
+      translate: 0 -3px !important;
       filter: drop-shadow(0 0 8px rgba(176, 212, 255, 0.54)) drop-shadow(0 3px 10px rgba(10, 8, 28, 0.54)) !important;
     }
     html[data-gh-pet-shadow="0"] #gemini-hakimi-composer-peek .gh-peek-canvas,
@@ -13482,10 +13489,10 @@ function buildInjectionScript(
       pointer-events: none !important;
     }
     #gemini-hakimi-composer-peek.gh-peek-dodge .gh-peek-canvas {
-      bottom: calc(var(--gh-peek-h, 108px) * -1.15) !important;
+      translate: 0 calc(var(--gh-peek-h, 108px) * 1.15) !important;
       opacity: 0 !important;
       animation: none !important;
-      transition: bottom 0.20s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease, filter 0.18s ease !important;
+      transition: translate 0.20s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease, filter 0.18s ease !important;
     }
     #gemini-hakimi-composer-peek.gh-peek-dodge .gh-peek-glow {
       opacity: 0.20 !important;
@@ -14212,6 +14219,9 @@ function buildInjectionScript(
   let lastSpecMy = -9999;
   let specRaf = 0;
   let pendingSpecEvent = null;
+  let specRectEl = null;
+  let specRect = null;
+  let specRectAt = 0;
 
   function clearSpecEl() {
     if (activeSpecEl) {
@@ -14221,20 +14231,31 @@ function buildInjectionScript(
     }
     lastSpecMx = -9999;
     lastSpecMy = -9999;
+    specRectEl = null;
+    specRect = null;
+    specRectAt = 0;
   }
   function flushSpecPointer() {
     specRaf = 0;
     const ev = pendingSpecEvent;
     pendingSpecEvent = null;
-    if (!ev || document.documentElement.dataset.ghSpecular === "0") {
+    if (!ev || workbenchSleeping || document.documentElement.dataset.ghSpecular === "0") {
       clearSpecEl();
       return;
     }
-    const target = ev.target && ev.target.closest ? ev.target.closest(SPEC_SELECTOR) : null;
-    // Measure once per animation frame, before clearing the previous target's styles.
-    const rect = target && target.getBoundingClientRect();
-    if (target !== activeSpecEl) clearSpecEl();
-    if (!target) return;
+    const target = ev.target?.isConnected ? ev.target.closest?.(SPEC_SELECTOR) : null;
+    if (!target) { clearSpecEl(); return; }
+    // Pointer events arrive much faster than layout changes. Cache the same card's
+    // geometry briefly so this decorative effect never synchronizes layout every frame.
+    const now = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+    if (target !== specRectEl || !specRect || now - specRectAt > 250) {
+      const bounds = target.getBoundingClientRect();
+      if (target !== activeSpecEl) clearSpecEl();
+      specRectEl = target;
+      specRect = bounds;
+      specRectAt = now;
+    }
+    const rect = specRect;
     const mx = Math.round(ev.clientX - rect.left);
     const my = Math.round(ev.clientY - rect.top);
     if (mx === lastSpecMx && my === lastSpecMy) return;
@@ -14245,6 +14266,10 @@ function buildInjectionScript(
     activeSpecEl = target;
   }
   const onSpecMove = (ev) => {
+    if (workbenchSleeping || document.documentElement.dataset.ghSpecular === "0") {
+      if (activeSpecEl) clearSpecEl();
+      return;
+    }
     pendingSpecEvent = ev;
     if (!specRaf) specRaf = requestAnimationFrame(flushSpecPointer);
   };
@@ -14901,8 +14926,9 @@ function buildInjectionScript(
     );
   const normalizeCameoText = (raw) =>
     String(raw || "").replace(/[\\u200B-\\u200D\\uFEFF\\n\\r\\s,!?，。！？、；：;:·'’"“”()（）【】\\[\\]_~-]+/g, "").toLowerCase();
+  let observedComposerEl = null;
   const readComposerCleanText = () => {
-    const ed = getComposerEditorEl();
+    const ed = observedComposerEl?.isConnected ? observedComposerEl : getComposerEditorEl();
     const raw = ed ? (typeof ed.value === "string" ? ed.value : ed.textContent || "") : "";
     return normalizeCameoText(raw);
   };
@@ -14912,28 +14938,18 @@ function buildInjectionScript(
   const allComposerCameos = [...AGY_CN_CAMEOS, ...AGY_SPELLS.filter((s) => s.kw.length >= 3)].sort(
     (a, b) => b.kw.length - a.kw.length
   );
-  const findNewKwPos = (clean, lcp, insertEnd, committed, kw) => {
-    if (insertEnd > lcp) {
-      let idx = clean.indexOf(kw, Math.max(0, lcp - kw.length + 1));
-      while (idx !== -1 && idx < insertEnd) {
-        if (idx + kw.length > lcp) return idx;
-        idx = clean.indexOf(kw, idx + 1);
-      }
-    }
-    if (committed) {
-      const cIdx = committed.indexOf(kw);
-      if (cIdx >= 0) return clean.length + cIdx;
-      if (clean.endsWith(committed)) {
-        const tailStart = clean.length - committed.length;
-        let idx = clean.indexOf(kw, Math.max(0, tailStart - kw.length + 1));
-        while (idx !== -1) {
-          if (idx + kw.length > tailStart) return idx;
-          idx = clean.indexOf(kw, idx + 1);
-        }
-      }
-    }
-    return -1;
-  };
+  const SONG_EGG_IDS = new Set([
+    "ikun_jntm", "rain_love", "flower_of_hope", "gunjou_blue",
+    "rickroll_never", "hakimi_mantra", "mygo_gravity", "yip_man_ten",
+    "jjk_domain", "big_sleep_theory", "meme_2026_life",
+  ]);
+  const SONG_MINI_KWS = new Set([
+    "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大",
+    "孤勇者", "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火",
+    "夜驱", "向夜晚奔去", "blingbangbangborn", "反方向的钟", "稻香", "nyancat",
+  ]);
+  const sortedMiniSp = [...AGY_CN_MINISPELLS].sort((a, b) => b.length - a.length);
+  const kwOverlap = Math.max(1, allComposerCameos[0]?.kw.length || 0, sortedMiniSp[0]?.length || 0) - 1;
   const scanComposerCameo = (committed = "") => {
     const now = Date.now();
     if (composerComposing && now < composerComposingUntil && !committed) return;
@@ -14958,21 +14974,27 @@ function buildInjectionScript(
     const insertEnd = clean.length - lcs;
     if (insertEnd <= lcp && !committed) return;
 
-    const SONG_EGG_IDS = new Set([
-      "ikun_jntm", "rain_love", "flower_of_hope", "gunjou_blue",
-      "rickroll_never", "hakimi_mantra", "mygo_gravity", "yip_man_ten",
-      "jjk_domain", "big_sleep_theory", "meme_2026_life",
-    ]);
-    const SONG_MINI_KWS = new Set([
-      "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大",
-      "孤勇者", "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火",
-      "夜驱", "向夜晚奔去", "blingbangbangborn", "反方向的钟", "稻香", "nyancat",
-    ]);
+    // A keyword can only overlap the edit by its own length minus one.
+    // Avoid searching the unchanged suffix of long drafts for every keyword.
+    const start = Math.max(0, lcp - kwOverlap);
+    const changed = clean.slice(start, insertEnd + kwOverlap);
+    const committedStart = committed && clean.endsWith(committed) ? clean.length - committed.length : -1;
+    const findNewKwPos = (kw) => {
+      if (insertEnd > lcp) {
+        const idx = changed.indexOf(kw, Math.max(0, lcp - start - kw.length + 1));
+        if (idx >= 0 && start + idx < insertEnd) return start + idx;
+      }
+      if (committed) {
+        const cIdx = committed.indexOf(kw);
+        if (cIdx >= 0) return clean.length + cIdx;
+        if (committedStart >= 0) return clean.indexOf(kw, Math.max(0, committedStart - kw.length + 1));
+      }
+      return -1;
+    };
     const hits = [];
     const seenKeys = new Set();
     const takenSpans = [];
     for (const sp of allComposerCameos) {
-      const seenKey = "egg:" + sp.eggId + ":" + sp.kw;
       const eggCoolMs = SONG_EGG_IDS.has(sp.eggId) ? 3600 : 650;
       if (
         seenKeys.has("egg:" + sp.eggId) ||
@@ -14981,22 +15003,20 @@ function buildInjectionScript(
       ) {
         continue;
       }
-      const pos = findNewKwPos(clean, lcp, insertEnd, committed, sp.kw);
+      const pos = findNewKwPos(sp.kw);
       if (pos >= 0) {
         const end = pos + sp.kw.length;
         if (takenSpans.some(([s, e]) => pos < e && end > s)) continue;
         takenSpans.push([pos, end]);
         seenKeys.add("egg:" + sp.eggId);
-        seenKeys.add(seenKey);
         hits.push({ kind: "egg", eggId: sp.eggId, kw: sp.kw, themeFx: sp.themeFx, pos });
       }
     }
-    const sortedMiniSp = [...AGY_CN_MINISPELLS].sort((a, b) => b.length - a.length);
     for (const kw of sortedMiniSp) {
       const seenKey = "mini:" + kw;
       const miniCoolMs = SONG_MINI_KWS.has(kw) ? 3600 : 2600;
       if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= miniCoolMs) continue;
-      const pos = findNewKwPos(clean, lcp, insertEnd, committed, kw);
+      const pos = findNewKwPos(kw);
       if (pos >= 0) {
         const end = pos + kw.length;
         if (takenSpans.some(([s, e]) => pos < e && end > s)) continue;
@@ -15038,7 +15058,6 @@ function buildInjectionScript(
   };
   let cameoSyncTimer = null;
   let cameoLateTimer = null;
-  let observedComposerEl = null;
   const scheduleComposerCameoSync = (delay = 20) => {
     if (cameoSyncTimer) clearTimeout(cameoSyncTimer);
     cameoSyncTimer = setTimeout(() => {
@@ -15414,9 +15433,9 @@ function buildInjectionScript(
     );
   };
 
-  const ensureBgPlay = () => {
-    if (instanceDisposed || bgVideoFallbackDone || window.__ghSplashActive || isBgVideoPausedByState()) return;
-    if (bgVideo && bgVideo.paused) {
+  const ensureBgPlay = (canPlay = false) => {
+    if (instanceDisposed || bgVideoFallbackDone || window.__ghSplashActive || !bgVideo?.paused) return;
+    if (canPlay === true || !isBgVideoPausedByState()) {
       bgVideo.play().catch((err) => {
         if (err && err.name === "NotSupportedError") {
           fallbackActiveBgVideoToStatic("NotSupportedError");
@@ -15430,10 +15449,11 @@ function buildInjectionScript(
     }
   };
   const syncBgVideoState = () => {
+    if (!bgVideo) return;
     if (isBgVideoPausedByState()) {
       pauseBgForSleep();
     } else {
-      ensureBgPlay();
+      ensureBgPlay(true);
     }
   };
   window.__ghSyncBgVideoState = syncBgVideoState;
@@ -15441,6 +15461,7 @@ function buildInjectionScript(
   // Seamless zero-flicker D3D11/MediaFoundation video decoder recycle: prevents long-uptime
   // Chromium GPU process texture/frame-pool bloat on Windows without visible flash or page remount.
   function recycleBgVideoIfStale(reason = "periodic") {
+    if (HOST_PLATFORM !== "win32") return false;
     if (
       instanceDisposed ||
       !BG_ENABLED ||
@@ -15683,8 +15704,10 @@ function buildInjectionScript(
         });
       };
 
+      let playStarted = false;
       const startPlayAndReveal = () => {
-        if (settled) return;
+        if (settled || playStarted) return;
+        playStarted = true;
         if (instanceDisposed || seq !== bgSwapSeq || isBgVideoPausedByState()) {
           abortRecycle();
           return;
@@ -15813,6 +15836,8 @@ function buildInjectionScript(
     const revealNow = () => {
       if (revealed || instanceDisposed) return;
       revealed = true;
+      cancelBgSwapTimer(safetyTimer);
+      for (const type of ["loadeddata", "canplay", "error"]) inVid?.removeEventListener(type, revealNow);
       if (seq !== bgSwapSeq) {
         if (inVid) disposeVideoNode(inVid);
         try { inStage.remove(); } catch {}
@@ -15850,28 +15875,23 @@ function buildInjectionScript(
 
     const safetyTimer = scheduleBgSwapTimer(revealNow, 900);
     if (inVid) {
-      const onVidReady = () => { cancelBgSwapTimer(safetyTimer); revealNow(); };
       if (inVid.readyState >= 2) {
-        onVidReady();
+        revealNow();
       } else {
-        inVid.addEventListener("loadeddata", onVidReady, { once: true });
-        inVid.addEventListener("canplay", onVidReady, { once: true });
-        inVid.addEventListener("error", onVidReady, { once: true });
+        for (const type of ["loadeddata", "canplay", "error"]) inVid.addEventListener(type, revealNow, { once: true });
       }
       if (isBgVideoPausedByState()) {
         const pre = new Image();
-        pre.onload = onVidReady;
-        pre.onerror = onVidReady;
+        pre.onload = pre.onerror = revealNow;
         pre.src = nextImgUrl;
       }
     } else {
       const pre = new Image();
-      const onImgReady = () => { cancelBgSwapTimer(safetyTimer); revealNow(); };
       pre.onload = () => {
-        if (typeof pre.decode === "function") pre.decode().then(onImgReady, onImgReady);
-        else onImgReady();
+        if (typeof pre.decode === "function") pre.decode().then(revealNow, revealNow);
+        else revealNow();
       };
-      pre.onerror = onImgReady;
+      pre.onerror = revealNow;
       pre.src = nextImgUrl;
     }
   }
@@ -15960,7 +15980,7 @@ function buildInjectionScript(
     return false;
   }
 
-  function isElementOverlaidOrHidden(el) {
+  function isElementOverlaidOrHidden(el, measuredRect = null) {
     if (!el || typeof el.closest !== "function") return true;
     if (isSplitPaneHidden(el)) return true;
     try {
@@ -15972,23 +15992,27 @@ function buildInjectionScript(
         }
       }
     } catch {}
-    const r = el.getBoundingClientRect();
+    const r = measuredRect || el.getBoundingClientRect();
     return r.width <= 0 || r.height <= 0;
   }
 
-  function isEligibleComposer(el) {
-    if (!el || el.isConnected === false || isElementOverlaidOrHidden(el)) return false;
-    if (typeof el.closest === "function" && el.closest("[inert]")) return false;
+  function eligibleComposerRect(el) {
+    if (!el || el.isConnected === false) return null;
+    if (typeof el.closest === "function" && el.closest("[inert]")) return null;
     const r = el.getBoundingClientRect();
-    if (r.width <= 120 || r.height <= 20) return false;
+    if (r.width <= 120 || r.height <= 20) return null;
     const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
     const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
     const vw = typeof window !== "undefined" ? Number(window.innerWidth) || 0 : 0;
     const vh = typeof window !== "undefined" ? Number(window.innerHeight) || 0 : 0;
     if (vw > 0 && vh > 0 && (rRight <= 8 || r.left >= vw - 8 || rBottom <= 8 || r.top >= vh - 8)) {
-      return false;
+      return null;
     }
-    return true;
+    return isElementOverlaidOrHidden(el, r) ? null : r;
+  }
+
+  function isEligibleComposer(el) {
+    return Boolean(eligibleComposerRect(el));
   }
 
   // Dynamic background reframing & pixel-exact see-through cutout for native Electron browserWcv holes ([data-browser-hole])
@@ -15997,17 +16021,17 @@ function buildInjectionScript(
     const activeNodes = document.querySelectorAll('[data-browser-hole]:not([data-browser-hole="false"])');
     for (const el of activeNodes) {
       if (el.tagName === "HTML" || el.tagName === "BODY") continue;
-      if (isElementOverlaidOrHidden(el)) continue;
       const r = el.getBoundingClientRect();
+      if (isElementOverlaidOrHidden(el, r)) continue;
       if (r.width > 16 && r.height > 16) rects.push(r);
     }
     if (rects.length === 0 && !document.querySelector("[data-browser-hole]")) {
       const legacy = document.querySelectorAll('[data-has-browser-hole="true"]');
       for (const el of legacy) {
         if (el.tagName === "HTML" || el.tagName === "BODY") continue;
-        if (isElementOverlaidOrHidden(el)) continue;
         if (el.querySelector('[data-has-browser-hole="true"]')) continue;
         const r = el.getBoundingClientRect();
+        if (isElementOverlaidOrHidden(el, r)) continue;
         if (r.width > 50 && r.height > 50) rects.push(r);
       }
     }
@@ -16072,9 +16096,7 @@ function buildInjectionScript(
     let headerBottom = 40;
     const hdr =
       document.querySelector("[data-main-content-header]") ||
-      (document.querySelector('[data-testid="pane-titlebar-toolbar"]')
-        ? document.querySelector('[data-testid="pane-titlebar-toolbar"]').parentElement
-        : null);
+      document.querySelector('[data-testid="pane-titlebar-toolbar"]')?.parentElement;
     if (hdr) {
       const hr = hdr.getBoundingClientRect();
       if (hr.height >= 22 && hr.bottom >= 22 && hr.bottom <= 76) {
@@ -16214,7 +16236,7 @@ function buildInjectionScript(
 
   let frameTimer = null;
   function scheduleBgFraming() {
-    if (instanceDisposed || window.__ghSplashActive) return;
+    if (instanceDisposed || window.__ghSplashActive || workbenchSleeping) return;
     if (frameTimer) return;
     frameTimer = setTimeout(() => {
       frameTimer = null;
@@ -16384,48 +16406,62 @@ function buildInjectionScript(
     }
   } catch {}
 
+  const FRAME_OWN_UI =
+    '[data-gh-composer-peek], #gemini-hakimi-bg-layer, #gemini-hakimi-sidebar-art, #gemini-hakimi-sparkles-layer, #gemini-hakimi-fx-veil, #gemini-hakimi-theme-veil, #gemini-hakimi-peek-toast, #gh-hover-tip, #gh-ctx-dock, #gh-ctx-popover, #gh-ctx-subrow, #gh-codex-effort, #gh-splash-host, #gemini-hakimi-sidebar-ctrl, #gemini-hakimi-peek-panel-host';
+  const FRAME_STRUCTURES =
+    '[data-browser-hole], [data-has-browser-hole], [data-split-root], [data-split-overlaid], [data-split-transition], [data-side-panel-maximized], [data-main-content-header], [data-testid="pane-titlebar-toolbar"], [role="navigation"], aside, .surface-composer, .agy-sheet, [data-main-content-body], [data-testid="holiday-snow-overlay"]';
+  const VIDEO_OVERLAYS = '[data-modal-shell][data-testid="modal-backdrop"], .aux-drawer-backdrop, [data-slot="dialog-overlay"]';
+  const DODGE_STRUCTURES =
+    '[role="listbox"], [role="menu"], [cmdk-list], .bg-popover, [data-radix-popper-content-wrapper], [data-floating-ui-portal], [data-base-ui-portal], [role="dialog"], [role="alertdialog"], form, .bg-card, input, textarea, select, [aria-checked], [role="radiogroup"], [role="radio"], [role="checkbox"], [role="option"], button, [role="button"]';
+  const inChangedTree = (node, selector) => node.matches(selector) || (node.childElementCount && node.querySelector(selector));
   const mo = new MutationObserver((mutations) => {
     if (instanceDisposed || window.__ghSplashActive) return;
+    if (activeSpecEl && !activeSpecEl.isConnected) clearSpecEl();
     let needFraming = false;
     let needTitleBar = false;
-    for (let i = 0; i < mutations.length; i++) {
-      const m = mutations[i];
+    let needDodge = false;
+    const checkDodge = !workbenchSleeping && sidebarVisible && petDockMode === "composer" && !peekDodgeCheckTimer;
+    for (const m of mutations) {
+      const target = m.target;
       if (m.type === "attributes") {
-        if (m.attributeName === "data-agy-theme") {
-          needTitleBar = true;
+        if (m.attributeName === "data-agy-theme") needTitleBar = true;
+        else if (m.attributeName === "data-closed" || m.attributeName === "data-state") {
+          if (target.matches(VIDEO_OVERLAYS)) needFraming = true;
+          if (checkDodge && target.matches(DODGE_STRUCTURES)) needDodge = true;
         } else {
+          // A removed layout attribute no longer matches its old CSS selector.
           needFraming = true;
         }
-      } else if (!needFraming && m.target && m.target.nodeType === 1) {
-        const el = m.target;
-        if (observedComposerEl?.contains(el)) {
-          snowLength = null;
-          continue; // Editor typing is handled by cameoObserver and ResizeObserver.
-        }
-        if (
-          el === document.body ||
-          el.id === "root" ||
-          !(el.closest && el.closest('[data-testid="agent-response"], [data-testid="conversation-turns"], [role="log"], .md-divider-spacing, pre, code, [data-gh-composer-peek], [data-hover-card-popup], [role="tooltip"], .monaco-editor, .xterm, #gemini-hakimi-bg-layer, #gemini-hakimi-sidebar-art, #gemini-hakimi-sparkles-layer, #gemini-hakimi-fx-veil, #gemini-hakimi-theme-veil, #gemini-hakimi-peek-toast, #gh-hover-tip, #gh-ctx-dock, #gh-ctx-popover, #gh-ctx-subrow, #gh-codex-effort, #gh-splash-host'))
-        ) {
-          needFraming = true;
+        continue;
+      }
+      if (needFraming && (!checkDodge || needDodge)) continue;
+      // Ignore streaming text, the editor and our own mounts. Inspect only changed
+      // subtrees, never the parent turn or the conversation containing them.
+      if (m.addedNodes.length <= 1 && m.removedNodes.length <= 1 &&
+          m.addedNodes[0]?.nodeType !== 1 && m.removedNodes[0]?.nodeType !== 1) continue;
+      if (observedComposerEl?.contains(target) || target.closest?.(FRAME_OWN_UI)) continue;
+      if (target.matches?.('[data-testid="holiday-snow-overlay"]')) needFraming = true;
+      const scanControls = checkDodge && !needDodge && !target.closest?.('[role="navigation"], .monaco-editor, pre, code');
+      for (const nodes of [m.addedNodes, m.removedNodes]) {
+        for (const node of nodes) {
+          if (node.nodeType !== 1 || node.id?.startsWith("gemini-hakimi-") || node.id?.startsWith("gh-")) continue;
+          if (!needFraming && inChangedTree(node, FRAME_STRUCTURES + ", " + VIDEO_OVERLAYS)) needFraming = true;
+          if (scanControls && !needDodge && inChangedTree(node, DODGE_STRUCTURES)) needDodge = true;
+          if (needFraming && (!scanControls || needDodge)) break;
         }
       }
-      if (needFraming && needTitleBar) break;
     }
     if (needFraming) scheduleBgFraming();
     if (needTitleBar) scheduleTitleBarSync(40);
+    if (needDodge) scheduleComposerPeekDodgeCheck(80);
   });
   mo.observe(document.body, {
     childList: true,
     subtree: true,
     attributes: true,
     attributeFilter: [
-      "data-browser-hole",
-      "data-has-browser-hole",
-      "data-agy-theme",
-      "data-split-overlaid",
-      "data-split-transition",
-      "data-side-panel-maximized",
+      "data-browser-hole", "data-has-browser-hole", "data-agy-theme", "data-split-overlaid",
+      "data-split-transition", "data-side-panel-maximized", "data-closed", "data-state",
     ],
   });
 
@@ -16490,14 +16526,9 @@ function buildInjectionScript(
   let artMouseX = -9999;
   let artMouseY = -9999;
   let artMouseActive = false;
-  let artMouseVx = 0;
-  let artMouseVy = 0;
-  let artCurRotX = 0;
-  let artCurRotY = 0;
   let artSpinBoost = 0;
   let artHoverGlow = 0;
   const artWaves = [];
-  const artBursts = [];
 
   function rgbaStr(c, a) {
     return (
@@ -16526,9 +16557,7 @@ function buildInjectionScript(
   const COL_SAPPHIRE = [172, 196, 255];
   const COL_PERIWINKLE = [198, 200, 252];
   const COL_SAKURA = [222, 192, 242];
-  const COL_EMERALD = [186, 218, 240];
   const COL_AMBER = [242, 224, 214];
-  const COL_CORAL = [232, 206, 234];
   const COL_PEARL = [238, 240, 255];
 
   function lineCol(ly, u) {
@@ -17167,6 +17196,9 @@ function buildInjectionScript(
     return document.querySelector(SIDEBAR_NAV_SEL) || document.querySelector('[role="navigation"]:has(.bg-sidebar)');
   }
 
+  // A clipped last row proves that the band is full. Reuse that witness
+  // while scrolling, and fall back to the full measurement whenever it moves.
+  const artBottomItems = new WeakMap();
   function syncSidebarArtBounds() {
     if (!artWrap || !artCanvas || !artCtx) return;
     const sb = artWrap.parentElement;
@@ -17179,12 +17211,22 @@ function buildInjectionScript(
     const scrollRect = scrollBox ? scrollBox.getBoundingClientRect() : null;
     let lastItemBottom = 0;
     if (scrollBox && scrollRect) {
-      const items = scrollBox.querySelectorAll("button, a");
-      for (let i = items.length - 1; i >= 0; i--) {
-        const r = items[i].getBoundingClientRect();
-        if (r.height > 0 && r.bottom > lastItemBottom) {
-          lastItemBottom = Math.min(r.bottom, scrollRect.bottom);
-          if (lastItemBottom === scrollRect.bottom) break;
+      const prev = artBottomItems.get(scrollBox);
+      const prevRect = prev && scrollBox.contains(prev) ? prev.getBoundingClientRect() : null;
+      if (prevRect?.height > 0 && prevRect.bottom >= scrollRect.bottom) {
+        lastItemBottom = scrollRect.bottom;
+      } else {
+        artBottomItems.delete(scrollBox);
+        const items = scrollBox.querySelectorAll("button, a");
+        for (let i = items.length - 1; i >= 0; i--) {
+          const r = items[i] === prev && prevRect ? prevRect : items[i].getBoundingClientRect();
+          if (r.height > 0 && r.bottom > lastItemBottom) {
+            lastItemBottom = Math.min(r.bottom, scrollRect.bottom);
+            if (lastItemBottom === scrollRect.bottom) {
+              artBottomItems.set(scrollBox, items[i]);
+              break;
+            }
+          }
         }
       }
     }
@@ -17241,13 +17283,18 @@ function buildInjectionScript(
 
   function ensureSidebarArtMounted() {
     if (instanceDisposed || window.__ghMountGen !== MOUNT_GEN || !BG_ENABLED || window.__ghSplashActive) return;
+    // React can discard the entire navigation tree between conversations.
+    if (artWrap && (!artWrap.isConnected || !artCanvas?.isConnected)) {
+      artObserver?.disconnect();
+      disposeSidebarArtCaches();
+      if (artCanvas) artCanvas.width = artCanvas.height = 0;
+      artWrap.remove();
+      artWrap = artCanvas = artCtx = artCachedRect = null;
+      artMouseActive = false;
+      artW = artH = 0;
+    }
     if (document.documentElement.dataset.ghArt === "off") {
-      cancelArtSchedule();
-      if (akMistCanvas) {
-        try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
-        akMistCanvas = null;
-        akMistKey = "";
-      }
+      disposeSidebarArtCaches();
       return;
     }
     const sb = findSidebarNav();
@@ -17717,29 +17764,24 @@ function buildInjectionScript(
       c.lineTo(wv.x + len * 0.6, wv.y - len * 0.8);
       c.stroke();
     }
-    if (artBursts.length) artBursts.length = 0;
     c.restore();
   }
 
+  // Allow for sidebar motion between measurements. Only check exact canvas
+  // geometry for clicks near the artwork, never for a click in the chat.
+  function nearSidebarArt(ev) {
+    return artCachedRect && ev.clientX >= artCachedRect.left - 48 && ev.clientX <= artCachedRect.right + 48 &&
+      ev.clientY >= artCachedRect.top - 48 && ev.clientY <= artCachedRect.bottom + 48;
+  }
   const onArtPointerMove = (ev) => {
     if (!artCanvas || !artCachedRect) return;
     const curArtMode = document.documentElement.dataset.ghArt || "full";
-    if (curArtMode === "off" || curArtMode === "eco") {
+    if (curArtMode === "off" || curArtMode === "eco" || !nearSidebarArt(ev)) {
       if (artMouseActive) artMouseActive = false;
       return;
     }
-    if (ev.clientX > artCachedRect.right + 48 || ev.clientY < artCachedRect.top - 48 || ev.clientY > artCachedRect.bottom + 48) {
-      if (artMouseActive) artMouseActive = false;
-      return;
-    }
-    const nx = ev.clientX - artCachedRect.left;
-    const ny = ev.clientY - artCachedRect.top;
-    if (artMouseActive) {
-      artMouseVx = Math.max(-60, Math.min(60, nx - artMouseX));
-      artMouseVy = Math.max(-60, Math.min(60, ny - artMouseY));
-    }
-    artMouseX = nx;
-    artMouseY = ny;
+    artMouseX = ev.clientX - artCachedRect.left;
+    artMouseY = ev.clientY - artCachedRect.top;
     artMouseActive = true;
     if (artWakeTimer) { clearTimeout(artWakeTimer); artWakeTimer = 0; }
     if (!artRaf && BG_ENABLED && !document.hidden && !workbenchSleeping && !artOffscreen) {
@@ -17751,7 +17793,8 @@ function buildInjectionScript(
     artMouseActive = false;
   };
   const onArtPointerDown = (ev) => {
-    if (!artCanvas || !artWrap) return;
+    if (!artCanvas?.isConnected || !artWrap || artOffscreen || workbenchSleeping || document.hidden) return;
+    if (document.documentElement.dataset.ghArt === "off" || (artCachedRect && !nearSidebarArt(ev))) return;
     if (ev.target && ev.target.closest && ev.target.closest("button, a, input, [role='button']")) return;
     const rect = artCanvas.getBoundingClientRect();
     if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) return;
@@ -17760,24 +17803,11 @@ function buildInjectionScript(
     artSpinBoost = Math.min(4.5, artSpinBoost + 1.6);
     artWaves.push({ x: lx, y: ly, r: 6, vr: 145, alpha: 0.9, col: COL_SAPPHIRE });
     artWaves.push({ x: lx, y: ly, r: 2, vr: 95, alpha: 0.75, col: COL_AMBER });
-    const palette = [COL_EMERALD, COL_SAPPHIRE, COL_AMBER, COL_CORAL, COL_SAKURA];
-    for (let k = 0; k < 12; k++) {
-      const ang = (k / 12) * Math.PI * 2 + (artRand() - 0.5) * 0.25;
-      const spd = 40 + artRand() * 70;
-      artBursts.push({
-        x: lx,
-        y: ly,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        r: 1.0 + artRand() * 1.4,
-        alpha: 0.95,
-        col: palette[k % palette.length],
-      });
-    }
   };
   function disposeSidebarArtCaches() {
     cancelArtSchedule();
     dropArtStill();
+    artWaves.length = 0;
     if (akMistCanvas) {
       try { akMistCanvas.width = 0; akMistCanvas.height = 0; } catch {}
       akMistCanvas = null;
@@ -17878,10 +17908,10 @@ function buildInjectionScript(
     if (!el) return;
     const clean = String(text || "").trim();
     if (!clean) return;
-    el.dataset.ghTip = clean;
-    el.setAttribute("aria-label", clean);
+    if (el.dataset.ghTip !== clean) el.dataset.ghTip = clean;
+    if (el.getAttribute("aria-label") !== clean) el.setAttribute("aria-label", clean);
     if (el.hasAttribute("title")) el.removeAttribute("title");
-    if (activeTipTarget === el && hoverTipEl && hoverTipEl.classList.contains("gh-tip-show")) {
+    if (activeTipTarget === el && hoverTipEl && hoverTipEl.textContent !== clean && hoverTipEl.classList.contains("gh-tip-show")) {
       hoverTipEl.textContent = clean;
       positionHoverTip(el);
     }
@@ -18491,6 +18521,15 @@ function buildInjectionScript(
   let peekHasPainted = false;
   let peekConvSyncTimers = [];
   const peekImgCache = new Map();
+  let peekStillTarget = "";
+  const peekBlinkSteps = new Set();
+
+  function resolvePeekDpr() {
+    const fps = Number(document.documentElement?.dataset?.ghFps) || 60;
+    const fpsCap = fps <= 20 ? 1 : fps <= 30 ? 1.5 : 2;
+    const gpuCap = document.documentElement?.dataset?.ghGpu === "0" ? 1.5 : 2;
+    return Math.max(1, Math.min(Number(window.devicePixelRatio) || 1, fpsCap, gpuCap));
+  }
 
   function getPeekMetrics() {
     const sz = Math.max(180, Math.min(340, Number(peekSizePx) || 240));
@@ -18527,9 +18566,11 @@ function buildInjectionScript(
 
   function applyPeekMetricsToEl(el, resizeCanvas = false) {
     if (!el) return;
-    if (el.__ghSize === peekSizePx && (!resizeCanvas || peekCanvas === el.__ghCanvas)) return;
+    const dpr = resolvePeekDpr();
+    if (el.__ghSize === peekSizePx && el.__ghDpr === dpr && (!resizeCanvas || peekCanvas === el.__ghCanvas)) return;
     const m = getPeekMetrics();
     el.__ghSize = peekSizePx;
+    el.__ghDpr = dpr;
     if (resizeCanvas) el.__ghCanvas = peekCanvas;
     el.style.setProperty("--gh-peek-w", m.catW + "px");
     el.style.setProperty("--gh-peek-h", m.catH + "px");
@@ -18554,12 +18595,13 @@ function buildInjectionScript(
     if (resizeCanvas && peekCanvas && peekCtx) {
       peekCvsW = m.cvsW;
       peekCvsH = m.cvsH;
-      const bw = m.cvsW * 2;
-      const bh = m.cvsH * 2;
+      const bw = Math.round(m.cvsW * dpr);
+      const bh = Math.round(m.cvsH * dpr);
       if (peekCanvas.width !== bw || peekCanvas.height !== bh) {
         peekCanvas.width = bw;
         peekCanvas.height = bh;
-        peekCtx.setTransform(2, 0, 0, 2, 0, 0);
+        peekCtx.setTransform(bw / m.cvsW, 0, 0, bh / m.cvsH, 0, 0);
+        if (peekActiveClip) peekActiveClip.lastIdx = -1;
         peekHasPainted = false;
       }
       if (!peekActiveClip) drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
@@ -18567,13 +18609,36 @@ function buildInjectionScript(
   }
 
   let peekIdlePurgeTimer = null;
-  function purgePeekWebpSheets(keep = []) {
-    for (const [ck, img] of peekImgCache) {
-      const fn = ck.split("@")[0];
-      if (!fn.endsWith(".webp") || keep.includes(fn)) continue;
-      peekImgCache.delete(ck);
-      try { img.src = ""; } catch {}
+  const PEEK_MAX_SHEETS = 4;
+  function releasePeekImage(key, img) {
+    img.__stale = true;
+    clearTimeout(img.__timeout);
+    img.__waiters?.clear();
+    peekImgCache.delete(key);
+    try { img.src = ""; } catch {}
+  }
+  function purgePeekWebpSheets() {
+    if (peekIdlePurgeTimer) { clearTimeout(peekIdlePurgeTimer); peekIdlePurgeTimer = null; }
+    for (const [key, img] of peekImgCache) {
+      if (img.__sheet) releasePeekImage(key, img);
     }
+  }
+  function trimPeekSheets(incoming) {
+    let count = 0;
+    for (const img of peekImgCache.values()) if (img.__sheet) count++;
+    if (count <= PEEK_MAX_SHEETS) return;
+    for (const [key, img] of peekImgCache) {
+      if (!img.__sheet || img === incoming || peekActiveClip?.sheets?.includes(img)) continue;
+      releasePeekImage(key, img);
+      if (--count <= PEEK_MAX_SHEETS) break;
+    }
+  }
+  function schedulePeekIdlePurge() {
+    if (peekIdlePurgeTimer) clearTimeout(peekIdlePurgeTimer);
+    peekIdlePurgeTimer = setTimeout(() => {
+      peekIdlePurgeTimer = null;
+      if (!peekActiveClip && !peekPendingWorkClip) purgePeekWebpSheets();
+    }, 8000);
   }
 
   // Same grids as pet-window.html. A 3600-wide v5 sheet is not a 4050-wide compact sheet.
@@ -18603,18 +18668,22 @@ function buildInjectionScript(
     if (fileName.endsWith(".webp")) {
       if (peekIdlePurgeTimer) { clearTimeout(peekIdlePurgeTimer); peekIdlePurgeTimer = null; }
     }
-    const clipKey = fileName.endsWith(".webp") ? fileName.replace(/_[01]\.webp$/, "") : "";
+    const clipKey = fileName.endsWith(".webp") ? fileName.replace(/_\\d+\\.webp$/, "") : "";
     const clipVer = clipKey ? (peekManifestCache?.clips?.[clipKey]?.ver || "") : "";
     const baseAssetVer = peekManifestCache?.layoutVersion || "esrgan10";
     const assetVer = fileName.endsWith(".webp") ? (clipVer ? (baseAssetVer + "-" + clipVer) : baseAssetVer) : "esrgan10";
     const cacheKey = fileName + "@" + assetVer;
     const now = Date.now();
     const cached = peekImgCache.get(cacheKey);
-    if (cached && cached.complete && cached.naturalWidth > 0) {
+    if (cached?.__sheet) {
+      peekImgCache.delete(cacheKey);
+      peekImgCache.set(cacheKey, cached);
+    }
+    if (cached?.__ready) {
       if (cb) cb(cached);
       return cached;
     }
-    if (cached && cached.__failedAt) {
+    if (cached && cached.__failedAt != null) {
       if (now - cached.__failedAt < 1500) {
         if (onErr) onErr();
         return cached;
@@ -18622,11 +18691,8 @@ function buildInjectionScript(
       peekImgCache.delete(cacheKey);
     } else if (cached) {
       // Bound pending-request lifetime (8s) so a hung network/IPC image load never blocks recovery forever.
-      if (cached.__startedAt && now - cached.__startedAt >= 8000) {
-        cached.__stale = true;
-        if (cached.__waiters) cached.__waiters.clear();
-        peekImgCache.delete(cacheKey);
-        try { cached.src = ""; } catch {}
+      if (now - cached.__startedAt >= 8000) {
+        releasePeekImage(cacheKey, cached);
       } else {
         if (cb || onErr) {
           if (!cached.__waiters) cached.__waiters = new Map();
@@ -18643,30 +18709,46 @@ function buildInjectionScript(
     if (cb || onErr) {
       im.__waiters.set(slotKey || "init", { cb, onErr });
     }
+    im.__sheet = fileName.endsWith(".webp");
+    const finish = (ok) => {
+      if (im.__stale || peekImgCache.get(cacheKey) !== im || im.__ready || im.__failedAt != null) return;
+      clearTimeout(im.__timeout);
+      if (ok) im.__ready = true;
+      else im.__failedAt = Date.now();
+      const waiters = Array.from(im.__waiters.values());
+      im.__waiters.clear();
+      for (const waiter of waiters) {
+        try { ok ? waiter.cb?.(im) : waiter.onErr?.(); } catch {}
+      }
+    };
     im.addEventListener("load", () => {
-      if (im.__stale) return;
-      const waiters = im.__waiters ? Array.from(im.__waiters.values()) : [];
-      if (im.__waiters) im.__waiters.clear();
-      for (let i = 0; i < waiters.length; i++) {
-        try { waiters[i].cb && waiters[i].cb(im); } catch {}
-      }
+      if (im.__stale || im.__failedAt != null) return;
+      if (im.__sheet && typeof im.decode === "function") {
+        try { im.decode().then(() => finish(true), () => finish(false)); }
+        catch { finish(false); }
+      } else finish(true);
     }, { once: true });
-    im.addEventListener("error", () => {
-      if (im.__stale) return;
-      im.__failedAt = Date.now();
-      const waiters = im.__waiters ? Array.from(im.__waiters.values()) : [];
-      if (im.__waiters) im.__waiters.clear();
-      for (let i = 0; i < waiters.length; i++) {
-        try { waiters[i].onErr && waiters[i].onErr(); } catch {}
-      }
-    }, { once: true });
-    im.src = PEEK_SHEETS_BASE + fileName + "?v=" + encodeURIComponent(assetVer);
+    im.addEventListener("error", () => finish(false), { once: true });
     peekImgCache.set(cacheKey, im);
+    if (im.__sheet) {
+      trimPeekSheets(im);
+      im.__timeout = setTimeout(() => {
+        if (peekImgCache.get(cacheKey) !== im) return;
+        finish(false);
+        if (peekImgCache.get(cacheKey) === im) releasePeekImage(cacheKey, im);
+      }, 8000);
+    }
+    im.src = PEEK_SHEETS_BASE + fileName + "?v=" + encodeURIComponent(assetVer);
     return im;
   }
 
   function drawPeekStill(fileName) {
     if (!peekCtx || !peekCanvas?.isConnected) return;
+    if (peekHasPainted && peekStillTarget === fileName && !peekActiveClip) return;
+    // A previous clip or blink is not a successful paint of the requested
+    // pose. Leave it on screen, but let reconciliation retry failed loads.
+    peekHasPainted = false;
+    peekStillTarget = fileName;
     const targetCtx = peekCtx;
     const targetCanvas = peekCanvas;
     loadPeekAsset(
@@ -18674,20 +18756,22 @@ function buildInjectionScript(
       (loaded) => {
         if (
           !peekActiveClip &&
-          targetCtx === peekCtx &&
+          peekStillTarget === fileName && targetCtx === peekCtx &&
           targetCanvas === peekCanvas &&
           peekCanvas?.isConnected &&
           loaded &&
           loaded.complete &&
           loaded.naturalWidth > 0
         ) {
+          peekCanvas.classList?.remove?.("gh-peek-playing");
+          peekCanvas.style.transform = "";
           peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
           peekCtx.drawImage(loaded, 96, 4, 528, 311, 0, 0, peekCvsW, peekCvsH);
           peekHasPainted = true;
         }
       },
       () => {
-        if (fileName !== "rest.png" && targetCanvas === peekCanvas && !peekActiveClip) {
+        if (fileName === peekStillTarget && fileName !== "rest.png" && targetCanvas === peekCanvas && !peekActiveClip) {
           drawPeekStill("rest.png");
         }
       },
@@ -18706,13 +18790,8 @@ function buildInjectionScript(
     peekActiveClip = null;
     if (restoreRest) {
       drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
-      if (peekIdlePurgeTimer) clearTimeout(peekIdlePurgeTimer);
-      peekIdlePurgeTimer = setTimeout(() => {
-        peekIdlePurgeTimer = null;
-        if (!peekActiveClip) purgePeekWebpSheets();
-      }, 8000);
+      schedulePeekIdlePurge();
     } else {
-      if (peekIdlePurgeTimer) { clearTimeout(peekIdlePurgeTimer); peekIdlePurgeTimer = null; }
       purgePeekWebpSheets();
     }
   }
@@ -18735,12 +18814,28 @@ function buildInjectionScript(
   }
   ensurePeekManifest();
 
+  function refreshPeekManifest() {
+    const name = peekPendingWorkClip || peekActiveClip?.name;
+    const loop = peekPendingWorkClip ? !["work_success", "work_error"].includes(name) : Boolean(peekActiveClip?.loop);
+    const workState = peekWorkState;
+    stopPeekClip(false);
+    const ticket = peekRequest;
+    peekManifestCache = null;
+    return ensurePeekManifest(true).then(() => {
+      if (instanceDisposed || ticket !== peekRequest || !peekCanvas?.isConnected) return;
+      if (peekWorkState !== workState) return reconcilePeekPlayback();
+      if (name) playPeekClip(name, loop, name.startsWith("work_"));
+      else drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
+    });
+  }
+
   function playPeekClip(clipName, loop = false, isWorkClip = false) {
     if (!peekCtx || !document.getElementById(COMPOSER_PEEK_ID)) return;
     const request = ++peekRequest;
     if (isWorkbenchMinimized() || workbenchSleeping) {
       peekPendingWorkClip = "";
       peekPendingWorkClipAt = 0;
+      peekHasPainted = false;
       peekActiveClip = loop ? { name: clipName, sheet: null, loop: true, deferred: true } : null;
       return;
     }
@@ -18751,6 +18846,7 @@ function buildInjectionScript(
         if (request === peekRequest) {
           peekPendingWorkClip = "";
           peekPendingWorkClipAt = 0;
+          if (!peekActiveClip) schedulePeekIdlePurge();
         }
         return;
       }
@@ -18771,6 +18867,7 @@ function buildInjectionScript(
           if (request === peekRequest) {
             peekPendingWorkClip = "";
             peekPendingWorkClipAt = 0;
+            if (!peekActiveClip) schedulePeekIdlePurge();
           }
           return;
         }
@@ -18806,10 +18903,10 @@ function buildInjectionScript(
         const cSu1 = Math.max(cSu0, Math.min(1, su1));
         const cSv0 = Math.max(0, Math.min(1, sv0));
         const cSv1 = Math.max(cSv0, Math.min(1, sv1));
-        const dstX = ((cSu0 - su0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
-        const dstY = ((cSv0 - sv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
-        const dstW = ((cSu1 - cSu0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
-        const dstH = ((cSv1 - cSv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
+        const dstX = ((cSu0 - su0) / Math.max(1e-6, su1 - su0));
+        const dstY = ((cSv0 - sv0) / Math.max(1e-6, sv1 - sv0));
+        const dstW = ((cSu1 - cSu0) / Math.max(1e-6, su1 - su0));
+        const dstH = ((cSv1 - cSv0) / Math.max(1e-6, sv1 - sv0));
         const sustain = loop ? PEEK_SUSTAIN_RANGES[clipName] : null;
         const loopStart = sustain ? Math.min(sustain[0], totalFrames - 2) : 0;
         const loopEnd = sustain ? Math.min(sustain[1], totalFrames - 1) : totalFrames - 1;
@@ -18817,23 +18914,43 @@ function buildInjectionScript(
         // Loading a second sheet must not evict sheet zero. Sustain loops
         // whose final cel is on the first sheet never request the second one.
         const files = sheetFiles.slice(0, 1 + Math.floor(loopEnd / framesPerSheet));
-        purgePeekWebpSheets(files);
         const sheets = files.map((fn, idx) => (idx === 0 ? sheet0 : loadPeekAsset(fn)));
         const clip = { name: clipName, sheet: sheet0, sheets, loop, startedAt: performance.now(), lastIdx: -1 };
         peekActiveClip = clip;
+        peekStillTarget = "";
+        peekCanvas.classList?.add?.("gh-peek-playing");
         const step = (now) => {
           if (peekActiveClip !== clip || !peekCtx || !peekCanvas?.isConnected) {
             peekClipRaf = 0;
             if (peekActiveClip === clip && (!peekCtx || !peekCanvas?.isConnected)) {
               peekActiveClip = null;
-              peekPendingWorkClip = "";
-              peekPendingWorkClipAt = 0;
+              if (request === peekRequest) {
+                peekPendingWorkClip = "";
+                peekPendingWorkClipAt = 0;
+              }
+              schedulePeekIdlePurge();
             }
             return;
           }
           if (workbenchSleeping || document.hidden) {
             peekClipRaf = 0;
-            if (!clip.loop) peekActiveClip = null;
+            if (!clip.loop) {
+              peekActiveClip = null;
+              peekHasPainted = false;
+              schedulePeekIdlePurge();
+            }
+            return;
+          }
+          // After the dodge fade, a looping approval pose is completely invisible.
+          // Resume on the real timeline when the card closes. One-shots still finish.
+          if (clip.loop && peekCanvas.__ghDuckAt != null && now - peekCanvas.__ghDuckAt >= 200) {
+            peekClipRaf = 0;
+            clip.resume = () => {
+              clip.resume = null;
+              if (peekActiveClip === clip && !workbenchSleeping && !document.hidden) {
+                peekClipRaf = requestAnimationFrame(step);
+              }
+            };
             return;
           }
           const elapsed = Math.max(0, now - clip.startedAt) / 1000;
@@ -18860,7 +18977,7 @@ function buildInjectionScript(
           if (idx !== clip.lastIdx) {
             const sIdx = Math.min(sheets.length - 1, Math.floor(idx / framesPerSheet));
             const activeImg = sheets[sIdx];
-            if (activeImg?.complete) {
+            if (activeImg?.__ready || (activeImg?.complete && activeImg?.naturalWidth > 0 && !activeImg.__sheet)) {
               const grid = sIdx === 0 && activeImg.naturalWidth > 0 ? firstGrid : resolveSheetFrameGrid(activeImg, cols, rows, fw, fh);
               if (!grid) return fallback();
               const localIdx = (idx - sIdx * framesPerSheet) % grid.cap;
@@ -18869,16 +18986,23 @@ function buildInjectionScript(
               const row = Math.floor(localIdx / grid.cols);
               const sw = Math.max(1, (cSu1 - cSu0) * grid.fw);
               const sh = Math.max(1, (cSv1 - cSv0) * grid.fh);
+              // Sample the same 1.5px breath at the sprite cadence. A separate
+              // continuous CSS animation would composite the filtered canvas at 60/120Hz.
+              if (peekCanvas.style) {
+                const breath = 0.75 * (Math.cos(now * Math.PI / 1900) - 1);
+                peekCanvas.style.transform = "translateY(" + breath.toFixed(2) + "px)";
+              }
               peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
-              peekCtx.drawImage(activeImg, (col + cSu0) * grid.fw, (row + cSv0) * grid.fh, sw, sh, dstX, dstY, dstW, dstH);
+              peekCtx.drawImage(activeImg, (col + cSu0) * grid.fw, (row + cSv0) * grid.fh, sw, sh,
+                dstX * peekCvsW, dstY * peekCvsH, dstW * peekCvsW, dstH * peekCvsH);
               peekHasPainted = true;
-            } else if (!activeImg || activeImg.__failedAt || Date.now() - activeImg.__startedAt >= 8000) {
+            } else if (!activeImg || activeImg.__failedAt || (activeImg.complete && !(activeImg.naturalWidth > 0)) || Date.now() - activeImg.__startedAt >= 8000) {
               return fallback();
             }
           }
           // Wake just before the next cel, retaining rAF alignment and immediate decode retries.
-          const delay = clip.startedAt + (rawIdx + 1) * 1000 / fps - performance.now() - 18;
-          if (idx === clip.lastIdx && delay > 16) {
+          const delay = clip.startedAt + (rawIdx + 1) * 1000 / fps - performance.now() - 8;
+          if (delay > 12) {
             peekClipRaf = 0;
             peekFrameTimer = setTimeout(() => {
               peekFrameTimer = null;
@@ -19217,11 +19341,16 @@ function buildInjectionScript(
     };
     const cfg = map[peekWorkState];
     if (cfg) {
+      if (peekPendingWorkClip && peekPendingWorkClip !== cfg.clip) {
+        peekRequest++;
+        peekPendingWorkClip = "";
+        peekPendingWorkClipAt = 0;
+      }
       const alreadyLoading = Boolean(
         peekPendingWorkClip && peekPendingWorkClip === cfg.clip && Date.now() - peekPendingWorkClipAt < 8000
       );
       const clipStalled = Boolean(
-        peekActiveClip && !workbenchSleeping && !document.hidden && (peekActiveClip.deferred || (!peekClipRaf && !peekFrameTimer))
+        peekActiveClip && !workbenchSleeping && !document.hidden && (peekActiveClip.deferred || (!peekClipRaf && !peekFrameTimer && !peekActiveClip.resume))
       );
       if (
         !alreadyLoading &&
@@ -19264,15 +19393,26 @@ function buildInjectionScript(
 
   function schedulePeekBlink() {
     if (peekBlinkTimer) clearTimeout(peekBlinkTimer);
+    if (workbenchSleeping || document.hidden || !document.getElementById(COMPOSER_PEEK_ID)) {
+      peekBlinkTimer = null;
+      return;
+    }
     peekBlinkTimer = setTimeout(() => {
-      if (!document.getElementById(COMPOSER_PEEK_ID)) return;
-      if (!peekActiveClip && !document.hidden && Date.now() >= peekNapUntil) {
-        drawPeekStill("drowsy.png");
-        setTimeout(() => { if (!peekActiveClip && Date.now() >= peekNapUntil) drawPeekStill("sleep.png"); }, 55);
-        setTimeout(() => { if (!peekActiveClip && Date.now() >= peekNapUntil) drawPeekStill("drowsy.png"); }, 155);
-        setTimeout(() => { if (!peekActiveClip && Date.now() >= peekNapUntil) drawPeekStill("rest.png"); }, 220);
+      if (!document.getElementById(COMPOSER_PEEK_ID)) {
+        peekBlinkTimer = null;
+        return;
       }
-      schedulePeekBlink();
+      if (!peekActiveClip && !document.hidden && !workbenchSleeping && Date.now() >= peekNapUntil) {
+        drawPeekStill("drowsy.png");
+        for (const [delay, file] of [[55, "sleep.png"], [155, "drowsy.png"], [220, "rest.png"]]) {
+          const tid = setTimeout(() => {
+            peekBlinkSteps.delete(tid);
+            if (!peekActiveClip && !document.hidden && !workbenchSleeping && Date.now() >= peekNapUntil) drawPeekStill(file);
+          }, delay);
+          peekBlinkSteps.add(tid);
+        }
+      }
+      if (!workbenchSleeping && !document.hidden) schedulePeekBlink();
     }, 3200 + Math.floor(Math.random() * 3200));
   }
 
@@ -19458,6 +19598,18 @@ function buildInjectionScript(
   let peekPanelReady = false;
   const peekEventQueue = Array.isArray(window.__ghPeekEventQueue) ? window.__ghPeekEventQueue : (window.__ghPeekEventQueue = []);
 
+  function postPeekPanelVisibility() {
+    const frame = peekPanelHost?.querySelector("iframe");
+    const frameWin = frame?.contentWindow;
+    if (!frameWin) return;
+    try {
+      frameWin.postMessage(
+        { __ghPetHost: true, call: "__peekPanelVisible", arg: Boolean(peekPanelOpen && !workbenchSleeping && !document.hidden) },
+        PEEK_PANEL_ORIGIN
+      );
+    } catch {}
+  }
+
   function flushPeekEventQueue() {
     if (!peekPanelReady || !peekPanelHost) return;
     const frameWin = peekPanelHost.querySelector("iframe")?.contentWindow;
@@ -19501,6 +19653,7 @@ function buildInjectionScript(
           PEEK_PANEL_ORIGIN
         );
       } catch {}
+      postPeekPanelVisibility();
       return peekPanelHost;
     }
     peekPanelReady = false;
@@ -19514,6 +19667,7 @@ function buildInjectionScript(
     frame.setAttribute("allowtransparency", "true");
     frame.style.cssText =
       "width:100%;height:100%;border:none;background:transparent;display:block;pointer-events:auto;color-scheme:normal;";
+    frame.addEventListener("load", postPeekPanelVisibility, { once: true });
     host.appendChild(frame);
     document.body.appendChild(host);
     peekPanelHost = host;
@@ -19534,6 +19688,7 @@ function buildInjectionScript(
     }
     peekPanelHost.classList.remove("gh-peek-panel-open");
     peekPanelHost.style.display = "none";
+    if (typeof postPeekPanelVisibility === "function") postPeekPanelVisibility();
     if (destroy) {
       peekPanelReady = false;
       peekEventQueue.length = 0;
@@ -19562,8 +19717,7 @@ function buildInjectionScript(
     if (reqAnchor === "composer") {
       const wrap = document.getElementById(COMPOSER_PEEK_ID);
       if (wrap) {
-        wrap.classList.remove("gh-peek-dodge");
-        peekDodgeActive = false;
+        endPeekDodge(wrap);
       }
     }
     if (agvPanelOpen) {
@@ -19584,6 +19738,7 @@ function buildInjectionScript(
     }
     peekPanelOpen = true;
     host.style.display = "block";
+    if (typeof postPeekPanelVisibility === "function") postPeekPanelVisibility();
     positionPeekPanel();
     syncPeekPanelOrbState();
     requestAnimationFrame(() => {
@@ -19597,11 +19752,14 @@ function buildInjectionScript(
 
   const onPeekPanelMessage = (ev) => {
     if (ev.origin !== PEEK_PANEL_ORIGIN) return;
+    const frameWin = peekPanelHost?.querySelector("iframe")?.contentWindow;
+    if (!frameWin || ev.source !== frameWin) return;
     const d = ev.data;
     if (!d || d.__ghPet !== true || d.host !== "peek" || !d.payload) return;
     const type = String(d.payload.type || "");
     if (type === "peekReady") {
       peekPanelReady = true;
+      if (typeof postPeekPanelVisibility === "function") postPeekPanelVisibility();
       flushPeekEventQueue();
       return;
     }
@@ -19637,6 +19795,11 @@ function buildInjectionScript(
     if (sidebarStylePopOpen) positionSidebarStylePop();
   };
   window.addEventListener("message", onPeekPanelMessage);
+  if (peekPanelHost) {
+    // Resynchronize an existing frame after a same-revision remount.
+    postPeekPanelVisibility();
+    peekPanelHost.querySelector("iframe")?.contentWindow?.postMessage({ __ghPetHost: true, call: "__peekPing" }, PEEK_PANEL_ORIGIN);
+  }
   document.addEventListener("keydown", onPeekPanelKeyDown, true);
   window.addEventListener("resize", onPeekPanelResize);
 
@@ -19663,9 +19826,9 @@ function buildInjectionScript(
     const activeEl = typeof document.activeElement !== "undefined" ? document.activeElement : null;
     for (let i = 0; i < list.length; i++) {
       const el = list[i];
-      if (!isEligibleComposer(el)) continue;
+      const r = eligibleComposerRect(el);
+      if (!r) continue;
       if (el.closest('.agy-sheet[data-side-panel-maximized="true"], [data-side-panel-maximized="true"]')) return el;
-      const r = el.getBoundingClientRect();
       const rRight = Number.isFinite(r.right) ? r.right : r.left + r.width;
       const rBottom = Number.isFinite(r.bottom) ? r.bottom : r.top + r.height;
       const visW = vw > 0 ? Math.max(0, Math.min(vw, rRight) - Math.max(0, r.left)) : r.width;
@@ -19790,7 +19953,6 @@ function buildInjectionScript(
     if (!wrap) return;
     peekLastHopAt = now;
     wrap.classList.remove("gh-peek-hop");
-    void wrap.offsetWidth;
     wrap.classList.add("gh-peek-hop");
     if (peekHopTimer) clearTimeout(peekHopTimer);
     peekHopTimer = setTimeout(() => {
@@ -19833,11 +19995,17 @@ function buildInjectionScript(
       workbenchSleeping = true;
       window.__ghWorkbenchSleeping = true;
       if (enteredSleep) {
+        if (typeof postPeekPanelVisibility === "function") postPeekPanelVisibility();
         if (bgVideo && !bgVideo.paused) {
           try { bgVideo.pause(); } catch {}
         }
         cancelArtSchedule();
         cancelPeekFrame();
+        if (typeof peekBlinkTimer !== "undefined" && peekBlinkTimer) { clearTimeout(peekBlinkTimer); peekBlinkTimer = null; }
+        if (typeof peekBlinkSteps !== "undefined") {
+          for (const tid of peekBlinkSteps) clearTimeout(tid);
+          peekBlinkSteps.clear();
+        }
         reportComposerRect();
       }
       // Track minimized cleanup independently so covered -> minimized still sets ghMinimized and drops caches.
@@ -19848,6 +20016,10 @@ function buildInjectionScript(
         peekRequest++;
         if (typeof peekPendingWorkClip !== "undefined") peekPendingWorkClip = "";
         if (typeof peekPendingWorkClipAt !== "undefined") peekPendingWorkClipAt = 0;
+        if (peekActiveClip) {
+          peekActiveClip = peekActiveClip.loop ? { name: peekActiveClip.name, loop: true, deferred: true } : null;
+          peekHasPainted = false;
+        }
         purgePeekWebpSheets();
       } else if (!reallyMinimized && workbenchMinimizedApplied) {
         workbenchMinimizedApplied = false;
@@ -19858,6 +20030,7 @@ function buildInjectionScript(
       const wasSleeping = workbenchSleeping;
       workbenchSleeping = false;
       window.__ghWorkbenchSleeping = false;
+      if (typeof postPeekPanelVisibility === "function") postPeekPanelVisibility();
       workbenchMinimizedApplied = false;
       releaseHeldAnimations();
       delete document.documentElement.dataset.ghMinimized;
@@ -19883,6 +20056,8 @@ function buildInjectionScript(
       }
       if (peekActiveClip && !peekActiveClip.loop) {
         peekActiveClip = null;
+        peekHasPainted = false;
+        schedulePeekIdlePurge();
       }
       if (typeof reconcilePeekPlayback === "function") {
         reconcilePeekPlayback();
@@ -19893,6 +20068,7 @@ function buildInjectionScript(
       } else if (!peekActiveClip && document.getElementById(COMPOSER_PEEK_ID)) {
         drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
       }
+      if (document.getElementById(COMPOSER_PEEK_ID) && typeof schedulePeekBlink === "function") schedulePeekBlink();
       scheduleBgFraming();
       if (!window.__ghSplashActive) detectTaskState();
     }
@@ -19959,11 +20135,9 @@ function buildInjectionScript(
   reportAgyWindowRect(true);
 
   function reportComposerRect(force = false, composer = undefined) {
-    const validArg = composer && isEligibleComposer(composer) ? composer : null;
-    const sc =
-      document.hidden || workbenchSleeping
-        ? null
-        : (composer === undefined ? findActiveComposer() : (validArg || findActiveComposer()));
+    const awake = !document.hidden && !workbenchSleeping;
+    const suppliedRect = awake && composer ? eligibleComposerRect(composer) : null;
+    const sc = !awake ? null : suppliedRect ? composer : findActiveComposer();
     if (sc !== rectComposer) {
       composerResize?.disconnect();
       rectComposer = sc;
@@ -19981,7 +20155,7 @@ function buildInjectionScript(
       }
       return;
     }
-    const r = sc.getBoundingClientRect();
+    const r = suppliedRect || sc.getBoundingClientRect();
     if (r.width <= 120 || r.height <= 20) {
       if (lastComposerRectSig !== "hidden") {
         lastComposerRectSig = "hidden";
@@ -20062,18 +20236,54 @@ function buildInjectionScript(
   const PEEK_AI_ACTION_BTN_RE =
     /^(?:(?:Submit|Skip|Proceed|Approve|Allow|Allow Once|Always Allow|Allow All|Accept|Accept All|Reject|Reject All|Deny|Decline|Confirm|Continue|Next|Back|Previous|Done|Run|Run Command|Other|Cancel|Yes|No)(?:$|\\s+(?:once|all|always|command|answer|answers|question|step|now|anyway)$|\\s*[（([#\\d].{0,12}$|[·:：\\/→>].{0,12}$)|(?:提交|跳过|跳過|继续|繼續|允许|允許|单次允许|單次允許|始终允许|始終允許|全部允许|全部允許|批准|接受|全部接受|拒绝|拒絕|全部拒绝|全部拒絕|确认|確認|下一步|上一步|完成|运行|運行|执行|執行|其他|取消|确定|確定|送信|スキップ|続行|許可|承認|拒否|確認|次へ|戻る|その他|제출|건너뛰기|계속|허용|승인|거부|확인|다음|이전|기타)(?:.{0,8}$))/i;
 
-  function isPeekDodgeVisible(el) {
-    if (!el || !el.isConnected || isElementOverlaidOrHidden(el)) return false;
-    try {
-      const r = el.getBoundingClientRect();
-      if (!r || r.width < 10 || r.height < 10) return false;
-      let cur = el;
-      for (let depth = 0; cur && depth < 24; depth++, cur = cur.parentElement) {
-        const cs = window.getComputedStyle(cur);
+  function createDodgeScan() {
+    const rects = new WeakMap();
+    const styles = new WeakMap();
+    const labels = new WeakMap();
+    const visible = new WeakMap();
+    // Siblings usually share the entire path above their parent. Cache the
+    // number of consecutive visible nodes checked, retaining the 24-node cap.
+    const visibleDepth = new WeakMap();
+    return {
+      visible,
+      pathVisible(el, depth = 24) {
+        if (!el || !depth) return true;
+        const checked = visibleDepth.get(el);
+        if (checked >= depth) return true;
+        if (checked === 0) return false;
+        const cs = this.style(el);
         if (!cs || cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0.05) {
+          visibleDepth.set(el, 0);
           return false;
         }
-      }
+        if (!this.pathVisible(el.parentElement, depth - 1)) return false;
+        visibleDepth.set(el, depth);
+        return true;
+      },
+      rect(el) {
+        if (!rects.has(el)) rects.set(el, el.getBoundingClientRect());
+        return rects.get(el);
+      },
+      style(el) {
+        if (!styles.has(el)) styles.set(el, window.getComputedStyle(el));
+        return styles.get(el);
+      },
+      label(el) {
+        if (!labels.has(el)) labels.set(el, readPeekControlLabel(el));
+        return labels.get(el);
+      },
+    };
+  }
+
+  function isPeekDodgeVisible(el, scan = createDodgeScan()) {
+    if (!el || !el.isConnected) return false;
+    if (scan.visible.has(el)) return scan.visible.get(el);
+    scan.visible.set(el, false);
+    try {
+      const r = scan.rect(el);
+      if (!r || r.width < 10 || r.height < 10 || isSplitPaneHidden(el)) return false;
+      if (!scan.pathVisible(el)) return false;
+      scan.visible.set(el, true);
       return true;
     } catch {
       return false;
@@ -20102,13 +20312,22 @@ function buildInjectionScript(
 
   function readPeekControlLabel(el) {
     if (!el) return "";
-    return String(el.innerText || el.textContent || el.getAttribute("aria-label") || el.getAttribute("title") || "")
-      .replace(/\\u200B/g, "")
-      .replace(/\\s+/g, " ")
-      .trim();
+    let text = "";
+    if (el.childElementCount && typeof document.createTreeWalker === "function") {
+      const walker = document.createTreeWalker(el, 4 /* SHOW_TEXT */);
+      for (let i = 0; i < 32 && text.length < 96; i++) {
+        const node = walker.nextNode();
+        if (!node) break;
+        text += node.data.slice(0, 96 - text.length);
+      }
+    } else {
+      text = String(el.textContent || "").slice(0, 256);
+    }
+    const clean = (value) => String(value || "").replace(/\\u200B/g, "").replace(/\\s+/g, " ").trim();
+    return clean(text) || clean(el.getAttribute("aria-label") || el.getAttribute("title"));
   }
 
-  function isPeekIgnoredInteractiveEl(el) {
+  function isPeekIgnoredInteractiveEl(el, scan = createDodgeScan()) {
     if (!el || !el.closest) return true;
     if (isPeekOwnThemeEl(el) || isPeekControlDisabled(el)) return true;
     if (
@@ -20118,20 +20337,21 @@ function buildInjectionScript(
     ) {
       return true;
     }
-    const label = readPeekControlLabel(el);
+    const label = scan.label(el);
     if (/^(?:Copy|Copied|Copy code|Retry|Regenerate|Good response|Bad response|Thumbs up|Thumbs down|Scroll to bottom|复制|已复制|复制代码|重试|重新生成|赞|踩)$/i.test(label)) {
       return true;
     }
     return false;
   }
 
-  function shouldComposerPeekDodge(wrap, composer) {
+  function shouldComposerPeekDodge(wrap, composer, turn = undefined) {
     if (!wrap || !wrap.isConnected || !composer || !composer.isConnected) return false;
     if (peekPanelOpen || peekIsSliding || wrap.classList.contains("gh-peek-dragging") || wrap.classList.contains("gh-peek-pulling")) {
       return false;
     }
-    const compRect = composer.getBoundingClientRect();
-    const peekRect = wrap.getBoundingClientRect();
+    const scan = createDodgeScan();
+    const compRect = scan.rect(composer);
+    const peekRect = scan.rect(wrap);
     if (compRect.width < 120 || compRect.height < 20 || peekRect.width < 20 || peekRect.height < 20) {
       return false;
     }
@@ -20146,20 +20366,21 @@ function buildInjectionScript(
 
     // 1. Our own context popover or Antigravity floating popups/menus/dialogs overlapping the pet
     const ctxPop = document.getElementById(CTX_POPOVER_ID);
-    if (ctxPop && ctxPop.classList.contains("gh-ctx-pop-open") && isPeekDodgeVisible(ctxPop)) {
-      if (rectsHit(ctxPop.getBoundingClientRect(), peekRect, 8, 8)) return true;
+    if (ctxPop && ctxPop.classList.contains("gh-ctx-pop-open") && isPeekDodgeVisible(ctxPop, scan)) {
+      if (rectsHit(scan.rect(ctxPop), peekRect, 8, 8)) return true;
     }
     const popups = document.querySelectorAll(
       '[role="listbox"], [role="menu"], [cmdk-list], .bg-popover, [data-radix-popper-content-wrapper], [data-floating-ui-portal], [data-base-ui-portal], [role="dialog"]:not([data-hover-card-popup]), [role="alertdialog"]'
     );
     for (const pop of popups) {
-      if (isPeekOwnThemeEl(pop) || !isPeekDodgeVisible(pop)) continue;
-      const pr = pop.getBoundingClientRect();
+      const pr = scan.rect(pop);
+      if (!rectsHit(pr, peekRect, 8, 8)) continue;
+      if (isPeekOwnThemeEl(pop) || !isPeekDodgeVisible(pop, scan)) continue;
       if (composer.contains(pop) && pr.top >= compRect.top - 8) continue;
       try {
-        if (window.getComputedStyle(pop).pointerEvents === "none") continue;
+        if (scan.style(pop).pointerEvents === "none") continue;
       } catch {}
-      if (rectsHit(pr, peekRect, 8, 8)) return true;
+      return true;
     }
 
     // 2. Composer-docked interactive cards (e.g. ask_question multi-choice card / approval banner docked directly above .surface-composer)
@@ -20168,9 +20389,7 @@ function buildInjectionScript(
       const parent = cur.parentElement;
       for (const sib of parent.children) {
         if (sib === cur || sib.contains(composer) || composer.contains(sib) || isPeekOwnThemeEl(sib)) continue;
-        if (sib.querySelector('[data-turn-content]')) continue;
-        if (!isPeekDodgeVisible(sib)) continue;
-        const sr = sib.getBoundingClientRect();
+        const sr = scan.rect(sib);
         if (
           sr.width < 150 ||
           sr.height < 36 ||
@@ -20183,19 +20402,20 @@ function buildInjectionScript(
         ) {
           continue;
         }
+        if (sib.querySelector('[data-turn-content]') || !isPeekDodgeVisible(sib, scan)) continue;
         const formCtrls = sib.querySelectorAll(
           'input:not([type="hidden"]), textarea, select, [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked]'
         );
         for (const fc of formCtrls) {
-          if (!isPeekIgnoredInteractiveEl(fc) && isPeekDodgeVisible(fc)) return true;
+          if (!isPeekIgnoredInteractiveEl(fc, scan) && isPeekDodgeVisible(fc, scan)) return true;
         }
         let stackedChoiceCount = 0;
         const sibBtns = sib.querySelectorAll('button, [role="button"], label, [tabindex="0"]');
         for (const b of sibBtns) {
-          if (isPeekIgnoredInteractiveEl(b) || !isPeekDodgeVisible(b)) continue;
-          const lbl = readPeekControlLabel(b);
+          if (isPeekIgnoredInteractiveEl(b, scan) || !isPeekDodgeVisible(b, scan)) continue;
+          const lbl = scan.label(b);
           if (lbl && lbl.length <= 48 && PEEK_AI_ACTION_BTN_RE.test(lbl)) return true;
-          const br = b.getBoundingClientRect();
+          const br = scan.rect(b);
           if (br.width >= 100 && br.height >= 26 && br.height <= 96 && lbl.length >= 2) {
             stackedChoiceCount++;
             if (stackedChoiceCount >= 2) return true;
@@ -20206,39 +20426,43 @@ function buildInjectionScript(
     }
 
     // 3. Interactive AI option / question / approval controls inside the latest conversation turn near the composer band
-    const latestTurn =
+    const latestTurn = turn !== undefined ? turn :
       (typeof findVisibleTaskSignal === "function"
         ? findVisibleTaskSignal(document, '[data-turn-content="latest"]', false)
         : null) || document.querySelector('[data-turn-content="latest"]');
-    if (latestTurn && !isSplitPaneHidden(latestTurn)) {
+    const turnRect = latestTurn && scan.rect(latestTurn);
+    // display:contents has no box, but its descendants may still overlap.
+    if (turnRect && (!turnRect.height || inBand(turnRect) || rectsHit(turnRect, peekRect, 8, 8)) && !isSplitPaneHidden(latestTurn)) {
       const formCtrls = latestTurn.querySelectorAll(
         'input:not([type="hidden"]), textarea, select, [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked]'
       );
       for (const fc of formCtrls) {
-        if (isPeekIgnoredInteractiveEl(fc) || !isPeekDodgeVisible(fc)) continue;
-        const cr = fc.getBoundingClientRect();
-        if (inBand(cr)) return true;
+        const cr = scan.rect(fc);
         const card = fc.closest('form, [role="radiogroup"], .bg-card');
-        if (card && isPeekDodgeVisible(card)) {
-          const cardR = card.getBoundingClientRect();
-          if (cardR.height <= 520 && (inBand(cardR) || rectsHit(cardR, peekRect, 8, 8))) return true;
-        }
+        const cardR = card ? scan.rect(card) : null;
+        const controlInBand = inBand(cr);
+        const cardInBand = Boolean(cardR && cardR.height <= 520 && (inBand(cardR) || rectsHit(cardR, peekRect, 8, 8)));
+        // Most controls in a long turn are far above the composer. Cull them by
+        // geometry before the ancestor/style walk and label extraction.
+        if (!controlInBand && !cardInBand) continue;
+        if (isPeekIgnoredInteractiveEl(fc, scan) || !isPeekDodgeVisible(fc, scan)) continue;
+        if (controlInBand) return true;
+        if (card && cardR && isPeekDodgeVisible(card, scan) && cardInBand) return true;
       }
       const turnBtns = latestTurn.querySelectorAll('button, [role="button"]');
       for (const b of turnBtns) {
-        if (isPeekIgnoredInteractiveEl(b) || !isPeekDodgeVisible(b)) continue;
-        const br = b.getBoundingClientRect();
+        const br = scan.rect(b);
         if (br.width < 32 || br.height < 20) continue;
-        const lbl = readPeekControlLabel(b);
+        const card = b.closest('form, [role="radiogroup"], .bg-card');
+        const cardR = card ? scan.rect(card) : null;
+        const buttonInBand = inBand(br);
+        const cardInBand = Boolean(cardR && cardR.height <= 460 && cardR.width >= 160 && (inBand(cardR) || rectsHit(cardR, peekRect, 8, 8)));
+        if (!buttonInBand && !cardInBand && !rectsHit(br, peekRect, 6, 6)) continue;
+        if (isPeekIgnoredInteractiveEl(b, scan) || !isPeekDodgeVisible(b, scan)) continue;
+        const lbl = scan.label(b);
         if (lbl && lbl.length <= 48 && PEEK_AI_ACTION_BTN_RE.test(lbl)) {
-          if (inBand(br)) return true;
-          const card = b.closest('form, [role="radiogroup"], .bg-card');
-          if (card && isPeekDodgeVisible(card)) {
-            const cardR = card.getBoundingClientRect();
-            if (cardR.height <= 460 && cardR.width >= 160 && (inBand(cardR) || rectsHit(cardR, peekRect, 8, 8))) {
-              return true;
-            }
-          }
+          if (buttonInBand) return true;
+          if (card && cardR && isPeekDodgeVisible(card, scan) && cardInBand) return true;
         }
         // Multi-choice option row directly overlapped by the pet
         if (br.width >= 140 && br.height >= 28 && lbl.length >= 2 && rectsHit(br, peekRect, 6, 6)) {
@@ -20246,8 +20470,8 @@ function buildInjectionScript(
           if (listHost && listHost !== latestTurn) {
             let siblingChoices = 0;
             for (const sb of listHost.querySelectorAll('button, [role="button"]')) {
-              if (isPeekIgnoredInteractiveEl(sb) || !isPeekDodgeVisible(sb)) continue;
-              const sbr = sb.getBoundingClientRect();
+              if (isPeekIgnoredInteractiveEl(sb, scan) || !isPeekDodgeVisible(sb, scan)) continue;
+              const sbr = scan.rect(sb);
               if (sbr.width >= 120 && sbr.height >= 24) siblingChoices++;
               if (siblingChoices >= 2) return true;
             }
@@ -20258,6 +20482,8 @@ function buildInjectionScript(
 
     // 4. Pixel-exact fallback via elementsFromPoint directly beneath the pet (future-proof against DOM layout changes)
     if (typeof document.elementsFromPoint === "function") {
+      const seen = new Set();
+      const seenControls = new Set();
       const pts = [
         [peekRect.left + peekRect.width * 0.25, peekRect.bottom - 16],
         [peekRect.left + peekRect.width * 0.50, peekRect.bottom - 22],
@@ -20269,14 +20495,15 @@ function buildInjectionScript(
         let stack = [];
         try { stack = document.elementsFromPoint(px, py) || []; } catch { stack = []; }
         for (const el of stack) {
-          if (!el || isPeekOwnThemeEl(el)) continue;
+          if (!el || seen.has(el)) continue;
+          seen.add(el);
           const hitCtrl = el.closest
             ? el.closest('button, [role="button"], input:not([type="hidden"]), textarea, select, [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked], form, [tabindex="0"]')
             : null;
-          if (!hitCtrl || isPeekIgnoredInteractiveEl(hitCtrl) || !isPeekDodgeVisible(hitCtrl)) {
-            continue;
-          }
-          const hr = hitCtrl.getBoundingClientRect();
+          if (!hitCtrl || seenControls.has(hitCtrl)) continue;
+          seenControls.add(hitCtrl);
+          if (isPeekIgnoredInteractiveEl(hitCtrl, scan) || !isPeekDodgeVisible(hitCtrl, scan)) continue;
+          const hr = scan.rect(hitCtrl);
           if (composer.contains(hitCtrl) && hr.top >= compRect.top - 8) continue;
           if (hitCtrl.tagName === "FORM") {
             if (hr.height <= 560 && hr.width >= 140) return true;
@@ -20285,7 +20512,7 @@ function buildInjectionScript(
           if (hitCtrl.matches('input, textarea, select, [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked]')) {
             return true;
           }
-          const hlbl = readPeekControlLabel(hitCtrl);
+          const hlbl = scan.label(hitCtrl);
           if (hlbl && hlbl.length <= 48 && PEEK_AI_ACTION_BTN_RE.test(hlbl)) return true;
           if (hr.width >= 120 && hr.height >= 26 && hr.height <= 96 && hlbl.length >= 2) {
             const pHost = hitCtrl.parentElement?.parentElement || hitCtrl.parentElement;
@@ -20299,25 +20526,30 @@ function buildInjectionScript(
     return false;
   }
 
-  function syncComposerPeekDodge(forceNow = false, composer = undefined) {
+  function endPeekDodge(wrap) {
+    peekDodgeActive = false;
+    wrap?.classList.remove("gh-peek-dodge");
+    if (peekCanvas) peekCanvas.__ghDuckAt = null;
+    peekActiveClip?.resume?.();
+  }
+
+  function syncComposerPeekDodge(forceNow = false, composer = undefined, turn = undefined) {
     const wrap = document.getElementById(COMPOSER_PEEK_ID);
     if (!wrap) {
-      peekDodgeActive = false;
-      if (peekWrapEl) {
-        try { peekWrapEl.classList.remove("gh-peek-dodge"); } catch {}
-      }
+      endPeekDodge(peekWrapEl);
       if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
       return;
     }
     const now = Date.now();
-    if (!forceNow && now - peekDodgeLastCheckAt < 70) return;
+    if (!forceNow && now - peekDodgeLastCheckAt < (peekDodgeActive ? 400 : 1900)) return;
     peekDodgeLastCheckAt = now;
     if (composer === undefined) composer = findActiveComposer();
-    const needDodge = shouldComposerPeekDodge(wrap, composer);
+    const needDodge = shouldComposerPeekDodge(wrap, composer, turn);
     if (needDodge) {
       if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
       if (!peekDodgeActive || !wrap.classList.contains("gh-peek-dodge")) {
         peekDodgeActive = true;
+        if (peekCanvas) peekCanvas.__ghDuckAt = performance.now();
         if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
         wrap.classList.remove("gh-peek-open");
         wrap.classList.add("gh-peek-dodge");
@@ -20332,15 +20564,11 @@ function buildInjectionScript(
           const w2 = document.getElementById(COMPOSER_PEEK_ID);
           const c2 = findActiveComposer();
           if (!w2) {
-            peekDodgeActive = false;
-            if (peekWrapEl) {
-              try { peekWrapEl.classList.remove("gh-peek-dodge"); } catch {}
-            }
+            endPeekDodge(peekWrapEl);
             return;
           }
           if (!shouldComposerPeekDodge(w2, c2)) {
-            peekDodgeActive = false;
-            w2.classList.remove("gh-peek-dodge");
+            endPeekDodge(w2);
           }
         }, 180);
       }
@@ -20348,7 +20576,7 @@ function buildInjectionScript(
   }
 
   function scheduleComposerPeekDodgeCheck(delayMs = 80) {
-    if (instanceDisposed || petDockMode !== "composer") return;
+    if (instanceDisposed || workbenchSleeping || !sidebarVisible || petDockMode !== "composer") return;
     if (delayMs <= 0) {
       if (peekDodgeCheckTimer) { clearTimeout(peekDodgeCheckTimer); peekDodgeCheckTimer = null; }
       syncComposerPeekDodge(true);
@@ -20357,12 +20585,24 @@ function buildInjectionScript(
     if (peekDodgeCheckTimer) return;
     peekDodgeCheckTimer = setTimeout(() => {
       peekDodgeCheckTimer = null;
-      if (!instanceDisposed) syncComposerPeekDodge(true);
+      if (!instanceDisposed && !workbenchSleeping && sidebarVisible && petDockMode === "composer") syncComposerPeekDodge(true);
     }, delayMs);
   }
 
-  const onPeekDodgeViewportChange = () => scheduleComposerPeekDodgeCheck(90);
-  const onPeekDodgeInteract = () => scheduleComposerPeekDodgeCheck(120);
+  const onPeekDodgeViewportChange = (ev) => {
+    specRect = null;
+    if (!peekWrapEl || peekDodgeCheckTimer) return;
+    if (ev?.type === "scroll" && ev.target?.closest?.('.surface-composer, [role="navigation"], .bg-sidebar, .monaco-editor')) return;
+    scheduleComposerPeekDodgeCheck(90);
+  };
+  const onPeekDodgeInteract = (ev) => {
+    if (!peekWrapEl || peekDodgeCheckTimer) return;
+    if (ev?.type === "keydown") {
+      if (ev.isComposing || ev.keyCode === 229 || ev.repeat) return;
+      if (!["Escape", "Enter", "Tab", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(ev.key)) return;
+    } else if (!peekDodgeActive && !ev?.target?.closest?.('button, [role="button"], [role="option"], [aria-haspopup], [role="menuitem"], [role="dialog"], [role="listbox"], [aria-checked], input, select, label')) return;
+    scheduleComposerPeekDodgeCheck(120);
+  };
   window.addEventListener("scroll", onPeekDodgeViewportChange, true);
   window.addEventListener("resize", onPeekDodgeViewportChange);
   document.addEventListener("pointerup", onPeekDodgeInteract, true);
@@ -20408,7 +20648,7 @@ function buildInjectionScript(
       stopPeekClip(true);
       return;
     }
-    const clipStalled = Boolean(peekActiveClip && (peekActiveClip.deferred || (!peekClipRaf && !peekFrameTimer)));
+    const clipStalled = Boolean(peekActiveClip && (peekActiveClip.deferred || (!peekClipRaf && !peekFrameTimer && !peekActiveClip.resume)));
     if (clipStalled) {
       if (peekActiveClip.loop) {
         const resumeClip = peekActiveClip.name;
@@ -20457,6 +20697,10 @@ function buildInjectionScript(
     if (peekBlinkTimer) { clearTimeout(peekBlinkTimer); peekBlinkTimer = null; }
     if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
     if (peekDodgeCheckTimer) { clearTimeout(peekDodgeCheckTimer); peekDodgeCheckTimer = null; }
+    for (const tid of peekBlinkSteps) clearTimeout(tid);
+    peekBlinkSteps.clear();
+    peekStillTarget = "";
+    for (const img of peekImgCache.values()) img.__waiters?.clear();
     peekDodgeActive = false;
     peekHasPainted = false;
     stopPeekClip(false);
@@ -20525,7 +20769,8 @@ function buildInjectionScript(
       );
       if (canvasAlive) {
         peekWrapEl = existing;
-        existing.style.setProperty("--gh-perch-pct", petPerchPct + "%");
+        const perch = petPerchPct + "%";
+        if (existing.style.getPropertyValue?.("--gh-perch-pct") !== perch) existing.style.setProperty("--gh-perch-pct", perch);
         applyPeekMetricsToEl(existing, true);
         if (!peekDodgeActive && existing.classList.contains("gh-peek-dodge")) {
           existing.classList.remove("gh-peek-dodge");
@@ -20577,10 +20822,12 @@ function buildInjectionScript(
     peekCvsH = initM.cvsH;
     const cvs = document.createElement("canvas");
     cvs.className = "gh-peek-canvas";
-    cvs.width = initM.cvsW * 2;
-    cvs.height = initM.cvsH * 2;
+    wrap.__ghCanvas = cvs;
+    const initDpr = resolvePeekDpr();
+    cvs.width = Math.round(initM.cvsW * initDpr);
+    cvs.height = Math.round(initM.cvsH * initDpr);
     const ctx = cvs.getContext("2d", { alpha: true });
-    if (ctx) ctx.setTransform(2, 0, 0, 2, 0, 0);
+    if (ctx) ctx.setTransform(cvs.width / peekCvsW, 0, 0, cvs.height / peekCvsH, 0, 0);
     peekCanvas = cvs;
     peekCtx = ctx;
     catBtn.appendChild(cvs);
@@ -21173,79 +21420,72 @@ function buildInjectionScript(
           if (typeof d?.state === "string") applyPeekWorkState(d.state, d);
         } catch {}
       });
-      sidebarEs.addEventListener("manifest-updated", () => {
-        try {
-          const activeSnap = peekActiveClip
-            ? { name: peekActiveClip.name, loop: Boolean(peekActiveClip.loop) }
-            : (peekPendingWorkClip ? { name: peekPendingWorkClip, loop: true } : null);
-          peekManifestCache = null;
-          purgePeekWebpSheets([]);
-          ensurePeekManifest(true).then(() => {
-            if (activeSnap && ((peekActiveClip && peekActiveClip.name === activeSnap.name) || (!peekActiveClip && peekWorkState && peekWorkState !== "idle"))) {
-              playPeekClip(activeSnap.name, activeSnap.loop, activeSnap.name.startsWith("work_"));
-            } else if (!peekActiveClip) {
-              drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
-            }
-          });
-        } catch {}
-      });
+      sidebarEs.addEventListener("manifest-updated", refreshPeekManifest);
       sidebarEs.addEventListener("quota", (ev) => {
         try { peekQuotaData = JSON.parse(ev.data); } catch {}
       });
       sidebarEs.addEventListener("prefs", (ev) => {
         try {
           const p = JSON.parse(ev.data);
+          // Care, affinity and pat events also carry a complete preferences
+          // snapshot. They must not restyle the workbench or force context I/O.
+          const { dataset, style } = document.documentElement;
+          const setAttr = (name, value) => {
+            if (dataset[name] === value) return false;
+            dataset[name] = value;
+            return true;
+          };
+          const dimChanged = typeof p?.bgDim === "number" && style.getPropertyValue("--gh-bg-dim") !== String(p.bgDim);
+          const blurChanged = typeof p?.bgBlur === "number" && style.getPropertyValue("--gh-bg-blur") !== p.bgBlur + "px";
+          const langChanged = typeof p?.language === "string" && p.language !== sidebarLang;
+          const splashChanged = typeof p?.splashMode === "string" && p.splashMode !== splashMode;
           if (typeof p?.bgEnabled === "boolean" && !sidebarBgPending && p.bgEnabled !== sidebarBgEnabled) {
             sidebarBgEnabled = p.bgEnabled;
             renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
           }
-          if (typeof p?.bgDim === "number") {
-            document.documentElement.style.setProperty("--gh-bg-dim", String(p.bgDim));
-            if (sidebarStylePopOpen) renderSidebarStylePop();
-          }
-          if (typeof p?.bgBlur === "number") {
+          if (dimChanged) style.setProperty("--gh-bg-dim", String(p.bgDim));
+          if (blurChanged) {
             const b = p.bgBlur;
             const sc = b <= 0 ? 1 : b <= 6 ? 1.03 : b <= 14 ? 1.06 : 1.09;
-            document.documentElement.style.setProperty("--gh-bg-blur", b + "px");
-            document.documentElement.style.setProperty("--gh-bg-scale", String(sc));
-            document.documentElement.dataset.ghBlurHalf = b >= 6 && b < 16 ? "1" : "0";
-            document.documentElement.dataset.ghBlurQuarter = b >= 16 ? "1" : "0";
-            if (sidebarStylePopOpen) renderSidebarStylePop();
+            style.setProperty("--gh-bg-blur", b + "px");
+            style.setProperty("--gh-bg-scale", String(sc));
+            setAttr("ghBlurHalf", b >= 6 && b < 16 ? "1" : "0");
+            setAttr("ghBlurQuarter", b >= 16 ? "1" : "0");
           }
           if (typeof p?.themePreset === "string" && p.themePreset !== (pendingThemePreset || document.documentElement.dataset.ghPreset)) {
             applyThemePresetSmooth(p.themePreset);
           }
-          if (p?.accentColors && typeof p.accentColors === "object") {
+          if (p?.accentColors && typeof p.accentColors === "object" &&
+              JSON.stringify(p.accentColors) !== JSON.stringify(currentAccentColors)) {
             currentAccentColors = p.accentColors;
             applyAccentColorsToRoot(document.documentElement.dataset.ghPreset || "${safePreset}", currentAccentColors);
           }
           if (typeof p?.textureEnabled === "boolean") {
-            document.documentElement.dataset.ghTexture = p.textureEnabled ? "1" : "0";
+            setAttr("ghTexture", p.textureEnabled ? "1" : "0");
           }
           if (typeof p?.specularGlow === "boolean") {
-            document.documentElement.dataset.ghSpecular = p.specularGlow ? "1" : "0";
-            if (!p.specularGlow) clearSpecEl();
+            if (setAttr("ghSpecular", p.specularGlow ? "1" : "0") && !p.specularGlow) clearSpecEl();
           }
-          if (typeof p?.language === "string") {
+          if (langChanged) {
             sidebarLang = p.language;
             applySidebarI18n(document.getElementById(SIDEBAR_CTRL_ID));
             renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
-            applyComposerPeekI18n();
-            if (typeof syncCodexEffortSlider === "function") syncCodexEffortSlider();
             if (typeof applyContextDataToDom === "function" && ctxLastData) applyContextDataToDom(ctxLastData);
           }
-          if (typeof p?.splashMode === "string") {
-            splashMode = p.splashMode;
-            applyComposerPeekI18n();
-          }
-          if (typeof p?.codexEffortSlider === "boolean") {
-            codexEffortSliderEnabled = p.codexEffortSlider;
-            if (typeof syncCodexEffortSlider === "function") syncCodexEffortSlider();
-            if (typeof syncContextMeterDock === "function") syncContextMeterDock(false);
-          }
+          if (splashChanged) splashMode = p.splashMode;
+          if (langChanged || splashChanged) applyComposerPeekI18n();
+          if (sidebarStylePopOpen && (dimChanged || blurChanged || langChanged)) renderSidebarStylePop();
+          const sliderChanged = typeof p?.codexEffortSlider === "boolean" && p.codexEffortSlider !== codexEffortSliderEnabled;
+          if (sliderChanged) codexEffortSliderEnabled = p.codexEffortSlider;
+          let meterChanged = false;
           if (typeof p?.contextMeterDock === "boolean") {
+            meterChanged = contextMeterDockEnabled !== p.contextMeterDock;
             contextMeterDockEnabled = p.contextMeterDock;
-            if (typeof syncContextMeterDock === "function") syncContextMeterDock(p.contextMeterDock);
+          }
+          if (sliderChanged || meterChanged || langChanged) {
+            const composer = findActiveComposer();
+            if (sliderChanged || langChanged) syncCodexEffortSlider(composer);
+            syncContextMeterDock(meterChanged && contextMeterDockEnabled, composer);
           }
           if (typeof p?.winCloseToTray === "boolean") {
             winCloseToTrayEnabled = p.winCloseToTray;
@@ -21254,23 +21494,16 @@ function buildInjectionScript(
             winCloseAskEnabled = p.winCloseAsk;
           }
           if (typeof p?.petShadow === "boolean") {
-            document.documentElement.dataset.ghPetShadow = p.petShadow ? "1" : "0";
+            setAttr("ghPetShadow", p.petShadow ? "1" : "0");
           }
-          if (typeof p?.gpuAcceleration === "boolean") {
-            document.documentElement.dataset.ghGpu = p.gpuAcceleration ? "1" : "0";
-            if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState();
-          }
+          const gpuChanged = typeof p?.gpuAcceleration === "boolean" && setAttr("ghGpu", p.gpuAcceleration ? "1" : "0");
           let perfChanged = false;
           if (typeof p?.perfGlassQuality === "string" && ["high", "lite", "off"].includes(p.perfGlassQuality)) {
-            document.documentElement.dataset.ghGlass = p.perfGlassQuality;
+            setAttr("ghGlass", p.perfGlassQuality);
           }
-          if (typeof p?.perfVideoPauseUnfocused === "boolean") {
-            document.documentElement.dataset.ghVidUnfocus = p.perfVideoPauseUnfocused ? "1" : "0";
-            if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState();
-          }
-          if (Number.isFinite(Number(p?.perfPetFps))) {
-            document.documentElement.dataset.ghFps = String(Number(p.perfPetFps) || 60);
-          }
+          const pauseChanged = typeof p?.perfVideoPauseUnfocused === "boolean" && setAttr("ghVidUnfocus", p.perfVideoPauseUnfocused ? "1" : "0");
+          if (gpuChanged || pauseChanged) syncBgVideoState();
+          const fpsChanged = Number.isFinite(Number(p?.perfPetFps)) && setAttr("ghFps", String(Number(p.perfPetFps) || 60));
           if (typeof p?.perfSidebarArt === "string" && ["full", "eco", "off"].includes(p.perfSidebarArt)) {
             if (document.documentElement.dataset.ghArt !== p.perfSidebarArt) {
               document.documentElement.dataset.ghArt = p.perfSidebarArt;
@@ -21278,7 +21511,7 @@ function buildInjectionScript(
             }
           }
           if (typeof p?.perfAuraParticles === "string" && ["full", "lite", "off"].includes(p.perfAuraParticles)) {
-            document.documentElement.dataset.ghFx = p.perfAuraParticles;
+            setAttr("ghFx", p.perfAuraParticles);
           }
           if (typeof p?.perfSnowFx === "boolean") {
             const nextSnow = p.perfSnowFx ? "1" : "0";
@@ -21293,8 +21526,10 @@ function buildInjectionScript(
           if (typeof p?.soundEnabled === "boolean") {
             peekSoundEnabled = p.soundEnabled;
           }
-          if (Number.isFinite(Number(p?.sizePx))) {
-            peekSizePx = Math.max(180, Math.min(340, Math.round(Number(p.sizePx))));
+          const nextSize = Number.isFinite(Number(p?.sizePx))
+            ? Math.max(180, Math.min(340, Math.round(Number(p.sizePx)))) : peekSizePx;
+          if (nextSize !== peekSizePx || fpsChanged || gpuChanged) {
+            peekSizePx = nextSize;
             applyPeekMetricsToEl(document.getElementById(COMPOSER_PEEK_ID), true);
           }
           let needVisRender = false;
@@ -21451,10 +21686,8 @@ function buildInjectionScript(
   let lastSentAt = 0;
   let lastUserCancelAt = 0;
 
-  function readActiveTaskConversationKey(composer = null) {
-    const comp =
-      (composer && isEligibleComposer(composer) ? composer : null) ||
-      (typeof findActiveComposer === "function" ? findActiveComposer() : null);
+  function readActiveTaskConversationKey(composer = undefined) {
+    const comp = composer !== undefined ? composer : (typeof findActiveComposer === "function" ? findActiveComposer() : null);
     const cid = typeof getActiveComposerConversationId === "function" ? getActiveComposerConversationId(comp) : "";
     if (cid) return cid.slice(0, 96);
     try {
@@ -21564,8 +21797,7 @@ function buildInjectionScript(
   let convModelCheckTimer2 = null;
   let lastReportedActiveModel = "";
 
-  function readActiveQuotaConversationKey() {
-    const comp = typeof findActiveComposer === "function" ? findActiveComposer() : null;
+  function readActiveQuotaConversationKey(comp = typeof findActiveComposer === "function" ? findActiveComposer() : null) {
     const cid = typeof getActiveComposerConversationId === "function" ? getActiveComposerConversationId(comp) : "";
     return (cid || String(location.pathname || "")).slice(0, 96);
   }
@@ -21660,25 +21892,25 @@ function buildInjectionScript(
     return null;
   }
 
-  function readActiveModelAndEffortDom(scopeRoot) {
+  function readActiveModelAndEffortDom(scopeRoot, allowGlobal = !scopeRoot) {
     const explicitScope = scopeRoot && (typeof scopeRoot.querySelector === "function" || typeof scopeRoot.querySelectorAll === "function")
       ? scopeRoot
       : null;
-    const activeComp = explicitScope || (typeof findActiveComposer === "function" ? findActiveComposer() : null);
+    const activeComp = scopeRoot === undefined && typeof findActiveComposer === "function" ? findActiveComposer() : explicitScope;
     const modelBtn =
       (activeComp && findVisibleModelSelector(activeComp)) ||
-      (!explicitScope ? findVisibleModelSelector(document) : null);
+      (allowGlobal ? findVisibleModelSelector(document) : null);
     if (!modelBtn) {
       // Zero-DOM-mutation Redux fallback when composer trigger is temporarily unmounted (e.g. Home/Settings view).
       // Skip while a DOM effort-click intent is awaiting continuous stability so missing selectors still reset stability.
       const hasPendingIntent = Boolean(pendingEffortIntent && Date.now() < pendingEffortIntent.until);
-      if (!explicitScope && !hasPendingIntent && typeof getAntigravityReduxStore === "function") {
+      if (allowGlobal && !hasPendingIntent && typeof getAntigravityReduxStore === "function") {
         try {
           const st = getAntigravityReduxStore()?.getState?.();
           const ms = st?.modelSelection;
           const cfgs = st?.userStatus?.cascadeModelConfigData?.clientModelConfigs;
           if (ms && Array.isArray(cfgs) && cfgs.length > 0) {
-            const cid = typeof readActiveQuotaConversationKey === "function" ? readActiveQuotaConversationKey() : "";
+            const cid = typeof readActiveQuotaConversationKey === "function" ? readActiveQuotaConversationKey(activeComp) : "";
             const chosenId = (cid && ms.byConversation?.[cid]?.model) ?? ms.default?.model;
             if (chosenId !== undefined && chosenId !== null) {
               const cfg = cfgs.find((c) => {
@@ -21812,10 +22044,11 @@ function buildInjectionScript(
     }, Math.max(40, Math.round(delayMs)));
   }
 
-  function checkModelSelectorFast() {
-    const convKey = readActiveQuotaConversationKey();
+  function checkModelSelectorFast(composer = findActiveComposer()) {
+    const convKey = readActiveQuotaConversationKey(composer);
     noteQuotaConversationSwitch(convKey);
-    const snapshot = readActiveModelAndEffortDom();
+    const snapshot = readActiveModelAndEffortDom(composer, true);
+    snapshot.convKey = convKey;
     const { activeModel, thinkingEffort, modelBaseId } = snapshot;
     const now = Date.now();
     const intent = pendingEffortIntent && now < pendingEffortIntent.until ? pendingEffortIntent : null;
@@ -21893,8 +22126,9 @@ function buildInjectionScript(
     if (!t.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]')) {
       ctxLastUserModelInteractAt = Date.now();
     }
-    const curSnap = readActiveModelAndEffortDom();
-    const curConv = readActiveQuotaConversationKey();
+    const currentComposer = findActiveComposer();
+    const curSnap = readActiveModelAndEffortDom(currentComposer, true);
+    const curConv = readActiveQuotaConversationKey(currentComposer);
     const curBaseKey = normalizeModelBaseCompareKey(curSnap.modelBaseId);
     const clickAt = Date.now();
     let createdMenuIntent = false;
@@ -22057,7 +22291,7 @@ function buildInjectionScript(
       if (!force && now - lastQuotaScanAt < 2500) return Promise.resolve(false);
       lastQuotaScanAt = now;
 
-      const convKey = readActiveQuotaConversationKey();
+      const convKey = snapshot?.convKey ?? readActiveQuotaConversationKey();
       const switchedNow = noteQuotaConversationSwitch(convKey);
       const recentConvSwitch = switchedNow || (lastQuotaConvSwitchAt > 0 && now - lastQuotaConvSwitchAt < 2200);
       const { activeModel, thinkingEffort: domEffort, modelBaseId } = snapshot || readActiveModelAndEffortDom();
@@ -22817,6 +23051,7 @@ function buildInjectionScript(
       pre.decoding = "sync";
       pre.src = iconImg.src;
       pinnedModelIconCache.set(iconImg.src, pre);
+      if (pinnedModelIconCache.size > 24) pinnedModelIconCache.delete(pinnedModelIconCache.keys().next().value);
     }
 
     // Walk upward until anchor.parentElement is the horizontal flex toolbar row (immune to Base-UI popover sentinels!)
@@ -22988,7 +23223,7 @@ function buildInjectionScript(
       }
     }
     const sig = [sidebarLang, tierKeysStr, displayIdx, state.locked ? 1 : 0].join("|");
-    wrap.style.display = "inline-flex";
+    if (wrap.style.display !== "inline-flex") wrap.style.display = "inline-flex";
     if (sig === lastCodexSig) return;
     lastCodexSig = sig;
 
@@ -24022,34 +24257,43 @@ function buildInjectionScript(
     const circ = 31.4159; // 2 * PI * 5
     const offset = circ * (1 - pctNum / 100);
 
-    dock.dataset.level = u.level || "normal";
-    dock.dataset.cache = c.warmState || "idle";
+    const level = u.level || "normal";
+    const cache = c.warmState || "idle";
+    if (dock.dataset.level !== level) dock.dataset.level = level;
+    if (dock.dataset.cache !== cache) dock.dataset.cache = cache;
 
+    const setText = (el, value) => {
+      if (el && el.textContent !== value) el.textContent = value;
+    };
     const fg = dock.querySelector(".gh-ctx-ring-fg");
-    if (fg) fg.style.strokeDashoffset = offset.toFixed(2);
+    const stroke = offset.toFixed(2);
+    if (fg && fg.__ghOffset !== stroke) {
+      fg.style.strokeDashoffset = stroke;
+      fg.__ghOffset = stroke;
+    }
     const pctEl = dock.querySelector(".gh-ctx-pct");
-    if (pctEl) pctEl.textContent = pctNum >= 10 || pctNum === 0 ? Math.round(pctNum) + "%" : pctNum.toFixed(1) + "%";
+    setText(pctEl, pctNum >= 10 || pctNum === 0 ? Math.round(pctNum) + "%" : pctNum.toFixed(1) + "%");
     const toksEl = dock.querySelector(".gh-ctx-toks");
     if (toksEl) {
       const capLim = rule.effectiveLimit || rule.agyLimit || 512000;
-      toksEl.textContent = data?.hasData
+      setText(toksEl, data?.hasData
         ? (u.estimated ? "~" : "") + formatTokShort(u.contextTokens || 0) + "/" + formatTokShort(capLim)
-        : "0/" + formatTokShort(capLim);
+        : "0/" + formatTokShort(capLim));
     }
     const cacheValEl = dock.querySelector(".gh-ctx-cache-val");
     if (cacheValEl) {
-      cacheValEl.textContent = c.primaryPct !== null && c.primaryPct !== undefined ? Math.round(Number(c.primaryPct)) + "%" : "—";
+      setText(cacheValEl, c.primaryPct !== null && c.primaryPct !== undefined ? Math.round(Number(c.primaryPct)) + "%" : "—");
     }
     const compBtn = dock.querySelector(".gh-ctx-compact-btn");
     if (compBtn && !compBtn.dataset.flash) {
       const compLbl = compBtn.querySelector(".gh-ctx-compact-lbl");
-      if (compLbl) compLbl.textContent = L.ctxCompactShort || "压缩";
+      setText(compLbl, L.ctxCompactShort || "压缩");
       setGhTip(compBtn, L.ctxCompactTip || "点击执行 /compact 压缩上下文 · 右键/Shift+点击填入指令前缀");
     }
 
     const pop = document.getElementById(CTX_POPOVER_ID);
     if (pop && pop.classList.contains("gh-ctx-pop-open")) {
-      pop.dataset.level = u.level || "normal";
+      if (pop.dataset.level !== level) pop.dataset.level = level;
       updateContextPopoverContent(pop, data, false);
     }
   }
@@ -24229,6 +24473,8 @@ function buildInjectionScript(
         if (!hasSameCidStats || ctxLastData.hasData) {
           const knownTurns = hasSameCidStats && ctxLastData.usage ? Number(ctxLastData.usage.turns ?? -1) : -1;
           const knownCps = hasSameCidStats && ctxLastData.usage ? Number(ctxLastData.usage.checkpointCount ?? -1) : -1;
+          ctxSessionPendingSwitch.delete(cid);
+          if (ctxSessionPendingSwitch.size >= 128) ctxSessionPendingSwitch.delete(ctxSessionPendingSwitch.keys().next().value);
           ctxSessionPendingSwitch.set(cid, {
             targetNorm: curModelNorm,
             atTurns: knownTurns,
@@ -24491,7 +24737,25 @@ function buildInjectionScript(
   const PROMPT_IGNORED_BTN_RE =
     /^(?:Copy|Copied|Copy\\s+code|Retry|Regenerate|Good\\s+response|Bad\\s+response|Thumbs\\s+up|Thumbs\\s+down|Scroll\\s+to\\s+bottom|Edit|View|Open|Diff|Close|Expand|Collapse|Send|Stop|复制|已复制|复制代码|重试|重新生成|赞|踩|展开|收起|关闭|发送|停止)$/i;
 
-  function isPromptNodeVisible(el, allowSleeping = false) {
+  // Taking a substring of textContent first materializes the entire turn.
+  // Bound both input size and text node visits, including whitespace-only runs.
+  function boundedPromptText(el, limit = 480) {
+    let text = "";
+    const budget = limit * 3;
+    if (typeof document.createTreeWalker === "function") {
+      const walker = document.createTreeWalker(el, 4 /* SHOW_TEXT */);
+      for (let i = 0; i < 128 && text.length < budget; i++) {
+        const node = walker.nextNode();
+        if (!node) break;
+        text += node.data.slice(0, budget - text.length);
+      }
+    } else {
+      text = String(el.textContent || "").slice(0, budget);
+    }
+    return text.replace(/\\s+/g, " ").trim().slice(0, limit);
+  }
+
+  function isPromptNodeVisible(el, allowSleeping = false, rect = null) {
     if (!el || !el.isConnected) return false;
     if (isPeekOwnThemeEl(el) || isSplitPaneHidden(el)) return false;
     try {
@@ -24500,7 +24764,7 @@ function buildInjectionScript(
         return false;
       }
       if (!allowSleeping) {
-        const r = el.getBoundingClientRect();
+        const r = rect || el.getBoundingClientRect();
         if (!r || r.width < 8 || r.height < 8) return false;
       }
       return true;
@@ -24509,30 +24773,21 @@ function buildInjectionScript(
     }
   }
 
-  function isPromptIgnoredButton(el) {
-    if (!el || !el.closest) return true;
-    if (isPeekOwnThemeEl(el) || isPeekControlDisabled(el) || isSplitPaneHidden(el)) return true;
-    if (
-      el.closest(
-        '[data-testid="thinking-collapsible-trigger"], [data-testid="pane-title-bar"], [data-testid="pane-titlebar-toolbar"], [data-main-content-header], [data-testid="input-cancel-button"], button.agy-stop-button, .surface-composer, pre, code'
-      )
-    ) {
-      return true;
-    }
-    const label = readPeekControlLabel(el);
-    if (!label || label.length > 64) return true;
-    if (PROMPT_IGNORED_BTN_RE.test(label)) return true;
-    return false;
+  function isPromptIgnoredButton(el, label) {
+    if (!el?.closest || isPeekControlDisabled(el) || !label || label.length > 64 || PROMPT_IGNORED_BTN_RE.test(label)) return true;
+    return Boolean(el.closest(
+      '[data-testid="thinking-collapsible-trigger"], [data-testid="pane-title-bar"], [data-testid="pane-titlebar-toolbar"], [data-main-content-header], [data-testid="input-cancel-button"], button.agy-stop-button, .surface-composer, pre, code'
+    ));
   }
 
-  function classifyPromptContainer(container, { allowSleeping = false, requireStrongForDialog = false } = {}) {
-    if (!isPromptNodeVisible(container, allowSleeping)) return "";
+  function classifyPromptContainer(container, { allowSleeping = false, requireStrongForDialog = false, rect = null } = {}) {
+    if (!isPromptNodeVisible(container, allowSleeping, rect)) return "";
     let hasChoiceControls = false;
     const choiceEls = container.querySelectorAll(
       'input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="radiogroup"], [role="option"], [aria-checked]'
     );
     for (const fc of choiceEls) {
-      if (isPeekOwnThemeEl(fc) || isPeekControlDisabled(fc) || isSplitPaneHidden(fc)) continue;
+      if (isPeekControlDisabled(fc)) continue;
       if (fc.closest('.surface-composer, .monaco-editor, [data-testid="pane-title-bar"]')) continue;
       if (isPromptNodeVisible(fc, allowSleeping)) {
         hasChoiceControls = true;
@@ -24544,55 +24799,58 @@ function buildInjectionScript(
     let hasSoftPerm = false;
     let hasReject = false;
     let hasQuestionSubmit = false;
-    let choiceRowCount = 0;
+    // Most streaming turns only have tool and navigation buttons. A row's
+    // size matters only if we also find a question control or submit action.
+    const possibleRows = [];
     const btns = container.querySelectorAll('button, [role="button"]');
     for (const b of btns) {
-      if (isPromptIgnoredButton(b) || !isPromptNodeVisible(b, allowSleeping)) continue;
       const lbl = readPeekControlLabel(b);
-      if (PROMPT_PERMISSION_STRONG_RE.test(lbl)) {
-        hasStrongPerm = true;
-      } else if (PROMPT_PERMISSION_SOFT_RE.test(lbl)) {
-        hasSoftPerm = true;
+      if (isPromptIgnoredButton(b, lbl)) continue;
+      const strong = PROMPT_PERMISSION_STRONG_RE.test(lbl);
+      const soft = !strong && PROMPT_PERMISSION_SOFT_RE.test(lbl);
+      const reject = PROMPT_REJECT_RE.test(lbl);
+      const submit = PROMPT_QUESTION_SUBMIT_RE.test(lbl);
+      const possibleRow = !strong && !soft && !reject && !submit;
+      if (possibleRow) {
+        if (!allowSleeping && lbl.length >= 2) possibleRows.push(b);
+        continue;
       }
-      if (PROMPT_REJECT_RE.test(lbl)) {
-        hasReject = true;
-      }
-      if (PROMPT_QUESTION_SUBMIT_RE.test(lbl)) {
+      if (!isPromptNodeVisible(b, allowSleeping)) continue;
+      if (strong) hasStrongPerm = true;
+      if (soft) hasSoftPerm = true;
+      if (reject) hasReject = true;
+      if (submit) {
+        if (hasChoiceControls) return "question";
         hasQuestionSubmit = true;
-      }
-      if (!allowSleeping && !PROMPT_PERMISSION_STRONG_RE.test(lbl) && !PROMPT_PERMISSION_SOFT_RE.test(lbl) && !PROMPT_REJECT_RE.test(lbl) && !PROMPT_QUESTION_SUBMIT_RE.test(lbl)) {
-        const br = b.getBoundingClientRect();
-        if (br && br.width >= 100 && br.height >= 26 && br.height <= 96 && lbl.length >= 2) {
-          choiceRowCount++;
-        }
       }
     }
 
     if (!hasChoiceControls && !hasStrongPerm && !hasSoftPerm && !hasQuestionSubmit) return "";
 
-    const rawText = String(container.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 480);
-    const hasQuestionHeader = PROMPT_QUESTION_HEADER_RE.test(rawText);
-    const hasPermHeader = PROMPT_PERMISSION_HEADER_RE.test(rawText);
+    const questionCandidate = hasChoiceControls || hasQuestionSubmit;
+    if (questionCandidate && possibleRows.length >= 2) {
+      let choiceRowCount = 0;
+      for (const b of possibleRows) {
+        const br = b.getBoundingClientRect();
+        if (br.width < 100 || br.height < 26 || br.height > 96) continue;
+        if (isPromptNodeVisible(b, false, br) && ++choiceRowCount === 2) return "question";
+      }
+    }
+    if (!questionCandidate && hasStrongPerm) return "permission";
+    if (!questionCandidate && hasSoftPerm && hasReject && !requireStrongForDialog) return "permission";
 
-    if (
-      (hasChoiceControls && (hasQuestionSubmit || hasQuestionHeader || choiceRowCount >= 2)) ||
-      (hasQuestionSubmit && (hasQuestionHeader || choiceRowCount >= 2))
-    ) {
-      return "question";
-    }
-    if (requireStrongForDialog) {
-      if (hasStrongPerm || (hasSoftPerm && hasReject && hasPermHeader)) return "permission";
-      return "";
-    }
-    if (hasStrongPerm || (hasSoftPerm && (hasReject || hasPermHeader))) {
-      return "permission";
-    }
+    const rawText = boundedPromptText(container);
+    if (questionCandidate && PROMPT_QUESTION_HEADER_RE.test(rawText)) return "question";
+    if (hasStrongPerm) return "permission";
+    if (hasSoftPerm && (requireStrongForDialog
+      ? hasReject && PROMPT_PERMISSION_HEADER_RE.test(rawText)
+      : hasReject || PROMPT_PERMISSION_HEADER_RE.test(rawText))) return "permission";
     return "";
   }
 
   function detectActivePromptState(composer, latestTurn, isRunning, allowSleeping = false) {
     // 1. Composer-docked interactive cards above .surface-composer (ask_question cards & permission approval banners)
-    const activeComp = composer || findActiveComposer();
+    const activeComp = composer === undefined ? findActiveComposer() : composer;
     if (activeComp && activeComp.isConnected) {
       const compRect = allowSleeping ? null : activeComp.getBoundingClientRect();
       let cur = activeComp;
@@ -24600,10 +24858,9 @@ function buildInjectionScript(
         const parent = cur.parentElement;
         for (const sib of parent.children) {
           if (sib === cur || sib.contains(activeComp) || activeComp.contains(sib) || isPeekOwnThemeEl(sib)) continue;
-          if (sib.querySelector('[data-turn-content]')) continue;
-          if (!isPromptNodeVisible(sib, allowSleeping)) continue;
+          let sr = null;
           if (compRect && compRect.width >= 120 && compRect.height >= 20) {
-            const sr = sib.getBoundingClientRect();
+            sr = sib.getBoundingClientRect();
             if (
               sr.width < 140 ||
               sr.height < 32 ||
@@ -24615,7 +24872,8 @@ function buildInjectionScript(
               continue;
             }
           }
-          const hit = classifyPromptContainer(sib, { allowSleeping });
+          if (sib.querySelector('[data-turn-content]')) continue;
+          const hit = classifyPromptContainer(sib, { allowSleeping, rect: sr });
           if (hit) return hit;
         }
         cur = parent;
@@ -24625,7 +24883,6 @@ function buildInjectionScript(
     // 2. Visible permission / question modal dialogs (excluding command palette / hover cards / own modals)
     const dialogs = document.querySelectorAll('[role="alertdialog"], [role="dialog"]:not([data-hover-card-popup]):not([cmdk-dialog])');
     for (const dlg of dialogs) {
-      if (isPeekOwnThemeEl(dlg) || !isPromptNodeVisible(dlg, allowSleeping)) continue;
       const hit = classifyPromptContainer(dlg, { allowSleeping, requireStrongForDialog: true });
       if (hit) return hit;
     }
@@ -24644,16 +24901,13 @@ function buildInjectionScript(
     const nodes = root.querySelectorAll(selector);
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
-      if (!el || isPeekOwnThemeEl(el) || isSplitPaneHidden(el)) continue;
-      if (isPromptNodeVisible(el, allowSleeping)) return el;
+      if (el && isPromptNodeVisible(el, allowSleeping)) return el;
     }
     return null;
   }
 
-  function hasOngoingSubtaskDomSignals(latestTurn, allowSleeping = false) {
-    if (findVisibleTaskSignal(document, 'button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]', allowSleeping)) {
-      return true;
-    }
+  function hasOngoingSubtaskDomSignals(latestTurn, allowSleeping, subagentActive) {
+    if (subagentActive) return true;
     if (latestTurn) {
       if (
         findVisibleTaskSignal(
@@ -24696,9 +24950,9 @@ function buildInjectionScript(
       const runSlowAux = taskAuxPollSeq === 0;
       taskAuxPollSeq = (taskAuxPollSeq + 1) % 3;
       ensureComposerObserver(runSlowAux);
-      const modelSnapshot = checkModelSelectorFast();
+      composer = findActiveComposer();
+      const modelSnapshot = checkModelSelectorFast(composer);
       if (runSlowAux || !document.getElementById(SIDEBAR_CTRL_ID)) ensureSidebarControl();
-      composer = runSlowAux || petDockMode === "composer" ? findActiveComposer() : null;
       const existingPeek = sidebarVisible && petDockMode === "composer" ? document.getElementById(COMPOSER_PEEK_ID) : null;
       const peekNeedsHeal = Boolean(
         sidebarVisible &&
@@ -24709,12 +24963,11 @@ function buildInjectionScript(
           !peekCanvas?.isConnected ||
           !peekHasPainted ||
           (!peekDodgeActive && existingPeek.classList.contains("gh-peek-dodge")) ||
-          (peekActiveClip && !peekActiveClip.deferred && !peekClipRaf && !peekFrameTimer) ||
+          (peekActiveClip && !peekActiveClip.deferred && !peekClipRaf && !peekFrameTimer && !peekActiveClip.resume) ||
           (!peekActiveClip && peekWorkState && peekWorkState !== "idle" && peekWorkState !== "success" && peekWorkState !== "error")
         )
       );
       if (runSlowAux || peekNeedsHeal) ensureComposerPeek(composer);
-      if (petDockMode === "composer") syncComposerPeekDodge(false, composer);
       if (runSlowAux) {
         syncCodexEffortSlider(composer);
         syncContextMeterDock(false, composer);
@@ -24725,6 +24978,7 @@ function buildInjectionScript(
     }
 
     const now = Date.now();
+    if (workbenchSleeping) composer = findActiveComposer();
     const curConvKey = readActiveTaskConversationKey(composer);
     if (lastObservedTaskConvKey && curConvKey && curConvKey !== lastObservedTaskConvKey) {
       noteTaskConversationSwitch(curConvKey);
@@ -24747,7 +25001,11 @@ function buildInjectionScript(
     const latestTurn =
       findVisibleTaskSignal(document, '[data-turn-content="latest"]', workbenchSleeping) ||
       document.querySelector('[data-turn-content="latest"]');
-    const ongoingSubtask = hasOngoingSubtaskDomSignals(latestTurn, workbenchSleeping);
+    if (!workbenchSleeping && petDockMode === "composer") syncComposerPeekDodge(false, composer, latestTurn);
+    const subagentActive = Boolean(
+      findVisibleTaskSignal(document, 'button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]', workbenchSleeping)
+    );
+    const ongoingSubtask = hasOngoingSubtaskDomSignals(latestTurn, workbenchSleeping, subagentActive);
     const isRunning = Boolean(cancelBtn || ongoingSubtask);
 
     // Check active permission / question prompts FIRST (both composer-docked cards & live inline approval cards)
@@ -24796,15 +25054,16 @@ function buildInjectionScript(
         }
       }
       wasWaitingPrompt = false;
-      const subagentActive = Boolean(
-        findVisibleTaskSignal(document, 'button[aria-label="Stop subagent"], button[aria-label*="停止子代理"]', workbenchSleeping)
-      );
       const toolElapsedActive = Boolean(
-        latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-elapsed"]', workbenchSleeping)
+        !subagentActive && latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-elapsed"]', workbenchSleeping)
       );
       const toolGroupShimmer = Boolean(
-        latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-collapsible"] .animate-shimmer-text', workbenchSleeping)
+        !subagentActive && !toolElapsedActive && latestTurn && findVisibleTaskSignal(latestTurn, '[data-testid="tool-group-collapsible"] .animate-shimmer-text', workbenchSleeping)
       );
+      if (subagentActive || toolElapsedActive || toolGroupShimmer || (!cancelBtn && ongoingSubtask)) {
+        pushDomWorkState("tool");
+        return;
+      }
       const thinkingTrigger = latestTurn
         ? latestTurn.querySelector('[data-testid="thinking-collapsible-trigger"]')
         : null;
@@ -24817,16 +25076,17 @@ function buildInjectionScript(
         latestTurn ? latestTurn.querySelectorAll(".animate-shimmer-text") : []
       ).some((el) => {
         if (el.closest('[data-testid="thinking-collapsible-trigger"]')) return false;
-        const txt = (el.textContent || "").trim();
+        const txt = typeof boundedPromptText === "function" ? boundedPromptText(el, 96) : (el.textContent || "").trim();
         return Boolean(txt) && !/^Thinking\\b/i.test(txt);
       });
       let textToolHint = false;
-      if (!(subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || ongoingSubtask) && latestTurn) {
+      if (!nonThinkShimmer && !ongoingSubtask && latestTurn) {
         // Read at most the original 600-character tail, including direct text nodes.
         let tailText = "";
         const walker = document.createTreeWalker(latestTurn, NodeFilter.SHOW_TEXT);
+        // With SHOW_TEXT, lastChild finds the final descendant text node directly.
         let node = walker.lastChild();
-        while (node && tailText.length < 600) {
+        for (let i = 0; node && i < 128 && tailText.length < 600; i++) {
           tailText = node.data.slice(tailText.length - 600) + tailText;
           node = walker.previousNode();
         }
@@ -24834,9 +25094,7 @@ function buildInjectionScript(
           tailText
         );
       }
-      const runningTool =
-        subagentActive || toolElapsedActive || toolGroupShimmer || nonThinkShimmer || textToolHint || (!cancelBtn && ongoingSubtask);
-      if (runningTool) {
+      if (nonThinkShimmer || textToolHint) {
         pushDomWorkState("tool");
       } else if (thinkingShimmer) {
         pushDomWorkState("think");
@@ -26172,6 +26430,7 @@ ${getSplashScriptSource()}
     document.removeEventListener("pointerup", onPeekDodgeInteract, true);
     document.removeEventListener("keydown", onPeekDodgeInteract, true);
     window.removeEventListener("message", onPeekPanelMessage);
+    peekPanelHost?.querySelector("iframe")?.removeEventListener("load", postPeekPanelVisibility);
     document.removeEventListener("keydown", onPeekPanelKeyDown, true);
     window.removeEventListener("resize", onPeekPanelResize);
     document.removeEventListener("pointerdown", onPeekAudioUnlock, true);

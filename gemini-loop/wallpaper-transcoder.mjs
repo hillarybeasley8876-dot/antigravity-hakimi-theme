@@ -8,6 +8,9 @@ const execFileAsync = promisify(execFile);
 
 export const VALID_BG_VIDEO_RES = ["auto", "1440p", "1080p", "original"];
 const MAX_CACHE_FILES = 8;
+const MAX_FAILED_KEYS = 64;
+const RETRY_MS = 10 * 60 * 1000;
+const MISSING_ENGINE_RETRY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Fast, zero-dependency MP4 moov->trak->tkhd dimension reader.
@@ -378,6 +381,72 @@ async function transcodeWithWinRt(srcPath, tmpOut, targetW, targetH, targetFps, 
   );
 }
 
+// The fixed AVFoundation presets cannot represent a 3456x1944 Retina target.
+// Use an exact render size when developer tools are already installed. Never
+// invoke a toolchain shim that could prompt for an install on a user's Mac.
+async function transcodeMacExact(srcPath, tmpOut, targetW, targetH, targetFps, signal) {
+  const { stdout } = await execFileAsync("/usr/bin/xcode-select", ["-p"], { timeout: 3000, signal })
+    .catch(() => ({ stdout: "" }));
+  const developerDir = stdout.trim();
+  const swift = developerDir && findExecutableInCandidates([
+    path.join(developerDir, "Toolchains/XcodeDefault.xctoolchain/usr/bin/swift"),
+    path.join(developerDir, "usr/bin/swift"),
+  ]);
+  if (!swift) throw new Error("no-transcoder-available");
+  const program = `
+import Foundation
+import AVFoundation
+let env = ProcessInfo.processInfo.environment
+let source = AVURLAsset(url: URL(fileURLWithPath: env["HAKIMI_TC_SRC"]!))
+guard let track = source.tracks(withMediaType: .video).first,
+      let export = AVAssetExportSession(asset: source, presetName: AVAssetExportPresetHighestQuality)
+else { exit(1) }
+let w = CGFloat(Int(env["HAKIMI_TC_W"]!)!), h = CGFloat(Int(env["HAKIMI_TC_H"]!)!)
+let fpsLimit = Int32(env["HAKIMI_TC_FPS"]!)!
+let fps = track.nominalFrameRate >= 12 ? min(fpsLimit, Int32(track.nominalFrameRate.rounded())) : fpsLimit
+let composition = AVMutableVideoComposition()
+composition.renderSize = CGSize(width: w, height: h)
+composition.frameDuration = CMTime(value: 1, timescale: fps)
+let instruction = AVMutableVideoCompositionInstruction()
+instruction.timeRange = CMTimeRange(start: .zero, duration: source.duration)
+let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+let rect = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform).standardized
+let transform = track.preferredTransform
+    .concatenating(CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+    .concatenating(CGAffineTransform(scaleX: w / rect.width, y: h / rect.height))
+layer.setTransform(transform, at: .zero)
+instruction.layerInstructions = [layer]
+composition.instructions = [instruction]
+export.videoComposition = composition
+export.outputURL = URL(fileURLWithPath: env["HAKIMI_TC_OUT"]!)
+export.outputFileType = .mp4
+export.shouldOptimizeForNetworkUse = true
+let done = DispatchSemaphore(value: 0)
+export.exportAsynchronously { done.signal() }
+done.wait()
+guard export.status == .completed else {
+    var error = export.error as NSError?
+    while let underlying = error?.userInfo[NSUnderlyingErrorKey] as? NSError { error = underlying }
+    print(error?.code ?? -1)
+    exit(1)
+}
+print(fps)
+`;
+  const result = await execFileAsync("/usr/bin/nice", ["-n", "10", swift, "-suppress-warnings", "-e", program], {
+    signal, timeout: 180000,
+    env: { ...process.env, HAKIMI_TC_SRC: srcPath, HAKIMI_TC_OUT: tmpOut,
+      HAKIMI_TC_W: String(targetW), HAKIMI_TC_H: String(targetH), HAKIMI_TC_FPS: String(targetFps) },
+  }).catch((err) => {
+    // Log only the numeric media error. Compiler diagnostics may contain local paths.
+    const code = String(err.stdout || "").trim();
+    const suffix = /^-?\d+$/.test(code) ? ` (${code})` : "";
+    throw new Error("avfoundation-export-failed" + suffix, { cause: err });
+  });
+  const dims = readMp4Dimensions(tmpOut);
+  if (dims?.width !== targetW || dims?.height !== targetH) throw new Error("avfoundation-size-mismatch");
+  return Number(result.stdout.trim()) || targetFps;
+}
+
 async function transcodeWithMacAvFoundation(srcPath, tmpOut, targetW, signal) {
   const preset = targetW <= 1360 ? "AVAssetExportPreset1280x720" : "AVAssetExportPreset1920x1080";
   const jxa = `
@@ -602,7 +671,7 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
       }
 
       if (isCancelled()) return;
-      const finalOut = cachePathFor({
+      let finalOut = cachePathFor({
         wpId: job.wpId,
         srcSize: job.srcInfo.size,
         srcMtimeSec: job.srcInfo.mtimeSec,
@@ -650,10 +719,16 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
         engine = "winrt";
         log(`Adaptive transcoding ${job.wpId} (${job.target.srcW}x${job.target.srcH} -> ${targetW}x${targetH}@${targetFps}fps) via WinRT MediaTranscoder...`);
         await transcodeWithWinRt(job.srcPath, tmpOut, targetW, targetH, targetFps, ac.signal);
-      } else if (process.platform === "darwin" && targetW <= 1920) {
+      } else if (process.platform === "darwin") {
         engine = "avfoundation";
         log(`Adaptive transcoding ${job.wpId} (${job.target.srcW}x${job.target.srcH} -> ${targetW}x${targetH}) via macOS AVFoundation...`);
-        await transcodeWithMacAvFoundation(job.srcPath, tmpOut, targetW, ac.signal);
+        if ((targetW === 1920 && targetH === 1080) || (targetW === 1280 && targetH === 720)) {
+          await transcodeWithMacAvFoundation(job.srcPath, tmpOut, targetW, ac.signal);
+        } else {
+          targetFps = await transcodeMacExact(job.srcPath, tmpOut, targetW, targetH, targetFps, ac.signal);
+          finalOut = cachePathFor({ wpId: job.wpId, srcSize: job.srcInfo.size,
+            srcMtimeSec: job.srcInfo.mtimeSec, targetW, targetH, targetFps });
+        }
       } else {
         throw new Error("no-transcoder-available");
       }
@@ -709,7 +784,10 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
       try { fs.unlinkSync(tmpOut); } catch {}
       if (isCancelled()) return;
       const msg = String(err?.message || err || "transcode-failed").slice(0, 140);
-      failedKeys.set(job.cacheKey, Date.now());
+      const retryMs = msg === "no-transcoder-available" || msg.startsWith("avfoundation-")
+        ? MISSING_ENGINE_RETRY_MS : RETRY_MS;
+      failedKeys.set(job.cacheKey, Date.now() + retryMs);
+      if (failedKeys.size > MAX_FAILED_KEYS) failedKeys.delete(failedKeys.keys().next().value);
       log(`Adaptive transcode skipped/failed for ${job.wpId}: ${msg}`);
       emitStatus({
         transcoding: false,
@@ -826,8 +904,12 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
     const cacheKey = `${wpId}|${srcInfo.size}|${srcInfo.mtimeSec}|${target.targetW}x${target.targetH}`;
 
     if (triggerBackground) {
-      const lastFail = failedKeys.get(cacheKey) || 0;
-      if (Date.now() - lastFail > 300000 && runningKey !== cacheKey) {
+      const retryAt = failedKeys.get(cacheKey) || 0;
+      if (Date.now() >= retryAt && runningKey !== cacheKey) {
+        if (retryAt) {
+          failedKeys.delete(cacheKey);
+          if (!ffmpegPath) ffmpegChecked = false;
+        }
         const job = { cacheKey, wpId, srcPath, srcInfo, screenW, screenH, resMode: target.mode, target, outPath };
         if (runningKey) {
           pendingJob = job;
@@ -855,7 +937,7 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
       cachedBytes: 0,
     };
 
-    return { filePath: srcPath, adapted: false, pending: true, target, status: lastStatus };
+    return { filePath: srcPath, adapted: false, pending: lastStatus.transcoding, target, status: lastStatus };
   }
 
   function getCachedBytesForWallpaper(wpId) {
@@ -932,7 +1014,10 @@ export function createWallpaperTranscoder({ cacheDir, onReady, onStateChange, lo
     resolveVideoForServing,
     getStatus: () => ({ ...lastStatus }),
     ensureFfmpeg,
-    clearFailures: () => failedKeys.clear(),
+    clearFailures: () => {
+      failedKeys.clear();
+      if (!ffmpegPath) ffmpegChecked = false;
+    },
     getCachedBytesForWallpaper,
     purgeForWallpaper,
   };
