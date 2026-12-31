@@ -297,7 +297,9 @@ namespace HakimiFloatingPetWin
 
         public const int WM_ERASEBKGND = 0x0014;
         public const int WM_MOUSEACTIVATE = 0x0021;
+        public const int WM_DISPLAYCHANGE = 0x007E;
         public const int WM_DPICHANGED = 0x02E0;
+        public const int WM_DWMCOMPOSITIONCHANGED = 0x031E;
         public const int MA_NOACTIVATE = 3;
 
         public const int VK_LBUTTON = 0x01;
@@ -328,6 +330,9 @@ namespace HakimiFloatingPetWin
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+        [DllImport("kernel32.dll")]
+        public static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
 
         [DllImport("kernel32.dll", EntryPoint = "Process32FirstW", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern bool Process32First(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
@@ -603,6 +608,8 @@ namespace HakimiFloatingPetWin
         private readonly bool _noActivate;
         public ICoreWebView2Controller Controller;
         public Action OnDpiScaleChanged;
+        public Action OnDwmCompositionChanged;
+        public Action OnDisplayChanged;
 
         public FloatingHostForm(bool noActivate)
         {
@@ -639,7 +646,9 @@ namespace HakimiFloatingPetWin
 
         public void ApplyGlassTransparency()
         {
-            if (!IsHandleCreated) return;
+            if (!IsHandleCreated || IsDisposed || Disposing) return;
+            // WS_EX_LAYERED is set by CreateParams. Do not reset the extended style or
+            // force a frame change here: that can disturb click-through and re-enter sizing.
             try { Native.SetLayeredWindowAttributes(Handle, 0, 255, Native.LWA_ALPHA); } catch { }
             // Disable DWM non-client drop shadow, rounded frame shadow, and 1px Win11 border around transparent HWND
             try
@@ -666,6 +675,7 @@ namespace HakimiFloatingPetWin
                 Native.DwmExtendFrameIntoClientArea(Handle, ref m);
             }
             catch { }
+            try { Invalidate(false); } catch { }
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { }
@@ -677,7 +687,7 @@ namespace HakimiFloatingPetWin
 
         public void SyncWebViewBounds()
         {
-            if (Controller == null || !IsHandleCreated) return;
+            if (Controller == null || !IsHandleCreated || IsDisposed || Disposing) return;
             try
             {
                 var r = new RECT { Left = 0, Top = 0, Right = ClientSize.Width, Bottom = ClientSize.Height };
@@ -720,6 +730,18 @@ namespace HakimiFloatingPetWin
                 if (OnDpiScaleChanged != null) OnDpiScaleChanged();
                 return;
             }
+            if (m.Msg == Native.WM_DWMCOMPOSITIONCHANGED)
+            {
+                base.WndProc(ref m);
+                if (OnDwmCompositionChanged != null) OnDwmCompositionChanged();
+                return;
+            }
+            if (m.Msg == Native.WM_DISPLAYCHANGE)
+            {
+                base.WndProc(ref m);
+                if (OnDisplayChanged != null) OnDisplayChanged();
+                return;
+            }
             base.WndProc(ref m);
         }
     }
@@ -727,6 +749,68 @@ namespace HakimiFloatingPetWin
     #endregion
 
     #region Main Floating Pet Host Controller
+
+    // Accessed on the UI thread only. One burst gets one prompt, non-disruptive
+    // repaint and one visibility cycle after the last notification has settled.
+    sealed class SurfaceRecovery
+    {
+        private long _settleAt;
+        private bool _firstPass;
+        private long _lastGpuExit = -1;
+        private string _lastGpuSource;
+        private string _restartReason;
+        public bool Pending { get; private set; }
+        public bool NeedsRestart { get { return _restartReason != null; } }
+
+        public void Queue(long now, int settleMs, string restartReason)
+        {
+            if (!Pending) _firstPass = true;
+            Pending = true;
+            _settleAt = Math.Max(_settleAt, now + settleMs);
+            if (restartReason != null) _restartReason = restartReason;
+        }
+
+        public bool QueueGpuExit(long now, string source)
+        {
+            // Pet and panel share a WebView2 environment. A single GPU exit is
+            // reported to both controllers. Pair the two callbacks only once.
+            long elapsed = now - _lastGpuExit;
+            if (_lastGpuSource != null && _lastGpuSource != source && elapsed <= 1000)
+            {
+                _lastGpuSource = null;
+                return false;
+            }
+            bool repeated = _lastGpuExit >= 0 && elapsed <= 60000;
+            _lastGpuExit = now;
+            _lastGpuSource = source;
+            Queue(now, 450, repeated ? "repeated-gpu-process-exit" : null);
+            return true;
+        }
+
+        // Negative means wait for a show, resume or end of drag, without polling a timer.
+        public int Delay(long now, bool visible, bool interacting)
+        {
+            if (!Pending || !visible) return -1;
+            if (_firstPass) return 0;
+            if (interacting) return -1;
+            return (int)Math.Max(0, _settleAt - now);
+        }
+
+        public bool BeginRefresh()
+        {
+            bool cycle = !_firstPass;
+            _firstPass = false;
+            return cycle;
+        }
+
+        public string Complete()
+        {
+            Pending = false;
+            string reason = _restartReason;
+            _restartReason = null;
+            return reason;
+        }
+    }
 
     sealed class HakimiPetApp : ApplicationContext
     {
@@ -784,6 +868,7 @@ namespace HakimiFloatingPetWin
         // Stability, sleep/lock suspend & WebView2 GPU/renderer memory watchdog (fixes Issue #12)
         private readonly long _appStartedAtMs = NowMs();
         private bool _hostPowerSuspended = false;
+        private bool _sessionLocked, _sessionDisconnected, _systemAsleep;
         private bool _lastSentJsSuspended = false;
         private long _lastProcessReloadMs = 0;
         private long _lastSelfRestartMs = 0;
@@ -798,6 +883,11 @@ namespace HakimiFloatingPetWin
 
         private readonly System.Windows.Forms.Timer _fastTimer;
         private readonly System.Windows.Forms.Timer _bindTimer;
+        private System.Windows.Forms.Timer _dwmRecoverTimer;
+        private readonly SurfaceRecovery _surfaceRecovery = new SurfaceRecovery();
+        private bool _refreshingSurfaces;
+        private uint _sessionDwmPid;
+        private long _dwmPidCheckedAt;
 
         // Logical & host state (mirrors macOS floating-pet.js)
         private int _savedSizeH = 240;
@@ -986,6 +1076,11 @@ namespace HakimiFloatingPetWin
                 _pendingInitialOpenPanel = true;
                 _pendingOpenSettingsTab = true;
             }
+            if (Environment.GetEnvironmentVariable("HAKIMI_REOPEN_PANEL") == "1")
+            {
+                Environment.SetEnvironmentVariable("HAKIMI_REOPEN_PANEL", null);
+                _pendingInitialOpenPanel = true;
+            }
 
             HydrateInitialPrefs();
 
@@ -1021,6 +1116,10 @@ namespace HakimiFloatingPetWin
             SetPanelWindowPhysicalRect(_savedFullX, Math.Max(wa.Top + 8, _savedFullY - ScalePx(PANEL_H, scale)), ScalePx(PANEL_W, scale), ScalePx(PANEL_H, scale));
 
             _petWin.OnDpiScaleChanged = OnPetDpiChanged;
+            _petWin.OnDwmCompositionChanged = OnHostDwmCompositionChanged;
+            _petWin.OnDisplayChanged = OnHostDisplayChanged;
+            _panelWin.OnDwmCompositionChanged = OnHostDwmCompositionChanged;
+            _panelWin.OnDisplayChanged = OnHostDisplayChanged;
             _petWin.LocationChanged += delegate { _lastIdleGeometryAt = 0; };
             _petWin.SizeChanged += delegate { _lastIdleGeometryAt = 0; };
             _petWin.FormClosed += delegate
@@ -1065,6 +1164,9 @@ namespace HakimiFloatingPetWin
 
             _bindTimer = new System.Windows.Forms.Timer { Interval = 350 };
             _bindTimer.Tick += delegate { SyncBindingTick(); };
+
+            _dwmRecoverTimer = new System.Windows.Forms.Timer { Interval = 1400 };
+            _dwmRecoverTimer.Tick += delegate { OnDwmRecoverTimerTick(); };
 
             if (_isPetVisible) ShowPetWindowNoActivate();
             else HidePetWindow();
@@ -1836,7 +1938,7 @@ namespace HakimiFloatingPetWin
             env.CreateCoreWebView2Controller(_panelWin.Handle, _panelCtrlHandler);
         }
 
-        private void ConfigureController(ICoreWebView2Controller ctrl, FloatingHostForm host, bool initiallyVisible, string url, ActionMsgHandler msgHandler, ActionProcessFailedHandler failHandler, out ICoreWebView2 wvOut)
+        private void ConfigureController(ICoreWebView2Controller ctrl, FloatingHostForm host, string url, ActionMsgHandler msgHandler, ActionProcessFailedHandler failHandler, out ICoreWebView2 wvOut)
         {
             wvOut = null;
             host.Controller = ctrl;
@@ -1848,7 +1950,7 @@ namespace HakimiFloatingPetWin
             }
             host.ApplyGlassTransparency();
             host.SyncWebViewBounds();
-            ctrl.put_IsVisible(initiallyVisible);
+            ctrl.put_IsVisible(CanShowController(host));
             ICoreWebView2 wv;
             if (ctrl.get_CoreWebView2(out wv) == 0 && wv != null)
             {
@@ -1893,7 +1995,7 @@ namespace HakimiFloatingPetWin
                 return;
             }
             _petCtrl = ctrl;
-            ConfigureController(ctrl, _petWin, _isPetVisible && !_hostPowerSuspended, "http://127.0.0.1:" + _port + "/pet-window.html", _petMsgHandler, _petProcessFailedHandler, out _petWv);
+            ConfigureController(ctrl, _petWin, "http://127.0.0.1:" + _port + "/pet-window.html", _petMsgHandler, _petProcessFailedHandler, out _petWv);
             if ((_isShowingOnScreen || _isPanelOpen) && !_hostPowerSuspended) UpdateFastTimerPace(true);
             _bindTimer.Start();
             SyncBindingTick();
@@ -1910,7 +2012,7 @@ namespace HakimiFloatingPetWin
             _panelCtrl = ctrl;
             string panelUrl = "http://127.0.0.1:" + _port + "/pet-window.html?view=panel" + (_pendingOpenSettingsTab ? "&tab=settings&gpuChanged=1" : "");
             _pendingOpenSettingsTab = false;
-            ConfigureController(ctrl, _panelWin, _isPanelOpen, panelUrl, _panelMsgHandler, _panelProcessFailedHandler, out _panelWv);
+            ConfigureController(ctrl, _panelWin, panelUrl, _panelMsgHandler, _panelProcessFailedHandler, out _panelWv);
             Log("Panel WebView2 mounted");
             if (_pendingInitialOpenPanel && _isPetVisible)
             {
@@ -1937,7 +2039,13 @@ namespace HakimiFloatingPetWin
             {
                 if (_petWin != null && _petWin.IsHandleCreated && !_petWin.IsDisposed)
                 {
-                    _petWin.BeginInvoke((MethodInvoker)delegate { SetHostPowerSuspended(lockState, "SessionSwitch:" + e.Reason); });
+                    _petWin.BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (e.Reason == SessionSwitchReason.SessionLock || e.Reason == SessionSwitchReason.SessionUnlock)
+                            _sessionLocked = lockState;
+                        else _sessionDisconnected = lockState;
+                        SetHostPowerSuspended(_sessionLocked || _sessionDisconnected || _systemAsleep, "SessionSwitch:" + e.Reason);
+                    });
                 }
             }
             catch { }
@@ -1952,10 +2060,149 @@ namespace HakimiFloatingPetWin
             {
                 if (_petWin != null && _petWin.IsHandleCreated && !_petWin.IsDisposed)
                 {
-                    _petWin.BeginInvoke((MethodInvoker)delegate { SetHostPowerSuspended(susp, "PowerMode:" + e.Mode); });
+                    _petWin.BeginInvoke((MethodInvoker)delegate
+                    {
+                        // A power resume can arrive while the user session is still locked.
+                        _systemAsleep = susp;
+                        SetHostPowerSuspended(_sessionLocked || _sessionDisconnected || _systemAsleep, "PowerMode:" + e.Mode);
+                    });
                 }
             }
             catch { }
+        }
+
+        private bool CanShowController(FloatingHostForm host)
+        {
+            if (IsQuitting || _hostPowerSuspended || host == null || !host.IsHandleCreated ||
+                host.IsDisposed || host.Disposing) return false;
+            // These forms are shown via user32.ShowWindow, not Form.Show(). An open
+            // panel can be temporarily hidden by the Antigravity foreground binding.
+            return (host == _petWin ? _isShowingOnScreen : _isPanelOpen) &&
+                Native.IsWindowVisible(host.Handle) && !Native.IsIconic(host.Handle);
+        }
+
+        private bool CanRecoverSurface(FloatingHostForm host)
+        {
+            if (!CanShowController(host)) return false;
+            int cloaked;
+            return Native.DwmGetWindowAttributeInt(host.Handle, Native.DWMWA_CLOAKED, out cloaked, 4) != 0 || cloaked == 0;
+        }
+
+        private void ReapplyTransparentSurface(ICoreWebView2Controller ctrl, FloatingHostForm host, bool cycleVisibility)
+        {
+            if (IsQuitting || host == null || !host.IsHandleCreated || host.IsDisposed || host.Disposing) return;
+            host.ApplyGlassTransparency();
+            if (ctrl == null) return;
+            try
+            {
+                var ctrl2 = ctrl as ICoreWebView2Controller2;
+                if (ctrl2 != null)
+                {
+                    var transparent = new COREWEBVIEW2_COLOR { A = 0, R = 0, G = 0, B = 0 };
+                    ctrl2.put_DefaultBackgroundColor(transparent);
+                }
+            }
+            catch { }
+            if (cycleVisibility && CanRecoverSurface(host))
+            {
+                try { ctrl.put_IsVisible(false); } catch { }
+                // A COM call can pump messages, including a hide, lock or shutdown.
+                if (CanShowController(host)) { try { ctrl.put_IsVisible(true); } catch { } }
+            }
+            host.SyncWebViewBounds();
+            try { host.Invalidate(true); } catch { }
+        }
+
+        private void ReapplyAllTransparentSurfaces(bool cycleVisibility)
+        {
+            ReapplyTransparentSurface(_petCtrl, _petWin, cycleVisibility);
+            ReapplyTransparentSurface(_panelCtrl, _panelWin, cycleVisibility);
+        }
+
+        private int RecoveryDelay()
+        {
+            return _surfaceRecovery.Delay(_watchdogClock.ElapsedMilliseconds,
+                CanRecoverSurface(_petWin) || CanRecoverSurface(_panelWin), _nativeDragging || _dragArmed);
+        }
+
+        private bool IsPetCoveredForRestart()
+        {
+            // A topmost pet can remain visible above a covered IDE. Check only
+            // windows above this HWND and only when a real restart is pending.
+            IntPtr target = _petWin.Handle;
+            RECT bounds;
+            if (!TryGetVisibleBounds(target, out bounds)) return false;
+            var rest = new List<RECT> { bounds };
+            IntPtr foreground = Native.GetForegroundWindow();
+            Native.EnumWindows(delegate(IntPtr h, IntPtr unused)
+            {
+                if (h == target) return false;
+                if (!Native.IsWindowVisible(h) || Native.IsIconic(h)) return true;
+                RECT r;
+                int cloaked;
+                if (TryGetVisibleBounds(h, out r) && HidesWhatIsBelow(h, foreground, r) &&
+                    !(Native.DwmGetWindowAttributeInt(h, Native.DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0))
+                    Subtract(rest, r);
+                return rest.Count > 0;
+            }, IntPtr.Zero);
+            return rest.Count == 0;
+        }
+
+        private void ArmDwmRecoverTimer()
+        {
+            if (!_surfaceRecovery.Pending || IsQuitting || _refreshingSurfaces ||
+                _dwmRecoverTimer == null || _dwmRecoverTimer.Enabled) return;
+            int delay = RecoveryDelay();
+            if (delay < 0) return;
+            // Always leave WndProc / ProcessFailed before making WebView2 calls.
+            _dwmRecoverTimer.Interval = Math.Max(1, delay);
+            _dwmRecoverTimer.Start();
+        }
+
+        private void OnHostDwmCompositionChanged()
+        {
+            if (IsQuitting) return;
+            // A broadcast alone does not establish that the DWM process was replaced.
+            _surfaceRecovery.Queue(_watchdogClock.ElapsedMilliseconds, 1400, null);
+            ArmDwmRecoverTimer();
+        }
+
+        private void OnHostDisplayChanged()
+        {
+            if (IsQuitting) return;
+            _cachedDpiScaleAt = 0;
+            _lastIdleGeometryAt = 0;
+            _panelBoundsValid = false;
+            _surfaceRecovery.Queue(_watchdogClock.ElapsedMilliseconds, 450, null);
+            ArmDwmRecoverTimer();
+        }
+
+        private void OnDwmRecoverTimerTick()
+        {
+            if (IsQuitting || _dwmRecoverTimer == null || _refreshingSurfaces) return;
+            _dwmRecoverTimer.Stop();
+            if (RecoveryDelay() == 0)
+            {
+                bool cycle = _surfaceRecovery.BeginRefresh();
+                if (cycle && _surfaceRecovery.NeedsRestart && _gpuAcceleration && _isPetVisible &&
+                    CanRecoverSurface(_petWin) && IsPetCoveredForRestart())
+                {
+                    _dwmRecoverTimer.Interval = 1000;
+                    _dwmRecoverTimer.Start();
+                    return;
+                }
+                _refreshingSurfaces = true;
+                try { ReapplyAllTransparentSurfaces(cycle); }
+                finally { _refreshingSurfaces = false; }
+                // Re-check after COM in case another notification extended the deadline.
+                if (cycle && RecoveryDelay() == 0)
+                {
+                    string reason = _surfaceRecovery.Complete();
+                    if (reason != null && _gpuAcceleration && _isPetVisible && !_isOrbMode && CanRecoverSurface(_petWin))
+                        ScheduleCleanSelfRestart(reason, false, true);
+                }
+            }
+            ArmDwmRecoverTimer();
         }
 
         private void SetHostPowerSuspended(bool suspended, string reason)
@@ -1966,6 +2213,7 @@ namespace HakimiFloatingPetWin
             if (suspended)
             {
                 try { _fastTimer.Stop(); } catch { }
+                if (_dwmRecoverTimer != null) _dwmRecoverTimer.Stop();
                 NotifyPetHostSuspended(true);
                 if (_petCtrl != null) { try { _petCtrl.put_IsVisible(false); } catch { } }
                 if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(false); } catch { } }
@@ -1975,8 +2223,10 @@ namespace HakimiFloatingPetWin
             }
             else
             {
-                if (_petCtrl != null) { try { _petCtrl.put_IsVisible(_isShowingOnScreen); } catch { } }
-                if (_panelCtrl != null && _isPanelOpen) { try { _panelCtrl.put_IsVisible(true); } catch { } }
+                ReapplyAllTransparentSurfaces(false);
+                if (_petCtrl != null) { try { _petCtrl.put_IsVisible(CanShowController(_petWin)); } catch { } }
+                if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(CanShowController(_panelWin)); } catch { } }
+                ArmDwmRecoverTimer();
                 NotifyPetHostSuspended(!_isShowingOnScreen || _isOrbMode);
                 if (_isShowingOnScreen || _isPanelOpen) UpdateFastTimerPace(true);
                 _agyCoverForeground = IntPtr.Zero;
@@ -1985,8 +2235,17 @@ namespace HakimiFloatingPetWin
             }
         }
 
+        private void HandleGpuProcessTdrRecovery(string source)
+        {
+            // WebView2 restarts its GPU automatically. Reloading the documents here
+            // would reset panel edits and race the controller visibility cycle.
+            if (_surfaceRecovery.QueueGpuExit(_watchdogClock.ElapsedMilliseconds, source))
+                ArmDwmRecoverTimer();
+        }
+
         private void OnPetProcessFailed(ICoreWebView2 sender, int kind)
         {
+            if (IsQuitting) return;
             Log("WARN: Pet WebView2 ProcessFailed kind=" + kind);
             long now = NowMs();
             if (kind == 0)
@@ -1994,7 +2253,12 @@ namespace HakimiFloatingPetWin
                 ScheduleCleanSelfRestart("WebView2 BrowserProcessExited");
                 return;
             }
-            if ((kind == 1 || kind == 2 || kind == 3 || kind == 6) && now - _lastProcessReloadMs >= 10000)
+            if (kind == 6)
+            {
+                HandleGpuProcessTdrRecovery("Pet WebView2");
+                return;
+            }
+            if ((kind == 1 || kind == 2 || kind == 3) && now - _lastProcessReloadMs >= 10000)
             {
                 _lastProcessReloadMs = now;
                 _lastSentJsSuspended = false;
@@ -2009,10 +2273,16 @@ namespace HakimiFloatingPetWin
 
         private void OnPanelProcessFailed(ICoreWebView2 sender, int kind)
         {
+            if (IsQuitting) return;
             Log("WARN: Panel WebView2 ProcessFailed kind=" + kind);
             if (kind == 0)
             {
                 ScheduleCleanSelfRestart("Panel WebView2 BrowserProcessExited");
+                return;
+            }
+            if (kind == 6)
+            {
+                HandleGpuProcessTdrRecovery("Panel WebView2");
                 return;
             }
             if (kind == 1 || kind == 2 || kind == 3)
@@ -2175,12 +2445,11 @@ namespace HakimiFloatingPetWin
             ScheduleCleanSelfRestart(reason, false);
         }
 
-        private void ScheduleCleanSelfRestart(string reason, bool userInitiated)
+        private void ScheduleCleanSelfRestart(string reason, bool userInitiated, bool surfaceRecovery = false)
         {
             if (IsQuitting || HasRecentIntentionalShutdownMarker()) return;
             long now = NowMs();
             if (!userInitiated && now - _lastSelfRestartMs < 60000) return;
-            _lastSelfRestartMs = now;
 
             int restartCount = 0;
             if (!userInitiated)
@@ -2202,8 +2471,16 @@ namespace HakimiFloatingPetWin
                     Log("WARN: Skipping self-restart (" + reason + ") because restart cap (5) reached.");
                     return;
                 }
+                // The in-process timestamp resets when the replacement host starts.
+                // Leave the restart path available for a fatal BrowserProcessExited.
+                if (surfaceRecovery && restartCount > 0 && _watchdogClock.ElapsedMilliseconds < 60000)
+                {
+                    Log("Skipping surface restart during replacement host cooldown (" + reason + ").");
+                    return;
+                }
             }
 
+            _lastSelfRestartMs = now;
             try
             {
                 string exePath = Process.GetCurrentProcess().MainModule.FileName;
@@ -2217,6 +2494,7 @@ namespace HakimiFloatingPetWin
                 psi.EnvironmentVariables["HAKIMI_WIN_RESTART_COUNT"] = userInitiated ? "0" : (restartCount + 1).ToString(CultureInfo.InvariantCulture);
                 psi.EnvironmentVariables["HAKIMI_GPU_ACCEL"] = _gpuAcceleration ? "1" : "0";
                 psi.EnvironmentVariables["HAKIMI_REOPEN_SETTINGS"] = (userInitiated && _isPanelOpen) ? "1" : "0";
+                psi.EnvironmentVariables["HAKIMI_REOPEN_PANEL"] = (surfaceRecovery && CanShowController(_panelWin)) ? "1" : "0";
                 if (psi.EnvironmentVariables.ContainsKey("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"))
                 {
                     psi.EnvironmentVariables["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = StripWebView2GpuDisableFlags(psi.EnvironmentVariables["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]);
@@ -2317,11 +2595,13 @@ namespace HakimiFloatingPetWin
 
         private void ShowPetWindowNoActivate()
         {
-            if (!_petWin.IsHandleCreated) return;
+            if (IsQuitting || !_petWin.IsHandleCreated || _petWin.IsDisposed || _petWin.Disposing) return;
+            _petWin.ApplyGlassTransparency();
             Native.ShowWindow(_petWin.Handle, Native.SW_SHOWNOACTIVATE);
             Native.SetWindowPos(_petWin.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
-            if (_petCtrl != null && !_hostPowerSuspended) { try { _petCtrl.put_IsVisible(true); } catch { } }
             _isShowingOnScreen = true;
+            if (_petCtrl != null && CanShowController(_petWin)) { try { _petCtrl.put_IsVisible(true); } catch { } }
+            ArmDwmRecoverTimer();
             _lastIdleGeometryAt = 0;
             NotifyPetHostSuspended(_hostPowerSuspended || _isOrbMode);
             UpdateFastTimerPace(true);
@@ -2358,13 +2638,15 @@ namespace HakimiFloatingPetWin
 
         private void ShowPanelWindow()
         {
-            if (!_panelWin.IsHandleCreated) return;
+            if (IsQuitting || !_panelWin.IsHandleCreated || _panelWin.IsDisposed || _panelWin.Disposing) return;
+            _panelWin.ApplyGlassTransparency();
             _panelBoundsValid = false;
             SetPanelIgnoresMouse(false);
             PositionPanelNearPet();
-            if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(true); } catch { } }
             Native.ShowWindow(_panelWin.Handle, Native.SW_SHOW);
             Native.SetWindowPos(_panelWin.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_SHOWWINDOW);
+            if (!CanShowController(_panelWin)) return;
+            if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(true); } catch { } }
             Native.SetForegroundWindow(_panelWin.Handle);
             if (_panelCtrl != null) { try { _panelCtrl.MoveFocus(0); } catch { } }
             if (!_hostPowerSuspended) UpdateFastTimerPace(true);
@@ -4784,6 +5066,43 @@ namespace HakimiFloatingPetWin
             }
         }
 
+        // Windows 8+ keeps composition enabled. A DWM crash need not deliver
+        // WM_DWMCOMPOSITIONCHANGED. Use the serialized health worker to notice a
+        // replacement in our logon session, normally with just one kernel call.
+        private void CheckSessionDwm()
+        {
+            uint session;
+            // Periodically revalidate the executable in case the old PID was reused.
+            long now = _watchdogClock.ElapsedMilliseconds;
+            if (_sessionDwmPid != 0 && now - _dwmPidCheckedAt < 30000 &&
+                Native.ProcessIdToSessionId(_sessionDwmPid, out session)) return;
+            if (!Native.ProcessIdToSessionId(_myPid, out session)) return;
+            uint current = 0;
+            foreach (var process in Process.GetProcessesByName("dwm"))
+            {
+                using (process)
+                {
+                    if (process.SessionId == session) current = (uint)process.Id;
+                }
+            }
+            // Keep the previous PID across the gap between exit and replacement.
+            if (current == 0) return;
+            _dwmPidCheckedAt = now;
+            if (current == _sessionDwmPid) return;
+            uint previous = _sessionDwmPid;
+            if (previous != 0 && !IsQuitting)
+            {
+                _petWin.BeginInvoke((MethodInvoker)delegate
+                {
+                    if (IsQuitting) return;
+                    Log("Session DWM changed PID " + previous + " -> " + current + ". Recovering transparent surfaces.");
+                    _surfaceRecovery.Queue(_watchdogClock.ElapsedMilliseconds, 1400, "dwm-composition-changed");
+                    ArmDwmRecoverTimer();
+                });
+            }
+            _sessionDwmPid = current;
+        }
+
         private void CheckCompanionLiveness()
         {
             long now = _watchdogClock.ElapsedMilliseconds;
@@ -4792,6 +5111,7 @@ namespace HakimiFloatingPetWin
             _lastHealthCheckMs = now;
             ThreadPool.QueueUserWorkItem(delegate
             {
+                try { CheckSessionDwm(); } catch { }
                 try { CheckCompanionWorker(); }
                 catch (Exception ex) { Log("WARN: Companion health check failed: " + ex.Message); }
                 finally { Interlocked.Exchange(ref _healthProbeInFlight, 0); }
@@ -5034,6 +5354,8 @@ namespace HakimiFloatingPetWin
                 CheckCompanionLiveness();
                 CheckWebViewMemoryWatchdog();
                 SyncAgyCoverage();
+                // Resume an interrupted recovery once a long drag or temporary hide ends.
+                ArmDwmRecoverTimer();
                 if (_nativeDragging || _hostPowerSuspended) return;
 
                 if (!_boundToAgy)
@@ -5584,6 +5906,16 @@ namespace HakimiFloatingPetWin
             try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
             try { _fastTimer.Stop(); } catch { }
             try { _bindTimer.Stop(); } catch { }
+            try
+            {
+                if (_dwmRecoverTimer != null)
+                {
+                    _dwmRecoverTimer.Stop();
+                    _dwmRecoverTimer.Dispose();
+                    _dwmRecoverTimer = null;
+                }
+            }
+            catch { }
             try
             {
                 if (_trayIcon != null)

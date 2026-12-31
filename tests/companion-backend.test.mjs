@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once, EventEmitter } from "node:events";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import fs from "node:fs";
 import os from "node:os";
@@ -2552,6 +2552,7 @@ test("a fully covered Antigravity window pauses decorative work and can never st
      let BG_ENABLED = false, artRaf = 0, peekActiveClip = null, peekClipRaf = 0, peekNapUntil = 0, COMPOSER_PEEK_ID = "p";
      let window = { __ghSplashActive: false };
      const bgVideo = { get paused() { return videoPaused; }, pause() { videoPaused = true; }, play() { throw new Error("must use syncBgVideoState"); } };
+     const pauseBgForSleep = () => bgVideo.pause();
      const document = { documentElement: { dataset: docDataset }, getElementById: () => null };
      const isWorkbenchMinimized = () => minFlag;
      const isWorkbenchUnseen = () => minFlag || covFlag;
@@ -7399,4 +7400,605 @@ test("composer pats prefer current SSE quota, reuse it during throttling and ign
   requests[1]({ remainingPct: 1 });
   await tick();
   assert.equal(messages.length, 2);
+});
+
+test("Issue #34: Windows native host recovers transparency on WM_DWMCOMPOSITIONCHANGED, WM_DISPLAYCHANGE, GPU TDR (kind=6) and show/resume, and compiles cleanly under C# 5", async t => {
+  const csPath = path.join(source, "floating-pet-win.cs");
+  const cs = fs.readFileSync(csPath, "utf8");
+  assert.match(cs, /public const int WM_DWMCOMPOSITIONCHANGED = 0x031E;/);
+  assert.match(cs, /public const int WM_DISPLAYCHANGE = 0x007E;/);
+  const wndProc = cs.slice(cs.indexOf("protected override void WndProc"), cs.indexOf("#region Main Floating Pet Host Controller"));
+  assert.match(wndProc, /Native\.WM_DWMCOMPOSITIONCHANGED\)[^}]*OnDwmCompositionChanged\(\);/);
+  assert.match(wndProc, /Native\.WM_DISPLAYCHANGE\)[^}]*OnDisplayChanged\(\);/);
+  assert.doesNotMatch(wndProc, /ApplyGlassTransparency|ReapplyAllTransparentSurfaces|put_IsVisible/);
+  for (const host of ["pet", "panel"]) {
+    assert.ok(cs.includes("_" + host + "Win.OnDwmCompositionChanged = OnHostDwmCompositionChanged;"));
+    assert.ok(cs.includes("_" + host + "Win.OnDisplayChanged = OnHostDisplayChanged;"));
+  }
+  assert.match(cs, /OnHostDwmCompositionChanged\(\)[^}]*\.Queue\(_watchdogClock\.ElapsedMilliseconds, 1400, null\)/);
+  assert.match(cs, /OnHostDisplayChanged\(\)[^}]*\.Queue\(_watchdogClock\.ElapsedMilliseconds, 450, null\)/);
+  assert.match(cs, /CheckSessionDwm\(\)[\s\S]*?process\.SessionId == session[\s\S]*?1400, "dwm-composition-changed"/);
+  assert.match(cs, /if \(kind == 6\)\s*\{\s*HandleGpuProcessTdrRecovery\("Pet WebView2"\);\s*return;/);
+  assert.match(cs, /if \(kind == 6\)\s*\{\s*HandleGpuProcessTdrRecovery\("Panel WebView2"\);\s*return;/);
+  assert.match(cs, /CanShowController\(FloatingHostForm host\)[^}]*_hostPowerSuspended[^}]*Native\.IsWindowVisible\(host\.Handle\)/);
+  assert.match(cs, /CanRecoverSurface\(_petWin\) \|\| CanRecoverSurface\(_panelWin\), _nativeDragging \|\| _dragArmed/);
+  assert.match(cs, /CanRecoverSurface\(FloatingHostForm host\)[^}]*DWMWA_CLOAKED/);
+  assert.match(cs, /_surfaceRecovery\.NeedsRestart[^}]*IsPetCoveredForRestart\(\)[^}]*_dwmRecoverTimer\.Start\(\);/);
+  assert.match(cs, /_isPetVisible && !_isOrbMode && CanRecoverSurface\(_petWin\)\)\s*ScheduleCleanSelfRestart\(reason, false, true\);/);
+  assert.match(cs, /if \(CanShowController\(host\)\) \{ try \{ ctrl\.put_IsVisible\(true\);/);
+  assert.match(cs, /surfaceRecovery && restartCount > 0 && _watchdogClock\.ElapsedMilliseconds < 60000/);
+  assert.match(cs, /"HAKIMI_REOPEN_PANEL"\] = \(surfaceRecovery && CanShowController\(_panelWin\)\)/);
+  assert.match(cs, /SetHostPowerSuspended\(_sessionLocked \|\| _sessionDisconnected \|\| _systemAsleep, "PowerMode:/);
+  assert.match(cs, /ReapplyAllTransparentSurfaces\(false\);[\s\S]{0,350}ArmDwmRecoverTimer\(\);/);
+  assert.match(cs, /private void ShowPetWindowNoActivate\(\)[\s\S]*?_petWin\.ApplyGlassTransparency\(\);/);
+  assert.match(cs, /private void ShowPanelWindow\(\)[\s\S]*?_panelWin\.ApplyGlassTransparency\(\);/);
+  assert.match(cs, /_dwmRecoverTimer\.Dispose\(\);/);
+
+  if (process.platform === "win32") {
+    const fwRoot = path.join(process.env.WINDIR || "C:\\Windows", "Microsoft.NET", "Framework64");
+    const v4Dirs = fs.existsSync(fwRoot) ? fs.readdirSync(fwRoot).filter(d => d.startsWith("v4.")).sort().reverse() : [];
+    const csc = v4Dirs.map(d => path.join(fwRoot, d, "csc.exe")).find(p => fs.existsSync(p));
+    assert.ok(csc, "expected .NET Framework 4.x csc.exe on Windows");
+    {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hakimi-csc-"));
+      t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+      const outExe = path.join(tmpDir, "floating-pet-win-test.exe");
+      const flags = [
+        "/nologo", "/codepage:65001", "/langversion:5", "/warnaserror+", "/optimize+", "/platform:x64",
+        "/r:System.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Web.Extensions.dll",
+      ];
+      const options = { encoding: "utf8", windowsHide: true, timeout: 30000 };
+      const res = spawnSync(csc, [...flags, "/target:winexe", "/out:" + outExe, csPath], options);
+      assert.equal(res.status, 0, `csc.exe /langversion:5 compile failed:\n${res.stdout}\n${res.stderr}`);
+      assert.ok(fs.existsSync(outExe) && fs.statSync(outExe).size > 16384);
+
+      // Execute only the production recovery policy. The test entry point never
+      // constructs a host, creates a window or starts WebView2.
+      const probePath = path.join(tmpDir, "RecoveryProbe.cs");
+      const probeExe = path.join(tmpDir, "RecoveryProbe.exe");
+      fs.writeFileSync(probePath, `
+using HakimiFloatingPetWin;
+class RecoveryProbe {
+  static int Main() {
+    var r = new SurfaceRecovery();
+    if (r.Delay(0, true, false) != -1) return 1;
+    r.Queue(0, 1400, null);
+    r.Queue(1, 1400, null);
+    if (r.Delay(2, true, false) != 0 || r.BeginRefresh()) return 2;
+    r.Queue(5, 450, null); // display change must not shorten DWM stabilization
+    if (r.Delay(6, true, false) != 1395) return 3;
+    for (int i = 10; i <= 200; ++i) r.Queue(i, 1400, null);
+    if (r.Delay(1599, true, false) != 1 || r.Delay(1600, true, false) != 0) return 4;
+    if (!r.BeginRefresh() || r.Complete() != null || r.Pending) return 5;
+
+    if (!r.QueueGpuExit(2000, "pet") || r.QueueGpuExit(2001, "panel")) return 6;
+    if (r.BeginRefresh() || r.Delay(2050, true, false) != 400) return 7;
+    if (r.Delay(2450, true, false) != 0 || !r.BeginRefresh() || r.Complete() != null) return 8;
+    if (!r.QueueGpuExit(62000, "panel") || r.QueueGpuExit(62001, "pet")) return 9;
+    if (r.BeginRefresh() || r.Delay(62450, false, false) != -1) return 10;
+    if (r.Delay(90000, true, true) != -1 || !r.Pending || !r.NeedsRestart) return 11;
+    if (r.Delay(90001, true, false) != 0 || !r.BeginRefresh()) return 12;
+    if (r.Complete() != "repeated-gpu-process-exit" || r.NeedsRestart) return 13;
+    if (!r.QueueGpuExit(122001, "pet") || r.BeginRefresh() || r.Delay(122451, true, false) != 0 ||
+        !r.BeginRefresh() || r.Complete() != null) return 14;
+
+    r.Queue(125000, 1400, "dwm-composition-changed");
+    if (r.Delay(128000, false, false) != -1 || r.Delay(128001, true, false) != 0 || r.BeginRefresh()) return 15;
+    if (r.Delay(128001, true, false) != 0 || !r.BeginRefresh()) return 16;
+    r.Queue(128002, 450, null); // re-entrant callback during a visibility cycle
+    if (r.Delay(128003, true, false) != 449 || r.Delay(128452, true, false) != 0 || !r.BeginRefresh()) return 17;
+    if (r.Complete() != "dwm-composition-changed" || r.Pending) return 18;
+    if (!r.QueueGpuExit(200000, "panel") || r.QueueGpuExit(200010, "pet") ||
+        !r.QueueGpuExit(200100, "pet") || r.QueueGpuExit(200105, "panel")) return 19;
+    if (r.BeginRefresh() || r.Delay(200550, true, false) != 0 || !r.BeginRefresh() ||
+        r.Complete() != "repeated-gpu-process-exit") return 20;
+    return 0;
+  }
+}
+`);
+      const compiled = spawnSync(csc, [...flags, "/target:exe", "/main:RecoveryProbe", "/out:" + probeExe, csPath, probePath], options);
+      assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
+      const probe = spawnSync(probeExe, [], options);
+      assert.equal(probe.status, 0, "SurfaceRecovery assertion " + probe.status + " failed. " + (probe.error || probe.stderr));
+    }
+  }
+});
+
+// Evaluate the outer template before the injected JS. Raw source tests miss
+// escaped RegExp tokens and selectors interpolated by the second template.
+function wallpaperInjectionSection(start, end, globals = {}) {
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const from = lc.indexOf(start);
+  const to = lc.indexOf(end, from + start.length);
+  assert.ok(from > 0 && to > from, start);
+  return vm.runInNewContext("`" + lc.slice(from, to) + "`", globals);
+}
+
+test("Issue #35: host, dark and Daylight composer CSS share a stable layer without reordering head styles", () => {
+  const script = wallpaperInjectionSection("const SHELL_EXCLUSIONS =", "// Always-mounted Composer Peeking", {
+    GRAIN_TILE_URL: "grain", SILK_TILE_URL: "silk", BUBBLE_PLATE_URL: "bubble", COMPOSER_PLATE_URL: "composer", CARD_PLATE_URL: "card",
+  });
+  const styles = [{ id: "compiled_tailwind" }];
+  const env = {
+    BG_ENABLED: true, THEME_STYLE_ID: "theme", BG_LAYER_ID: "bg", FX_VEIL_ID: "fx", THEME_VEIL_ID: "veil",
+    CUSTOM_WALLPAPER: true, CANVAS_FIT: false, CANVAS_COVER: true, BG_URL: "bg.jpg",
+    document: { createElement: () => ({}), head: { prepend: el => styles.unshift(el), appendChild: el => styles.push(el) } },
+  };
+  vm.runInNewContext(script, env);
+  assert.equal(styles[0].textContent, "@layer ghWallpaper;");
+  assert.deepEqual(styles.slice(1).map(el => el.id), ["compiled_tailwind", "theme"]);
+  const css = styles[2].textContent;
+  assert.match(css, /html\[data-gh-browser-hole="1"\]\s*\{\s*background: transparent !important;/);
+  assert.ok(css.includes('[data-tiling-pane]') && css.includes(':not(:where(aside, nav, dialog'));
+  assert.match(css, /#bg::before\s*\{[^}]*linear-gradient/);
+  assert.match(css, /@layer ghWallpaper\s*\{\s*html\[data-gh-bg="1"\] body\s*\{[^}]*isolation: isolate;[^}]*background: transparent !important/);
+  assert.match(css, /@layer ghWallpaper\s*\{\s*html \.surface-composer\s*\{[^}]*linear-gradient/);
+  assert.match(css, /@layer ghWallpaper\s*\{\s*html\[data-gh-preset="daylight"\] body \.surface-composer/);
+  assert.match(css, /\.surface-composer-card:has\(\[data-testid="holiday-frost-overlay"\]\)\s*\{\s*--gh-composer-plate-layer:/);
+  assert.doesNotMatch(css, /--(?:content|canvas|surface): transparent !important|#root > div > div > div|#root \.bg-surface/);
+  assert.doesNotMatch(script, /MutationObserver|insertBefore/);
+  vm.runInNewContext(script, { ...env, BG_ENABLED: false });
+  assert.equal(styles.length, 3);
+});
+
+test("Issue #35: cooked shell repair follows Home and Chat, restores inline paint and excludes other views", () => {
+  const js = wallpaperInjectionSection("const SHELL_EXCLUSIONS =", "const themeStyle =") +
+    wallpaperInjectionSection("const shellOverrides =", "function updateBgFraming()");
+  const watched = new Set();
+  let scheduled = 0, writes = 0;
+  class Observer {
+    constructor(fn) { this.fn = fn; }
+    disconnect() { watched.clear(); }
+    observe(el) { watched.add(el); }
+  }
+  function node(kind, parentElement, width = 1500) {
+    const paint = new Map();
+    return {
+      parentElement, kind, width,
+      matches(sel) { return sel.split(/, */).includes(kind) || (kind.startsWith(".") && sel.startsWith("div,")); },
+      closest(sel) { return this.matches(sel) ? this : parentElement?.closest(sel); },
+      getBoundingClientRect() { return { left: 0, top: 0, width: this.width, height: 1000, right: this.width, bottom: 1000 }; },
+      style: {
+        getPropertyValue: name => paint.get(name)?.value || "",
+        getPropertyPriority: name => paint.get(name)?.priority || "",
+        setProperty(name, value, priority = "") { ++writes; paint.set(name, { value, priority }); },
+        removeProperty(name) { ++writes; paint.delete(name); },
+      },
+    };
+  }
+  const body = node("body");
+  const root = node("#root", body);
+  const wrapper = node("div", root);
+  const backdrop = node("div", wrapper);
+  const home = node(".agy-home", backdrop);
+  const chat = node(".surface-composer", wrapper, 600);
+  const image = "linear-gradient(rgb(11, 11, 14), rgb(11, 11, 14))";
+  backdrop.color = "transparent";
+  backdrop.style.setProperty("background-image", image);
+  wrapper.style.setProperty("background-color", "rgb(11, 11, 14)", "important");
+  home.style.setProperty("background-image", image, "important");
+  home.color = "transparent";
+  const blocked = ['[role="dialog"]', '[aria-modal="true"]', ".aux-drawer-popup", "[data-modal-shell]", "[data-side-panel-body]",
+    '[data-browser-hole]:not([data-browser-hole="false"])', '[data-testid="settings-page"]', ".bg-card", "aside", ".wm-portal-host"];
+  const others = blocked.map(kind => node(".agy-home", node(kind, root)));
+  const small = node("div", root, 420);
+  const overlay = node("div", root);
+  overlay.position = "fixed";
+  const high = node("div", root);
+  high.zIndex = 2;
+  const pane = node("div", root);
+  pane.color = "rgba(11, 11, 14, 0.5)";
+  let anchors = [home, ...others, ...[small, overlay, high, pane].map(parent => node(".surface-composer", parent))];
+  root.querySelectorAll = () => anchors;
+  const dataset = { ghBg: "1", ghPreset: "aurora" };
+  const head = new EventTarget();
+  const env = {
+    BG_ENABLED: true, bgLayer: { isConnected: true }, instanceDisposed: false, MutationObserver: Observer,
+    document: { body, head, documentElement: { dataset }, getElementById: id => id === "root" ? root : null },
+    isSplitPaneHidden: () => false, scheduleBgFraming: () => scheduled++,
+    getComputedStyle: el => ({
+      backgroundColor: el.style.getPropertyValue("background-color") || el.color || "rgb(11, 11, 14)",
+      backgroundImage: el.style.getPropertyValue("background-image") || "none",
+      zIndex: el.zIndex || "auto", position: el.position || "relative", opacity: "1",
+    }),
+  };
+  const api = vm.runInNewContext(js + "\n({ healOpaqueWallpaperBlockers, parseCssAlpha, shellObserver, onShellSheetLoaded })", env);
+  assert.equal(api.parseCssAlpha("rgb(11, 11, 14)"), 1);
+  assert.equal(api.parseCssAlpha("rgb(11 11 14 / 50%)"), 0.5);
+  const heal = () => api.healOpaqueWallpaperBlockers(1500, 1000);
+  const color = el => el.style.getPropertyValue("background-color");
+  heal();
+  for (const el of [body, root, wrapper]) assert.equal(color(el), "transparent");
+  for (const el of [...others, small, overlay, high, pane]) assert.equal(color(el), "", el.kind);
+  assert.equal(home.style.getPropertyValue("background-image"), "none");
+  assert.equal(backdrop.style.getPropertyValue("background-image"), "none");
+  const once = writes;
+  heal();
+  assert.equal(writes, once, "steady frames must not touch inline styles");
+  assert.ok(watched.has(wrapper));
+  const inserted = (...addedNodes) => api.shellObserver.fn([{ type: "childList", target: head, addedNodes }]);
+  const link = href => api.onShellSheetLoaded({ target: { tagName: "LINK", relList: { contains: () => true }, href } });
+  inserted(...["gh-silent-quota-sync", "gemini-hakimi-peek-style"].map(id => ({ tagName: "STYLE", id })));
+  link("https://fonts.googleapis.com/css2?family=Inter");
+  assert.equal(scheduled, 0);
+  api.shellObserver.fn([{ type: "attributes", target: wrapper }]);
+  inserted({ tagName: "STYLE", id: "" }, { tagName: "STYLE", id: "another" });
+  link("app://workbench/compiled_tailwind.css");
+  assert.equal(scheduled, 3);
+
+  anchors = [chat];
+  heal();
+  assert.equal(home.style.getPropertyValue("background-image"), image, "detached Home restored");
+  assert.equal(backdrop.style.getPropertyValue("background-image"), image);
+  assert.equal(backdrop.style.getPropertyPriority("background-image"), "");
+  assert.equal(home.style.getPropertyPriority("background-image"), "important");
+  assert.equal(color(wrapper), "transparent");
+  dataset.ghPreset = "daylight";
+  heal();
+  assert.equal(color(wrapper), "rgb(11, 11, 14)");
+  assert.equal(wrapper.style.getPropertyPriority("background-color"), "important");
+  assert.equal(watched.size, 0);
+  dataset.ghPreset = "aurora";
+  heal();
+  wrapper.style.setProperty("background-color", "rgb(31, 32, 33)");
+  anchors = [];
+  heal();
+  assert.equal(color(wrapper), "rgb(31, 32, 33)", "preserve newer SPA writes");
+  dataset.ghBg = "0";
+  heal();
+  assert.equal(color(root), "");
+  assert.equal(watched.size, 0);
+  dataset.ghBg = "1";
+  vm.runInNewContext(js + "\nhealOpaqueWallpaperBlockers(1500, 1000)", { ...env, BG_ENABLED: false });
+  assert.equal(color(body), "");
+});
+
+test("Issue #35: routes invalidate framing without a resize and a stale shell flag cannot clip out the wallpaper", () => {
+  let observer, frames = 0;
+  vm.runInNewContext(wallpaperInjectionSection("const FRAME_OWN_UI =", "const ro = typeof ResizeObserver"), {
+    MutationObserver: class { constructor(cb) { observer = cb; } observe() {} },
+    document: {}, window: {}, instanceDisposed: false, workbenchSleeping: false, activeSpecEl: null, observedComposerEl: null,
+    sidebarVisible: false, scheduleBgFraming: () => frames++, scheduleTitleBarSync() {},
+  });
+  const home = { nodeType: 1, matches: sel => sel.includes(".agy-home") };
+  for (const [addedNodes, removedNodes] of [[[home], []], [[], [home]]]) {
+    observer([{ type: "childList", target: {}, addedNodes, removedNodes }]);
+  }
+  observer([{ type: "attributes", target: {}, attributeName: "data-agy-theme" }]);
+  assert.equal(frames, 3);
+  const stale = {
+    matches: sel => sel.includes(".agy-sheet"), querySelector: () => null,
+    getBoundingClientRect: () => ({ width: 1440, height: 900 }),
+  };
+  const box = { width: 420, height: 800 };
+  const real = { ...stale, getBoundingClientRect: () => box };
+  const holes = vm.runInNewContext(wallpaperInjectionSection("function getActiveBrowserHoleRects()", "let lastFramingBgW") +
+    "getActiveBrowserHoleRects()", {
+    document: { querySelectorAll: sel => sel.includes("data-has-browser-hole") ? [stale, real] : [], querySelector: () => null },
+    window: { innerWidth: 1440, innerHeight: 900 }, isElementOverlaidOrHidden: () => false,
+  });
+  assert.deepEqual([...holes], [box]);
+});
+
+function mountWallpaper({ hidden = false, focused = true, splash = false, smooth = false, rvfc = true, play } = {}) {
+  const js = wallpaperInjectionSection("  let bgLayer = null;", "  let lastReportedScreenSig =", {
+    VERSION: "test", COMPANION_MTIME: 100, process: { pid: 123 },
+  });
+  const timers = new Set(), frames = [];
+  let now = 1000;
+  function advance(ms) {
+    const end = now + ms;
+    for (;;) {
+      const t = [...timers].sort((a, b) => a.at - b.at)[0];
+      if (!t || t.at > end) break;
+      timers.delete(t);
+      now = t.at;
+      t.fn();
+    }
+    now = end;
+  }
+  class Element extends EventTarget {
+    constructor(tag) {
+      super();
+      this.tag = tag;
+      this.dataset = {};
+      this.style = { setProperty(k, v) { this[k] = v; }, getPropertyValue(k) { return this[k] || ""; } };
+      this.children = [];
+      this.classList = new Set();
+      this.classList.remove = (...keys) => keys.forEach(k => this.classList.delete(k));
+      if (tag === "video") {
+        this.paused = true;
+        this.currentTime = 0;
+        this.readyState = 2;
+        this.videoWidth = 3840;
+        this.videoHeight = 2160;
+        if (rvfc) this.requestVideoFrameCallback = cb => { this.frame = cb; return 1; };
+      }
+    }
+    set className(v) { v.split(" ").forEach(c => this.classList.add(c)); }
+    get firstChild() { return this.children[0]; }
+    get isConnected() { return this.tag === "body" || !!this.parentElement?.isConnected; }
+    insertBefore(node, ref) {
+      node.parentElement = this;
+      this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, node);
+    }
+    appendChild(node) { this.insertBefore(node); }
+    removeAttribute(k) { delete this[k]; }
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children.splice(this.parentElement.children.indexOf(this), 1);
+      this.parentElement = null;
+    }
+    querySelectorAll(sel) {
+      const all = this.children.flatMap(c => [c, ...c.querySelectorAll("*")]);
+      return all.filter(el => sel.split(", ").some(s => {
+        if (s === "[id]") return !!el.id;
+        if (s === ".gh-bg-stage-incoming:not(.gh-bg-stage-visible)") {
+          return el.classList.has("gh-bg-stage-incoming") && !el.classList.has("gh-bg-stage-visible");
+        }
+        if (s.startsWith("#")) return el.id === s.slice(1);
+        if (s.startsWith(".")) return el.classList.has(s.slice(1));
+        return s === "*" || s === el.tag;
+      }));
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0]; }
+    fire(name) { this.dispatchEvent(new Event(name)); }
+    play() { this.paused = false; return play?.(this); }
+    pause() { this.paused = true; }
+    load() { this.flushed = true; }
+    cancelVideoFrameCallback() { this.frame = null; }
+  }
+  const document = Object.assign(new EventTarget(), {
+    hidden, focused, hasFocus() { return this.focused; },
+    body: new Element("body"), documentElement: new Element("html"), createElement: tag => new Element(tag),
+    querySelector: () => null,
+  });
+  document.documentElement.dataset.ghVidUnfocus = "1";
+  const window = Object.assign(new EventTarget(), { __ghSplashActive: splash });
+  const api = vm.runInNewContext(js + "\n({ get vid() { return bgVideo; }, bgLayer, syncBgVideoState, crossfadeWallpaper })", {
+    document, window, Date: { now: () => now }, console: { warn() {} }, Image: class {},
+    setTimeout(fn, ms) { const timer = { fn, at: now + ms }; timers.add(timer); return timer; },
+    clearTimeout(t) { timers.delete(t); }, requestAnimationFrame(cb) { frames.push(cb); },
+    instanceDisposed: false, isWorkbenchUnseen: () => document.hidden, willPlayBootSplash: splash, hadPriorThemeMount: smooth, USE_EMBEDDED_PET: false,
+    BG_LAYER_ID: "gemini-hakimi-bg-layer", BG_VIDEO_ID: "gemini-hakimi-bg-video", HOST_PLATFORM: "win32",
+    BG_ENABLED: true, HAS_BG_VIDEO: true, BG_FRAMING: "canvas-cover", BG_URL: "/bg.jpg", BG_VIDEO_URL: "/bg.mp4",
+  });
+  return Object.assign(api, { window, document, advance, timers, frames,
+    poster: () => api.bgLayer.querySelector("#gemini-hakimi-bg-img"),
+  });
+}
+
+test("Issue #35: hidden, unfocused, GPU-disabled and splash startup only time out after an uninterrupted playback attempt", () => {
+  for (const opts of [{ hidden: true }, { focused: false }, { splash: true }]) {
+    const w = mountWallpaper(opts);
+    const v = w.vid;
+    v.videoWidth = v.videoHeight = 0;
+    v.fire("loadeddata");
+    assert.equal(w.vid, v, "missing dimensions during an intentional pause are inconclusive");
+    v.videoWidth = 3840;
+    v.videoHeight = 2160;
+    assert.equal(v.style.opacity, "0");
+    assert.equal(w.poster().parentElement.style["--gh-stage-img"], 'url("/bg.jpg")');
+    assert.equal(w.timers.size, 0);
+    w.advance(6000);
+    if (opts.splash) v.play(); // splash may wake the decoder before calling sync
+    w.window.__ghSplashActive = false;
+    w.document.hidden = false;
+    w.document.focused = true;
+    w.document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(v.paused, false);
+    w.advance(4900);
+    const staleFrame = v.frame;
+    w.document.documentElement.dataset.ghGpu = "0";
+    w.syncBgVideoState();
+    assert.equal(v.paused, true);
+    assert.equal(w.timers.size, 0);
+    w.advance(5100);
+    w.document.documentElement.dataset.ghGpu = "1";
+    w.syncBgVideoState();
+    staleFrame();
+    w.advance(4999);
+    assert.equal(w.vid, v);
+    w.advance(1);
+    assert.equal(w.vid, null);
+    assert.equal(w.poster().dataset.ghVideoFallback, "1");
+    assert.equal(w.bgLayer.querySelector("video"), undefined);
+    assert.equal(v.flushed, true);
+    assert.equal(v.src, undefined);
+  }
+});
+
+test("Issue #35: an unresolved play or an advancing clock without a frame retains the 2K poster and falls back once", () => {
+  const silent = mountWallpaper({ play: () => new Promise(() => {}) });
+  silent.advance(5000);
+  assert.equal(silent.vid, null, "even a decoder emitting no events has a deadline");
+  assert.equal(silent.poster().dataset.ghVideoFallback, "1");
+  const w = mountWallpaper();
+  const v = w.vid;
+  v.pause();
+  v.fire("pause");
+  w.advance(6000);
+  assert.equal(w.vid, v, "a direct media pause must not consume the playback deadline");
+  v.play();
+  v.fire("playing");
+  v.getVideoPlaybackQuality = () => ({ totalVideoFrames: 30, droppedVideoFrames: 0 });
+  v.currentTime = 1;
+  for (const event of ["loadeddata", "playing", "timeupdate"]) v.fire(event);
+  assert.ok(w.poster(), "rVFC must win over quality counters and currentTime");
+  w.advance(5000);
+  assert.equal(w.vid, null);
+  v.fire("error");
+  assert.equal(w.bgLayer.querySelectorAll(".gh-bg-media-el").length, 1);
+  assert.equal(w.poster().dataset.ghVideoFallback, "1");
+  assert.equal(w.timers.size, 0);
+});
+
+test("Issue #35: presented frames cancel the deadline, with a dropped-frame check on legacy engines", () => {
+  for (const rvfc of [true, false]) {
+    const w = mountWallpaper({ rvfc });
+    const v = w.vid;
+    if (rvfc) v.frame();
+    else {
+      let droppedVideoFrames = 5;
+      v.getVideoPlaybackQuality = () => ({ totalVideoFrames: 5, droppedVideoFrames });
+      v.fire("timeupdate");
+      assert.ok(w.poster());
+      droppedVideoFrames--;
+      v.fire("timeupdate");
+    }
+    assert.equal(w.poster(), undefined);
+    assert.equal(v.style.opacity, "");
+    w.syncBgVideoState();
+    w.advance(8000);
+    assert.equal(w.vid, v);
+    v.fire("error");
+    assert.equal(w.poster().dataset.ghVideoFallback, "1", "an error after presentation must recreate the poster");
+  }
+});
+
+test("Issue #35: rapid wallpaper swaps ignore late timers, stale decoder errors, play rejections and queued rAF", async () => {
+  let reject;
+  const w = mountWallpaper({ smooth: true, play: () => reject ? undefined : new Promise((_, fail) => { reject = fail; }) });
+  const init = w.vid;
+  const staleStage = init.parentElement;
+  const next = { hasVideo: true, imgUrl: "/next.jpg", videoUrl: "/next.mp4", framing: "canvas-cover" };
+  w.crossfadeWallpaper(next);
+  w.advance(180);
+  assert.equal(staleStage.isConnected, false);
+  assert.equal(staleStage.classList.has("gh-bg-stage-visible"), false);
+  assert.equal(init.flushed, true);
+  const outgoing = w.vid;
+  assert.ok(outgoing.parentElement.classList.has("gh-bg-stage-visible"));
+  w.crossfadeWallpaper({ ...next, imgUrl: "/new.jpg" });
+  const active = w.vid;
+  reject({ name: "NotSupportedError" });
+  await Promise.resolve();
+  outgoing.fire("error");
+  assert.equal(w.vid, active);
+  assert.equal(w.bgLayer.dataset.ghVideoFallback, undefined);
+  active.frame();
+  w.advance(6000);
+  while (w.frames.length) w.frames.shift()();
+  assert.equal(w.bgLayer.querySelectorAll(".gh-bg-media-stage").length, 1);
+  assert.equal(w.bgLayer.querySelectorAll(".gh-bg-ambient-el").length, 1);
+  assert.equal(active.parentElement.style["--gh-stage-img"], 'url("/new.jpg")');
+  assert.equal(outgoing.flushed, true);
+  assert.equal(w.timers.size, 0);
+});
+
+test("Issue #35: recycle only promotes a live replacement after a presented frame", () => {
+  const w = mountWallpaper();
+  const live = w.vid;
+  live.frame();
+  w.crossfadeWallpaper({ isRecycle: true });
+  w.advance(3200);
+  assert.equal(w.vid, live);
+  assert.equal(live.paused, false);
+  assert.equal(w.bgLayer.querySelectorAll("video").length, 1);
+  w.crossfadeWallpaper({ isRecycle: true });
+  w.document.hidden = true;
+  w.document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(w.bgLayer.querySelectorAll("video").length, 1, "sleep aborts the hidden decoder immediately");
+  assert.equal(w.timers.size, 0);
+  w.document.hidden = false;
+  w.document.dispatchEvent(new Event("visibilitychange"));
+  w.crossfadeWallpaper({ isRecycle: true });
+  const replacement = w.bgLayer.querySelectorAll("video")[1];
+  replacement.frame();
+  w.advance(4000);
+  assert.equal(w.vid, replacement);
+  assert.equal(live.flushed, true);
+  assert.equal(w.bgLayer.querySelectorAll("video").length, 1);
+});
+
+test("Issue #35: CDP and injection agree on fallback, missing layers and empty stages", () => {
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const guard = lc.slice(lc.indexOf("  if (\n    window.__geminiHakimiLoopVersion === TARGET_VERSION"), lc.indexOf('  if (!document.body || !document.head) return "not-ready";'));
+  const probe = vm.runInNewContext(lc.match(/const WORKBENCH_PROBE_EXPR = ([\s\S]*?);\n\nconst cachedScriptsByMode/)[1]);
+  let hasLayer = true, hasMedia = true;
+  const layer = { querySelector: sel => hasMedia && sel === ".gh-bg-media-stage > .gh-bg-media-el[id]" };
+  const env = {
+    window: { __geminiHakimiLoopVersion: "v1" }, TARGET_VERSION: "v1", BG_ENABLED: true, HAS_BG_VIDEO: true,
+    THEME_STYLE_ID: "gemini-hakimi-theme-style", BG_LAYER_ID: "gemini-hakimi-bg-layer", BG_VIDEO_ID: "gemini-hakimi-bg-video",
+    document: {
+      getElementById: id => id === env.THEME_STYLE_ID ? {} : (id === env.BG_LAYER_ID && hasLayer ? layer : null),
+      querySelector: sel => hasLayer && hasMedia && sel === '#gemini-hakimi-bg-img[data-gh-video-fallback="1"]',
+    },
+  };
+  const testGuard = () => vm.runInNewContext("(() => {" + guard + "})()", env);
+  const info = vm.runInNewContext(probe, env);
+  assert.ok(info.hasStyle && info.hasBg && !info.hasVideo && info.hasVideoFallback);
+  assert.equal(testGuard(), "already-mounted");
+  env.HAS_BG_VIDEO = false;
+  hasMedia = false;
+  assert.equal(vm.runInNewContext(probe, env).hasBg, false);
+  assert.equal(testGuard(), undefined);
+  hasLayer = false;
+  assert.equal(vm.runInNewContext(probe, env).hasBg, false);
+  assert.equal(testGuard(), undefined);
+  env.BG_ENABLED = false;
+  assert.equal(testGuard(), "already-mounted");
+});
+
+test("Issue #35: Windows hidden cover release at 675ms leaves playback paused until splash completion", async () => {
+  const src = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const from = src.indexOf("if (splashHoldTargets.size > 0) {");
+  const held = src.slice(from, src.indexOf("if (USE_EMBEDDED_PET && (!primaryEmbeddedWsUrl", from));
+  const w = mountWallpaper({ splash: true });
+  let releases = 0, frames = 0;
+  const logs = [];
+  w.window.__ghHoldSplash = true;
+  w.window.__ghReleaseSplash = () => releases++;
+  const probe = vm.runInNewContext("(async now => {" + held + "})", {
+    IS_LINUX: false, splashHoldTargets: new Map([["ws", { startedAt: 0 }]]),
+    ensureCoverState: async () => "hidden", console: { log: line => logs.push(line) },
+    cdpSend: async (_, [command]) => vm.runInNewContext(command.params.expression, { window: w.window }),
+  });
+  await probe(300);
+  assert.equal(releases, 0);
+  await probe(675);
+  assert.equal(releases, 1);
+  assert.match(logs[0], /reason=hidden, waited=675ms/);
+  assert.equal(w.window.__ghHoldSplash, false);
+  w.advance(6000);
+  assert.ok(w.vid.paused && w.poster());
+  w.window.__ghSplashActive = false;
+  vm.runInNewContext(wallpaperInjectionSection("window.__ghOnSplashEnd = () =>", "// --- Tectonic Crystal") +
+    "window.__ghOnSplashEnd()", {
+    window: w.window, instanceDisposed: false, BG_ENABLED: true, updateBgFraming: () => frames++,
+    ensureSidebarArtMounted() {}, detectTaskState() {}, triggerAutoQuotaBootCheck() {},
+  });
+  assert.equal(frames, 1);
+  assert.equal(w.vid.paused, false);
+  w.vid.frame();
+  assert.equal(w.poster(), undefined);
+});
+
+test("Issue #35: stale image and video requests cannot cache another wallpaper or resolution as immutable", () => {
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const routes = lc.slice(lc.indexOf('    if (reqUrl.pathname === "/theme/bg.jpg")'), lc.indexOf("    const galleryPreviewMatch ="));
+  const version = lc.match(/function getAssetVersion\([\s\S]*?\n\}/)[0];
+  const active = { id: "shattered_prism", framing: "canvas-cover", hasImage: true, imagePath: "bg.jpg", hasVideo: true, videoPath: "bg.mp4" };
+  const currentPrefs = { bgEnabled: true, bgMode: "video", bgVideoRes: "original" };
+  let cache;
+  const { getAssetVersion, serve } = vm.runInNewContext(version + "\n({ getAssetVersion, serve(reqUrl) {" + routes + "} })", {
+    currentPrefs, resolveActiveWallpaper: () => active, PLATES_DIR: "", adaptiveVideoSwapNonce: 0,
+    fs: { statSync: () => ({ mtimeMs: 123 }) }, path, VALID_BG_VIDEO_RES: ["original", "1080p"],
+    resolveEffectiveAdaptiveScreen: () => ({ w: 3840, h: 2160 }),
+    wallpaperTranscoder: { resolveVideoForServing: () => ({ adapted: false }) },
+    req: {}, res: {}, serveFileWithRange: (_req, _res, _file, _type, header) => { cache = header; },
+  });
+  const key = getAssetVersion();
+  for (const ext of ["jpg", "mp4"]) {
+    const url = new URL("http://localhost/theme/bg." + ext + "?v=" + key);
+    serve(url);
+    assert.equal(cache, "", "current request retains normal versioned cache policy");
+    active.id = "default";
+    serve(url);
+    assert.equal(cache, "no-store");
+    active.id = "shattered_prism";
+  }
+  currentPrefs.bgVideoRes = "1080p";
+  serve(new URL("http://localhost/theme/bg.mp4?v=" + key));
+  assert.equal(cache, "no-store");
 });

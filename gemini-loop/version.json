@@ -1,7 +1,7 @@
 {
-  "version": "11.38-dev.2",
+  "version": "11.38-dev.3",
   "versionEpoch": 1,
-  "displayVersion": "2.6-dev.2",
+  "displayVersion": "2.6-dev.3",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.5",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-31T18:55:00+08:00",
+  "updatedAt": "2026-12-31T23:45:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.6-dev.2 (v11.38-dev.2)] 华语经典 8-bit 芯片歌单大扩充（总曲库 26 → 39 首，全部按官方简谱/MIDI 逐音扒谱并实听校准）：1) 周杰伦新增 7 首原曲副歌 8-bit：《一路向北》《搁浅》《晴天》《七里香》《青花瓷》《兰亭序》《发如雪》（加上原有《反方向的钟》《稻香》共 9 首）；2) 林俊杰新增 6 首原曲副歌 8-bit：《江南》《曹操》《修炼爱情》《可惜没如果》《不为谁而作的歌》（支持简写「不为谁而作」）、《那些你很冒险的梦》（支持简写「冒险的梦」）；3) 全曲补齐中/繁/英/日/韩 5 语专属台词与弹窗、106 动作编排及 3600ms 聊天防截断保护。",
-    "zh-TW": "[Dev 分支更新 v2.6-dev.2 (v11.38-dev.2)] 華語經典 8-bit 晶片歌單大擴充（總曲庫 26 → 39 首，全部按官方簡譜/MIDI 逐音扒譜並實聽校準）：1) 周杰倫新增 7 首原曲副歌 8-bit：《一路向北》《擱淺》《晴天》《七里香》《青花瓷》《蘭亭序》《髮如雪》（加上原有《反方向的鐘》《稻香》共 9 首）；2) 林俊傑新增 6 首原曲副歌 8-bit：《江南》《曹操》《修煉愛情》《可惜沒如果》《不為誰而作的歌》（支援簡寫「不為誰而作」）、《那些你很冒險的夢》（支援簡寫「冒險的夢」）；3) 全曲補齊簡/繁雙向輸入觸發、5 語專屬台詞與彈窗修正、106 動作編排及同曲別名 3600ms 聊天防截斷保護。",
-    "en": "[Dev v2.6-dev.2 (v11.38-dev.2)] Mandopop 8-bit chiptune expansion (26 → 39 authentic original-chorus tracks, transcribed from official scores/MIDIs and ear-verified): (1) Added 7 Jay Chou classics — All The Way North, Stranded, Sunny Day, Qi Li Xiang, Blue & White Porcelain, Orchid Pavilion, Hair Like Snow (9 Jay Chou tracks total with Counterclockwise Clock & Rice Field); (2) Added 6 JJ Lin classics — River South, Cao Cao, Practice Love, If Only, Twilight, Those Adventurous Dreams (with short aliases); (3) Wired full 5-language lines/popups, 106-clip choreography, and 3600ms anti-cutoff composer triggers.",
-    "ja": "[Dev v2.6-dev.2 (v11.38-dev.2)] 華語クラシック 8-bit チップチューン大幅拡充（全 26 → 39 曲、公式譜面・MIDI から採譜し全曲試聴検証済み）：1) ジェイ・チョウ名曲 7 曲追加（『一路向北』『擱浅』『晴天』『七里香』『青花瓷』『蘭亭序』『髪如雪』、既存 2 曲と合わせ計 9 曲）；2) JJリン名曲 6 曲追加（『江南』『曹操』『修煉愛情』『可惜没如果』『不為誰而作的歌』『那些你很冒険的夢』）；3) 5言語セリフ・ポップアップ・106アクション演出および 3600ms 途切れ防止クールダウン対応。",
-    "ko": "[Dev v2.6-dev.2 (v11.38-dev.2)] 중화권 클래식 8-bit 칩튠 대폭 확충(총 26 → 39곡, 공식 악보·MIDI 채보 및 전곡 직접 청음 검증): 1) 주걸륜 명곡 7곡 추가(『일로향북』『각천』『청천』『칠리향』『청화자』『난정서』『발여설』, 기존 2곡 포함 총 9곡); 2) 임준걸 명곡 6곡 추가(『강남』『조조』『수련애정』『가석몰여과』『불위수이작적가』『그 모험 같은 꿈』); 3) 5개 국어 대사·팝업·106 모션 안무 및 3600ms 끊김 방지 보호 적용."
+    "zh-CN": "[Dev 分支更新 v2.6-dev.3 (v11.38-dev.3)] Windows 显示修复。#34 桌宠和面板在显示设置变化、DWM 重启或 GPU 进程退出后恢复透明度，合并重复通知，拖动时延后重启。#35 加固主页、聊天区和输入框的主题样式。动态壁纸首帧显示前保留静态图，连续尝试播放 5 秒仍无首帧时切换到静态图，暂停时间不计入超时。",
+    "zh-TW": "[Dev 分支更新 v2.6-dev.3 (v11.38-dev.3)] Windows 顯示修正。#34 桌寵與面板在顯示設定變更、DWM 重新啟動或 GPU 處理程序結束後恢復透明度，合併重複通知，拖曳時延後重新啟動。#35 強化首頁、聊天區與輸入框的佈景主題樣式。動態桌布首幀顯示前保留靜態圖，連續嘗試播放 5 秒仍無首幀時切換至靜態圖，暫停時間不計入逾時。",
+    "en": "[Dev v2.6-dev.3 (v11.38-dev.3)] Windows display fixes. #34 The pet and panel refresh transparency after display changes, DWM restarts and GPU process exits. Duplicate notifications are combined and restarts wait for dragging to end. #35 Home, Chat and composer styles resist late host stylesheets. The static wallpaper stays visible until the first video frame. Playback falls back to the still image after five uninterrupted seconds without a frame.",
+    "ja": "[Dev v2.6-dev.3 (v11.38-dev.3)] Windows の表示を修正。#34 ディスプレイ設定の変更、DWM の再起動、GPU プロセスの終了後にペットとパネルの透過を復元します。重複通知をまとめ、ドラッグ中は再起動を保留します。#35 ホーム、チャット、入力欄のテーマ表示を改善しました。動画の最初のフレームが表示されるまで静止画を維持し、再生を 5 秒間連続で試みても表示されない場合は静止画に切り替えます。",
+    "ko": "[Dev v2.6-dev.3 (v11.38-dev.3)] Windows 표시 오류 수정. #34 디스플레이 설정 변경, DWM 재시작 또는 GPU 프로세스 종료 후 펫과 패널의 투명도를 복원합니다. 중복 알림을 통합하고 드래그가 끝날 때까지 재시작을 보류합니다. #35 홈, 채팅 및 입력창의 테마 표시를 개선했습니다. 첫 프레임이 나타날 때까지 정적 배경을 유지하며 5초 동안 중단 없이 재생을 시도해도 첫 프레임이 없으면 정적 배경으로 전환합니다."
   }
 }
