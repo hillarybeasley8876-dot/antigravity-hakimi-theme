@@ -507,7 +507,6 @@
         bugErr: "生成诊断包失败：{err}",
         quotaTitle: "⚡ Token 套餐剩余额度", remaining: "剩余 {n}%", pendingSync: "待同步", currentFull: "当前满额",
         quotaDisplayLabel: "摸头额度显示", quotaDisplayGemini: "仅 Gemini", quotaDisplayAll: "完整额度",
-        quotaPillGeminiTitle: "Gemini 剩余额度", quotaPillAllTitle: "套餐完整额度",
         quotaWinWeekly: "周额度", quotaWin5h: "5h 额度",
         quotaDefaultHead: "打开 Settings → Models 自动读取套餐额度",
         syncAgy: "同步 Antigravity", refresh: "刷新", custom: "自定义",
@@ -666,8 +665,8 @@
         checkinAlready: "今天已经签到过了哦（已连签 {n} 天）✦",
         checkinOk: "第 {n} 天星辰签到成功！拿到 {c} 星尘币✨",
         quotaTapRemain: "⚡ 套餐剩余 {n}%",
-        quotaModeGemini: "摸头额度已切为「仅 Gemini」精简大卡片 ✦",
-        quotaModeAll: "摸头额度已切为「完整额度」全模型视图 ✦",
+        quotaModeGemini: "摸头时仅显示 Gemini 额度 ✦",
+        quotaModeAll: "摸头时显示完整额度 ✦",
         wakeUpBubble: "唔…揉揉眼睛醒来啦，睡饱满血复活✨",
         newEggPrefix: "✦ 新彩蛋 ({c}/{t}) ",
         unlockedPopup: "✦ 解锁 [{rar}] {title}",
@@ -1086,7 +1085,6 @@
         bugErr: "Failed to build report: {err}",
         quotaTitle: "⚡ Token Plan Quota", remaining: "{n}% Left", pendingSync: "Pending", currentFull: "Full",
         quotaDisplayLabel: "Pat Quota View", quotaDisplayGemini: "Gemini Only", quotaDisplayAll: "Full Quota",
-        quotaPillGeminiTitle: "Gemini Quota", quotaPillAllTitle: "Full Plan Quota",
         quotaWinWeekly: "Weekly", quotaWin5h: "5h Window",
         quotaDefaultHead: "Open Settings → Models to auto-sync plan quota",
         syncAgy: "Sync Antigravity", refresh: "Refresh", custom: "Custom",
@@ -1665,7 +1663,6 @@
         bugErr: "診断情報の作成に失敗：{err}",
         quotaTitle: "⚡ Token プラン残量", remaining: "残り {n}%", pendingSync: "未同期", currentFull: "満タン",
         quotaDisplayLabel: "なで残量表示", quotaDisplayGemini: "Gemini のみ", quotaDisplayAll: "全モデル",
-        quotaPillGeminiTitle: "Gemini 残量", quotaPillAllTitle: "全モデル残量",
         quotaWinWeekly: "週間枠", quotaWin5h: "5時間枠",
         quotaDefaultHead: "Settings → Models を開くと自動同期します",
         syncAgy: "Antigravity 同期", refresh: "更新", custom: "カスタム",
@@ -2244,7 +2241,6 @@
         bugErr: "진단 생성 실패: {err}",
         quotaTitle: "⚡ Token 요금제 잔여량", remaining: "{n}% 남음", pendingSync: "대기 중", currentFull: "가득 참",
         quotaDisplayLabel: "쓰다듬기 잔량 표시", quotaDisplayGemini: "Gemini만", quotaDisplayAll: "전체 표시",
-        quotaPillGeminiTitle: "Gemini 잔여량", quotaPillAllTitle: "전체 요금제 잔여량",
         quotaWinWeekly: "주간 한도", quotaWin5h: "5시간 한도",
         quotaDefaultHead: "Settings → Models 열면 자동 동기화됩니다",
         syncAgy: "Antigravity 동기화", refresh: "새로고침", custom: "사용자 지정",
@@ -2808,6 +2804,8 @@
   };
 
   UI_BASE["zh-TW"] = deepConvertTrad(UI_BASE["zh-CN"]);
+  UI_BASE["zh-TW"].quotaSrv.weekly = "週";
+  UI_BASE["zh-TW"].set.quotaWinWeekly = "週額度";
 
   function normLang(lang) {
     return SUPPORTED_LANGS.includes(lang) ? lang : "zh-CN";
@@ -2842,6 +2840,84 @@
     return cur.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
   }
 
+  // Snapshots can contain a live timestamp or a duration captured by the Usage popover.
+  // Accept the localized durations too, so cached views can switch languages immediately.
+  function formatQuotaReset(lang, raw, epochSec = 0, now = Date.now()) {
+    lang = normLang(lang);
+    const s = String(raw || "").trim();
+    let days, hours, minutes;
+    if (epochSec > 0 && Number.isFinite(Number(epochSec))) {
+      const delta = epochSec * 1000 - now;
+      if (delta <= 0) return "";
+      const totalMin = Math.max(1, Math.round(delta / 60000));
+      days = Math.floor(totalMin / 1440);
+      hours = Math.floor((totalMin % 1440) / 60);
+      minutes = days ? 0 : totalMin % 60;
+    } else {
+      if (!s) return "";
+      days = Number(s.match(/(\d+)\s*(?:天|日|일|d)/i)?.[1]);
+      hours = Number(s.match(/(\d+)\s*(?:小时|小時|時間|시간|h)/i)?.[1]);
+      minutes = Number(s.match(/(\d+)\s*(?:分|분|m)/i)?.[1]);
+      if (![days, hours, minutes].some(Number.isFinite) && !/即[将將]|马上|馬上|soon|まもなく|곧/i.test(s)) {
+        return lang === "zh-TW" ? toTradZh(s) : s;
+      }
+    }
+    const units = {
+      "zh-CN": ["天", "小时", "分"], "zh-TW": ["天", "小時", "分"],
+      en: ["d", "h", "m"], ja: ["日", "時間", "分"], ko: ["일", "시간", "분"],
+    }[lang];
+    const parts = [days, hours, minutes].map((n, i) => n ? n + units[i] : "").filter(Boolean);
+    if (lang === "en") return parts.length ? "Resets in " + parts.join(" ") : "Resets soon";
+    if (lang === "ja") return parts.length ? parts.join("") + "後に更新" : "まもなく更新";
+    if (lang === "ko") return parts.length ? parts.join(" ") + " 후 초기화" : "곧 초기화";
+    if (lang === "zh-TW") return parts.length ? parts.join("") + "後重設" : "即將重設";
+    return parts.length ? parts.join("") + "后刷新" : "即将刷新";
+  }
+
+  // Shared by /api/quota, the desktop pill and the pat popup. The active family owns
+  // both the bar and its resets, even when that family has just one reported window.
+  function summarizeQuotaModels(lang, { models, activeModel, credits }, mode) {
+    const now = Date.now();
+    const groups = new Map();
+    const family = (name) => /gemini/i.test(name) ? "Gemini" :
+      /claude|gpt|opus|sonnet|haiku/i.test(name) ? "Claude/GPT" : name;
+    for (const m of models || []) {
+      if (!Number.isFinite(m?.pct)) continue;
+      const name = String(m.name || "");
+      const group = family(String(m.group || name.split("·")[0]).trim());
+      const win = String(m.window || "").toLowerCase() ||
+        (/周|週|weekly|週間|주간/i.test(name) ? "weekly" : /5h|5小时|5小時|5時間|5시간/i.test(name) ? "5h" : "");
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push({
+        pct: m.resetEpochSec > 0 && m.resetEpochSec * 1000 <= now ? 100 : Math.max(0, Math.min(100, Math.round(m.pct))),
+        label: win === "weekly" ? t(lang, "quotaSrv.weekly") : win,
+        reset: formatQuotaReset(lang, m.reset, m.resetEpochSec, now),
+        rank: win === "weekly" ? 0 : win === "5h" ? 1 : 2,
+      });
+    }
+    if (!groups.size) return null;
+    const geminiOnly = mode === "gemini" && groups.has("Gemini");
+    const ordered = [...groups.keys()].sort((a, b) => Number(b === "Gemini") - Number(a === "Gemini"));
+    const visible = geminiOnly ? ["Gemini"] : ordered;
+    const describe = (item, value) => item.label ? item.label + " " + value : value;
+    const rows = visible.map((name) => {
+      const items = groups.get(name).sort((a, b) => a.rank - b.rank);
+      return (name + " " + items.map((m) => describe(m, m.pct + "%")).join(" · ")).trim();
+    });
+    const active = family(String(activeModel || ""));
+    const focus = groups.get(visible.includes(active) ? active : visible[0]);
+    const resets = focus.filter((m) => m.reset).map((m) => describe(m, m.reset));
+    if (credits && credits !== "0") resets.push("AI Credits " + credits);
+    const headline = rows.join(" | ");
+    return {
+      remainingPct: Math.min(...focus.map((m) => m.pct)),
+      headline,
+      tapSummary: "⚡ " + headline,
+      subline: resets.join(" · ") || (activeModel && visible.includes(active)
+        ? t(lang, "quotaSrv.curModel", { m: activeModel }) : t(lang, "quotaSrv.syncedAgy")),
+    };
+  }
+
   function localizeEgg(egg, lang) {
     const l = normLang(lang);
     if (l === "zh-CN") return egg;
@@ -2871,6 +2947,8 @@
     toTradZh,
     deepConvertTrad,
     localizeEgg,
+    formatQuotaReset,
+    summarizeQuotaModels,
   };
 
   global.HAKIMI_I18N = api;

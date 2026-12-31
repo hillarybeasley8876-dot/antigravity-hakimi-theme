@@ -25,6 +25,7 @@ import {
   checkRemoteVersion,
   applyUpdateFromUrl,
   installPack106FromUrl,
+  isStaleStudioClip,
   httpDownloadFile,
   isAllowedArchiveUrl,
 } from "./updater.mjs";
@@ -57,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.37-dev.7";
+const VERSION = "11.37-dev.8";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -1677,7 +1678,7 @@ function loadPrefs() {
     lastFortuneText: "",
     care: defaultPetCare(),
     quotaConfig: defaultQuotaConfig(),
-    quotaDisplayMode: "gemini",
+    quotaDisplayMode: "all",
     contextLimitOverrides: {},
   };
   try {
@@ -1822,7 +1823,7 @@ function loadPrefs() {
           credits: typeof j.savedQuota.credits === "string" ? j.savedQuota.credits.slice(0, 48) : "",
           models: Array.isArray(j.savedQuota.models)
             ? j.savedQuota.models
-                .filter((m) => m && typeof m.name === "string" && Number.isFinite(Number(m.pct)))
+                .filter((m) => m && typeof m.name === "string" && isQuotaPercent(m.pct))
                 .slice(0, 8)
                 .map((m) => ({
                   name: m.name.slice(0, 44),
@@ -2583,7 +2584,7 @@ function buildBugDiagnosticBundle(opts = {}) {
       autoStroll: Boolean(currentPrefs.autoStroll),
       sizePx: currentPrefs.sizePx,
       unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
-      quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "gemini",
+      quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "all",
       hasCustomQuotaApi: Boolean(currentPrefs.quotaConfig?.apiUrl),
     };
   }
@@ -3044,7 +3045,9 @@ function buildDynamicSheetsManifest() {
     const meta = allClips[name];
     if (!meta || !Array.isArray(meta.files) || meta.files.length === 0) continue;
     const allPresent = meta.files.every((f) => ALLOWED_WEBP_RE.test(f) && present.has(f));
-    if (allPresent) availableClips[name] = meta;
+    if (allPresent && !(raw.layoutVersion === "wide-3x2-esrgan10" && isStaleStudioClip(SHEETS_DIR, name, meta))) {
+      availableClips[name] = meta;
+    }
   }
   const installedCount = Object.keys(availableClips).length;
   const totalCatalogCount = catalogClips.length;
@@ -4407,116 +4410,34 @@ async function refreshCustomQuotaIfNeeded(force = false) {
   }
 }
 
-function translateQuotaReset(raw, lang) {
-  const s = String(raw || "").trim();
-  if (!s || lang === "zh-CN") return s;
-  if (lang === "zh-TW") return I18N.toTradZh(s);
-  const dm = s.match(/(\d+)\s*(?:天|d)/i);
-  const hm = s.match(/(\d+)\s*(?:小时|小時|h)/i);
-  const mm = s.match(/(\d+)\s*(?:分钟|分|m)/i);
-  const parts = [];
-  if (lang === "en") {
-    if (dm) parts.push(`${dm[1]}d`);
-    if (hm) parts.push(`${hm[1]}h`);
-    if (mm) parts.push(`${mm[1]}m`);
-    return parts.length ? `Resets in ${parts.join(" ")}` : s;
-  }
-  if (lang === "ja") {
-    if (dm) parts.push(`${dm[1]}日`);
-    if (hm) parts.push(`${hm[1]}時間`);
-    if (mm) parts.push(`${mm[1]}分`);
-    return parts.length ? `${parts.join("")}後に更新` : s;
-  }
-  if (lang === "ko") {
-    if (dm) parts.push(`${dm[1]}일`);
-    if (hm) parts.push(`${hm[1]}시간`);
-    if (mm) parts.push(`${mm[1]}분`);
-    return parts.length ? `${parts.join(" ")} 후 초기화` : s;
-  }
-  return s;
-}
-
-function formatResetFromEpochSec(epochSec, lang) {
-  const sec = Number(epochSec) || 0;
-  if (sec <= 0) return "";
-  const diffMs = sec * 1000 - Date.now();
-  if (diffMs <= 0) return "";
-  const totalMin = Math.max(1, Math.round(diffMs / 60000));
-  const d = Math.floor(totalMin / 1440);
-  const h = Math.floor((totalMin % 1440) / 60);
-  const m = totalMin % 60;
-  if (lang === "en") {
-    const p = [];
-    if (d > 0) p.push(`${d}d`);
-    if (h > 0) p.push(`${h}h`);
-    if (d === 0 && m > 0) p.push(`${m}m`);
-    return p.length ? `Resets in ${p.join(" ")}` : "Resets soon";
-  }
-  if (lang === "ja") {
-    const p = [];
-    if (d > 0) p.push(`${d}日`);
-    if (h > 0) p.push(`${h}時間`);
-    if (d === 0 && m > 0) p.push(`${m}分`);
-    return p.length ? `${p.join("")}後に更新` : "まもなく更新";
-  }
-  if (lang === "ko") {
-    const p = [];
-    if (d > 0) p.push(`${d}일`);
-    if (h > 0) p.push(`${h}시간`);
-    if (d === 0 && m > 0) p.push(`${m}분`);
-    return p.length ? `${p.join(" ")} 후 초기화` : "곧 초기화";
-  }
-  const p = [];
-  if (d > 0) p.push(`${d}天`);
-  if (h > 0) p.push(`${h}小时`);
-  if (d === 0 && m > 0) p.push(`${m}分`);
-  const zh = p.length ? `${p.join("")}后刷新` : "即将刷新";
-  return lang === "zh-TW" ? I18N.toTradZh(zh) : zh;
-}
-
-function resolveEffectiveModelBucket(m, lang) {
-  if (!m) return null;
-  const sec = Number(m.resetEpochSec) || 0;
-  const expired = sec > 0 && Date.now() >= sec * 1000;
-  const pct = expired ? 100 : m.pct;
-  const liveReset = sec > 0 ? formatResetFromEpochSec(sec, lang) : translateQuotaReset(m.reset, lang);
-  return { ...m, pct, reset: expired ? "" : liveReset };
+function isQuotaPercent(value) {
+  return Number.isFinite(value) || (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)));
 }
 
 function localizeQuotaModels(models, lang) {
-  if (!Array.isArray(models) || models.length === 0) return [];
-  const winWeekly = I18N.t(lang, "quotaSrv.weekly");
-  const winMap = {
-    "zh-CN": { weekly: "周额度", h5: "5h额度" },
-    "zh-TW": { weekly: "週額度", h5: "5h額度" },
-    en: { weekly: "Weekly", h5: "5h" },
-    ja: { weekly: "週間枠", h5: "5時間" },
-    ko: { weekly: "주간 한도", h5: "5시간" },
-  }[lang] || { weekly: winWeekly, h5: "5h" };
-  return models.map((rawM) => {
-    const m = resolveEffectiveModelBucket(rawM, lang);
-    let name = String(m.name || "");
-    if (m.window === "weekly" || /周额度/i.test(name)) {
-      name = name.replace(/周额度/g, winMap.weekly);
-    }
-    if (m.window === "5h" || /5h额度/i.test(name)) {
-      name = name.replace(/5h额度/g, winMap.h5);
-    }
+  const weekly = I18N.t(lang, "set.quotaWinWeekly");
+  const short = I18N.t(lang, "set.quotaWin5h");
+  const now = Date.now();
+  return models.map((m) => {
+    const expired = m.resetEpochSec > 0 && now >= m.resetEpochSec * 1000;
+    const name = m.name.replace(/[周週]\s*[额額]度/g, weekly).replace(/5h\s*[额額]度/gi, short);
     return {
       ...m,
       name: lang === "zh-TW" ? I18N.toTradZh(name) : name,
+      pct: expired ? 100 : m.pct,
+      reset: I18N.formatQuotaReset(lang, m.reset, m.resetEpochSec, now),
     };
   });
 }
 
 async function buildQuotaPayload() {
+  const today = await transcripts.today();
   const lang = I18N.SUPPORTED_LANGS.includes(currentPrefs.language) ? currentPrefs.language : "zh-CN";
   const qt = (k, vars) => I18N.t(lang, `quotaSrv.${k}`, vars);
   const cfg = sanitizeQuotaConfig(currentPrefs.quotaConfig);
   const quotaDisplayMode = VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode)
     ? currentPrefs.quotaDisplayMode
-    : "gemini";
-  const today = await transcripts.today();
+    : "all";
   const activeModel = quotaRuntime.activeModel || "";
   const shortModel = activeModel.replace(/\s+(Extra High|High|Medium|Low)$/i, "").trim();
 
@@ -4558,75 +4479,21 @@ async function buildQuotaPayload() {
   const agy = quotaRuntime.antigravity;
   if (agy.models.length > 0 || agy.credits) {
     const plan = cfg.planName || agy.planName || qt("planAgy");
-    const isClaudeActive = /claude|gpt|opus|sonnet/i.test(shortModel);
     const localizedModels = localizeQuotaModels(agy.models, lang);
-    const findItem = (grpRe, win) =>
-      localizedModels.find((m) => grpRe.test(m.group || m.name) && (m.window === win || (win === "5h" ? /5h|5小时|5時間|5시간/i.test(m.name) : /周|週|weekly|週間|주간/i.test(m.name))));
-
-    const gem5h = findItem(/gemini/i, "5h");
-    const gemWk = findItem(/gemini/i, "weekly");
-    const cl5h = findItem(/claude|gpt/i, "5h");
-    const clWk = findItem(/claude|gpt/i, "weekly");
-
-    const hasGemini = Boolean(gemWk || gem5h);
-    const geminiOnly = quotaDisplayMode === "gemini" && hasGemini;
-
-    const focus5h = geminiOnly ? gem5h : (isClaudeActive ? cl5h || gem5h : gem5h || cl5h);
-    const focusWk = geminiOnly ? gemWk : (isClaudeActive ? clWk || gemWk : gemWk || clWk);
-    let primary = focusWk || focus5h || localizedModels[0] || null;
-    let pct = null;
-    if (focusWk && focus5h && Number.isFinite(focusWk.pct) && Number.isFinite(focus5h.pct)) {
-      pct = Math.min(focusWk.pct, focus5h.pct);
-    } else if (primary && typeof primary.pct === "number" && Number.isFinite(primary.pct)) {
-      pct = primary.pct;
-    }
-
-    // Match Antigravity Usage popover order: Weekly first, 5h second!
-    const headParts = [];
-    if (gemWk || gem5h) {
-      const p = [];
-      if (gemWk) p.push(`${qt("weekly")} ${gemWk.pct}%`);
-      if (gem5h) p.push(`5h ${gem5h.pct}%`);
-      headParts.push(`Gemini ${p.join(" · ")}`);
-    }
-    if (!geminiOnly && (clWk || cl5h)) {
-      const p = [];
-      if (clWk) p.push(`${qt("weekly")} ${clWk.pct}%`);
-      if (cl5h) p.push(`5h ${cl5h.pct}%`);
-      headParts.push(`Claude/GPT ${p.join(" · ")}`);
-    }
-    const headline =
-      headParts.length > 0
-        ? headParts.join(" | ")
-        : pct !== null
-          ? `${plan} · ${localizedModels[0]?.name || primary?.name || ""} ${qt("remain")} ${pct}%`
-          : `${plan} · AI Credits ${agy.credits}`;
-
-    const activeFamShort = geminiOnly ? "Gemini" : (isClaudeActive ? "Claude/GPT" : "Gemini");
-    let tapSummary = "";
-    if (!geminiOnly && headParts.length > 1) {
-      tapSummary = `⚡ ${headParts.join(" | ")}`;
-    } else if (focusWk && focus5h) {
-      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${focusWk.pct}% · 5h ${focus5h.pct}%`;
-    } else if (focusWk) {
-      tapSummary = `⚡ ${activeFamShort} ${qt("weekly")} ${focusWk.pct}%`;
-    } else if (focus5h) {
-      tapSummary = `⚡ ${activeFamShort} 5h ${focus5h.pct}%`;
-    }
-
-    const subParts = [];
-    if (focusWk?.reset) subParts.push(`${qt("weekly")} ${focusWk.reset}`);
-    if (focus5h?.reset) subParts.push(`5h ${focus5h.reset}`);
-    if (agy.credits && agy.credits !== "0") subParts.push(`Credits: ${agy.credits}`);
+    const summary = I18N.summarizeQuotaModels(lang, {
+      models: localizedModels, activeModel, credits: agy.credits,
+    }, quotaDisplayMode) || {
+      remainingPct: null,
+      headline: `${plan} · AI Credits ${agy.credits}`,
+      tapSummary: "",
+      subline: shortModel ? qt("curModel", { m: shortModel }) : qt("syncedAgy"),
+    };
     return {
       source: "antigravity",
       quotaDisplayMode,
       planName: plan,
       activeModel,
-      remainingPct: pct,
-      tapSummary,
-      headline,
-      subline: subParts.join(" · ") || (shortModel ? qt("curModel", { m: shortModel }) : qt("syncedAgy")),
+      ...summary,
       models: localizedModels,
       credits: agy.credits,
       todayConversations: today.conversations,
@@ -5560,7 +5427,7 @@ function createHttpServer() {
           perfSnowFx: currentPrefs.perfSnowFx !== false,
           macosLauncherPath: findMacosLauncherPath(),
           language: currentPrefs.language || "zh-CN",
-          quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "gemini",
+          quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "all",
           workState: currentWorkState,
           unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
           update: publicUpdateStatus(),
@@ -7127,9 +6994,8 @@ function createHttpServer() {
         if (Array.isArray(body?.models) && body.models.length > 0) {
           const clean = [];
           for (const item of body.models.slice(0, 8)) {
-            if (!item || typeof item.name !== "string") continue;
+            if (!item || typeof item.name !== "string" || !isQuotaPercent(item.pct)) continue;
             const pct = Number(item.pct);
-            if (!Number.isFinite(pct)) continue;
             clean.push({
               name: item.name.trim().slice(0, 44),
               group: typeof item.group === "string" ? item.group.trim().slice(0, 24) : "",
@@ -8379,7 +8245,7 @@ function buildInjectionScript(
   let petPerchPct = ${Math.max(6, Math.min(94, Math.round(Number(currentPrefs.petPerchPct) || 16)))};
   let peekSizePx = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   let peekWorkState = ${JSON.stringify(currentWorkState || "idle")};
-  let peekQuotaRemain = null;
+  let peekQuotaData = null;
   const SIDEBAR_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].sidebar])))};
   const WORK_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].work])))};
   let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
@@ -11936,11 +11802,12 @@ function buildInjectionScript(
     }
     #gemini-hakimi-composer-peek .gh-peek-bubble {
       position: absolute !important;
-      left: 50% !important;
+      left: calc(50% + var(--gh-bubble-shift, 0px)) !important;
       bottom: var(--gh-bub-y, 122px) !important;
       transform: translateX(-50%) translateY(4px) scale(0.92) !important;
+      box-sizing: border-box !important;
       width: max-content !important;
-      max-width: 310px !important;
+      max-width: min(310px, calc(100vw - 16px)) !important;
       white-space: normal !important;
       text-align: center !important;
       word-break: break-word !important;
@@ -11992,7 +11859,8 @@ function buildInjectionScript(
       left: 50%;
       top: 16px;
       transform: translateX(-50%) translateY(4px) scale(0.94);
-      max-width: 360px !important;
+      box-sizing: border-box !important;
+      max-width: min(360px, calc(100vw - 16px)) !important;
       width: max-content !important;
       padding: 7px 14px !important;
       border-radius: 14px !important;
@@ -12038,7 +11906,8 @@ function buildInjectionScript(
     #\${PEEK_TOAST_ID} .gh-bub-track {
       display: block !important;
       will-change: transform !important;
-      transform: translate3d(0, 0, 0) !important;
+      white-space: normal !important;
+      overflow-wrap: anywhere !important;
     }
     #gemini-hakimi-composer-peek .gh-peek-orb {
       position: absolute !important;
@@ -18203,7 +18072,6 @@ function buildInjectionScript(
   // --- Unified Single-Cat Live Animated Composer Perch + Radial Hover Switch Halo (v10.63) ---
   let peekCloseTimer = null;
   let peekHopTimer = null;
-  let peekBubTimer = null;
   let peekBlinkTimer = null;
   let peekClipRaf = 0;
   let peekFrameTimer = null;
@@ -18307,7 +18175,19 @@ function buildInjectionScript(
     }
   }
 
-  // Phase-locked Sheet-0 sustain loop ranges matching WORK_LOOP_RANGES in pet-window.html
+  // Same grids as pet-window.html. A 3600-wide v5 sheet is not a 4050-wide compact sheet.
+  const resolveSheetFrameGrid = (bmp, cols, rows, fw, fh) => {
+    const bw = bmp?.naturalWidth || bmp?.width || 0;
+    const bh = bmp?.naturalHeight || bmp?.height || 0;
+    if (bw === 4050 && bh === 2400) return { cols: 9, fw: 450, fh: 300, cap: 72 };
+    if (bw === 4800 && bh === 3600) return { cols: 8, fw: 600, fh: 400, cap: 72 };
+    if (bw === 4800 && bh === 2400) return { cols: 8, fw: 600, fh: 400, cap: 48 };
+    if (bw === 3600 && bh === 2400) return { cols: 6, fw: 600, fh: 400, cap: 36 };
+    if (bw === cols * fw && bh === rows * fh) return { cols, fw, fh, cap: cols * rows };
+    return null;
+  };
+
+  // Sustain windows matching WORK_LOOP_RANGES, including clips that span two sheets.
   const PEEK_SUSTAIN_RANGES = {
     work_tool: [27, 47],
     work_think: [27, 47],
@@ -18441,14 +18321,15 @@ function buildInjectionScript(
   function ensurePeekManifest(force = false) {
     if (!force && peekManifestCache) return Promise.resolve(peekManifestCache);
     if (!force && peekManifestPromise) return peekManifestPromise;
-    peekManifestPromise = fetch("http://127.0.0.1:${PORT}/sheets/manifest.json", { cache: "no-store" })
+    const pending = fetch("http://127.0.0.1:${PORT}/sheets/manifest.json", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((m) => {
-        if (m && m.clips) peekManifestCache = m;
+        if (peekManifestPromise === pending && m && m.clips) peekManifestCache = m;
         return peekManifestCache;
       })
       .catch(() => peekManifestCache)
-      .finally(() => { peekManifestPromise = null; });
+      .finally(() => { if (peekManifestPromise === pending) peekManifestPromise = null; });
+    peekManifestPromise = pending;
     return peekManifestPromise;
   }
   ensurePeekManifest();
@@ -18475,6 +18356,15 @@ function buildInjectionScript(
       const root = peekManifestCache || {};
       const meta = root?.clips?.[clipName] || null;
       const sheetFiles = Array.isArray(meta?.files) && meta.files.length > 0 ? meta.files : [clipName + "_0.webp"];
+      const fallbackClip = clipName.startsWith("move_") ? "move_step" : "click_happy";
+      const fallback = () => {
+        if (request !== peekRequest) return;
+        peekPendingWorkClip = "";
+        peekPendingWorkClipAt = 0;
+        if (clipName !== fallbackClip) playPeekClip(fallbackClip, loop, isWorkClip);
+        else stopPeekClip(true);
+      };
+      if (!meta && root.catalogClips?.includes(clipName)) return fallback();
       const startWith = (sheet0) => {
         if (request !== peekRequest || !peekCtx || !peekCanvas?.isConnected || workbenchSleeping) {
           if (request === peekRequest) {
@@ -18485,17 +18375,21 @@ function buildInjectionScript(
         }
         peekPendingWorkClip = "";
         peekPendingWorkClipAt = 0;
+        const cols = Number(meta?.cols) || Number(root.cols) || 8;
+        const rows = Number(meta?.rows) || Number(root.rows) || 6;
+        const fw = Number(meta?.frameW || meta?.frameWidth) || Number(root.frameW) || 600;
+        const fh = Number(meta?.frameH || meta?.frameHeight) || Number(root.frameH) || 400;
+        const firstGrid = resolveSheetFrameGrid(sheet0, cols, rows, fw, fh);
+        if (!firstGrid) return fallback();
         cancelPeekFrame();
-        const isCompact = sheet0.naturalWidth > 0 && sheet0.naturalWidth <= 4200;
-        const cols = Number(meta?.cols) || Number(root.cols) || (isCompact ? 9 : 8);
-        const fw = Number(meta?.frameW || meta?.frameWidth) || Number(root.frameW) || (isCompact ? 450 : 600);
-        const fh = Number(meta?.frameH || meta?.frameHeight) || Number(root.frameH) || (isCompact ? 300 : 400);
-        const framesPerSheet = Number(meta?.framesPerSheet) || Number(root.framesPerSheet) || (isCompact ? 72 : 48);
+        const declaredPerSheet = Number(meta?.framesPerSheet) || Number(root.framesPerSheet);
+        const framesPerSheet = !meta || firstGrid.cap >= Number(meta.frames)
+          ? firstGrid.cap : declaredPerSheet || firstGrid.cap;
         const totalFrames = Math.min(
           Number(meta?.frames) || Number(root.frames) || sheetFiles.length * framesPerSheet,
           sheetFiles.length * framesPerSheet
         );
-        const fps = Number(meta?.fps) || Number(root.fps) || (isCompact ? 10.5 : 12.13);
+        const fps = Number(meta?.fps) || Number(root.fps) || (firstGrid.fw === 450 ? 10.5 : 12.13);
         const rawScale = Number(meta?.renderScale);
         const rScale = Number.isFinite(rawScale) && rawScale >= 0.5 && rawScale <= 2.0 ? rawScale : 1;
         const rawOx = Number(meta?.renderOffsetX);
@@ -18511,10 +18405,6 @@ function buildInjectionScript(
         const cSu1 = Math.max(cSu0, Math.min(1, su1));
         const cSv0 = Math.max(0, Math.min(1, sv0));
         const cSv1 = Math.max(cSv0, Math.min(1, sv1));
-        const sxOff = cSu0 * fw;
-        const syOff = cSv0 * fh;
-        const sw = Math.max(1, (cSu1 - cSu0) * fw);
-        const sh = Math.max(1, (cSv1 - cSv0) * fh);
         const dstX = ((cSu0 - su0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
         const dstY = ((cSv0 - sv0) / Math.max(1e-6, sv1 - sv0)) * peekCvsH;
         const dstW = ((cSu1 - cSu0) / Math.max(1e-6, su1 - su0)) * peekCvsW;
@@ -18545,7 +18435,7 @@ function buildInjectionScript(
             if (!clip.loop) peekActiveClip = null;
             return;
           }
-          const elapsed = (now - clip.startedAt) / 1000;
+          const elapsed = Math.max(0, now - clip.startedAt) / 1000;
           const rawIdx = Math.floor(elapsed * fps);
           if (!clip.loop && rawIdx >= totalFrames) {
             peekClipRaf = 0;
@@ -18568,15 +18458,21 @@ function buildInjectionScript(
             : (rawIdx <= loopEnd ? rawIdx : loopStart + ((rawIdx - loopStart) % loopSpan));
           if (idx !== clip.lastIdx) {
             const sIdx = Math.min(sheets.length - 1, Math.floor(idx / framesPerSheet));
-            const localIdx = idx - sIdx * framesPerSheet;
             const activeImg = sheets[sIdx];
-            if (activeImg && activeImg.complete && activeImg.naturalWidth > 0) {
+            if (activeImg?.complete) {
+              const grid = sIdx === 0 && activeImg.naturalWidth > 0 ? firstGrid : resolveSheetFrameGrid(activeImg, cols, rows, fw, fh);
+              if (!grid) return fallback();
+              const localIdx = (idx - sIdx * framesPerSheet) % grid.cap;
               clip.lastIdx = idx;
-              const col = localIdx % cols;
-              const row = (localIdx / cols) | 0;
+              const col = localIdx % grid.cols;
+              const row = Math.floor(localIdx / grid.cols);
+              const sw = Math.max(1, (cSu1 - cSu0) * grid.fw);
+              const sh = Math.max(1, (cSv1 - cSv0) * grid.fh);
               peekCtx.clearRect(0, 0, peekCvsW, peekCvsH);
-              peekCtx.drawImage(activeImg, col * fw + sxOff, row * fh + syOff, sw, sh, dstX, dstY, dstW, dstH);
+              peekCtx.drawImage(activeImg, (col + cSu0) * grid.fw, (row + cSv0) * grid.fh, sw, sh, dstX, dstY, dstW, dstH);
               peekHasPainted = true;
+            } else if (!activeImg || activeImg.__failedAt || Date.now() - activeImg.__startedAt >= 8000) {
+              return fallback();
             }
           }
           // Wake just before the next cel, retaining rAF alignment and immediate decode retries.
@@ -18593,19 +18489,7 @@ function buildInjectionScript(
         };
         peekClipRaf = requestAnimationFrame(step);
       };
-      const fallbackClip = clipName.startsWith("move_") ? "move_step" : "click_happy";
-      loadPeekAsset(
-        sheetFiles[0],
-        startWith,
-        () => {
-          if (request === peekRequest) {
-            peekPendingWorkClip = "";
-            peekPendingWorkClipAt = 0;
-            if (clipName !== fallbackClip) playPeekClip(fallbackClip, loop, isWorkClip);
-          }
-        },
-        "clip"
-      );
+      loadPeekAsset(sheetFiles[0], startWith, fallback, "clip");
     };
     if (peekManifestCache) launchWithManifest();
     else ensurePeekManifest().then(launchWithManifest);
@@ -18957,7 +18841,6 @@ function buildInjectionScript(
   }
 
   let peekNapUntil = 0;
-  let peekToastTimer = null;
 
   function schedulePeekBlink() {
     if (peekBlinkTimer) clearTimeout(peekBlinkTimer);
@@ -18973,14 +18856,34 @@ function buildInjectionScript(
     }, 3200 + Math.floor(Math.random() * 3200));
   }
 
-  let peekBubScrollTimer = null;
-  let peekBubScrollRaf = 0;
+  // The panel toast and the perched bubble share a single display slot.
+  let peekBubble = null;
   function clearPeekBubbleScroll() {
-    if (peekBubScrollTimer) { clearTimeout(peekBubScrollTimer); peekBubScrollTimer = null; }
-    if (peekBubScrollRaf) { cancelAnimationFrame(peekBubScrollRaf); peekBubScrollRaf = 0; }
+    if (!peekBubble) return;
+    const { el, hideTimer, scrollTimer, raf } = peekBubble;
+    peekBubble = null;
+    if (hideTimer != null) clearTimeout(hideTimer);
+    if (scrollTimer != null) clearTimeout(scrollTimer);
+    if (raf != null) cancelAnimationFrame(raf);
+    el.classList.remove("gh-bub-show");
   }
-  function setPeekBubbleTextWithScroll(el, text, ms, onDone) {
-    clearPeekBubbleScroll();
+  function positionPeekBubble() {
+    if (!peekBubble) return;
+    const { el, anchor } = peekBubble;
+    if (!el.isConnected || !anchor.isConnected) return clearPeekBubbleScroll();
+    const r = anchor.getBoundingClientRect();
+    const center = r.left + r.width / 2;
+    const margin = el.offsetWidth / 2 + 8;
+    const x = Math.max(margin, Math.min(window.innerWidth - margin, center));
+    if (el.id === PEEK_TOAST_ID) {
+      el.style.left = x + "px";
+      el.style.top = Math.max(6, Math.round(r.top + 6 - el.offsetHeight)) + "px";
+    } else {
+      el.style.setProperty("--gh-bubble-shift", (x - center) + "px");
+    }
+  }
+  function setPeekBubbleTextWithScroll(el, text, ms, anchor) {
+    const state = peekBubble = { el, anchor };
     let vp = el.querySelector(".gh-bub-vp");
     let track = vp ? vp.querySelector(".gh-bub-track") : null;
     if (!vp || !track) {
@@ -18996,75 +18899,53 @@ function buildInjectionScript(
     track.style.transition = "none";
     track.style.transform = "translate3d(0, 0, 0)";
     track.textContent = text;
-    let totalMs = ms;
-    const scheduleHide = (dur) => {
-      if (typeof onDone === "function") onDone(dur);
-    };
-    scheduleHide(totalMs);
-    peekBubScrollRaf = requestAnimationFrame(() => {
-      peekBubScrollRaf = 0;
-      if (!el.classList.contains("gh-bub-show")) return;
+    el.classList.add("gh-bub-show");
+    state.hideTimer = setTimeout(clearPeekBubbleScroll, ms);
+    state.raf = requestAnimationFrame(() => {
+      state.raf = null;
+      if (state !== peekBubble) return;
+      if (!el.isConnected || !anchor.isConnected) return clearPeekBubbleScroll();
       const overflow = Math.ceil(track.scrollHeight - vp.clientHeight);
       if (overflow <= 2) return;
       vp.classList.add("gh-bub-scrolling");
       const leadMs = 1050;
       const scrollMs = Math.max(1200, Math.min(7200, Math.round((overflow / 24) * 1000)));
       const tailMs = 1400;
-      totalMs = Math.min(12500, Math.max(ms, leadMs + scrollMs + tailMs + 250));
-      scheduleHide(totalMs);
-      peekBubScrollTimer = setTimeout(() => {
-        peekBubScrollTimer = null;
-        if (!el.classList.contains("gh-bub-show")) return;
+      clearTimeout(state.hideTimer);
+      state.hideTimer = setTimeout(clearPeekBubbleScroll, Math.max(ms, leadMs + scrollMs + tailMs + 250));
+      state.scrollTimer = setTimeout(() => {
+        state.scrollTimer = null;
+        if (state !== peekBubble) return;
+        if (!el.isConnected || !anchor.isConnected) return clearPeekBubbleScroll();
         track.style.transition = "transform " + scrollMs + "ms linear";
         track.style.transform = "translate3d(0, " + (-overflow) + "px, 0)";
       }, leadMs);
     });
+    positionPeekBubble();
   }
 
   function showPeekBubble(text, ms = 3000, tone = "") {
+    clearPeekBubbleScroll();
+    text = String(text ?? "").trim();
     if (!text) return;
-    const wrap = document.getElementById(COMPOSER_PEEK_ID);
-    const bub = wrap ? wrap.querySelector(".gh-peek-bubble") : null;
-    if (peekPanelOpen && peekPanelHost && peekPanelHost.style.display === "block") {
-      if (bub) bub.classList.remove("gh-bub-show");
-      let toast = document.getElementById(PEEK_TOAST_ID);
-      if (!toast) {
-        toast = document.createElement("div");
-        toast.id = PEEK_TOAST_ID;
-        document.body.appendChild(toast);
+    const inPanel = peekPanelOpen && peekPanelHost?.isConnected && peekPanelHost.style.display === "block";
+    const anchor = inPanel ? peekPanelHost : document.getElementById(COMPOSER_PEEK_ID);
+    if (!anchor) return;
+    let el;
+    if (inPanel) {
+      el = document.getElementById(PEEK_TOAST_ID);
+      if (!el) {
+        el = document.createElement("div");
+        el.id = PEEK_TOAST_ID;
+        document.body.appendChild(el);
       }
-      if (tone) toast.dataset.tone = tone;
-      else toast.removeAttribute("data-tone");
-      toast.classList.add("gh-bub-show");
-      setPeekBubbleTextWithScroll(toast, text, ms, (dur) => {
-        if (peekToastTimer) clearTimeout(peekToastTimer);
-        peekToastTimer = setTimeout(() => {
-          clearPeekBubbleScroll();
-          toast.classList.remove("gh-bub-show");
-          peekToastTimer = null;
-        }, dur);
-      });
-      const pr = peekPanelHost.getBoundingClientRect();
-      const cx = Math.max(190, Math.min(window.innerWidth - 190, Math.round(pr.left + pr.width / 2)));
-      const toastH = toast.offsetHeight || 36;
-      const ty = Math.max(6, Math.round(pr.top + 14 - toastH - 8));
-      toast.style.left = cx + "px";
-      toast.style.top = ty + "px";
-      return;
+    } else {
+      el = anchor.querySelector(".gh-peek-bubble");
+      if (!el) return;
     }
-    document.getElementById(PEEK_TOAST_ID)?.classList.remove("gh-bub-show");
-    if (!bub) return;
-    if (tone) bub.dataset.tone = tone;
-    else bub.removeAttribute("data-tone");
-    bub.classList.add("gh-bub-show");
-    setPeekBubbleTextWithScroll(bub, text, ms, (dur) => {
-      if (peekBubTimer) clearTimeout(peekBubTimer);
-      peekBubTimer = setTimeout(() => {
-        clearPeekBubbleScroll();
-        bub.classList.remove("gh-bub-show");
-        peekBubTimer = null;
-      }, dur);
-    });
+    if (tone) el.dataset.tone = tone;
+    else el.removeAttribute("data-tone");
+    setPeekBubbleTextWithScroll(el, text, ms, anchor);
   }
 
   function applyPeekFx(fx) {
@@ -19222,8 +19103,7 @@ function buildInjectionScript(
   function closePeekPanel(destroy = false) {
     peekPanelOpen = false;
     syncPeekPanelOrbState();
-    if (peekToastTimer) { clearTimeout(peekToastTimer); peekToastTimer = null; }
-    document.getElementById(PEEK_TOAST_ID)?.classList.remove("gh-bub-show");
+    if (peekBubble?.el.id === PEEK_TOAST_ID) clearPeekBubbleScroll();
     if (!peekPanelHost) {
       if (destroy) {
         peekPanelReady = false;
@@ -19333,6 +19213,7 @@ function buildInjectionScript(
   };
   const onPeekPanelResize = () => {
     if (peekPanelOpen) positionPeekPanel();
+    positionPeekBubble();
     if (sidebarStylePopOpen) positionSidebarStylePop();
   };
   window.addEventListener("message", onPeekPanelMessage);
@@ -20138,9 +20019,9 @@ function buildInjectionScript(
 
   function cleanupComposerPeek() {
     renderComposerSnapPreview(false);
+    if (typeof clearPeekBubbleScroll === "function") clearPeekBubbleScroll();
     if (!window.__ghKeepPeekPanelOnRemount && !(peekPanelOpen && peekPanelAnchor === "sidebar")) {
       closePeekPanel(true);
-      if (peekToastTimer) { clearTimeout(peekToastTimer); peekToastTimer = null; }
       document.getElementById(PEEK_TOAST_ID)?.remove();
     }
     if (typeof peekDragWinCleanup === "function") {
@@ -20149,8 +20030,6 @@ function buildInjectionScript(
     }
     if (peekCloseTimer) { clearTimeout(peekCloseTimer); peekCloseTimer = null; }
     if (peekHopTimer) { clearTimeout(peekHopTimer); peekHopTimer = null; }
-    if (peekBubTimer) { clearTimeout(peekBubTimer); peekBubTimer = null; }
-    if (typeof clearPeekBubbleScroll === "function") clearPeekBubbleScroll();
     if (peekBlinkTimer) { clearTimeout(peekBlinkTimer); peekBlinkTimer = null; }
     if (peekDodgeClearTimer) { clearTimeout(peekDodgeClearTimer); peekDodgeClearTimer = null; }
     if (peekDodgeCheckTimer) { clearTimeout(peekDodgeCheckTimer); peekDodgeCheckTimer = null; }
@@ -20513,23 +20392,28 @@ function buildInjectionScript(
       peekPatCount += 1;
       const wantQuotaMsg = peekPatCount % 2 === 1;
       dispatchToPeekEngine({ kind: "cmd", cmd: "pat", arg: null });
-      // Read live quota purely from Redux memory / cached backend on casual pat (never open Model Selector DOM!)
+      // Read only cached Redux data on casual pats. Don't let a late fetch
+      // supersede a mode change received over SSE, or target a detached pet.
+      const previous = peekQuotaData;
+      const displayQuota = (q) => {
+        if (!wantQuotaMsg || !catBtn.isConnected || lastClickAt !== now || !Number.isFinite(q?.remainingPct)) return;
+        const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"];
+        showPeekBubble(q.tapSummary || L.peekQuotaFmt.replace("{n}", String(q.remainingPct)), 3400);
+      };
       if (!window.__ghLastPeekQuotaRefreshAt || now - window.__ghLastPeekQuotaRefreshAt >= 1200) {
         window.__ghLastPeekQuotaRefreshAt = now;
-        const L = SIDEBAR_I18N[sidebarLang] || SIDEBAR_I18N["zh-CN"] || {};
         Promise.resolve(typeof window.__ghScanQuotaNow === "function" ? window.__ghScanQuotaNow(false) : false)
           .catch(() => false)
           .then(() => fetch("http://127.0.0.1:${PORT}/api/quota", { cache: "no-store" }))
           .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
           .then((q) => {
-            if (!q || typeof q.remainingPct !== "number") return;
-            peekQuotaRemain = q.remainingPct;
-            if (wantQuotaMsg) {
-              const liveTxt = q.tapSummary || String(L.peekQuotaFmt || "⚡ 套餐剩余 {n}% · 摸头 +1 ♥").replace("{n}", String(q.remainingPct));
-              showPeekBubble(liveTxt, 3400);
-            }
-          })
-          .catch(() => {});
+            if (!catBtn.isConnected || lastClickAt !== now) return;
+            if (peekQuotaData === previous && q) peekQuotaData = q;
+            displayQuota(peekQuotaData);
+          });
+      } else {
+        displayQuota(peekQuotaData);
       }
     });
 
@@ -20881,10 +20765,7 @@ function buildInjectionScript(
         } catch {}
       });
       sidebarEs.addEventListener("quota", (ev) => {
-        try {
-          const q = JSON.parse(ev.data);
-          if (typeof q?.remainingPct === "number") peekQuotaRemain = Math.round(q.remainingPct);
-        } catch {}
+        try { peekQuotaData = JSON.parse(ev.data); } catch {}
       });
       sidebarEs.addEventListener("prefs", (ev) => {
         try {
@@ -25807,7 +25688,6 @@ ${getSplashScriptSource()}
     cleanupComposerPeek();
     if (!window.__ghKeepPeekPanelOnRemount) {
       closePeekPanel(true);
-      if (peekToastTimer) { clearTimeout(peekToastTimer); peekToastTimer = null; }
       document.getElementById(PEEK_TOAST_ID)?.remove();
     }
     if (bgVideo) {

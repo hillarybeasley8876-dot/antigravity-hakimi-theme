@@ -308,6 +308,10 @@
       max-width: 100%;
       white-space: nowrap;
       overflow: hidden;
+    }
+    #quota-head {
+      min-width: 0;
+      overflow: hidden;
       text-overflow: ellipsis;
     }
     #quota-pill .q-dot {
@@ -467,9 +471,10 @@
     }
     #bubble-text {
       display: block;
+      min-width: 0;
       max-height: 2.88em;
       overflow: hidden;
-      word-break: break-word;
+      overflow-wrap: anywhere;
     }
     #bubble-text.is-scrolling {
       -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
@@ -1851,6 +1856,10 @@
     body.side-docked #pet-bubble {
       top: 18px;
     }
+    /* Keep two lines of speech inside the 50px margin above the FX canvas. */
+    #pet-stage:has(#quota-pill.show) #pet-bubble {
+      top: 3px;
+    }
     body.side-docked #pet-update-dialog {
       min-width: 0;
     }
@@ -2583,7 +2592,7 @@
     </div>
     <button id="pomo-pill" type="button" title="点击停止番茄钟"><span class="p-dot"></span><span id="pomo-txt">25:00</span></button>
     <button id="quota-pill" type="button" title="点击刷新或同步 Token 套餐剩余额度">
-      <span class="q-row"><span class="q-dot"></span><span id="quota-head">Token 套餐额度</span></span>
+      <span class="q-row"><span class="q-dot"></span><span id="quota-head"></span></span>
       <span class="q-sub" id="quota-sub"></span>
       <span class="q-bar"><span class="q-bar-fill" id="quota-bar-fill"></span></span>
     </button>
@@ -2971,10 +2980,7 @@
         return;
       }
       const bub = document.getElementById("pet-bubble");
-      if (bub && bub.classList.contains("show")) {
-        bub.classList.remove("show");
-        bub.removeAttribute("data-tone");
-      }
+      if (bub?.classList.contains("show")) hideBubble();
       const titleEl = document.getElementById("pud-title");
       const subEl = document.getElementById("pud-sub");
       const actBtn = document.getElementById("pud-act");
@@ -3069,9 +3075,7 @@
       updateHeaderMeta();
       if (!IS_PANEL_VIEW) {
         renderUpdateDialog();
-        if (typeof quotaInfo !== "undefined" && quotaInfo && typeof quotaPill !== "undefined" && quotaPill?.classList.contains("show")) {
-          renderQuotaPill(quotaInfo, 5600);
-        }
+        refreshVisibleQuota();
       }
       if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
       if (announce) {
@@ -4155,102 +4159,54 @@
 
     function getQuotaDisplayMode(data = null) {
       const m = prefs?.quotaDisplayMode || data?.quotaDisplayMode;
-      return m === "all" ? "all" : "gemini";
-    }
-
-    function isGeminiQuotaBucket(m) {
-      return /gemini/i.test(String(m?.group || m?.name || ""));
+      return m === "gemini" ? "gemini" : "all";
     }
 
     function buildQuotaViewSummary(data) {
-      if (!data) return { pct: null, headline: "Token 套餐额度", subline: "", tapLines: [], effectiveMode: "gemini" };
       const mode = getQuotaDisplayMode(data);
-      const allModels = Array.isArray(data.models) ? data.models.filter((m) => m && Number.isFinite(Number(m.pct))) : [];
-      const geminiModels = allModels.filter(isGeminiQuotaBucket);
-      const hasStructured = data.source === "antigravity" && allModels.length > 0;
-      const useGeminiOnly = mode === "gemini" && geminiModels.length > 0;
-      const effectiveMode = useGeminiOnly ? "gemini" : "all";
-      if (!hasStructured) {
-        const pct = typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct)
-          ? Math.max(0, Math.min(100, Math.round(data.remainingPct)))
-          : null;
-        const tapTxt = data.tapSummary || (pct !== null ? tt("toast.quotaTapRemain", { n: pct }) : "");
-        return {
-          pct,
-          headline: data.headline || "Token 套餐额度",
-          subline: data.subline || "",
-          tapLines: tapTxt ? [tapTxt] : [],
-          effectiveMode,
-        };
-      }
-      const displayModels = useGeminiOnly ? geminiModels : allModels;
-      const pct = Math.max(0, Math.min(100, Math.round(Math.min(...displayModels.map((m) => Number(m.pct))))));
-      const groups = [];
-      const groupMap = new Map();
-      for (const m of displayModels) {
-        const gName = String(m.group || (isGeminiQuotaBucket(m) ? "Gemini" : "Claude/GPT")).trim() || "Model";
-        if (!groupMap.has(gName)) {
-          const b = { name: gName, weekly: null, short5h: null, other: [] };
-          groupMap.set(gName, b);
-          groups.push(b);
-        }
-        const b = groupMap.get(gName);
-        const w = String(m.window || "").toLowerCase();
-        if (w === "weekly") b.weekly = m;
-        else if (w === "5h") b.short5h = m;
-        else b.other.push(m);
-      }
-      const formatGroup = (g) => {
-        const parts = [];
-        if (g.weekly) parts.push(`周 ${Math.round(Number(g.weekly.pct))}%`);
-        if (g.short5h) parts.push(`5h ${Math.round(Number(g.short5h.pct))}%`);
-        for (const o of g.other) parts.push(`${Math.round(Number(o.pct))}%`);
-        return parts.length ? `${g.name} ${parts.join(" · ")}` : g.name;
-      };
-      const groupSummaries = groups.map(formatGroup);
-      const headline = groupSummaries.join(" | ") || data.headline || "Token 套餐额度";
-      const tapLines = groupSummaries.length > 0
-        ? groupSummaries.map((s, idx) => (idx === 0 ? `⚡ ${s}` : s))
-        : (data.tapSummary ? String(data.tapSummary).split(/\s*\|\s*/).filter(Boolean) : []);
-      const primaryGroup = groups[0];
-      const resetParts = [];
-      if (primaryGroup?.weekly?.reset) resetParts.push(`周 ${primaryGroup.weekly.reset}`);
-      if (primaryGroup?.short5h?.reset) resetParts.push(`5h ${primaryGroup.short5h.reset}`);
-      const subline = resetParts.join(" · ") || data.subline || "";
-      return { pct, headline, subline, tapLines, effectiveMode };
+      const summary = data?.source === "antigravity" && Array.isArray(data.models)
+        ? I18N?.summarizeQuotaModels?.(curLang(), data, mode)
+        : null;
+      const result = summary || data || {};
+      const pct = Number.isFinite(result.remainingPct)
+        ? Math.max(0, Math.min(100, Math.round(result.remainingPct))) : null;
+      const tap = result.tapSummary || (pct !== null ? tt("toast.quotaTapRemain", { n: pct }) : "");
+      const rows = String(tap).split(/\s*\|\s*/).map((s) => s.trim()).filter(Boolean);
+      // Extra provider groups share the second line, never grow down over the sprite.
+      const tapLines = rows.length > 2 ? [rows[0], rows.slice(1).join(" | ")] : rows;
+      return { pct, headline: result.headline || tt("set.quotaTitle"), subline: result.subline || "", tapLines };
     }
 
     function spawnQuotaFloatingPopup(data, W, H) {
       if (IS_PANEL_VIEW || !data) return;
-      const view = buildQuotaViewSummary(data);
-      const lines = view.tapLines && view.tapLines.length > 0
-        ? view.tapLines
-        : (typeof data.remainingPct === "number" ? [data.tapSummary || tt("toast.quotaTapRemain", { n: data.remainingPct })] : []);
-      if (!lines.length) return;
-      const pct = view.pct;
+      const { pct, tapLines: lines } = buildQuotaViewSummary(data);
+      if (!lines.length) {
+        const old = floatingTexts.findIndex((ft) => ft.replaceTag === "quota");
+        if (old !== -1) floatingTexts.splice(old, 1);
+        return;
+      }
       const isDaylight = document.documentElement.dataset.ghPreset === "daylight";
       const qpCol = pct !== null && pct < 20
-        ? (isDaylight ? "#e11d48" : "#fda4af")
+        ? (isDaylight ? "#b31136" : "#fda4af")
         : pct !== null && pct < 50
-          ? (isDaylight ? "#d97706" : "#fde68a")
-          : (isDaylight ? "#059669" : "#6ee7b7");
-      const baseSize = Math.round(Math.max(15.5, Math.min(19.5, W * 0.046)));
-      const fontSize = lines.length > 1 ? Math.max(13.5, baseSize - 2) : baseSize;
-      const lineHeight = Math.round(fontSize * 1.32);
-      const startY = lines.length > 1
-        ? Math.max(fontSize + 8, H * 0.14)
-        : Math.max(fontSize + 10, H * 0.21);
-      spawnTextPopup(W / 2, startY, lines[0], qpCol, {
-        lines,
-        fontSize,
-        fontWeight: 700,
-        lineHeight,
+          ? (isDaylight ? "#944307" : "#fde68a")
+          : (isDaylight ? "#00684c" : "#6ee7b7");
+      const fontSize = Math.round(Math.max(12.5, Math.min(14, W * 0.033)) * 2) / 2;
+      const lineHeight = Math.ceil(fontSize * 1.24);
+      // Center baselines. Keep the whole block, including its subtle halo, above the hair.
+      const minY = fontSize / 2 + 2.5;
+      const startY = Math.max(minY, H * 0.21 - minY - (lines.length - 1) * lineHeight);
+      const edge = sideDockState.edge;
+      const inset = edge ? W * 0.286 : 0;
+      const centerX = (W + (edge === "left" ? inset : -inset)) / 2;
+      return spawnTextPopup(centerX, startY, lines[0], qpCol, {
+        lines, fontSize, fontWeight: 600, lineHeight,
         vy: -0.32,
-        holdFrames: 72,
+        holdFrames: 68,
         decay: 0.0085,
         stroke: true,
-        minY: fontSize + 6,
-        maxWidth: Math.max(160, W - 16),
+        minY,
+        maxWidth: Math.max(1, W - inset - 16),
         replaceTag: "quota",
       });
     }
@@ -4272,35 +4228,65 @@
       const view = buildQuotaViewSummary(data);
       const pct = view.pct;
       quotaPill.dataset.level = getQuotaLevel(pct);
-      quotaHeadEl.textContent = view.headline || "Token 套餐额度";
+      quotaHeadEl.textContent = view.headline;
       quotaSubEl.textContent = view.subline || "";
       quotaSubEl.style.display = view.subline ? "block" : "none";
       quotaBarFill.style.width = pct !== null ? `${pct}%` : "100%";
       quotaPill.classList.add("show");
-      scheduleQuotaPillHide(durationMs);
+      if (durationMs !== null) scheduleQuotaPillHide(durationMs);
     }
 
-    let lastPatQuotaRefreshAt = 0;
+    // Passive SSE updates must not indefinitely extend the pat timer.
+    function refreshVisibleQuota() {
+      if (IS_PANEL_VIEW || !quotaInfo || !quotaPill.classList.contains("show")) return;
+      renderQuotaPill(quotaInfo, null);
+      const popup = floatingTexts.find((ft) => ft.replaceTag === "quota");
+      if (!popup) return;
+      const updated = showFloatingQuota(quotaInfo);
+      if (updated) {
+        updated.alpha = popup.alpha;
+        updated.holdFrames = popup.holdFrames;
+        updated.y = Math.min(updated.y, Math.max(updated.minY, popup.y));
+      }
+    }
+
+    function showFloatingQuota(data) {
+      if (!IS_PANEL_VIEW && data) {
+        return spawnQuotaFloatingPopup(data, canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5), canvasBox.clientHeight || prefs.sizePx);
+      }
+    }
+
+    let patQuotaRequest = 0;
     async function showQuotaOnPat(forceRefresh = false, announceInBubble = false) {
       if (IS_PANEL_VIEW && !canDrivePetLogic()) {
         sendPetCmd("quota", Boolean(forceRefresh));
         return null;
       }
-      if (quotaInfo) {
-        renderQuotaPill(quotaInfo, 5600);
+      const request = ++patQuotaRequest;
+      const cached = quotaInfo;
+      if (cached) {
+        renderQuotaPill(cached, 5600);
+        showFloatingQuota(cached);
       }
       try {
         const res = await fetch(`${BASE}/api/quota${forceRefresh ? "?refresh=1" : ""}`, { cache: "no-store" });
-        if (!res.ok) return quotaInfo || null;
-        const data = await res.json();
+        if (!res.ok) return quotaInfo;
+        const incoming = await res.json();
+        if (request !== patQuotaRequest) return null;
+        // An SSE snapshot received during the request already contains the newer view.
+        const data = quotaInfo !== cached && quotaInfo ? quotaInfo : incoming;
         quotaInfo = data;
         renderQuotaPill(data, 5800);
+        const view = buildQuotaViewSummary(data);
+        if (!cached || buildQuotaViewSummary(cached).tapLines.join("\n") !== view.tapLines.join("\n")) {
+          showFloatingQuota(data);
+        }
         if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
         if (announceInBubble && data?.headline) {
-          const pct = typeof data.remainingPct === "number" && Number.isFinite(data.remainingPct) ? data.remainingPct : null;
+          const pct = view.pct;
           const tone = pct !== null && pct < 20 ? "error" : pct !== null ? "success" : "";
           const quip = DB && pct !== null ? DB.pickQuotaQuip(pct) : "";
-          const msg = quip ? `⚡ ${data.headline} · ${quip}` : `⚡ ${data.headline}`;
+          const msg = quip ? `⚡ ${view.headline} · ${quip}` : `⚡ ${view.headline}`;
           const balClip =
             pct === null ? null :
             pct >= 90 ? "bal_full" :
@@ -4344,7 +4330,7 @@
       autoAttachTheme: true,
       autoExitWithAgy: false,
       winCloseToTray: true,
-      quotaDisplayMode: "gemini",
+      quotaDisplayMode: "all",
       winCloseAsk: true,
       splashMode: "full",
       splashEnabled: true,
@@ -5668,19 +5654,19 @@
     // --- Bubble System ---
     let bubbleTimer = null;
     let workBubbleOwned = false;
+    function clearBubbleTimers() {
+      if (bubbleTimer !== null) { clearTimeout(bubbleTimer); bubbleTimer = null; }
+      if (showBubble._scrollTimer != null) { clearTimeout(showBubble._scrollTimer); showBubble._scrollTimer = null; }
+      if (showBubble._scrollRaf != null) { cancelAnimationFrame(showBubble._scrollRaf); showBubble._scrollRaf = null; }
+    }
+    function hideBubble() {
+      clearBubbleTimers();
+      workBubbleOwned = false;
+      bubbleEl.classList.remove("show");
+      bubbleEl.removeAttribute("data-tone");
+    }
     function showBubble(text, tone = "", durationMs = 3600, skipPeekRelay = false) {
-      const resetScroll = () => {
-        if (showBubble._scrollTimer) { clearTimeout(showBubble._scrollTimer); showBubble._scrollTimer = null; }
-        if (showBubble._scrollRaf && typeof cancelAnimationFrame === "function") {
-          cancelAnimationFrame(showBubble._scrollRaf);
-          showBubble._scrollRaf = 0;
-        }
-        if (bubbleTextEl?.classList) bubbleTextEl.classList.remove("is-scrolling");
-        if (typeof bubbleTrackEl !== "undefined" && bubbleTrackEl?.style) {
-          bubbleTrackEl.style.transition = "none";
-          bubbleTrackEl.style.transform = "translate3d(0, 0, 0)";
-        }
-      };
+      text = String(text ?? "").trim();
       if (IS_PANEL_VIEW) {
         if (!text) return;
         if (isPeekAuthoritative()) {
@@ -5695,57 +5681,36 @@
       if (!skipPeekRelay && prefs.petDockMode === "composer" && text && (prefs.showBubbles !== false || tone === "work" || tone === "error" || tone === "egg")) {
         relayToPerchedPet({ bubble: text, tone, ms: durationMs });
       }
+      if (!text || (updateDialogEl?.classList.contains("show") && tone !== "error") ||
+          (!prefs.showBubbles && tone !== "work" && tone !== "error" && tone !== "egg")) {
+        hideBubble();
+        return;
+      }
+      clearBubbleTimers();
       workBubbleOwned = false;
-      if (updateDialogEl && updateDialogEl.classList.contains("show") && tone !== "error") {
-        resetScroll();
-        bubbleEl.classList.remove("show");
-        bubbleEl.removeAttribute("data-tone");
-        return;
-      }
-      if (bubbleTimer) { clearTimeout(bubbleTimer); bubbleTimer = null; }
-      resetScroll();
-      if (!text || (!prefs.showBubbles && tone !== "work" && tone !== "error" && tone !== "egg")) {
-        bubbleEl.classList.remove("show");
-        bubbleEl.removeAttribute("data-tone");
-        return;
-      }
-      if (typeof bubbleTrackEl !== "undefined" && bubbleTrackEl) bubbleTrackEl.textContent = text;
-      else bubbleTextEl.textContent = text;
+      // Reset on replacement so the final line stays visible throughout the fade-out.
+      bubbleTextEl.classList.remove("is-scrolling");
+      bubbleTrackEl.style.transition = "none";
+      bubbleTrackEl.style.transform = "translate3d(0, 0, 0)";
+      bubbleTrackEl.textContent = text;
       if (tone) bubbleEl.dataset.tone = tone;
       else bubbleEl.removeAttribute("data-tone");
       bubbleEl.classList.add("show");
-      if (durationMs > 0) {
-        bubbleTimer = setTimeout(() => {
-          resetScroll();
-          bubbleEl.classList.remove("show");
-          bubbleEl.removeAttribute("data-tone");
-          bubbleTimer = null;
-        }, durationMs);
-      }
-      if (
-        typeof requestAnimationFrame === "function" &&
-        typeof bubbleTrackEl !== "undefined" &&
-        bubbleTrackEl &&
-        bubbleTextEl
-      ) {
+      if (durationMs > 0) bubbleTimer = setTimeout(hideBubble, durationMs);
+      if (typeof requestAnimationFrame === "function") {
         showBubble._scrollRaf = requestAnimationFrame(() => {
-          showBubble._scrollRaf = 0;
+          showBubble._scrollRaf = null;
           if (!bubbleEl.classList.contains("show")) return;
           const overflow = Math.ceil(bubbleTrackEl.scrollHeight - bubbleTextEl.clientHeight);
           if (overflow <= 2) return;
-          if (bubbleTextEl.classList) bubbleTextEl.classList.add("is-scrolling");
+          bubbleTextEl.classList.add("is-scrolling");
           const leadMs = 1100;
           const scrollMs = Math.max(1200, Math.min(7500, Math.round((overflow / 22) * 1000)));
           const tailMs = 1500;
           if (durationMs > 0) {
-            const totalMs = Math.min(13000, Math.max(durationMs, leadMs + scrollMs + tailMs + 250));
-            if (bubbleTimer) clearTimeout(bubbleTimer);
-            bubbleTimer = setTimeout(() => {
-              resetScroll();
-              bubbleEl.classList.remove("show");
-              bubbleEl.removeAttribute("data-tone");
-              bubbleTimer = null;
-            }, totalMs);
+            const totalMs = Math.max(durationMs, leadMs + scrollMs + tailMs + 250);
+            clearTimeout(bubbleTimer);
+            bubbleTimer = setTimeout(hideBubble, totalMs);
           }
           showBubble._scrollTimer = setTimeout(() => {
             showBubble._scrollTimer = null;
@@ -5862,6 +5827,8 @@
         maxWidth: typeof o.maxWidth === "number" ? o.maxWidth : 0,
         replaceTag: o.replaceTag || "",
       });
+      wakeLoopNow();
+      return floatingTexts[floatingTexts.length - 1];
     }
 
     function spawnShockwave(cx, cy, maxR = 96, color = "rgba(196, 218, 255, 0.58)", ground = false) {
@@ -7423,14 +7390,15 @@
         fxCtx.globalAlpha = Math.max(0, ft.alpha);
         fxCtx.font = `${fWeight} ${fSize}px -apple-system, "PingFang SC", "Microsoft YaHei UI", sans-serif`;
         fxCtx.textAlign = "center";
+        if (ft.replaceTag === "quota") fxCtx.textBaseline = "middle";
         fxCtx.lineJoin = "round";
-        fxCtx.shadowColor = isDaylightFx ? "rgba(255, 255, 255, 0.72)" : "rgba(6, 8, 26, 0.88)";
-        fxCtx.shadowBlur = ft.stroke ? 8 : 6;
+        fxCtx.shadowColor = isDaylightFx ? "rgba(255, 255, 255, 0.72)" : "rgba(6, 8, 26, 0.86)";
+        fxCtx.shadowBlur = 6;
         for (let li = 0; li < fLines.length; li++) {
           const ly = ft.y + li * fLineH;
           if (ft.stroke) {
-            fxCtx.lineWidth = Math.max(2.8, fSize * 0.22);
-            fxCtx.strokeStyle = isDaylightFx ? "rgba(255, 255, 255, 0.94)" : "rgba(6, 8, 26, 0.90)";
+            fxCtx.lineWidth = isDaylightFx ? 2.2 : 1.4;
+            fxCtx.strokeStyle = isDaylightFx ? "rgba(255, 255, 255, 0.90)" : "rgba(6, 8, 26, 0.52)";
             if (ft.maxWidth > 0) fxCtx.strokeText(fLines[li], ft.x, ly, ft.maxWidth);
             else fxCtx.strokeText(fLines[li], ft.x, ly);
           }
@@ -8148,6 +8116,10 @@
       }
       const file = (manifest && typeof manifest.sidePeekFile === "string" && manifest.sidePeekFile) || SIDE_PEEK_META.file;
       const ver = encodeURIComponent(String((manifest && manifest.sidePeekVer) || SIDE_PEEK_META.ver || manifest?.layoutVersion || STATIC_SHEET_VER));
+      // The dock and its host-side alpha mask both depend on a fixed 64-frame layout.
+      const fitsDock = (bmp) => isLiveDrawable(bmp)
+        && (bmp.naturalWidth || bmp.width) === SIDE_PEEK_META.cols * SIDE_PEEK_META.frameW
+        && (bmp.naturalHeight || bmp.height) === SIDE_PEEK_META.rows * SIDE_PEEK_META.frameH;
       sidePeekInflight = (async () => {
         try {
           let blob = sidePeekBlob;
@@ -8161,8 +8133,8 @@
             sidePeekBlob = blob;
           }
           let bmp = await decodeBlobOffThread(blob);
-          if (!isLiveDrawable(bmp)) {
-            // Re-fetch once if a cached blob failed decode after sleep/context loss
+          if (!fitsDock(bmp)) {
+            try { bmp?.close?.(); } catch {}
             sidePeekBlob = null;
             const res2 = await fetch(`${BASE}/sheets/${file}?v=${ver}`, { cache: "no-store" });
             if (res2.ok) {
@@ -8171,7 +8143,9 @@
               bmp = await decodeBlobOffThread(freshBlob);
             }
           }
-          if (!isLiveDrawable(bmp)) {
+          if (!fitsDock(bmp)) {
+            try { bmp?.close?.(); } catch {}
+            sidePeekBlob = null;
             sidePeekLastFailAt = performance.now();
             return null;
           }
@@ -8345,6 +8319,7 @@
 
     function pauseLoopAndPurge(reason = "") {
       cancelLoopWake();
+      floatingTexts.length = 0;
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -8490,6 +8465,28 @@
       if (!IS_PANEL_VIEW && manifest?.clips?.drag) requestSheetBitmap("drag", 0);
     }
 
+    // A cached pack can use a different grid even when the filename is unchanged.
+    // Keep in sync with the isolated composer script in loop-companion.mjs.
+    const resolveSheetFrameGrid = (bmp, cols, rows, fw, fh) => {
+      const bw = bmp?.naturalWidth || bmp?.width || 0;
+      const bh = bmp?.naturalHeight || bmp?.height || 0;
+      if (bw === 4050 && bh === 2400) return { cols: 9, fw: 450, fh: 300, cap: 72 };
+      if (bw === 4800 && bh === 3600) return { cols: 8, fw: 600, fh: 400, cap: 72 };
+      if (bw === 4800 && bh === 2400) return { cols: 8, fw: 600, fh: 400, cap: 48 };
+      if (bw === 3600 && bh === 2400) return { cols: 6, fw: 600, fh: 400, cap: 36 };
+      if (bw === cols * fw && bh === rows * fh) return { cols, fw, fh, cap: cols * rows };
+      return null;
+    };
+
+    function sheetFrameRect(bmp, meta, localIdx) {
+      const cols = meta?.cols || manifest.cols || 8;
+      const rows = meta?.rows || manifest.rows || Math.ceil((meta?.framesPerSheet || manifest.framesPerSheet || 48) / cols);
+      const grid = resolveSheetFrameGrid(bmp, cols, rows, meta?.frameW || manifest.frameW || 600, meta?.frameH || manifest.frameH || 400);
+      if (!grid) return null;
+      const idx = localIdx % grid.cap;
+      return { sx: (idx % grid.cols) * grid.fw, sy: Math.floor(idx / grid.cols) * grid.fh, sw: grid.fw, sh: grid.fh };
+    }
+
     function requestSheetBitmap(clipName, sheetIdx) {
       const clipMeta = manifest?.clips?.[clipName];
       const file = clipMeta?.files?.[sheetIdx];
@@ -8512,7 +8509,7 @@
       const p = (async () => {
         try {
           let blob = sheetBlobs.get(key);
-          let fromCache = Boolean(blob && blob.__ver === reqVer);
+          const fromCache = Boolean(blob && blob.__ver === reqVer);
           const fetchFreshBlob = async (cacheMode) => {
             const sheetVer = encodeURIComponent(reqVer);
             const res = await fetch(`${BASE}/sheets/${file}?v=${sheetVer}`, { cache: cacheMode });
@@ -8524,19 +8521,26 @@
           if (!fromCache) {
             blob = await fetchFreshBlob("force-cache");
           }
+          if (clipMeta !== manifest?.clips?.[clipName]) return null;
           if (!blob) {
             const prevF = sheetFailState.get(key);
             sheetFailState.set(key, { at: performance.now(), count: (prevF?.count || 0) + 1 });
             return null;
           }
           let bmp = await decodeBlobOffThread(blob);
-          if (!isLiveDrawable(bmp) && fromCache) {
-            // Cached blob was truncated or corrupt — evict and retry once bypassing HTTP cache
+          if (clipMeta === manifest?.clips?.[clipName] && (!isLiveDrawable(bmp) || !sheetFrameRect(bmp, clipMeta, 0))) {
+            // Both the in-memory blob and the HTTP cache can contain a corrupt/unknown layout.
+            try { bmp?.close?.(); } catch {}
             sheetBlobs.delete(key);
             blob = await fetchFreshBlob("reload");
             bmp = blob ? await decodeBlobOffThread(blob) : null;
           }
-          if (!isLiveDrawable(bmp)) {
+          // A manifest update can replace the file during decode without changing layoutVersion.
+          if (clipMeta !== manifest?.clips?.[clipName]) {
+            try { bmp?.close?.(); } catch {}
+            return null;
+          }
+          if (!isLiveDrawable(bmp) || !sheetFrameRect(bmp, clipMeta, 0)) {
             if (bmp && typeof bmp.close === "function") { try { bmp.close(); } catch {} }
             sheetBlobs.delete(key);
             const prevF = sheetFailState.get(key);
@@ -8551,13 +8555,6 @@
             }
           }
           sheetBlobs.set(key, blob);
-          const curBaseVer = String(manifest?.layoutVersion || STATIC_SHEET_VER);
-          const curClipVer = manifest?.clips?.[clipName]?.ver;
-          const curReqVer = curClipVer ? `${curBaseVer}-${curClipVer}` : curBaseVer;
-          if (curReqVer !== reqVer) {
-            if (typeof bmp.close === "function") { try { bmp.close(); } catch {} }
-            return null;
-          }
           const prev = sheetBitmaps.get(key);
           if (prev && prev.bitmap && prev.bitmap !== bmp && typeof prev.bitmap.close === "function") {
             try { prev.bitmap.close(); } catch {}
@@ -8571,12 +8568,13 @@
           evictLruSheets();
           return bmp;
         } catch {
+          if (clipMeta !== manifest?.clips?.[clipName]) return null;
           sheetBlobs.delete(key);
           const prevF = sheetFailState.get(key);
           sheetFailState.set(key, { at: performance.now(), count: (prevF?.count || 0) + 1 });
           return null;
         } finally {
-          sheetInflight.delete(key);
+          if (sheetInflight.get(key) === p) sheetInflight.delete(key);
         }
       })();
       sheetInflight.set(key, p);
@@ -9830,10 +9828,14 @@
       }
     }
 
+    let manifestRequest = 0;
     function reloadManifest(isBoot = false) {
+      const request = ++manifestRequest;
+      const initializing = isBoot || !manifest;
       return fetch(`${BASE}/sheets/manifest.json`, { cache: "no-store" })
         .then((r) => r.json())
         .then((m) => {
+          if (request !== manifestRequest || !m?.clips) return null;
           const prevVer = manifest?.layoutVersion || STATIC_SHEET_VER;
           manifest = m;
           if (!isBoot) {
@@ -9855,7 +9857,7 @@
             renderQuickPanel();
             return m;
           }
-          if (isBoot) {
+          if (initializing) {
             // Pin drag:0 immediately in Web Worker (0ms main-thread stall) so dragging starts in 0.0ms with zero flash
             if (m.clips.drag) requestSheetBitmap("drag", 0);
             if (m.clips.click_wave) requestSheetBitmap("click_wave", 0);
@@ -9883,12 +9885,13 @@
           return m;
         })
         .catch(() => {
+          if (request !== manifestRequest) return null;
           if (IS_PANEL_VIEW) {
             manifestHydratedForPeek = true;
             maybeNotifyPeekReady();
             renderQuickPanel();
           }
-          else if (isBoot && !isRenderPaused()) ensureLoopRunning();
+          else if (initializing && !isRenderPaused()) ensureLoopRunning();
           return null;
         });
     }
@@ -10996,26 +10999,22 @@
           if (poseP >= 0 && poseP < 1) {
             const dMeta = manifest.clips?.drag;
             const perSheet = dMeta?.framesPerSheet || manifest.framesPerSheet || 48;
-            const dCols = dMeta?.cols || manifest.cols || 8;
-            const dFw = dMeta?.frameW || manifest.frameW || 600;
-            const dFh = dMeta?.frameH || manifest.frameH || 400;
             const dSheet = Math.floor(landAnim.fromFrame / perSheet);
             const dLocal = landAnim.fromFrame % perSheet;
             const dragBmp = getReadySheetBitmap("drag", dSheet);
-            if (dragBmp) {
+            const dragFrame = dragBmp && sheetFrameRect(dragBmp, dMeta, dLocal);
+            if (dragFrame) {
               const eased = poseP * poseP * (3 - 2 * poseP);
-              const dCol = dLocal % dCols;
-              const dRow = Math.floor(dLocal / dCols);
               const dBox = getClipRenderBox("drag", W, H);
               const usePlus = HAS_PLUS_LIGHTER && !hasBackLayerAccessory(prefs.care?.equippedAcc || "none");
               targetCtx.save();
               targetCtx.globalAlpha = baseAlpha * (usePlus ? 1 - eased : Math.min(1, (1 - eased) * 1.45));
               targetCtx.drawImage(
                 dragBmp,
-                dCol * dFw,
-                dRow * dFh,
-                dFw,
-                dFh,
+                dragFrame.sx,
+                dragFrame.sy,
+                dragFrame.sw,
+                dragFrame.sh,
                 dBox.dx,
                 dBox.dy,
                 dBox.dw,
@@ -11531,9 +11530,6 @@
       let meta = manifest.clips[activeClip];
       let perSheet = meta?.framesPerSheet || manifest.framesPerSheet || 48;
       let totalFrames = meta?.frames || manifest.frames || 96;
-      let clipCols = meta?.cols || manifest.cols || 8;
-      let clipFw = meta?.frameW || manifest.frameW || 600;
-      let clipFh = meta?.frameH || manifest.frameH || 400;
       const curBfSpd = getActiveCareBuff(prefs.care);
       const speedMult = curBfSpd && curBfSpd.kind === "zoomie" ? 1.38 : 1.0;
       const interval = 1000 / ((meta?.fps || 12.13) * speedMult);
@@ -11585,9 +11581,6 @@
                 meta = manifest.clips[activeClip];
                 perSheet = meta?.framesPerSheet || manifest.framesPerSheet || 48;
                 totalFrames = meta?.frames || manifest.frames || 96;
-                clipCols = meta?.cols || manifest.cols || 8;
-                clipFw = meta?.frameW || manifest.frameW || 600;
-                clipFh = meta?.frameH || manifest.frameH || 400;
                 sustainRange = mode === "workloop" ? WORK_LOOP_RANGES[activeClip] : null;
               }
             } else {
@@ -11615,7 +11608,8 @@
       const curSheetIdx = Math.floor(frameIdx / perSheet);
       const curLocalIdx = frameIdx % perSheet;
       const curBmp = getReadySheetBitmap(activeClip, curSheetIdx);
-      if (!curBmp) {
+      const cur = curBmp && sheetFrameRect(curBmp, meta, curLocalIdx);
+      if (!cur) {
         if (!missingCurBmpSince) missingCurBmpSince = now;
         requestSheetBitmap(activeClip, curSheetIdx);
         const failInfo = sheetFailState.get(sheetKey(activeClip, curSheetIdx));
@@ -11658,50 +11652,27 @@
         blendElapsed >= 0 &&
         blendElapsed < BLEND_MS;
 
-      const resolveSheetFrameGrid = (bmp, cols, rows, fw, fh) => {
-        const bw = bmp?.width || bmp?.naturalWidth || 0;
-        const bh = bmp?.height || bmp?.naturalHeight || 0;
-        if (!bw || !bh || (bw === cols * fw && bh === rows * fh)) {
-          return { cols, fw, fh, cap: cols * rows };
-        }
-        if (bw === 4050 && bh === 2400) return { cols: 9, fw: 450, fh: 300, cap: 72 };
-        if (bw === 4800 && bh === 3600) return { cols: 8, fw: 600, fh: 400, cap: 72 };
-        if (bw === 4800 && bh === 2400) return { cols: 8, fw: 600, fh: 400, cap: 48 };
-        if (bw === 3600 && bh === 2400) return { cols: 6, fw: 600, fh: 400, cap: 36 };
-        const safeCols = Math.max(1, cols);
-        const safeRows = Math.max(1, rows);
-        return { cols: safeCols, fw: bw / safeCols, fh: bh / safeRows, cap: safeCols * safeRows };
-      };
-      const clipRows = meta?.rows || manifest.rows || Math.max(1, Math.ceil(perSheet / Math.max(1, clipCols)));
-
       drawTransformed(now, (targetCtx, W, H, baseAlpha) => {
-        const cg = resolveSheetFrameGrid(curBmp, clipCols, clipRows, clipFw, clipFh);
-        const safeCurIdx = curLocalIdx % Math.max(1, cg.cap);
-        const col = safeCurIdx % cg.cols;
-        const row = Math.floor(safeCurIdx / cg.cols);
         const box = getClipRenderBox(activeClip, W, H);
         if (canBlend) {
           const prevSheetIdx = Math.floor(prevFrameIdx / perSheet);
           const prevLocalIdx = prevFrameIdx % perSheet;
           const prevBmp = getReadySheetBitmap(activeClip, prevSheetIdx);
-          if (prevBmp) {
-            const pg = resolveSheetFrameGrid(prevBmp, clipCols, clipRows, clipFw, clipFh);
-            const safePrevIdx = prevLocalIdx % Math.max(1, pg.cap);
+          const prev = prevBmp && sheetFrameRect(prevBmp, meta, prevLocalIdx);
+          if (prev) {
             const bt = blendElapsed / BLEND_MS;
             const eased = bt * bt * (3 - 2 * bt);
-            const pCol = safePrevIdx % pg.cols;
-            const pRow = Math.floor(safePrevIdx / pg.cols);
             targetCtx.save();
             targetCtx.globalAlpha = baseAlpha * (1 - eased);
-            targetCtx.drawImage(prevBmp, pCol * pg.fw, pRow * pg.fh, pg.fw, pg.fh, box.dx, box.dy, box.dw, box.dh);
+            targetCtx.drawImage(prevBmp, prev.sx, prev.sy, prev.sw, prev.sh, box.dx, box.dy, box.dw, box.dh);
             targetCtx.globalCompositeOperation = typeof PLUS_LIGHTER_OP === "string" && PLUS_LIGHTER_OP ? PLUS_LIGHTER_OP : "lighter";
             targetCtx.globalAlpha = baseAlpha * eased;
-            targetCtx.drawImage(curBmp, col * cg.fw, row * cg.fh, cg.fw, cg.fh, box.dx, box.dy, box.dw, box.dh);
+            targetCtx.drawImage(curBmp, cur.sx, cur.sy, cur.sw, cur.sh, box.dx, box.dy, box.dw, box.dh);
             targetCtx.restore();
             return;
           }
         }
-        targetCtx.drawImage(curBmp, col * cg.fw, row * cg.fh, cg.fw, cg.fh, box.dx, box.dy, box.dw, box.dh);
+        targetCtx.drawImage(curBmp, cur.sx, cur.sy, cur.sw, cur.sh, box.dx, box.dy, box.dw, box.dh);
       }, mode === "workloop" && !canBlend ? curBmp : null);
       } catch {
         // Isolate any transient Canvas2D / detached-ImageBitmap exception so orbiting FX never outlive a vanished sprite!
@@ -13641,10 +13612,8 @@
         const rank = getBondRank(prefs.affinity || 0);
         const q = quotaInfo || {};
         const qCfg = prefs.quotaConfig || {};
-        const qPct = typeof q.remainingPct === "number" && Number.isFinite(q.remainingPct)
-          ? Math.max(0, Math.min(100, Math.round(q.remainingPct)))
-          : null;
-        const qModels = Array.isArray(q.models) ? q.models : [];
+        const qPct = buildQuotaViewSummary(q).pct;
+        const qModels = q.source === "antigravity" && Array.isArray(q.models) ? q.models : [];
         const qColorFor = (p) => p === null ? "var(--progress-pending)"
           : p < 20 ? "var(--progress-low)" : p < 50 ? "var(--progress-mid)" : "var(--progress-high)";
         const qBarColor = qColorFor(qPct);
@@ -13745,28 +13714,28 @@
               <span style="font-size:10px;font-variant-numeric:tabular-nums;color:${qPct !== null ? "var(--accent-green)" : "var(--ink-muted)"};">${qPct !== null ? tt("set.remaining", { n: qPct }) : tt("set.pendingSync")}</span>
             </div>
             ${qModels.length > 0 ? `
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">
                 ${qModels.slice(0, 4).map((m) => `
                   <div style="padding:5px 7px;border-radius:7px;background:var(--sub-card-bg);border:1px solid var(--line-soft);display:flex;flex-direction:column;gap:3px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;">
-                      <span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.name}</span>
+                      <span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlText(m.name)}</span>
                       <strong style="font-variant-numeric:tabular-nums;font-weight:600;color:${m.pct < 20 ? "var(--accent-rose)" : m.pct < 50 ? "var(--accent-amber)" : "var(--accent-green)"};">${m.pct}%</strong>
                     </div>
                     <div class="bond-bar" style="height:3px;margin:0;"><span style="width:${m.pct}%;background:${qColorFor(m.pct)};"></span></div>
-                    <div style="font-size:9px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.reset || tt("set.currentFull")}</div>
+                    <div style="font-size:9px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlText(m.reset || tt(m.pct >= 100 ? "set.currentFull" : "set.pendingSync"))}</div>
                   </div>
                 `).join("")}
               </div>
             ` : `
-              <div style="font-size:10.5px;color:var(--ink);">${q.headline || tt("set.quotaDefaultHead")}</div>
-              ${q.subline ? `<div style="font-size:9.5px;color:var(--ink-muted);">${q.subline}</div>` : ""}
+              <div style="font-size:10.5px;color:var(--ink);">${escapeHtmlText(q.headline || tt("set.quotaDefaultHead"))}</div>
+              ${q.subline ? `<div style="font-size:9.5px;color:var(--ink-muted);">${escapeHtmlText(q.subline)}</div>` : ""}
               <div class="bond-bar"><span style="width:${qPct !== null ? qPct : 100}%;background:${qBarColor};"></span></div>
             `}
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;">
               <span style="color:var(--ink-muted);white-space:nowrap;">${tt("set.quotaDisplayLabel")}</span>
               <div class="qp-seg">
-                <button class="qp-chip ${getQuotaDisplayMode(q) === "gemini" ? "active" : ""}" data-quota-mode="gemini" type="button" style="padding:2px 8px;font-size:10px;">${tt("set.quotaDisplayGemini")}</button>
                 <button class="qp-chip ${getQuotaDisplayMode(q) === "all" ? "active" : ""}" data-quota-mode="all" type="button" style="padding:2px 8px;font-size:10px;">${tt("set.quotaDisplayAll")}</button>
+                <button class="qp-chip ${getQuotaDisplayMode(q) === "gemini" ? "active" : ""}" data-quota-mode="gemini" type="button" style="padding:2px 8px;font-size:10px;">${tt("set.quotaDisplayGemini")}</button>
               </div>
             </div>
             <div style="display:flex;gap:5px;margin-top:1px;">
@@ -14047,11 +14016,8 @@
         btn.addEventListener("click", () => {
           const nextMode = btn.dataset.quotaMode === "all" ? "all" : "gemini";
           if (prefs.quotaDisplayMode === nextMode) return;
-          prefs.quotaDisplayMode = nextMode;
           savePrefsPatch({ quotaDisplayMode: nextMode });
-          if (!IS_PANEL_VIEW && quotaInfo && quotaPill?.classList.contains("show")) {
-            renderQuotaPill(quotaInfo, 6000);
-          }
+          refreshVisibleQuota();
           showBubble(tt(nextMode === "all" ? "toast.quotaModeAll" : "toast.quotaModeGemini"), "", 2400);
           renderQuickPanel();
         });
@@ -15094,12 +15060,7 @@
       mutateCare({ exp: 4, coins: 2, mood: 5, energy: -1, dailyPats: 1 });
       // Never force an intrusive Model Selector DOM refresh on casual cat pats (Issue #32):
       // display cached/live Redux quota instantaneously with zero focus/highlight stutter.
-      showQuotaOnPat(false, false).then((freshQuota) => {
-        const qShow = freshQuota || quotaInfo;
-        if (qShow && (typeof qShow.remainingPct === "number" || (Array.isArray(qShow.models) && qShow.models.length > 0))) {
-          spawnQuotaFloatingPopup(qShow, W, H);
-        }
-      });
+      showQuotaOnPat(false, false);
 
       if (pokeCount === 4 && manifest?.clips?.click_tsundere) {
         spawnBurst(fxX, fxY, 10, ["#fda4af", "#fde68a", "#f5a6d8"], "star4");
@@ -15251,6 +15212,8 @@
       if (!p) return;
       const oldSize = prefs.sizePx;
       const oldMaxDpr = resolvePetMaxDpr(prefs);
+      const quotaViewChanged = ["quotaDisplayMode", "language", "themePreset", "sizePx"]
+        .some((key) => key in p && p[key] !== prefs[key]);
       const prevDismissedWp = Array.from(getDismissedWpAnnounceSet());
       Object.assign(prefs, p);
       if (prevDismissedWp.length || Array.isArray(p.dismissedWpAnnounceIds) || p.dismissedWpAnnounceId) {
@@ -15296,7 +15259,7 @@
       }
       if (!IS_PANEL_VIEW) {
         renderUpdateDialog();
-        if (quotaInfo && quotaPill?.classList.contains("show")) renderQuotaPill(quotaInfo, 5600);
+        if (quotaViewChanged) refreshVisibleQuota();
       }
       const editingAccent =
         Date.now() < accentInputActiveUntil ||
@@ -15328,7 +15291,7 @@
           const d = JSON.parse(ev.data);
           quotaInfo = d;
           if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
-          if (!IS_PANEL_VIEW && quotaPill && quotaPill.classList.contains("show")) renderQuotaPill(d, 5200);
+          refreshVisibleQuota();
         } catch {}
       });
       es.addEventListener("pomo-state", (ev) => {
@@ -15661,26 +15624,21 @@
       } else if (mode !== "rest" && manifest && activeClip) {
         const meta = manifest.clips?.[activeClip];
         const perSheet = meta?.framesPerSheet || manifest.framesPerSheet || 48;
-        const clipCols = meta?.cols || manifest.cols || 8;
-        const clipFw = meta?.frameW || manifest.frameW || 600;
-        const clipFh = meta?.frameH || manifest.frameH || 400;
         const sIdx = Math.floor(frameIdx / perSheet);
         const lIdx = frameIdx % perSheet;
         const candidate = getReadySheetBitmap(activeClip, sIdx);
-        if (candidate) {
+        const frame = candidate && sheetFrameRect(candidate, meta, lIdx);
+        if (frame) {
           const box = getClipRenderBox(activeClip, 1, 1);
           const invNx = (nx - 0.5 - box.ox) / box.s + 0.5;
           const invNy = (ny - box.oy) / box.s;
           if (invNx >= 0 && invNx <= 1 && invNy >= 0 && invNy <= 1) {
             srcImg = candidate;
-            sx = (lIdx % clipCols) * clipFw;
-            sy = Math.floor(lIdx / clipCols) * clipFh;
-            sw = clipFw;
-            sh = clipFh;
+            ({ sx, sy, sw, sh } = frame);
             sampleNx = invNx;
             sampleNy = invNy;
             key = `${activeClip}:${frameIdx}`;
-          }
+          } else if (!forgiving) return false;
         }
       }
       const restSrc = (restBitmap && isLiveDrawable(restBitmap) ? restBitmap : null) || (isLiveDrawable(restImg) ? restImg : null);
@@ -16562,6 +16520,13 @@
           }
         }
       }
+      if (quotaPill?.classList.contains("show")) {
+        const qr = quotaPill.getBoundingClientRect();
+        if (winX >= qr.left && winX <= qr.right && winY >= qr.top && winY <= qr.bottom) {
+          showPetTipImmediate(quotaPill);
+          return;
+        }
+      }
       if (pomoPill && pomoPill.classList.contains("show")) {
         const pr = rects.pomo || pomoPill.getBoundingClientRect();
         if (pr.width > 0 && winX >= pr.left && winX <= pr.right && winY >= pr.top && winY <= pr.bottom) {
@@ -16622,12 +16587,7 @@
       e.stopPropagation();
       squashX = 1.09; squashY = 0.92;
       synthPlay("starChime");
-      const W = canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5);
-      const H = canvasBox.clientHeight || prefs.sizePx;
-      showQuotaOnPat(true, true).then((freshQuota) => {
-        const qShow = freshQuota || quotaInfo;
-        if (qShow) spawnQuotaFloatingPopup(qShow, W, H);
-      });
+      showQuotaOnPat(true, true);
     });
     quotaPill.addEventListener("pointerenter", () => {
       quotaPillHovered = true;

@@ -2149,6 +2149,27 @@ export async function applyUpdateFromUrl({
     let deltaApiFailed = false;
     let lastErr = null;
 
+    // A code-only archive may publish the single-sheet manifest but omit its
+    // binaries. Reject that candidate if the installed copy is still a v5 pair.
+    const selectZipRoot = () => {
+      copySrc = findExtractedPackageRoot(extractDir);
+      const nested = fs.existsSync(path.join(copySrc, "gemini-loop", "loop-companion.mjs"));
+      copyDest = nested ? targetRoot : path.join(targetRoot, "gemini-loop");
+      const prefix = nested ? "gemini-loop/sheets/" : "sheets/";
+      const manifest = checkedUpdatePath(copySrc, prefix + "manifest.json");
+      if (!fs.existsSync(manifest)) return;
+      const { clips } = JSON.parse(fs.readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""));
+      for (const name of BUNDLED_STUDIO_CLIPS) {
+        const meta = clips?.[name];
+        if (meta?.files?.length !== 1 || meta.files[0] !== name + "_0.webp") continue;
+        const rel = prefix + meta.files[0];
+        const staged = checkedUpdatePath(copySrc, rel);
+        if (!sheetFitsGrid(fs.existsSync(staged) ? staged : checkedUpdatePath(copyDest, rel), meta)) {
+          throw new Error("Missing or mismatched studio sheet in update: " + rel);
+        }
+      }
+    };
+
     // Strategy 1: Ultra-fast GitHub Tree delta sync first for small code-only updates (<=24 files & <=12MB)
     // Avoids downloading a ~50MB code+sheets archive when only JS/HTML/JSON files changed.
     if (hasLocalHeavyAssets) {
@@ -2192,10 +2213,7 @@ export async function applyUpdateFromUrl({
         await downloadZipWithRetries(validCodeZip, "code-zip", 2);
         emit({ stage: "extracting", progressPct: 72, updateMethod: "code-zip" });
         await extractZipArchive(zipPath, extractDir);
-        const pkgRoot = findExtractedPackageRoot(extractDir);
-        const hasNestedCompanion = fs.existsSync(path.join(pkgRoot, "gemini-loop", "loop-companion.mjs"));
-        copySrc = pkgRoot;
-        copyDest = hasNestedCompanion ? targetRoot : path.join(targetRoot, "gemini-loop");
+        selectZipRoot();
         method = "code-zip";
         extractedZip = true;
       } catch (err) {
@@ -2247,10 +2265,7 @@ export async function applyUpdateFromUrl({
           await downloadZipWithRetries(cand.url, cand.method, 2);
           emit({ stage: "extracting", progressPct: 72, updateMethod: cand.method });
           await extractZipArchive(zipPath, extractDir);
-          const pkgRoot = findExtractedPackageRoot(extractDir);
-          const hasNestedCompanion = fs.existsSync(path.join(pkgRoot, "gemini-loop", "loop-companion.mjs"));
-          copySrc = pkgRoot;
-          copyDest = hasNestedCompanion ? targetRoot : path.join(targetRoot, "gemini-loop");
+          selectZipRoot();
           method = cand.method;
           okFull = true;
           break;
@@ -2306,6 +2321,57 @@ export async function applyUpdateFromUrl({
   } finally {
     try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
   }
+}
+
+// v5 predates these single-sheet replacements. Pin repairs to the same Git
+// blobs as dev.7, never to the moving branch head or the old two-sheet pack.
+const BUNDLED_STUDIO_CLIPS = new Set(["act_code", "act_spin", "play_magic_flower", "sea_fu"]);
+const STUDIO_REVISION = "41ed02b768f78e05c7a6a5cf9334a9c26dd30cc8";
+const STUDIO_REPAIRS = {
+  act_code: { sha: "a7a05b2f3104de58f594c3f3647194c8f216d39b", size: 1301692, renderScale: 1.0006, renderOffsetY: 0.0015 },
+  act_spin: { sha: "b88760efe0711917318d7b1c680a9f9decd541ac", size: 1963860, renderScale: 0.9926, renderOffsetY: 0.0041 },
+  play_magic_flower: { sha: "50a542cbd410e2f069e30dcc7e55381160c4bcc1", size: 1421576, renderScale: 1.0006, renderOffsetY: 0.0149 },
+  sea_fu: { sha: "b13a5f59376e0a9b1376e3f2c1baa6f73695c082", size: 1614908, renderScale: 1.0241, renderOffsetY: 0.0031 },
+};
+
+function studioClipMeta(name) {
+  const spin = name === "act_spin";
+  const { renderScale, renderOffsetY } = STUDIO_REPAIRS[name];
+  return {
+    files: [name + "_0.webp"], duration: spin ? 6.261 : 6.857, fps: spin ? 11.5 : 10.5,
+    cols: spin ? 8 : 9, rows: spin ? 9 : 8, framesPerSheet: 72, frames: 72,
+    frameW: spin ? 600 : 450, frameH: spin ? 400 : 300, pack: "ext106",
+    renderScale, renderOffsetY, ver: "v4",
+  };
+}
+
+function sheetFitsGrid(file, meta) {
+  let fd;
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    fd = fs.openSync(file, "r");
+    const h = Buffer.alloc(30);
+    if (fs.readSync(fd, h, 0, h.length, 0) !== h.length ||
+        h.toString("ascii", 0, 4) !== "RIFF" || h.toString("ascii", 8, 12) !== "WEBP" ||
+        h.readUInt32LE(4) + 8 !== fs.fstatSync(fd).size) return false;
+    const w = meta.cols * meta.frameW;
+    const height = meta.rows * meta.frameH;
+    switch (h.toString("ascii", 12, 16)) {
+      case "VP8X": return 1 + h.readUIntLE(24, 3) === w && 1 + h.readUIntLE(27, 3) === height;
+      case "VP8L": return h[20] === 0x2f && 1 + (h.readUInt16LE(21) & 0x3fff) === w && 1 + ((h.readUInt32LE(21) >>> 14) & 0x3fff) === height;
+      case "VP8 ": return (h.readUInt16LE(26) & 0x3fff) === w && (h.readUInt16LE(28) & 0x3fff) === height;
+      default: return false;
+    }
+  } catch { return false; }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+// A stale _0 from v5 must not make the repair action disappear in Settings.
+export function isStaleStudioClip(sheetsDir, name, meta) {
+  if (!BUNDLED_STUDIO_CLIPS.has(name)) return false;
+  const expected = studioClipMeta(name);
+  return meta.files.length !== 1 || meta.files[0] !== expected.files[0] ||
+    !sheetFitsGrid(path.join(sheetsDir, expected.files[0]), expected);
 }
 
 export async function installPack106FromUrl({
@@ -2434,94 +2500,115 @@ export async function installPack106FromUrl({
     }
     const protectHigherLocalGen = localGen > 0 && extGen < localGen;
 
-    const webpRe = /^([a-z0-9_]+)_[01]\.webp$/;
-    const expectedWebps = new Set();
+    if (!localMan) throw new Error("106-action pack requires an installed sheets/manifest.json");
+    const beforeMerge = JSON.stringify(localMan);
+    // Compute the effective catalog first. Legacy v5 includes the studio pairs,
+    // newer archives may omit them entirely. Neither case changes our whitelist.
+    const protectedBundledClips = new Set();
+    if (localGen === 10) {
+      for (const name of BUNDLED_STUDIO_CLIPS) {
+        protectedBundledClips.add(name);
+        localMan.clips[name] = studioClipMeta(name);
+      }
+      // These two expansion actions also ship in Git (96 frames, not 72).
+      for (const name of ["move_crab", "move_run"]) {
+        const cur = localMan.clips[name];
+        if (cur?.files?.length === 2 && [0, 1].every(i =>
+          cur.files[i] === name + "_" + i + ".webp" &&
+          sheetFitsGrid(path.join(sheetsDir, cur.files[i]), localMan))) {
+          protectedBundledClips.add(name);
+          for (const k of ["cols", "rows", "frameW", "frameH", "frames", "framesPerSheet"]) delete cur[k];
+        }
+      }
+    }
+
+    const expectedWebps = new Map();
     let nonCoreClipCount = 0;
     for (const [clipName, meta] of Object.entries(extClips)) {
-      if (CORE_16_CLIPS.has(clipName)) continue;
-      if (!meta || !Array.isArray(meta.files) || meta.files.length === 0) continue;
+      if (CORE_16_CLIPS.has(clipName) || protectedBundledClips.has(clipName)) continue;
+      if (!/^[a-z0-9_]+$/.test(clipName) || Object.hasOwn(Object.prototype, clipName) ||
+          !Array.isArray(meta?.files) || !meta.files.length || meta.files.length > 2 ||
+          !meta.files.every((fn, i) => fn === clipName + "_" + i + ".webp")) {
+        throw new Error("Invalid expansion file entry in expansion-manifest.json: " + clipName);
+      }
       nonCoreClipCount += 1;
-      if (extGen >= 10) {
-        const minSheets = Math.max(1, Math.ceil((Number(meta.frames) || 72) / (Number(meta.framesPerSheet) || 36)));
-        if (meta.files.length < minSheets) {
-          throw new Error(`Incomplete esrgan10 clip '${clipName}': declared ${meta.files.length} sheet(s), expected ${minSheets}`);
+      const cur = localMan.clips[clipName];
+      // For the same generation, the shipped catalog has newer timing, offsets,
+      // cache keys and grid defaults. Never reintroduce obsolete pack values.
+      const nextMeta = cur && localGen >= extGen && cur.files?.length === meta.files.length
+        ? { ...cur, files: meta.files }
+        : { ...meta };
+      if (cur) {
+        for (const rk of ["renderScale", "renderOffsetX", "renderOffsetY"]) {
+          if (Number.isFinite(cur[rk]) && (localGen >= extGen || !Number.isFinite(nextMeta[rk]))) nextMeta[rk] = cur[rk];
         }
       }
-      for (const fn of meta.files) {
-        const m = String(fn || "").match(webpRe);
-        if (!m || CORE_16_CLIPS.has(m[1])) {
-          throw new Error(`Invalid expansion file entry in expansion-manifest.json: ${fn}`);
-        }
-        expectedWebps.add(fn);
+      localMan.clips[clipName] = nextMeta;
+      const grid = { ...localMan, ...nextMeta };
+      if (extGen >= 10 && (![grid.cols, grid.rows, grid.frameW, grid.frameH, grid.frames, grid.framesPerSheet]
+          .every(n => Number.isSafeInteger(n) && n > 0) ||
+          grid.framesPerSheet !== grid.cols * grid.rows ||
+          meta.files.length !== Math.ceil(grid.frames / grid.framesPerSheet))) {
+        throw new Error("Incomplete esrgan10 clip: " + clipName);
       }
+      for (const fn of meta.files) expectedWebps.set(fn, grid);
     }
-    // Validate expansion-manifest.json independently BEFORE unioning localMan.clips!
-    const minExpectedWebps = extGen >= 10 ? 180 : 92;
-    if (nonCoreClipCount < 90 || expectedWebps.size < minExpectedWebps) {
-      throw new Error(`Invalid 106-action pack archive: expected at least 90 expansion clips / ${minExpectedWebps} sheets, got ${nonCoreClipCount} clips / ${expectedWebps.size} sheets`);
+    const minClips = 90 - protectedBundledClips.size;
+    const minExpectedWebps = extGen >= 10 ? minClips * 2 : 92;
+    if (nonCoreClipCount < minClips || expectedWebps.size < minExpectedWebps) {
+      throw new Error("Invalid 106-action pack archive: insufficient expansion clips or sheets");
     }
-    if (localMan?.clips) {
-      for (const [clipName, meta] of Object.entries(localMan.clips)) {
-        if (CORE_16_CLIPS.has(clipName)) continue;
-        if (meta && Array.isArray(meta.files)) {
-          for (const fn of meta.files) {
-            const m = String(fn || "").match(webpRe);
-            if (m && !CORE_16_CLIPS.has(m[1])) expectedWebps.add(fn);
-          }
-        }
-      }
+    for (const [name, meta] of Object.entries(localMan.clips)) {
+      if (CORE_16_CLIPS.has(name) || protectedBundledClips.has(name) || meta?.pack !== "ext106") continue;
+      if (!Object.hasOwn(extClips, name)) throw new Error("Missing expansion clip: " + name);
     }
 
     const foundFiles = [];
     const seen = new Set();
     for (const dir of candidateDirs) {
-      if (!fs.existsSync(dir)) continue;
+      if (!fs.existsSync(dir) || !fs.lstatSync(dir).isDirectory()) continue;
       for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (!ent.isFile()) continue;
-        if (!expectedWebps.has(ent.name)) continue; // Strictly whitelist expected expansion WebPs only!
-        if (seen.has(ent.name)) continue;
+        if (!ent.isFile() || !expectedWebps.has(ent.name) || seen.has(ent.name)) continue;
         seen.add(ent.name);
-        foundFiles.push({ name: ent.name, src: path.join(dir, ent.name) });
+        const src = path.join(dir, ent.name);
+        if (extGen >= 10 && !sheetFitsGrid(src, expectedWebps.get(ent.name))) {
+          throw new Error("Invalid expansion WebP grid: " + ent.name);
+        }
+        foundFiles.push({ name: ent.name, src });
       }
     }
     if (foundFiles.length !== expectedWebps.size) {
-      const missing = [...expectedWebps].filter((fn) => !seen.has(fn));
-      throw new Error(`Incomplete 106-action pack archive: missing ${missing.length} expected sheets (${missing.slice(0, 5).join(", ")})`);
+      const missing = [...expectedWebps.keys()].filter((fn) => !seen.has(fn));
+      throw new Error("Incomplete 106-action pack archive: missing " + missing.length + " expected sheets (" + missing.slice(0, 5).join(", ") + ")");
     }
 
-    const BUNDLED_STUDIO_CLIPS = new Set(["act_code", "act_spin", "play_magic_flower", "sea_fu"]);
-    const protectedBundledClips = new Set();
-    if (localMan?.clips) {
-      for (const clipName of BUNDLED_STUDIO_CLIPS) {
-        const curMeta = localMan.clips[clipName];
-        if (
-          curMeta &&
-          Array.isArray(curMeta.files) &&
-          curMeta.files.length === 1 &&
-          curMeta.files[0] &&
-          fs.existsSync(path.join(sheetsDir, curMeta.files[0]))
-        ) {
-          protectedBundledClips.add(clipName);
-        }
+    // Verify the originals, not just the filenames. Stage *all* repairs before
+    // touching the live installation, especially when an old _0 is 3600x2400.
+    for (const clipName of protectedBundledClips) {
+      for (const name of localMan.clips[clipName].files) {
+        expectedWebps.set(name, { ...localMan, ...localMan.clips[clipName] });
+        if (!BUNDLED_STUDIO_CLIPS.has(clipName)) continue;
+        const { sha, size } = STUDIO_REPAIRS[clipName];
+        const current = checkedUpdatePath(sheetsDir, name);
+        if (await localFileMatchesGitSha(current, sha, size)) continue;
+        const relPosix = "gemini-loop/sheets/" + name;
+        const src = path.join(workDir, name);
+        await httpDownloadFile("https://raw.githubusercontent.com/" + DEFAULT_REPO + "/" + STUDIO_REVISION + "/" + relPosix, src, {
+          userAgent, expectedGitBlob: { relPosix, sha, size },
+        });
+        foundFiles.push({ name, src });
       }
     }
 
-    fs.mkdirSync(sheetsDir, { recursive: true });
     emit({ stage: "installing", progressPct: 82 });
+    const stamp = path.join(sheetsDir, ".pack106-esrgan10.stamp");
+    if (!protectHigherLocalGen && extGen >= 10) fs.rmSync(stamp, { force: true });
     let copied = 0;
     for (let i = 0; i < foundFiles.length; i++) {
       const f = foundFiles[i];
-      const mClip = String(f.name || "").match(webpRe);
-      const isProtectedBundled = Boolean(mClip && protectedBundledClips.has(mClip[1]));
-      const destPath = path.join(sheetsDir, f.name);
-      if (isProtectedBundled) {
-        // Keep the git-tracked studio-rebuilt single-sheet WebP intact and remove any deprecated _1.webp from the pack
-        if (f.name.endsWith("_1.webp") && fs.existsSync(destPath)) {
-          try { fs.unlinkSync(destPath); } catch {}
-        }
-      } else if (!protectHigherLocalGen || !fs.existsSync(destPath)) {
-        // Do not downgrade already-upgraded local sheets (e.g. esrgan8+) with an older pack archive unless missing on disk
-        writeFileAtomicallyRobust(f.src, destPath, `gemini-loop/sheets/${f.name}`);
+      const destPath = checkedUpdatePath(sheetsDir, f.name);
+      if (!protectHigherLocalGen || !fs.existsSync(destPath)) {
+        writeFileAtomicallyRobust(f.src, destPath, "gemini-loop/sheets/" + f.name);
         copied += 1;
       }
       if (i % 8 === 0 || i === foundFiles.length - 1) {
@@ -2532,54 +2619,22 @@ export async function installPack106FromUrl({
       }
     }
 
-    // Ensure local manifest.json contains all expansion clip definitions without downgrading higher-version FPS/duration
-    if (extMan && localMan?.clips) {
-      const extClips = extMan?.clips || extMan;
-      if (extClips && typeof extClips === "object") {
-        let changed = 0;
-        for (const [clipName, meta] of Object.entries(extClips)) {
-          if (CORE_16_CLIPS.has(clipName) || protectedBundledClips.has(clipName)) continue;
-          if (meta && Array.isArray(meta.files)) {
-            const cur = localMan.clips[clipName];
-            const nextMeta = (protectHigherLocalGen && cur && typeof cur.fps === "number")
-              ? { ...meta, fps: cur.fps, duration: cur.duration ?? +(Number(meta.frames || 72) / cur.fps).toFixed(3) }
-              : { ...meta };
-            if (cur) {
-              for (const rk of ["renderScale", "renderOffsetX", "renderOffsetY"]) {
-                if (typeof nextMeta[rk] !== "number" && typeof cur[rk] === "number" && Number.isFinite(cur[rk])) {
-                  nextMeta[rk] = cur[rk];
-                }
-              }
-            }
-            const prevJson = cur ? JSON.stringify(cur) : "";
-            if (prevJson !== JSON.stringify(nextMeta)) {
-              localMan.clips[clipName] = nextMeta;
-              changed += 1;
-            }
-          }
-        }
-        if (changed > 0) {
-          const tmpM = `${localManifestPath}.tmp-${process.pid}`;
-          fs.writeFileSync(tmpM, JSON.stringify(localMan, null, 2), "utf8");
-          try { fs.renameSync(tmpM, localManifestPath); } catch {
-            fs.copyFileSync(tmpM, localManifestPath);
-            try { fs.unlinkSync(tmpM); } catch {}
-          }
-        }
-      }
-    }
-
     if (!protectHigherLocalGen && extGen >= 10) {
-      const missingOnDisk = [...expectedWebps].filter((fn) => {
-        const mClip = String(fn || "").match(webpRe);
-        if (mClip && protectedBundledClips.has(mClip[1]) && fn.endsWith("_1.webp")) return false;
-        return !fs.existsSync(path.join(sheetsDir, fn));
-      });
+      const missingOnDisk = [...expectedWebps.keys()].filter(fn => !sheetFitsGrid(path.join(sheetsDir, fn), expectedWebps.get(fn)));
       if (missingOnDisk.length > 0) {
-        throw new Error(`Post-install verification failed: ${missingOnDisk.length} esrgan10 sheets missing (${missingOnDisk.slice(0, 5).join(", ")})`);
+        throw new Error("Post-install verification failed: missing or invalid esrgan10 sheets (" + missingOnDisk.slice(0, 5).join(", ") + ")");
       }
-      fs.writeFileSync(path.join(sheetsDir, ".pack106-esrgan10.stamp"), "wide-3x2-esrgan10\n", "utf8");
     }
+    if (beforeMerge !== JSON.stringify(localMan)) {
+      const staged = path.join(workDir, "manifest.json");
+      fs.writeFileSync(staged, JSON.stringify(localMan, null, 2) + "\n", "utf8");
+      writeFileAtomicallyRobust(staged, localManifestPath, "gemini-loop/sheets/manifest.json");
+    }
+    for (const name of BUNDLED_STUDIO_CLIPS) {
+      if (!protectedBundledClips.has(name)) continue;
+      try { fs.unlinkSync(path.join(sheetsDir, name + "_1.webp")); } catch {}
+    }
+    if (!protectHigherLocalGen && extGen >= 10) fs.writeFileSync(stamp, "wide-3x2-esrgan10\n", "utf8");
 
     emit({ stage: "done", progressPct: 100 });
     return { ok: true, copied };

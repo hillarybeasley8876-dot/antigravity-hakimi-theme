@@ -1,7 +1,7 @@
 {
-  "version": "11.37-dev.7",
+  "version": "11.37-dev.8",
   "versionEpoch": 1,
-  "displayVersion": "2.5-dev.7",
+  "displayVersion": "2.5-dev.8",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.4",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-31T10:16:00+08:00",
+  "updatedAt": "2026-12-31T10:50:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.5-dev.7 (v11.37-dev.7)] ① 回退底部大号额度卡片并升级头顶飘字额度显示：底部 #quota-pill 恢复精巧紧凑胶囊（保留「仅 Gemini / 完整额度」设置切换与超长气泡平滑滚动），摸头头顶飘字「⚡ Gemini 周 XX% · 5h XX%」升级为更大更醒目的粗体描边文字（15.5–19.5px 自适应字号、深浅主题高对比描边、完整模式下双行居中、1.1s 稳态停留再柔和淡出）；② 修复工具调用 / 写码动作错位腰斩双影及废弃粉色笔记本动画回流：还原 act_code / act_spin / play_magic_flower / sea_fu 四套精修单图序列帧真实网格参数（移除废弃 _1.webp 引用），新增运行时图集尺寸自适配保护与 106 动作包安装防覆盖护盾。",
-    "zh-TW": "[Dev 分支更新 v2.5-dev.7 (v11.37-dev.7)] ① 回退底部大號額度卡片並升級頭頂飄字額度顯示：底部 #quota-pill 恢復精巧緊湊膠囊（保留「僅 Gemini / 完整額度」設定切換與超長氣泡平滑捲動），摸頭頭頂飄字「⚡ Gemini 週 XX% · 5h XX%」升級為更大更醒目的粗體描邊文字（15.5–19.5px 自適應字號、深淺主題高對比描邊、完整模式雙行置中、1.1s 穩態停留再柔和淡出）；② 修復工具呼叫 / 寫碼動作錯位腰斬雙影及廢棄粉色筆電動畫回流：還原 act_code / act_spin / play_magic_flower / sea_fu 四套精修單圖序列幀真實網格參數（移除廢棄 _1.webp 引用），新增執行時圖集尺寸自適配保護與 106 動作包安裝防覆寫護盾。",
-    "en": "[Dev v2.5-dev.7 (v11.37-dev.7)] (1) Reverted the bulky bottom #quota-pill tile card back to its sleek compact pill (retaining the 'Gemini Only / Full Quota' setting & smooth auto-scrolling long speech bubbles) and enlarged the floating pat-quota popup above Hakimi's head ('⚡ Gemini ...') with crisp 15.5–19.5px bold outlined typography, Daylight/dark adaptive contrast, 2-line wrap in full mode, and ~1.1s steady readability before fade; (2) Fixed vertically split/clipped double-pet rendering and deprecated pink-laptop act_code regression by restoring exact single-sheet studio-rebuilt geometry for act_code, act_spin, play_magic_flower, and sea_fu in manifest.json, adding a runtime sprite-grid self-healing guard in pet-window.html, and protecting those 4 bundled studio sheets during 106-pack installation.",
-    "ja": "[Dev v2.5-dev.7 (v11.37-dev.7)] ① 下部の大型残量カードを元のスリムなコンパクト表示へ戻し（「Gemini のみ／全モデル」設定と長文吹き出し自動スクロールは維持）、なでた際に頭上へ浮かぶ「⚡ Gemini ...」フローティング表示を 15.5〜19.5px の太字アウトライン付き大型フォントへ拡大強化（明暗テーマ対応・全表示時は2行中央揃え・約1.1秒視認ホールド）；② ツール実行時の上下分割・二重表示バグおよび廃止済みピンクノートPC版 act_code の再混入を修正（act_code / act_spin / play_magic_flower / sea_fu の精修単一シート実グリッドを復元し、実行時グリッド保護と106パック上書き防止ガードを追加）。",
-    "ko": "[Dev v2.5-dev.7 (v11.37-dev.7)] ① 하단의 큰 잔량 카드를 기존의 슬림한 콤팩트 필로 되돌리고('Gemini만 / 전체 표시' 설정과 긴 말풍선 자동 스크롤 유지), 쓰다듬을 때 머리 위에 뜨는 '⚡ Gemini ...' 플로팅 잔량 텍스트를 15.5–19.5px 굵은 외곽선 폰트로 확대·강화했습니다(다크/라이트 고대비·전체 모드 2줄 정렬·약 1.1초 유지 후 페이드); ② 도구 호출 시 상하 절단·이중 렌더링 버그 및 폐기된 핑크 노트북 act_code 재출현을 수정했습니다(act_code / act_spin / play_magic_flower / sea_fu 단일 시트 그리드 복원, 런타임 그리드 자가 보정 및 106팩 덮어쓰기 보호 추가)."
+    "zh-CN": "[Dev 分支更新 v2.5-dev.8 (v11.37-dev.8)] ① 摸头额度默认恢复展示全部模型（Gemini + Claude/GPT，切到 Claude 时自动显示当前模型额度，设置中仍可选「仅 Gemini」），头顶飘字微调为精致轻盈的 12.5–14px 半粗体与柔和微阴影（去掉厚重描边，双行清爽不挡头）；② Codex Ultra 深度审计加固：统一精灵图绘制、交叉淡入、拖拽落地与 Alpha 命中采样的实际尺寸裁切；修复输入框趴姿 Peek 图集尺寸校验与长气泡 CSS !important 阻塞滚动问题；加固 106 动作包原稿 SHA-1 校验恢复与 5 语言额度/进度条/重置时间前后端完全一致。",
+    "zh-TW": "[Dev 分支更新 v2.5-dev.8 (v11.37-dev.8)] ① 摸頭額度預設恢復顯示全部模型（Gemini + Claude/GPT，切換至 Claude 時自動顯示當前模型額度，設定中仍可選「僅 Gemini」），頭頂飄字微調為精緻輕盈的 12.5–14px 半粗體與柔和微陰影（去除厚重描邊，雙行清爽不擋頭）；② Codex Ultra 深度稽核加固：統一精靈圖繪製、交叉淡入、拖曳落地與 Alpha 命中取樣的實際尺寸裁切；修復輸入框趴姿 Peek 圖集尺寸校驗與長氣泡 CSS !important 阻塞捲動問題；加固 106 動作包原稿 SHA-1 校驗恢復與 5 語言額度／進度條／重設時間前後端一致。",
+    "en": "[Dev v2.5-dev.8 (v11.37-dev.8)] (1) Restored default pat-quota display to Full Quota ('all', showing both Gemini and Claude/GPT so switching to Claude immediately displays Claude quota, while keeping 'Gemini Only' optional in Settings) and refined the floating pat-quota typography to a crisp, airy 12.5–14px semi-bold with subtle shadow; (2) Codex Ultra audit hardening: unified real-dimension sprite slicing across draw, crossfade, drag-land, and alpha hit-testing; added per-sheet validation in Composer Peek and fixed CSS !important blocking Peek bubble scroll; added SHA-1 verification/recovery for the 4 bundled studio sheets in the 106-pack updater; unified 5-language quota summaries, active-family progress bars, and reset times across backend & UI.",
+    "ja": "[Dev v2.5-dev.8 (v11.37-dev.8)] ① なでた際の残量表示を既定で「全モデル表示」（Gemini + Claude/GPT、Claude 切替時も即時表示・「Gemini のみ」は設定で選択可能）に戻し、頭上フローティング文字を 12.5〜14px の軽やかなセミボールド＋繊細シャドウへ調整；② Codex Ultra 監査強化：描画・クロスフェード・着地・Alpha 当たり判定のシート裁切を統一、Composer Peek のシート検証と !important による長文スクロール阻害を修正、106パックの精修4シート SHA-1 保護と5言語残量ロジックの完全統一を実施しました。",
+    "ko": "[Dev v2.5-dev.8 (v11.37-dev.8)] ① 쓰다듬기 잔량 표시 기본값을 '전체 표시'(Gemini + Claude/GPT, Claude 전환 시 즉시 표시 · 설정에서 'Gemini만' 선택 가능)로 복원하고 머리 위 플로팅 텍스트를 세련된 12.5–14px 세미볼드와 은은한 그림자로 다듬었습니다; ② Codex Ultra 감사 보강: 그리기·크로스페이드·착지·알파 히트테스트 스프라이트 재단 통일, Composer Peek 시트 검증 및 !important 스크롤 차단 수정, 106팩 스튜디오 4종 시트 SHA-1 보호 및 5개 언어 잔량·진행 바·초기화 시간 로직을 백엔드/프론트엔드에 걸쳐 통일했습니다."
   }
 }

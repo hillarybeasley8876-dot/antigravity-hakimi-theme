@@ -219,7 +219,7 @@
       "pack": "ext106",
       "renderScale": 1.0006,
       "renderOffsetY": 0.0015,
-      "ver": "v3"
+      "ver": "v4"
     },
     "act_knock": {
       "files": [
@@ -420,7 +420,7 @@
       "pack": "ext106",
       "renderScale": 0.9926,
       "renderOffsetY": 0.0041,
-      "ver": "v3"
+      "ver": "v4"
     },
     "act_startled": {
       "files": [
@@ -1109,7 +1109,7 @@
       "pack": "ext106",
       "renderScale": 1.0006,
       "renderOffsetY": 0.0149,
-      "ver": "v3"
+      "ver": "v4"
     },
     "play_shuttlecock": {
       "files": [
@@ -1348,7 +1348,7 @@
       "pack": "ext106",
       "renderScale": 1.0241,
       "renderOffsetY": 0.0031,
-      "ver": "v3"
+      "ver": "v4"
     },
     "sea_ghost": {
       "files": [

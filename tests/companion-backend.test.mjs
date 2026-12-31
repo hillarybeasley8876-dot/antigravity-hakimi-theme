@@ -607,6 +607,11 @@ test("106-pack v5 cache-buster stamps and dev-branch pack lookup stay consistent
   assert.match(companionSrc, /\.pack106-esrgan10\.stamp/);
   assert.match(updaterSrc, /\.pack106-esrgan10\.stamp/);
   assert.match(versionMeta.pack106ZipUrl, /antigravity-hakimi-106-pack-v5\.zip$/);
+  assert.ok(companionSrc.includes('const VERSION = "' + versionMeta.version + '";'));
+  for (const lang of i18n.SUPPORTED_LANGS) {
+    assert.ok(versionMeta.notes[lang].includes(versionMeta.displayVersion), lang);
+    assert.ok(versionMeta.notes[lang].includes(versionMeta.version), lang);
+  }
   assert.match(companionSrc, /branch:\s*activeBranch/);
   assert.ok(compareVersions(versionMeta.version, "11.31") > 0, `version ${versionMeta.version} should exceed 11.31`);
 });
@@ -1063,7 +1068,7 @@ test("Codex animation audit invariants: Peek 96-frame inheritance, HEAD_TRACK_B6
 
   // 3. Pack106 installer protects core 16 clips, enforces exact expectedWebps whitelist (>= 92), and prevents esrgan8+ FPS downgrade
   assert.match(updaterSrc, /CORE_16_CLIPS\.has/);
-  assert.match(updaterSrc, /const minExpectedWebps = extGen >= 10 \? 180 : 92;/);
+  assert.match(updaterSrc, /const minExpectedWebps = extGen >= 10 \? minClips \* 2 : 92;/);
   assert.match(updaterSrc, /!Array\.isArray\(localMan\.clips\)|Array\.isArray\(localMan\.clips\)/);
   assert.match(updaterSrc, /foundFiles\.length !== expectedWebps\.size/);
   assert.match(updaterSrc, /protectHigherLocalGen/);
@@ -5244,6 +5249,7 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
     settleLoad(w = 720) {
       this.complete = true;
       this.naturalWidth = w;
+      this.naturalHeight = w === 4800 ? 2400 : 480;
       const fns = this._listeners.load.splice(0);
       for (const fn of fns) fn();
     }
@@ -5377,19 +5383,17 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
     peekPanelOpen: false,
     peekPanelAnchor: "",
     peekPanelHost: null,
-    peekToastTimer: null,
     peekDragWinCleanup: null,
     peekIsSliding: false,
     peekCloseTimer: null,
     peekHopTimer: null,
-    peekBubTimer: null,
     peekBlinkTimer: null,
     peekClipRaf: 0,
     peekFrameTimer: null,
     peekNapUntil: 0,
     peekWorkState: "idle",
     peekPatCount: 0,
-    peekQuotaRemain: null,
+    peekQuotaData: null,
     splashMode: "full",
     lastPeekWorkSeq: 0,
     workbenchSleeping: false,
@@ -5645,9 +5649,8 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
     prefs: { showBubbles: true, petDockMode: "desktop", care: {} },
     updateDialogEl: null,
     bubbleTimer: null,
-    bubbleTextEl: {
-      set textContent(v) { bubbleText = v; },
-    },
+    bubbleTextEl: { classList: { remove() {} } },
+    bubbleTrackEl: { style: {}, set textContent(v) { bubbleText = v; } },
     bubbleEl: {
       dataset: {},
       classList: {
@@ -6292,8 +6295,8 @@ test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sle
   assert.match(petHtml, /<button id="quota-pill" type="button"/);
   assert.match(petHtml, /function buildQuotaViewSummary\(data\)/);
   assert.match(petHtml, /function spawnQuotaFloatingPopup\(data, W, H\)/);
-  assert.match(petHtml, /Math\.max\(15\.5,\s*Math\.min\(19\.5,\s*W \* 0\.046\)\)/);
-  assert.match(petHtml, /holdFrames:\s*72/);
+  assert.match(petHtml, /Math\.max\(12\.5,\s*Math\.min\(14,\s*W \* 0\.033\)\)/);
+  assert.match(petHtml, /holdFrames:\s*68/);
   assert.match(petHtml, /replaceTag:\s*"quota"/);
   assert.match(petHtml, /fxCtx\.strokeText\(/);
   assert.match(petHtml, /data-quota-mode="gemini"/);
@@ -6369,8 +6372,7 @@ test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sle
       "set.quotaDisplayLabel",
       "set.quotaDisplayGemini",
       "set.quotaDisplayAll",
-      "set.quotaPillGeminiTitle",
-      "set.quotaPillAllTitle",
+      "quotaSrv.weekly",
       "set.quotaWinWeekly",
       "set.quotaWin5h",
       "toast.quotaModeGemini",
@@ -6381,10 +6383,10 @@ test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sle
     }
   }
 
-  // 4) Live isolated companion HTTP test: default quotaDisplayMode="gemini" filters headline/tapSummary to Gemini while keeping full models,
-  //    and switching to "all" restores multi-model headline/tapSummary and persists across /api/pet-prefs & /health.
+  // 4) Live isolated companion HTTP test: default quotaDisplayMode="all" shows BOTH Gemini & Claude/GPT (reflecting active Claude model),
+  //    and switching to "gemini" filters headline/tapSummary to Gemini while keeping full models array intact.
   const { run, base, health } = await readyCompanion(t, await unusedPort(t));
-  assert.equal(health.quotaDisplayMode, "gemini");
+  assert.equal(health.quotaDisplayMode, "all");
 
   // Seed both Gemini & Claude/GPT quota buckets via /api/quota-snapshot
   const snapRes = await fetch(`${base}/api/quota-snapshot`, {
@@ -6403,7 +6405,31 @@ test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sle
   });
   assert.equal(snapRes.status, 200);
 
-  // Default mode ("gemini"): headline & tapSummary show ONLY Gemini (90% / 97%), while models keeps all 4 buckets
+  // Default mode ("all"): shows BOTH Gemini & Claude/GPT and reflects active Claude remainingPct (45%)
+  const qAll = await (await fetch(`${base}/api/quota`)).json();
+  assert.equal(qAll.quotaDisplayMode, "all");
+  assert.equal(qAll.remainingPct, 45, "default full mode with Claude active must reflect Claude remainingPct");
+  assert.match(qAll.headline, /Gemini.*\|.*Claude\/GPT/);
+  assert.match(qAll.tapSummary, /Gemini.*\|.*Claude\/GPT/);
+  assert.equal(qAll.models.length, 4, "models array must stay complete for instant mode switching");
+
+  // Invalid mode rejected safely (stays at default "all")
+  await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quotaDisplayMode: "invalid-mode" }),
+  });
+  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "all");
+
+  // Optional switch to "gemini" -> persists & filters headline/tapSummary to Gemini only
+  const pGem = await (await fetch(`${base}/api/pet-prefs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quotaDisplayMode: "gemini" }),
+  })).json();
+  assert.equal(pGem.quotaDisplayMode, "gemini");
+  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "gemini");
+
   const qGem = await (await fetch(`${base}/api/quota`)).json();
   assert.equal(qGem.quotaDisplayMode, "gemini");
   assert.equal(qGem.remainingPct, 90);
@@ -6411,30 +6437,781 @@ test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sle
   assert.doesNotMatch(qGem.headline, /Claude\/GPT/);
   assert.match(qGem.tapSummary, /Gemini.*90%.*97%/);
   assert.doesNotMatch(qGem.tapSummary, /Claude\/GPT/);
-  assert.equal(qGem.models.length, 4, "models array must stay complete for instant mode switching");
-
-  // Invalid mode rejected safely
-  await fetch(`${base}/api/pet-prefs`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ quotaDisplayMode: "invalid-mode" }),
-  });
-  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "gemini");
-
-  // Switch to "all" (full quota view) -> persists & updates headline/tapSummary to include Claude/GPT
-  const pAll = await (await fetch(`${base}/api/pet-prefs`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ quotaDisplayMode: "all" }),
-  })).json();
-  assert.equal(pAll.quotaDisplayMode, "all");
-  assert.equal((await (await fetch(`${base}/health`)).json()).quotaDisplayMode, "all");
-
-  const qAll = await (await fetch(`${base}/api/quota`)).json();
-  assert.equal(qAll.quotaDisplayMode, "all");
-  assert.equal(qAll.remainingPct, 45, "in full mode with Claude active, remainingPct reflects active model min");
-  assert.match(qAll.headline, /Gemini.*\|.*Claude\/GPT/);
-  assert.match(qAll.tapSummary, /Gemini.*\|.*Claude\/GPT/);
-  assert.equal(qAll.models.length, 4);
+  assert.equal(qGem.models.length, 4);
   assert.doesNotMatch(run.errors(), /Uncaught exception/);
+});
+
+test("quota summaries agree with the live quota and preference events in every language", async t => {
+  const { run, base } = await readyCompanion(t, await unusedPort(t));
+  const post = async (endpoint, payload) => {
+    const response = await fetch(base + "/api/" + endpoint, { method: "POST", body: JSON.stringify(payload) });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const events = await fetch(base + "/api/events", { signal: AbortSignal.timeout(10000) });
+  const models = [
+    { name: "Claude/GPT · 5h额度", group: "Claude/GPT", window: "5h", pct: 17, reset: "4小时7分后刷新" },
+    { name: "Gemini · 周额度", group: "Gemini", window: "weekly", pct: 93, reset: "3天2小时后刷新" },
+    { name: "Claude/GPT · 周额度", window: "weekly", pct: null },
+    { name: "Gemini · 5h额度", window: "5h", pct: "" },
+    { name: "Gemini · 5h额度", window: "5h", pct: false },
+  ];
+  await post("quota-snapshot", { activeModel: "Gemini Pro", credits: "321", models });
+  const weekly = ["周", "週", "Weekly", "週間", "주간"];
+  const reset = ["3天2小时后刷新", "3天2小時後重設", "Resets in 3d 2h", "3日2時間後に更新", "3일 2시간 후 초기화"];
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const prefs = {};
+  const summarize = vm.runInNewContext(html.slice(html.indexOf("function getQuotaDisplayMode("), html.indexOf("function spawnQuotaFloatingPopup(")) +
+    "\nbuildQuotaViewSummary", { prefs, I18N: i18n, curLang: () => prefs.language, tt: (key, vars) => i18n.t(prefs.language, key, vars) });
+  for (const [index, lang] of i18n.SUPPORTED_LANGS.entries()) {
+    for (const mode of ["gemini", "all"]) {
+      Object.assign(prefs, { language: lang, quotaDisplayMode: mode });
+      await post("pet-prefs", prefs);
+      const data = await (await fetch(base + "/api/quota")).json();
+      const head = `Gemini ${weekly[index]} 93%` + (mode === "all" ? " | Claude/GPT 5h 17%" : "");
+      assert.equal(data.headline, head);
+      assert.equal(data.tapSummary, "⚡ " + head);
+      assert.equal(data.remainingPct, 93, "never mix windows of different providers");
+      assert.equal(data.models.length, 2);
+      assert.equal(data.subline, weekly[index] + " " + reset[index] + " · AI Credits 321");
+      const view = summarize(data);
+      assert.equal(view.headline, data.headline);
+      assert.equal(view.pct, data.remainingPct);
+      assert.equal(view.subline, data.subline);
+      assert.equal(view.tapLines.join(" | "), data.tapSummary);
+      assert.equal(view.tapLines.length, mode === "all" ? 2 : 1);
+      if (index >= 2) assert.doesNotMatch(JSON.stringify(data.models), /[额額]度|后刷新/);
+      prefs.quotaDisplayMode = "gemini";
+      assert.doesNotMatch(summarize(data).headline, /Claude/);
+      assert.equal(summarize(null).headline, i18n.t(lang, "set.quotaTitle"));
+      assert.equal(summarize({ source: "manual", remainingPct: 0, models }).tapLines[0], i18n.t(lang, "toast.quotaTapRemain", { n: 0 }));
+    }
+  }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(run.dir, "prefs.json"))).quotaDisplayMode, "all");
+  let stream = "";
+  for await (const chunk of events.body.pipeThrough(new TextDecoderStream())) {
+    stream += chunk;
+    if (/event: quota\ndata: .*"quotaDisplayMode":"all".*주간.*\n\n/.test(stream)) break;
+  }
+  assert.match(stream, /event: prefs\ndata: .*"quotaDisplayMode":"all"/);
+  assert.match(stream, /event: quota\ndata: .*Gemini 주간 93% \| Claude\/GPT 5h 17%/);
+  const onlyClaude = await post("quota-snapshot", { models: [
+    { name: "Claude/GPT · 周额度", window: "weekly", pct: 2, resetEpochSec: Math.floor(Date.now() / 1000) - 1 },
+  ] });
+  assert.equal(onlyClaude.quota.remainingPct, 100);
+  assert.equal(onlyClaude.quota.models[0].reset, "");
+  assert.equal(onlyClaude.quota.tapSummary, "⚡ Claude/GPT 주간 100%");
+  assert.equal(i18n.formatQuotaReset("en", "", 120, 0), "Resets in 2m");
+  assert.equal(i18n.formatQuotaReset("ko", "即将刷新"), "곧 초기화");
+  assert.equal(i18n.summarizeQuotaModels("en", {
+    models: [{ name: "Gemini", window: "weekly", pct: 1, resetEpochSec: 100 }],
+  }, "gemini").remainingPct, 100);
+});
+
+test("pat popup fits the FX canvas, wakes idle rendering with particles off, and tracks the compact pill", async () => {
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.doesNotMatch(html, /quota-mode-btn|quota-cards|quotaModeBtn|quotaCardsEl|\.q-tile|\.q-mode-btn/);
+  assert.match(html, /#quota-head\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(html, /#pet-stage:has\(#quota-pill.show\) #pet-bubble\s*\{\s*top: 3px/);
+  assert.match(html, /prefs\.perfAuraParticles === "off" \? "none" : effAuraLoop;\s*renderFx\(now, activeAuraLoop\)/);
+  assert.match(html, /escapeHtmlText\(m\.reset \|\| tt\(m\.pct >= 100/);
+  for (const field of ["m.name", "q.headline", "q.subline"]) assert.ok(html.includes("escapeHtmlText(" + field));
+  const part = (start, end) => {
+    const a = html.indexOf(start), b = html.indexOf(end, a);
+    assert.ok(a >= 0 && b > a, start);
+    return html.slice(a, b);
+  };
+  const timers = new Map(), events = {}, writes = [], pending = [], shown = new Set();
+  const quotaPill = {
+    classList: { add: k => shown.add(k), remove: k => shown.delete(k), contains: k => shown.has(k) },
+    dataset: {}, addEventListener: (type, cb) => { events[type] = cb; },
+  };
+  const draws = [];
+  const prefs = { language: "en", quotaDisplayMode: "all", perfAuraParticles: "off", sizePx: 180 };
+  const env = {
+    BASE: "", prefs, I18N: i18n, IS_PANEL_VIEW: false, panelOpen: false, DB: null, dragging: false, napUntil: 0, manifest: null,
+    curLang: () => prefs.language, tt: (key, vars) => i18n.t(prefs.language, key, vars),
+    document: { documentElement: { dataset: { ghPreset: "daylight" } } },
+    bgFxCtx: {}, fxCtx: {
+      clearRect() {}, save() {}, restore() {},
+      strokeText(...args) { draws.push(["stroke", this.strokeStyle, ...args]); },
+      fillText(...args) { draws.push(["fill", this.fillStyle, ...args]); },
+    },
+    mode: "rest", pomoEndAt: 0, activeEggFx: {}, wandMode: false, wandTrail: [], particles: [],
+    floatingTexts: [], thrownTreat: null, shockwaves: [], viewW: 270, viewH: 180,
+    canvasBox: {}, sideDockState: { edge: "" }, quotaPill, quotaHeadEl: {}, quotaSubEl: { style: {} }, quotaBarFill: { style: {} },
+    isRenderPaused: () => false, wakes: 0, wakeLoopNow() { env.wakes++; },
+    setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: fn => timers.delete(fn),
+    fetch: url => new Promise(resolve => pending.push({ url, send: value => resolve({ ok: true, json: async () => value }) })),
+    qpBody: { querySelectorAll: () => ["gemini", "all"].map(quotaMode => ({
+      dataset: { quotaMode }, addEventListener: (_, handler) => { events[quotaMode] = handler; },
+    })) },
+    savePrefsPatch: patch => { writes.push(patch.quotaDisplayMode); Object.assign(prefs, patch); },
+    showBubble() {}, renderQuickPanel() {}, synthPlay() {}, pillSuppressClickUntil: 0,
+  };
+  const api = vm.runInNewContext([
+    part("let quotaInfo = null;", "    prefs = {"),
+    part("function spawnTextPopup(", "function spawnShockwave("),
+    part("let backFxDirty", "function syncCanvasSize"),
+    part('quotaPill.addEventListener("pointerenter"', 'document.getElementById("btn-feed").addEventListener'),
+    part('qpBody.querySelectorAll("[data-quota-mode]")', 'qpBody.querySelectorAll("[data-lang]")'),
+    "({ renderFx, showQuotaOnPat, spawnQuotaFloatingPopup, refreshVisibleQuota, renderQuotaPill })",
+  ].join("\n"), env);
+  const data = {
+    source: "antigravity", activeModel: "Claude", remainingPct: 15, headline: "old headline",
+    models: [{ group: "Gemini", window: "weekly", pct: 88 }, { group: "Claude/GPT", window: "5h", pct: 15 }],
+  };
+  for (const h of [180, 200, 240, 280, 340]) {
+    for (const edge of ["", "left", "right"]) {
+      env.sideDockState.edge = edge;
+      const w = 1.5 * h;
+      const ft = api.spawnQuotaFloatingPopup(data, w, h);
+      assert.ok(ft.fontSize >= 12.5 && ft.fontSize <= 14);
+      assert.equal(ft.lines.length, 2);
+      assert.ok(ft.minY - ft.fontSize / 2 >= 2);
+      assert.ok(ft.y + ft.lineHeight + ft.fontSize / 2 + 2 <= h * 0.22, h);
+      assert.ok(ft.x - ft.maxWidth / 2 >= (edge === "left" ? 0.286 * w : 0));
+      assert.ok(ft.x + ft.maxWidth / 2 <= w * (edge === "right" ? 0.714 : 1));
+      assert.equal(env.floatingTexts.length, 1);
+    }
+  }
+  env.sideDockState.edge = "";
+  const first = api.showQuotaOnPat();
+  const latest = api.showQuotaOnPat();
+  assert.equal(pending[0].url, "/api/quota");
+  pending[1].send(data);
+  await latest;
+  pending[0].send({ source: "manual", remainingPct: 3 });
+  await first;
+  assert.equal(env.quotaBarFill.style.width, "15%");
+  assert.equal(quotaPill.dataset.level, "low");
+  assert.equal(env.floatingTexts.length, 1);
+  assert.ok(env.wakes > 0);
+  api.renderFx(16, "none");
+  assert.equal(draws.length, 4);
+  assert.match(draws[0][1], /255, 255, 255/);
+  assert.deepEqual(draws[1].slice(0, 3), ["fill", "#b31136", "⚡ Gemini Weekly 88%"]);
+  assert.equal(draws[3][2], "Claude/GPT 5h 15%");
+  assert.equal(env.fxCtx.textBaseline, "middle");
+  events.pointerenter();
+  assert.equal(timers.size, 0);
+  events.gemini();
+  assert.equal(env.quotaBarFill.style.width, "88%");
+  assert.equal(env.floatingTexts[0].lines.length, 1);
+  assert.deepEqual(writes, ["gemini"]);
+  events.pointerleave();
+  assert.deepEqual([...timers.values()], [2200]);
+  prefs.language = "ko";
+  env.document.documentElement.dataset.ghPreset = "crystal";
+  api.refreshVisibleQuota();
+  assert.deepEqual([...timers.values()], [2200]);
+  assert.equal(env.quotaHeadEl.textContent, "Gemini 주간 88%");
+  assert.equal(env.floatingTexts[0].color, "#6ee7b7");
+  api.spawnQuotaFloatingPopup({ source: "session" }, 270, 180);
+  assert.equal(env.floatingTexts.length, 0, "a session-only response must clear the previous percentage");
+  events.click({ stopPropagation() {} });
+  assert.equal(pending[2].url, "/api/quota?refresh=1");
+  pending[2].send(data);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.floatingTexts.length, 1);
+  for (let i = 2; i <= 65; i++) api.renderFx(i * 16.67, "none");
+  assert.equal(env.floatingTexts[0].alpha, 1);
+  for (let i = 66; i <= 210; i++) api.renderFx(i * 16.67, "none");
+  assert.equal(env.floatingTexts.length, 0);
+  const wakes = env.wakes;
+  env.isRenderPaused = () => true;
+  api.spawnQuotaFloatingPopup(data, 360, 240);
+  assert.equal(env.wakes, wakes);
+  assert.equal(env.floatingTexts.length, 0);
+  [...timers.keys()][0]();
+  assert.equal(shown.has("show"), false);
+});
+
+// Small stored ZIP fixtures exercise the platform extractor without third-party tools.
+async function packTestZip(files) {
+  const { crc32 } = await import("node:zlib");
+  let offset = 0;
+  const data = [], directory = [];
+  for (const [name, bytes] of Object.entries(files)) {
+    const header = Buffer.alloc(30), central = Buffer.alloc(46);
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(crc32(bytes), 14);
+    header.writeUInt32LE(bytes.length, 18);
+    header.writeUInt32LE(bytes.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(20, 4);
+    header.copy(central, 6, 4);
+    central.writeUInt32LE(offset, 42);
+    data.push(header, Buffer.from(name), bytes);
+    directory.push(central, Buffer.from(name));
+    offset += header.length + name.length + bytes.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(directory.length / 2, 8);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(Buffer.concat(directory).length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...data, ...directory, end]);
+}
+
+function offlineStudioRequests(t, reply) {
+  const oldProxy = process.env.NO_PROXY;
+  process.env.NO_PROXY = "*";
+  t.after(() => {
+    if (oldProxy === undefined) delete process.env.NO_PROXY;
+    else process.env.NO_PROXY = oldProxy;
+  });
+  t.mock.method(https, "get", (url, _opts, cb) => {
+    const bytes = reply(url.pathname);
+    assert.ok(Buffer.isBuffer(bytes), "Unexpected request: " + url.pathname);
+    const res = Object.assign(Readable.from([bytes]), { statusCode: 200, complete: true, headers: {} });
+    queueMicrotask(() => cb(res));
+    return Object.assign(new EventEmitter(), { setTimeout() {} });
+  });
+}
+
+test("v5 pack validates the effective catalog, repairs stale studio blobs before publishing and preserves calibrated metadata", async t => {
+  const { installPack106FromUrl } = await import("../gemini-loop/updater.mjs");
+  const sheetsDir = temporary(t);
+  const file = name => path.join(sheetsDir, name);
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json")));
+  const manifestFile = file("manifest.json");
+  const stamp = file(".pack106-esrgan10.stamp");
+  const studio = ["act_code", "act_spin", "play_magic_flower", "sea_fu"];
+  const bundled = [...studio, "move_run", "move_crab"];
+  const originals = {};
+  for (const name of bundled) {
+    for (const fn of manifest.clips[name].files) {
+      originals[fn] = fs.readFileSync(path.join(source, "sheets", fn));
+      fs.writeFileSync(file(fn), originals[fn]);
+    }
+  }
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  // VP8X headers stand in for the 3600x2400 (6x6) archive grids.
+  const legacy = Buffer.alloc(8192);
+  legacy.write("RIFF");
+  legacy.writeUInt32LE(legacy.length - 8, 4);
+  legacy.write("WEBPVP8X", 8);
+  legacy.writeUInt32LE(10, 16);
+  legacy.writeUIntLE(3599, 24, 3);
+  legacy.writeUIntLE(2399, 27, 3);
+  const clips = {}, archive = {};
+  for (const [name, meta] of Object.entries(manifest.clips)) {
+    if (meta.pack !== "ext106") continue;
+    const files = [name + "_0.webp", name + "_1.webp"];
+    clips[name] = { ...manifest.clips.act_hum, files, renderScale: 9, renderOffsetY: 9, ver: "v2" };
+    for (const fn of files) archive["sheets/" + fn] = legacy;
+  }
+  const zipped = () => packTestZip({
+    ...archive, "expansion-manifest.json": Buffer.from(JSON.stringify({ layoutVersion: manifest.layoutVersion, clips })),
+  });
+  let zip = await zipped();
+  const repairs = [];
+  let badBlob = false;
+  offlineStudioRequests(t, url => {
+    if (url.endsWith(".zip")) return zip;
+    const fn = path.posix.basename(url);
+    repairs.push(fn);
+    return badBlob ? Buffer.alloc(originals[fn].length) : originals[fn];
+  });
+  const install = () => installPack106FromUrl({
+    sheetsDir, packUrl: "https://github.com/" + DEFAULT_REPO + "/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
+  });
+  assert.equal((await install()).copied, 168);
+  assert.deepEqual(repairs, []);
+  assert.equal(fs.readFileSync(manifestFile, "utf8"), JSON.stringify(manifest));
+  assert.ok(fs.existsSync(stamp));
+  for (const [fn, data] of Object.entries(originals)) assert.ok(fs.readFileSync(file(fn)).equals(data), fn);
+
+  // A pack may omit protected sheets. A damaged local file must never be
+  // mistaken for an original, even with a plausible header and byte count.
+  for (const name of bundled) {
+    for (const fn of clips[name].files) delete archive["sheets/" + fn];
+    delete clips[name];
+  }
+  zip = await zipped();
+  for (const name of studio) fs.writeFileSync(file(name + "_1.webp"), legacy);
+  fs.writeFileSync(file("act_code_0.webp"), legacy);
+  fs.unlinkSync(file("act_spin_0.webp"));
+  const damaged = Buffer.from(originals["sea_fu_0.webp"]);
+  damaged[damaged.length - 1] ^= 1;
+  fs.writeFileSync(file("sea_fu_0.webp"), damaged);
+  const stale = structuredClone(manifest);
+  stale.clips.play_magic_flower = { ...clips.act_hum, files: ["play_magic_flower_0.webp", "play_magic_flower_1.webp"] };
+  fs.writeFileSync(manifestFile, JSON.stringify(stale));
+  fs.unlinkSync(stamp);
+  badBlob = true;
+  await assert.rejects(install(), /Git blob mismatch/);
+  assert.equal(fs.readFileSync(manifestFile, "utf8"), JSON.stringify(stale));
+  assert.ok(fs.existsSync(file("act_code_1.webp")) && !fs.existsSync(stamp));
+  repairs.length = 0;
+  badBlob = false;
+  assert.equal((await install()).copied, 171);
+  assert.deepEqual(repairs.sort(), ["act_code_0.webp", "act_spin_0.webp", "sea_fu_0.webp"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(manifestFile)), manifest);
+  assert.ok(fs.existsSync(stamp));
+  for (const name of studio) assert.ok(!fs.existsSync(file(name + "_1.webp")));
+  for (const [fn, data] of Object.entries(originals)) assert.ok(fs.readFileSync(file(fn)).equals(data), fn);
+
+  delete archive["sheets/act_hum_1.webp"];
+  zip = await zipped();
+  await assert.rejects(install(), /missing 1 expected sheets/);
+  archive["sheets/act_hum_1.webp"] = originals["act_code_0.webp"];
+  zip = await zipped();
+  await assert.rejects(install(), /Invalid expansion WebP grid/);
+  clips.act_hum.files[1] = "act_code_0.webp";
+  zip = await zipped();
+  await assert.rejects(install(), /Invalid expansion file entry/);
+});
+
+test("dev.5/6 local overwrites of unchanged studio blobs are restored by both tree delta and branch ZIP", async t => {
+  const root = temporary(t);
+  const dir = path.join(root, "gemini-loop", "sheets");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(root, "themes", "custom"), { recursive: true });
+  for (const ext of ["jpg", "mp4"]) fs.writeFileSync(path.join(root, "themes", "custom", "bg." + ext), ext);
+  const files = {};
+  for (const name of ["manifest.json", "act_code_0.webp", "act_spin_0.webp", "play_magic_flower_0.webp", "sea_fu_0.webp"]) {
+    files["gemini-loop/sheets/" + name] = fs.readFileSync(path.join(source, "sheets", name));
+  }
+  const zipped = await packTestZip({ ...files, "gemini-loop/loop-companion.mjs": Buffer.from("export default true;") });
+  const partial = await packTestZip({
+    "loop-companion.mjs": Buffer.from("export default true;"),
+    "sheets/manifest.json": files["gemini-loop/sheets/manifest.json"],
+  });
+  const commit = "d".repeat(40);
+  const tree = Object.entries(files).map(([name, bytes]) => ({
+    type: "blob", path: name, size: bytes.length,
+    sha: createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex"),
+  }));
+  const downloads = [];
+  offlineStudioRequests(t, p => {
+    if (p.endsWith("/code.zip")) return partial;
+    if (p.endsWith("/info/refs")) return Buffer.from(commit + " refs/heads/dev\n");
+    if (p.endsWith("/git/trees/" + commit)) return Buffer.from(JSON.stringify({ tree }));
+    if (p.endsWith(".zip")) return zipped;
+    const rel = p.split("/" + commit + "/")[1];
+    downloads.push(rel);
+    return files[rel];
+  });
+  const opts = { branch: "dev", targetRoot: root, zipUrl: "https://github.com/" + DEFAULT_REPO + "/archive/refs/heads/dev.zip" };
+  for (const method of ["delta", "branch-zip"]) {
+    for (const [name, bytes] of Object.entries(files)) {
+      fs.writeFileSync(path.join(root, name), name.endsWith(".json") ? "{}" : Buffer.alloc(bytes.length, 1));
+    }
+    // No delta API on this second pass. The partial code ZIP is unsafe
+    // over an overwritten local sheet and must fall through to the full ZIP.
+    const result = await applyUpdateFromUrl(method === "delta" ? opts : {
+      ...opts, repo: "offline", codeZipUrl: "https://github.com/" + DEFAULT_REPO + "/code.zip",
+    });
+    assert.equal(result.method, method);
+    for (const [name, bytes] of Object.entries(files)) assert.ok(fs.readFileSync(path.join(root, name)).equals(bytes), name);
+  }
+  assert.deepEqual(downloads.sort(), Object.keys(files).sort());
+});
+
+test("long bubbles scroll to the final line, cancel on replacement and survive panel switches", () => {
+  const pet = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(pet, /#bubble-text\s*\{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+  assert.match(pet, /if \(bub\?\.classList\.contains\("show"\)\) hideBubble\(\)/);
+  const trackCss = lc.match(/\.gh-bub-track \{([^}]+)\}/)[1];
+  assert.match(trackCss, /overflow-wrap: anywhere/);
+  assert.doesNotMatch(trackCss, /(?:^|\s)transform:[^;]*!important/, "CSS must not override the scrolling transform");
+  assert.match(lc, /function cleanupComposerPeek\(\) \{[^}]*clearPeekBubbleScroll\(\);/);
+
+  // Use the production display functions with a deterministic rAF/timeout queue.
+  let now = 0, nextId = 0;
+  const pending = new Map();
+  const schedule = (fn, ms) => {
+    const id = nextId++;
+    pending.set(id, { fn, at: now + ms });
+    return id;
+  };
+  function tick(ms) {
+    const end = now + ms;
+    for (;;) {
+      const due = [...pending].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due || due[1].at > end) break;
+      now = due[1].at;
+      pending.delete(due[0]);
+      due[1].fn();
+    }
+    now = end;
+  }
+  function element() {
+    const classes = new Set();
+    return {
+      isConnected: true, dataset: {}, children: [], clientHeight: 32, offsetHeight: 48, offsetWidth: 224,
+      getBoundingClientRect: () => ({ left: 0, top: 160, width: 100 }),
+      style: { setProperty(k, v) { this[k] = v; } },
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+      removeAttribute() { delete this.dataset.tone; },
+      appendChild(el) { this.children.push(el); },
+      querySelector(sel) { return this.children.find(el => "." + el.className === sel); },
+    };
+  }
+  const body = element(), wrap = element(), bub = element(), host = element();
+  bub.className = "gh-peek-bubble";
+  wrap.appendChild(bub);
+  host.style.display = "block";
+  const env = vm.createContext({
+    setTimeout: schedule, clearTimeout: id => pending.delete(id),
+    requestAnimationFrame: fn => schedule(fn, 16), cancelAnimationFrame: id => pending.delete(id),
+    IS_PANEL_VIEW: false, prefs: { showBubbles: true }, updateDialogEl: element(),
+    bubbleEl: element(), bubbleTextEl: element(), bubbleTrackEl: element(),
+    COMPOSER_PEEK_ID: "wrap", PEEK_TOAST_ID: "toast", peekPanelOpen: false, peekPanelHost: host,
+    syncPeekPanelOrbState() {}, window: { innerWidth: 240 },
+    document: { body, createElement: element, getElementById: id => id === "wrap" ? wrap : body.children.find(el => el.id === id) },
+  });
+  vm.runInContext(
+    pet.slice(pet.indexOf("    let bubbleTimer = null;"), pet.indexOf("    // --- Rich Canvas FX")) +
+    lc.slice(lc.indexOf("  let peekBubble = null;"), lc.indexOf("  function applyPeekFx(")) +
+    lc.slice(lc.indexOf("  function closePeekPanel("), lc.indexOf("  function openPeekPanel(")), env
+  );
+
+  const line = "LongWord".repeat(40);
+  const track = env.bubbleTrackEl;
+  track.scrollHeight = 142;
+  env.showBubble(line, "egg", 1500);
+  tick(1600);
+  assert.equal(track.style.transform, "translate3d(0, -110px, 0)");
+  assert.ok(env.bubbleEl.classList.contains("show"));
+  env.showBubble(line);
+  assert.equal(track.style.transform, "translate3d(0, 0, 0)");
+  env.showBubble("   ");
+  assert.equal(pending.size, 0);
+  env.showBubble(line, "work", 0);
+  tick(20000);
+  assert.ok(env.bubbleEl.classList.contains("show"), "sticky work bubble must not auto-hide");
+  env.showBubble(line);
+  tick(16);
+  env.updateDialogEl.classList.add("show");
+  env.showBubble("suppressed");
+  assert.equal(pending.size, 0);
+  assert.ok(!env.bubbleEl.classList.contains("show"));
+
+  env.showPeekBubble("short", 500);
+  const perched = bub.children[0].children[0];
+  perched.scrollHeight = 16;
+  tick(16);
+  assert.equal(bub.style["--gh-bubble-shift"], "70px");
+  env.peekPanelOpen = true;
+  env.showPeekBubble(line, 1600, "egg");
+  const toast = body.children[0];
+  const toastTrack = toast.children[0].children[0];
+  toastTrack.scrollHeight = 152;
+  assert.equal(toast.style.left, "120px");
+  assert.ok(!bub.classList.contains("gh-bub-show"));
+  tick(2000);
+  assert.equal(toastTrack.style.transform, "translate3d(0, -120px, 0)", "old bubble expiry cannot interrupt a new toast");
+  assert.ok(toast.classList.contains("gh-bub-show"));
+  env.closePeekPanel();
+  assert.equal(pending.size, 0);
+  assert.ok(!toast.classList.contains("gh-bub-show"));
+
+  env.showPeekBubble(line);
+  perched.scrollHeight = 92;
+  tick(1100);
+  assert.equal(perched.style.transform, "translate3d(0, -60px, 0)");
+  env.showPeekBubble("new");
+  assert.equal(perched.style.transform, "translate3d(0, 0, 0)");
+  env.showPeekBubble("");
+  assert.equal(pending.size, 0);
+  env.showPeekBubble(line);
+  tick(16);
+  wrap.isConnected = false;
+  tick(1050);
+  assert.equal(pending.size, 0, "disconnected composer must release every timer");
+  assert.ok(!bub.classList.contains("gh-bub-show"));
+});
+
+test("all 106 clip grids and sustain ranges are coherent, including studio overrides", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const backend = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const ranges = vm.runInNewContext("(" + html.match(/const WORK_LOOP_RANGES = (\{[\s\S]*?\n    \});/)[1] + ")");
+  const peek = vm.runInNewContext("(" + backend.match(/const PEEK_SUSTAIN_RANGES = (\{[\s\S]*?\n  \});/)[1] + ")");
+  assert.deepEqual(Object.keys(ranges).sort(), Object.keys(peek).sort());
+  for (const [name, { start, end }] of Object.entries(ranges)) {
+    const meta = manifest.clips[name];
+    assert.deepEqual([...peek[name]], [start, end], name);
+    assert.ok(0 <= start && start < end && end < (meta.frames || manifest.frames), name);
+    assert.ok(meta.files[Math.floor(end / (meta.framesPerSheet || manifest.framesPerSheet))], name);
+  }
+  const studio = {
+    act_code: [1.0006, 0.0015],
+    act_spin: [0.9926, 0.0041],
+    play_magic_flower: [1.0006, 0.0149],
+    sea_fu: [1.0241, 0.0031],
+  };
+  for (const [name, meta] of Object.entries(manifest.clips)) {
+    const { cols, rows, frameW, frameH, frames, framesPerSheet, files, renderScale, renderOffsetY = 0 } = { ...manifest, ...meta };
+    assert.equal(cols * rows, framesPerSheet, name);
+    assert.equal(frames, framesPerSheet * files.length, name);
+    const bundledHD = meta.pack !== "ext106" || name === "move_crab" || name === "move_run";
+    assert.equal(frames, bundledHD ? 96 : 72, name);
+    assert.equal(frameW / frameH, manifest.aspect, name);
+    assert.equal(Math.round(meta.duration * meta.fps), frames, name);
+    assert.ok(renderScale >= 0.5 && renderScale <= 2 && Math.abs(renderOffsetY) <= 0.6, name);
+    assert.deepEqual(files, files.map((_, index) => name + "_" + index + ".webp"), name);
+    if (studio[name]) {
+      assert.deepEqual([renderScale, renderOffsetY], studio[name], name);
+      assert.equal(meta.ver, "v4", "discard dev.7 cached v3 pack replacements");
+    }
+    if (studio[name] || bundledHD) {
+      for (const file of files) assert.ok(fs.existsSync(path.join(source, "sheets", file)), file);
+    }
+  }
+});
+
+test("desktop drawing, drag landing and alpha hits use the same decoded frame, even on an older pack", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const grid = html.slice(html.indexOf("const resolveSheetFrameGrid ="), html.indexOf("function requestSheetBitmap("));
+  const hit = html.slice(html.indexOf("function isPointOnCat("), html.indexOf("function setCatHoverState("));
+  const box = html.match(/function getClipRenderBox\(clipName, W, H\) \{[\s\S]*?\n    \}/)[0];
+  const bmp = { width: 3600, height: 2400 };
+  let sampled;
+  const env = {
+    manifest, mode: "workloop", activeClip: "act_code", frameIdx: 55, viewW: 360, viewH: 240,
+    lastRenderHasTransform: false, facingLeft: false, activeEggFx: {}, restImg: null, restBitmap: null,
+    getReadySheetBitmap: () => bmp, isLiveDrawable: (img) => !!img?.width,
+    sampleHitAlpha: (_img, ...args) => { sampled = args.slice(0, 4); return true; },
+  };
+  const api = vm.runInNewContext(grid + box + hit + "\n({sheetFrameRect, isPointOnCat})", env);
+  assert.ok(api.isPointOnCat(180, 120));
+  assert.deepEqual(sampled, [600, 1200, 600, 400]); // frame 55 maps to local 19, not row 6 of a 9-column grid
+  assert.equal(api.isPointOnCat(180, 0), false);
+  for (const [width, height, cols, fw, fh, cap] of [
+    [3600, 2400, 6, 600, 400, 36], [4050, 2400, 9, 450, 300, 72],
+    [4800, 3600, 8, 600, 400, 72], [4800, 2400, 8, 600, 400, 48],
+  ]) {
+    Object.assign(bmp, { width, height });
+    for (let idx = 0; idx < 72; idx++) {
+      env.frameIdx = idx;
+      const local = idx % cap;
+      const expected = [(local % cols) * fw, Math.floor(local / cols) * fh, fw, fh];
+      assert.deepEqual(Object.values(api.sheetFrameRect(bmp, manifest.clips.act_code, idx)), expected);
+      assert.ok(api.isPointOnCat(180, 120));
+      assert.deepEqual(sampled, expected);
+    }
+  }
+  assert.equal(api.sheetFrameRect({ width: 3600, height: 2399 }, manifest.clips.act_code, 1), null);
+  for (const key of ["prevBmp", "curBmp", "dragBmp"]) assert.ok(html.includes("sheetFrameRect(" + key + ","));
+  const requests = [];
+  const request = vm.runInNewContext(grid + html.match(/function requestSheetBitmap\(clipName, sheetIdx\) \{[\s\S]*?\n    \}/)[0] + "\nrequestSheetBitmap", {
+    ...env, BASE: "", sheetKey: (c, i) => c + ":" + i, sheetBlobs: new Map(), sheetBitmaps: new Map(),
+    sheetInflight: new Map(), sheetFailState: new Map(), MAX_CACHED_BLOBS: 8, PINNED_SHEETS: new Set(),
+    performance, evictLruSheets() {},
+    fetch: async (url, { cache }) => { requests.push([url, cache]); return { ok: true, blob: async () => ({}) }; },
+    decodeBlobOffThread: async () => ({ width: 4050, height: requests.length === 1 ? 123 : 2400 }),
+  });
+  assert.equal((await request("act_code", 0)).height, 2400);
+  assert.deepEqual(requests.map((r) => r[1]), ["force-cache", "reload"]);
+  assert.ok(requests[0][0].endsWith("act_code_0.webp?v=" + manifest.layoutVersion + "-v4"));
+});
+
+test("composer peek crops the decoded sheet for every frame and recovers from invalid dimensions", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const grids = lc.slice(lc.indexOf("const resolveSheetFrameGrid ="), lc.indexOf("function loadPeekAsset("));
+  const player = lc.slice(lc.indexOf("function playPeekClip("), lc.indexOf("// Parent-window WebAudio"));
+  const image = (w, h) => ({ complete: true, width: 1, height: 1, naturalWidth: w, naturalHeight: h });
+  function play(name, root, assets) {
+    const frames = [];
+    const loaded = [];
+    let step;
+    const ctx = {
+      document: { getElementById: () => true }, COMPOSER_PEEK_ID: "peek", peekRequest: 0, peekCanvas: { isConnected: true },
+      isWorkbenchMinimized: () => false, workbenchSleeping: false, peekManifestCache: root, performance: { now: () => 0 },
+      peekCvsW: 300, peekCvsH: 200, peekCtx: { clearRect() {}, drawImage: (...args) => frames.push(args) },
+      purgePeekWebpSheets() {}, cancelPeekFrame() {}, stopPeekClip() {}, instanceDisposed: false,
+      requestAnimationFrame: (cb) => { step = cb; return 1; }, setTimeout() {},
+      loadPeekAsset: (file, cb) => {
+        loaded.push(file);
+        const img = assets[file];
+        if (img) cb?.(img);
+        return img;
+      },
+    };
+    vm.runInNewContext(grids + player + "\nplayPeekClip", ctx)(name);
+    return { loaded, frames, draw: (ms) => step(ms) };
+  }
+  const pack = image(3600, 2400);
+  const compact = image(4050, 2400);
+  const hd = image(4800, 3600);
+  const old = play("act_code", manifest, { "act_code_0.webp": pack });
+  old.draw(55000 / 10.5 + 1);
+  assert.equal(old.frames.length, 1);
+  assert.ok(old.frames[0][1] >= 600 && old.frames[0][1] + old.frames[0][3] <= 1200);
+  assert.ok(old.frames[0][2] >= 1200 && old.frames[0][2] + old.frames[0][4] <= 1600);
+  for (const [img, fps, colWidth, rowHeight, last] of [
+    [pack, 12.13, 600, 400, 35], [compact, 10.5, 450, 300, 71], [hd, 12.13, 600, 400, 71],
+  ]) {
+    const missing = play("test", { ...manifest, clips: {} }, { "test_0.webp": img });
+    missing.draw(1000 * last / fps + 1);
+    const [, x, y, w, h] = missing.frames[0];
+    assert.ok(x >= img.naturalWidth - colWidth && x + w <= img.naturalWidth);
+    assert.ok(y >= img.naturalHeight - rowHeight && y + h <= img.naturalHeight);
+  }
+  const second = play("act_note", manifest, { "act_note_0.webp": pack, "act_note_1.webp": compact });
+  second.draw(1000 * (36 + 10) / manifest.clips.act_note.fps + 1);
+  const [src, x, y, w, h] = second.frames[0];
+  assert.equal(src, compact);
+  assert.ok(x >= 450 && x + w <= 900 && y >= 300 && y + h <= 600);
+  const staleMeta = play("act_note", manifest, { "act_note_0.webp": hd });
+  assert.deepEqual(staleMeta.loaded, ["act_note_0.webp"]);
+  staleMeta.draw(71000 / manifest.clips.act_note.fps + 1);
+  assert.ok(staleMeta.frames[0][2] >= 3200);
+  const bad = play("act_code", manifest, { "act_code_0.webp": image(3600, 2433) });
+  assert.deepEqual(bad.loaded, ["act_code_0.webp", "click_happy_0.webp"]);
+  assert.equal(bad.frames.length, 0);
+  const filtered = play("act_code", { ...manifest, clips: {}, catalogClips: ["act_code"] }, { "act_code_0.webp": pack });
+  assert.deepEqual(filtered.loaded, ["click_happy_0.webp"], "do not re-request stale files filtered out by the companion");
+  const broken = play("act_note", manifest, { "act_note_0.webp": pack, "act_note_1.webp": image(0, 0) });
+  broken.draw(36000 / manifest.clips.act_note.fps + 1);
+  assert.equal(broken.loaded.at(-1), "click_happy_0.webp");
+
+  const responses = [];
+  const load = lc.slice(lc.indexOf("let peekManifestCache = null;"), lc.indexOf("\n  ensurePeekManifest();"));
+  const fetchManifest = vm.runInNewContext(load + "\nensurePeekManifest", {
+    fetch: () => new Promise((resolve) => responses.push((value) => resolve({ ok: true, json: () => value }))),
+  });
+  const before = fetchManifest();
+  const after = fetchManifest(true);
+  responses[1](manifest);
+  await after;
+  responses[0]({ clips: {} });
+  await before;
+  assert.equal(await fetchManifest(), manifest, "late manifest response must not revive a pre-update grid");
+});
+
+test("manifest refresh cannot resurrect stale decodes and the fixed side-dock mask rejects mismatched sheets", async () => {
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json"), "utf8"));
+  const blobs = new Map();
+  const inflight = new Map();
+  let resolveOld, closed = false;
+  const env = {
+    manifest, BASE: "", sheetKey: (c, i) => c + ":" + i, sheetBlobs: blobs, sheetBitmaps: new Map(),
+    sheetInflight: inflight, sheetFailState: new Map(), MAX_CACHED_BLOBS: 8, PINNED_SHEETS: new Set(),
+    performance, evictLruSheets() {}, isLiveDrawable: (img) => !!img?.width,
+    fetch: async () => ({ ok: true, blob: async () => ({}) }),
+    decodeBlobOffThread: () => new Promise((resolve) => { resolveOld = resolve; }),
+  };
+  const request = vm.runInNewContext(html.slice(html.indexOf("const resolveSheetFrameGrid ="), html.indexOf("function requestSheetBitmap("))
+    + html.match(/function requestSheetBitmap\(clipName, sheetIdx\) \{[\s\S]*?\n    \}/)[0] + "\nrequestSheetBitmap", env);
+  const old = request("act_code", 0);
+  await new Promise((resolve) => setImmediate(resolve));
+  env.manifest = structuredClone(manifest);
+  const replacement = Promise.resolve(null);
+  inflight.set("act_code:0", replacement);
+  resolveOld({ width: 3600, height: 2400, close() { closed = true; } });
+  assert.equal(await old, null);
+  assert.equal(closed, true);
+  assert.equal(blobs.size, 0);
+  assert.equal(inflight.get("act_code:0"), replacement);
+
+  const dock = html.match(/function requestSidePeekBitmap\(\) \{[\s\S]*?\n    \}/)[0];
+  for (const recovered of [false, true]) {
+    let tries = 0;
+    const side = vm.runInNewContext(dock + "\nrequestSidePeekBitmap", {
+      ...env, IS_PANEL_VIEW: false, SIDE_PEEK_META: { cols: 8, rows: 8, frameW: 600, frameH: 400 },
+      getLiveSidePeekBitmap: () => null, sidePeekInflight: null, sidePeekLastFailAt: 0, sidePeekBlob: null, sideDockState: {},
+      decodeBlobOffThread: async () => ({ width: 4800, height: ++tries === 2 && recovered ? 3200 : 2400 }),
+    });
+    const result = await side();
+    assert.equal(tries, 2);
+    assert.equal(result?.height || 0, recovered ? 3200 : 0);
+  }
+});
+
+test("live sheets exclude stale v5 studio pairs and desktop manifest requests cannot roll back completed installs", async t => {
+  const dir = temporary(t);
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, "sheets", "manifest.json")));
+  const { isStaleStudioClip } = await import("../gemini-loop/updater.mjs");
+  const backend = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const html = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  const env = {
+    fs, path, sheetsCache: null, SHEETS_DIR: dir, ALLOWED_WEBP_RE: /^[a-z0-9_]+\.webp$/, isStaleStudioClip,
+  };
+  const dynamic = vm.runInNewContext(backend.match(/function buildDynamicSheetsManifest\(\) \{[\s\S]*?\n\}/)[0] + "\nbuildDynamicSheetsManifest", env);
+  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest));
+  for (const meta of Object.values(manifest.clips)) {
+    for (const name of meta.files) {
+      const src = path.join(source, "sheets", name);
+      if (meta.files.length === 1) fs.copyFileSync(src, path.join(dir, name));
+      else fs.writeFileSync(path.join(dir, name), "");
+    }
+  }
+  assert.equal(dynamic().pack106Installed, true);
+  const file = path.join(dir, "act_code_0.webp");
+  const old = fs.readFileSync(file);
+  old.writeUIntLE(3599, 24, 3);
+  fs.writeFileSync(file, old);
+  fs.writeFileSync(path.join(dir, "act_code_1.webp"), old);
+  env.sheetsCache = null;
+  const stale = dynamic();
+  assert.equal(stale.installedCount, 105);
+  assert.equal(stale.pack106Installed, false);
+  assert.equal(stale.clips.act_code, undefined);
+  assert.ok(stale.catalogClips.includes("act_code"));
+
+  const responses = [];
+  const page = {
+    BASE: "", IS_PANEL_VIEW: true, manifest: stale, pack106State: {}, STATIC_SHEET_VER: "esrgan10",
+    purgeDecodedSheetsOnVerChange() {}, maybeNotifyPeekReady() {}, renderQuickPanel() {},
+    fetch: () => new Promise(resolve => responses.push(value => resolve({ json: () => value }))),
+  };
+  const load = vm.runInNewContext(html.slice(html.indexOf("let manifestRequest ="), html.indexOf("reloadManifest(true);")) + "\nreloadManifest", page);
+  const slow = load(true);
+  const fresh = load(false);
+  responses[1]({ ...manifest, totalCatalogCount: 106 });
+  await fresh;
+  responses[0](stale);
+  await slow;
+  assert.equal(page.manifest.clips.act_code.ver, "v4");
+  assert.equal(page.pack106State.pack106Installed, true);
+});
+
+test("composer pats prefer current SSE quota, reuse it during throttling and ignore detached responses", async () => {
+  const src = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const start = src.indexOf('catBtn.addEventListener("click", (e) => {');
+  let click, now = 5000;
+  const messages = [], requests = [];
+  const ctx = {
+    catBtn: { isConnected: true, addEventListener(_, fn) { click = fn; } },
+    Date: { now: () => now }, window: {}, lastClickAt: 0, didDragOut: false, suppressClickUntil: 0, peekPatCount: 0,
+    peekQuotaData: null, nudgeComposerPeekHop() {}, dispatchToPeekEngine() {},
+    showPeekBubble: msg => messages.push(msg), SIDEBAR_I18N: { en: i18n.UI.en.sidebar }, sidebarLang: "en",
+    fetch: () => new Promise(resolve => requests.push(q => resolve({ ok: true, json: () => q }))),
+  };
+  vm.runInNewContext(src.slice(start, src.indexOf('catBtn.addEventListener("contextmenu"', start)), ctx);
+  const pat = () => click({ stopPropagation() {} });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  pat();
+  await tick();
+  ctx.peekQuotaData = { remainingPct: 21, tapSummary: "⚡ Gemini Weekly 60% | Claude/GPT 5h 21%" };
+  requests[0]({ remainingPct: 60, tapSummary: "stale" });
+  await tick();
+  assert.deepEqual(messages, [ctx.peekQuotaData.tapSummary]);
+  now += 400;
+  pat();
+  now += 400;
+  pat();
+  assert.equal(messages.length, 2);
+  assert.equal(requests.length, 1);
+  now += 350;
+  pat();
+  now += 400;
+  pat();
+  await tick();
+  ctx.catBtn.isConnected = false;
+  requests[1]({ remainingPct: 1 });
+  await tick();
+  assert.equal(messages.length, 2);
 });
