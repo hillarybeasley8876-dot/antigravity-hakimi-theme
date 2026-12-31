@@ -6236,7 +6236,7 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   const agyMiniSet = new Set(AGY_CN_MINISPELLS);
   const newMiniKws = [
     "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
-    "好运来", "爱如火", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
+    "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
     "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
     "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
     "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
@@ -6285,7 +6285,7 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
     "rickrollSynth", "haruhikageMelody", "hakimiMambo", "senbonzakura8bit", "renai8bit",
     "bluebird8bit", "butterfly8bit", "gokuraku8bit", "gurenge8bit", "unravel8bit",
     "guyongzhe8bit", "yoru8bit", "uchiage8bit", "clock8bit", "daoxiang8bit",
-    "haoyunlai8bit", "bbbb8bit",
+    "haoyunlai8bit", "bbbb8bit", "airuhuo8bit", "kemusan8bit", "kaikai8bit", "nyancat8bit",
   ];
   for (const sfxName of chipSongs) {
     assert.ok(wavSb.OUT.REAL_CHIP_SONGS[sfxName]?.l?.length >= 16, `REAL_CHIP_SONGS.${sfxName} must carry >=16 transcribed lead notes`);
@@ -6296,19 +6296,42 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
     assert.ok(waves.has("tri8"), `8-bit track '${sfxName}' must use 4-bit quantized NES triangle bass`);
     assert.ok(waves.has("noise"), `8-bit track '${sfxName}' must use LFSR noise percussion`);
     const maxEnd = Math.max(...tones.map((t) => t[1] + t[2]));
-    const minDur = sfxName === "kungfuGong" ? 8.0 : 9.4;
+    const minDur = 9.4;
     assert.ok(maxEnd >= minDur && maxEnd <= 21.5, `8-bit track '${sfxName}' duration ${maxEnd.toFixed(2)}s must play a complete un-chopped chorus (${minDur}..21.5s)`);
   }
-  // Verify ikunBeat starts with the authentic 0:00 F-minor "只因你太美" hook (F4 F4 C5 C5 F4), not the mid-song verse
-  const ikunLeadHead = Array.from(wavSb.OUT.REAL_CHIP_SONGS.ikunBeat.l.slice(0, 5), (n) => n[0]);
-  assert.deepEqual(ikunLeadHead, [65, 65, 72, 72, 65], "ikunBeat must open with F4-F4-C5-C5-F4 ('只因你太美')");
+  // Verify authentic opening pitch motifs for key audited tracks so regressions cannot slip back in
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.ikunBeat.l.slice(0, 5), (n) => n[0]), [65, 65, 72, 72, 65], "ikunBeat must open with F4-F4-C5-C5-F4 ('只因你太美')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.freesiaHopeMelody.l.slice(0, 5), (n) => n[0]), [64, 71, 69, 71, 73], "freesiaHopeMelody must open with E4-B4-A4-B4-C#5 ('希望の花')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.kungfuGong.l.slice(0, 5), (n) => n[0]), [69, 72, 69, 72, 69], "kungfuGong must open with A4-C5-A4-C5-A4 ('男儿当自强')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.airuhuo8bit.l.slice(0, 5), (n) => n[0]), [83, 81, 83, 81, 83], "airuhuo8bit must open with B5-A5-B5-A5-B5 ('心在跳是爱情如烈火')");
+  assert.deepEqual(Array.from(wavSb.OUT.REAL_CHIP_SONGS.gokuraku8bit.l.slice(0, 5), (n) => n[0]), [76, 76, 79, 79, 81], "gokuraku8bit must open with E5-E5-G5-G5-A5 (极乐净土 chorus)");
+  assert.equal(miniMap.get("爱如火")?.sfx, "airuhuo8bit", "爱如火 must play airuhuo8bit, not hakimiMambo");
+  assert.equal(miniMap.get("科目三")?.sfx, "kemusan8bit", "科目三 must play kemusan8bit (一笑江湖 DJ)");
+  assert.equal(miniMap.get("nyancat")?.sfx, "nyancat8bit", "nyancat must play nyancat8bit");
+  assert.equal(miniMap.get("跳舞")?.sfx, "konamiFanfare", "generic 跳舞 verb must not hijack active songs with hakimiMambo");
+  assert.equal(eggById.get("jjk_domain")?.sfx, "kaikai8bit", "jjk_domain must play kaikai8bit (廻廻奇谭)");
+  assert.equal(agyMiniSet.has("深度思考"), false, "深度思考 must not collide between AGY_CN_CAMEOS and AGY_CN_MINISPELLS");
   const sampleWav = Buffer.from(wavSb.OUT.renderTonesToWavBase64(wavSb.OUT.buildSynthTones("ikunBeat")), "base64");
   assert.equal(sampleWav.subarray(0, 4).toString("ascii"), "RIFF");
   assert.equal(sampleWav.subarray(8, 12).toString("ascii"), "WAVE");
   assert.ok(sampleWav.length > 750000, "renderTonesToWavBase64 must render full 19s+ 8-bit WAV without 9.5s truncation");
-  assert.match(petHtml, /activeSongKind === kind && now < activeSongUntilMs && !forceRestart/, "synthPlay must guard against same-song self-cutoff for the full song duration unless forceRestart");
+  assert.match(petHtml, /if \(isSong && !forceRestart && now < activeSongUntilMs\)/, "synthPlay must guard against same-song & queued-combo song cutoffs unless forceRestart");
+  assert.match(petHtml, /let inQueuedComboReaction = false;/, "scheduleComboReaction must mark queued combo callbacks to protect playing songs");
   assert.match(lcSrc, /SONG_EGG_IDS\.has\(sp\.eggId\) \? 3600 : 650/, "scanComposerCameo must prevent IME sub-keywords from restarting song eggs");
-  assert.match(lcSrc, /"unitree_bot", "bilibili_2026_meta"/, "SONG_EGG_IDS must include hakimiMambo eggs unitree_bot & bilibili_2026_meta");
+  assert.match(lcSrc, /"jjk_domain", "big_sleep_theory", "meme_2026_life"/, "SONG_EGG_IDS must cover jjk_domain & all song eggs");
+  assert.match(lcSrc, /SONG_MINI_KWS\.has\(kw\) \? 3600 : 2600/, "scanComposerCameo must extend cooldown for song mini-spells");
+  // Verify wallpaper long-run GPU anti-lag hardening (chat card backdrop-filter removal without paint-clipping,
+  // non-destructive frame-matched D3D11 video recycle, strong-blur 1080p bounding-box cap, real MO IDs & /api/bg-blur parity)
+  assert.match(lcSrc, /function resolveEffectiveAdaptiveScreen\(/);
+  assert.match(lcSrc, /Math\.min\(1920 \/ w, 1080 \/ h\)/, "strong-blur auto cap must bound both width<=1920 and height<=1080");
+  assert.match(lcSrc, /function recycleBgVideoIfStale\(/);
+  assert.match(lcSrc, /const abortRecycle = \(\) =>/, "failed video recycle must abort cleanly without disabling live playback");
+  assert.match(lcSrc, /const bgSwapTimers = new Set\(\);/);
+  assert.match(lcSrc, /triggerWallpaperTransitionOrRemount\("blur-adapt", true\)/, "/api/bg-blur must trigger adaptive swap across 16px threshold");
+  assert.match(lcSrc, /#gemini-hakimi-bg-layer, #gemini-hakimi-sidebar-art[\s\S]{0,180}#gh-ctx-dock, #gh-ctx-popover[\s\S]{0,80}#gh-codex-effort/, "MutationObserver must exclude actual mounted Hakimi DOM IDs");
+  assert.match(lcSrc, /html\[data-gh-preset="daylight"\] \.gh-bg-ambient-el\.gh-bg-stage-incoming\s*\{\s*opacity:\s*0;\s*\}/, "daylight ambient crossfade must preserve opacity 0 incoming state");
+  assert.match(lcSrc, /\[data-main-content-body\], \[data-testid="agent-response"\][\s\S]{0,520}backdrop-filter: none !important;/);
+  assert.doesNotMatch(lcSrc, /\[data-main-content-body\], \[data-testid="agent-response"\][\s\S]{0,520}contain:\s*paint/, "chat .bg-card rule must not set contain:paint which could clip overflowing popovers/children");
   assert.match(petHtml, /function stopActiveSongs\(/);
   assert.match(petHtml, /osc\.onended = \(\) => \{ trackSet\.delete\(stopFn\); \};/);
   assert.match(petHtml, /clipXfade = \{ active: true, start: performance\.now\(\), duration: Math\.min\(54, Math\.max\(36, dur\)\) \};/);
@@ -6316,15 +6339,24 @@ test("meme & song expansion covers 眩晕瘫坐, 大睡理论, 我要打十个, 
   assert.match(lcSrc, /function stopPeekActiveSongs\(/);
   assert.match(lcSrc, /osc\.onended = \(\) => \{ peekActiveSongStops\.delete\(stopFn\); \};/);
 
-  // Verify Rain Love × Jujutsu Kaisen crossover & zero hard rectangular FX canvas fills
+  // Verify Rain Love × Jujutsu Kaisen crossover, Traditional/Japanese aliases & zero hard rectangular FX canvas fills
   assert.doesNotMatch(petHtml, /(?:bgFxCtx|fxCtx)\.fillRect\(\s*0\s*,\s*0\s*,\s*W\s*,\s*H\s*\)/, "pet FX overlays must never paint full-canvas fillRect(0,0,W,H) hard window edges");
   assert.match(petHtml, /const drawSoftRadialWash = \(ctx, cx, cy, rx, ry, stops\) =>/);
   assert.match(petHtml, /body:not\(\.side-docked\) #bg-fx-canvas/);
   const petAliasMap = new Map(SPELL_ALIASES.map((s) => [s.kw, s.eggId]));
   const agyCameoMap = new Map(AGY_CN_CAMEOS.map((s) => [s.kw, s.eggId]));
   assert.ok(petAliasMap.get("怀玉玉折") === "rain_love" && agyCameoMap.get("怀玉玉折") === "rain_love", "rain_love must trigger on JJK Hidden Inventory keywords");
+  assert.ok(petAliasMap.get("廻廻奇譚") === "jjk_domain" && agyCameoMap.get("廻廻奇譚") === "jjk_domain", "jjk_domain must support Japanese kanji 廻廻奇譚");
+  assert.ok(petAliasMap.get("男兒當自強") === "yip_man_ten" && agyCameoMap.get("男兒當自強") === "yip_man_ten", "yip_man_ten must support Traditional Chinese 男兒當自強");
+  assert.ok(petAliasMap.get("將軍令") === "yip_man_ten" && agyCameoMap.get("將軍令") === "yip_man_ten", "yip_man_ten must support Traditional Chinese 將軍令");
   assert.equal(eggById.get("rain_love")?.kwClips?.["一滴滴清晰"], "play_flute");
   assert.match(DB.pickAiCameo("rain_love", "雨爱"), /咒术回战|虚式|怀玉/);
+  DB.setLang("ja");
+  assert.match(DB.pickMiniSpellLine(miniMap.get("nyancat")), /Nyan|ポップタルト/);
+  assert.match(DB.pickMiniSpellPopup(miniMap.get("科目三")), /科目三ステップ/);
+  DB.setLang("ko");
+  assert.match(DB.pickMiniSpellLine(miniMap.get("nyancat")), /Nyan|냥캣/);
+  DB.setLang("zh-CN");
 });
 
 test("enlarged floating pat-quota popup (Gemini-only default + Full toggle), sleek #quota-pill, and auto-scrolling long meme bubbles work end-to-end", async (t) => {

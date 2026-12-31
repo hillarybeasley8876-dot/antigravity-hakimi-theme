@@ -1204,7 +1204,7 @@
     { kw: "优雅永不过时", clip: "play_waltz", popup: "🥂 优雅，永不过时!", sfx: "royalTea", colors: ["#fde68a", "#f5d0fe", "#bae6fd"], lines: ["晃动高脚杯里的星光果汁：『不要慌张，先格式化代码——优雅，永不过时🥂✨』"] },
     { kw: "thisisfine", clip: "act_fan", popup: "🔥☕ This is fine.", sfx: "zenBowl", colors: ["#fb923c", "#fde047", "#f87171"], lines: ["🔥🐶☕ Sitting calmly with a warm mug while 47 terminal warnings blaze around us: 'This is fine. Everything is fine.'"] },
     { kw: "doge", clip: "play_animals", popup: "🐕 Much Wow!", sfx: "starChime", colors: ["#fde68a", "#fbbf24", "#93c5fd"], lines: ["🐕 Wow. Such clean architecture. Very TypeScript. Zero bugs. Much amaze✦"] },
-    { kw: "nyancat", clip: "play_bubbles", popup: "🌈🐾 Nyan~Nyan~!", sfx: "meowTriple", colors: ["#f472b6", "#facc15", "#38bdf8"], lines: ["🌈🍞🐱 Nyan nyan nyan nyan~ Pop-tart rainbow trail streaming behind Hakimi across deep space!"] },
+    { kw: "nyancat", clip: "play_bubbles", popup: "🌈🐾 Nyan~Nyan~!", sfx: "nyancat8bit", colors: ["#f472b6", "#facc15", "#38bdf8"], lines: ["🌈🍞🐱 Nyan nyan nyan nyan~ Pop-tart rainbow trail streaming behind Hakimi across deep space!"] },
     { kw: "pressf", clip: "sea_river_lantern", popup: "🫡 F · Pay Respects", sfx: "midnightChime", colors: ["#93c5fd", "#cbd5e1", "#fde68a"], lines: ["🫡 Pressing [F] to pay solemn respects to the legacy code deleted in today's refactor… Rest in git history."] },
     { kw: "skillissue", clip: "act_tail_pat", popup: "😎 Zero Skill Issue!", sfx: "flashZip", colors: ["#67e8f9", "#fde68a", "#f9a8d4"], lines: ["Diagnosed the compiler complaint: definitely a compiler skill issue, zero fault on my partner's part😎✨"] },
     { kw: "lgtm", clip: "work_result", popup: "✅ LGTM · Ship It!", sfx: "helloChime", colors: ["#6ee7b7", "#93c5fd", "#fde68a"], lines: ["🐾 Cat-paw rubber stamp approved: LGTM (Looks Purrfect To Me)! Merge & ship with confidence✅🚀"] },
@@ -1306,7 +1306,7 @@
     { kw: "吹笛子", clip: "play_flute", popup: "🪈 悠扬水晶笛!", sfx: "prismHarp", colors: ["#67e8f9", "#6ee7b7", "#bae6fd"], lines: ["清脆悠扬的水晶笛声飘起，帮过载的大脑清清缓存🪈🍃"] },
     { kw: "笛子", clip: "play_flute", popup: "🪈 竹韵星笛!", sfx: "prismHarp", colors: ["#67e8f9", "#6ee7b7", "#bae6fd"], lines: ["吹一曲星海清风调，愿你思路如清风般通透🪈✨"] },
     { kw: "宅舞", clip: "play_idol_dance", popup: "🎤 偶像打Call!", sfx: "konamiFanfare", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["星海偶像哈基米闪耀登台！这段可爱宅舞专门跳给你应援🎤♥"] },
-    { kw: "跳舞", clip: "play_swing_dance", popup: "🕺 摇摆舞步!", sfx: "hakimiMambo", colors: ["#fde68a", "#f9a8d4", "#67e8f9"], lines: ["跟着节拍左右摇摆~ 写完需求一起跳段反重力舞步🕺✨"] },
+    { kw: "跳舞", clip: "play_swing_dance", popup: "🕺 摇摆舞步!", sfx: "konamiFanfare", colors: ["#fde68a", "#f9a8d4", "#67e8f9"], lines: ["跟着节拍左右摇摆~ 写完需求一起跳段反重力舞步🕺✨"] },
     { kw: "华尔兹", clip: "play_waltz", popup: "💃 星光华尔兹!", sfx: "royalTea", colors: ["#c4b5fd", "#f9a8d4", "#fde68a"], lines: ["哒-哒-哒~ 伸出猫爪邀你共舞一曲优雅零重力华尔兹💃✨"] },
     { kw: "泡泡", clip: "play_bubbles", popup: "🫧 彩虹泡泡!", sfx: "starChime", colors: ["#bae6fd", "#f9a8d4", "#fde68a"], lines: ["呼~ 吹出一串闪着星芒的彩虹反重力泡泡，戳破有好运哦🫧"] },
     { kw: "撸猫", clip: "play_pet_cat", popup: "🐱 双倍撸猫!", sfx: "meowTriple", colors: ["#f9a8d4", "#fde68a", "#ddd6fe"], lines: ["猫娘也在开心撸小猫！呼噜呼噜双倍治愈解压🐱♥"] },
@@ -1322,7 +1322,6 @@
     { kw: "陀螺", clip: "play_top", popup: "🪀 永动陀螺!", sfx: "dizzyWhirl", colors: ["#93c5fd", "#fde68a", "#c4b5fd"], lines: ["抽起反重力星光陀螺咻咻狂转——只要它不停，我们就在梦境层🪀"] },
     { kw: "踢毽子", clip: "play_shuttlecock", popup: "🪶 花式踢毽!", sfx: "starChime", colors: ["#f9a8d4", "#6ee7b7", "#fde68a"], lines: ["一二三四五！花式连踢不落地，活动筋骨超解压🪶✨"] },
     { kw: "双子星", clip: "play_gemini_stars", popup: "🌠 双子星召唤!", sfx: "twinStarChord", colors: ["#f9a8d4", "#fde68a", "#93c5fd"], lines: ["樱粉×星金双子星辰响应召唤！全场星轨共振 100%🌠✦"] },
-    { kw: "深度思考", clip: "txt_deep_think", popup: "🌌 哲学深思中…", sfx: "overclockSynth", colors: ["#93c5fd", "#c4b5fd", "#fde68a"], lines: ["大脑超频进入宇宙深思模式… 正在推演最优解法🌌🧠"] },
     { kw: "写代码", clip: "act_code", popup: "💻 全息写码!", sfx: "matrixPulse", colors: ["#67e8f9", "#6ee7b7", "#93c5fd"], lines: ["全息键盘展开！哒哒哒敲出丝滑零警告的艺术级代码💻✨"] },
     { kw: "刷牙", clip: "act_brush_teeth", popup: "🪥 清爽刷牙!", sfx: "starChime", colors: ["#bae6fd", "#6ee7b7", "#ffffff"], lines: ["刷呀刷~ 牙齿白亮亮、心情香喷喷，早晚都要好好刷牙哦🪥✨"] },
     { kw: "伸懒腰", clip: "act_stretch", popup: "🙆 大伸懒腰!", sfx: "helloChime", colors: ["#fde68a", "#bae6fd", "#f9a8d4"], lines: ["唔——大伸一个反重力懒腰！久坐写代码也要记得活动肩颈哦🙆"] },
@@ -1340,7 +1339,9 @@
     { kw: "无限大", clip: "play_butterflies", popup: "🦋 飞帽杀 · 无限大!", sfx: "butterfly8bit", colors: ["#fde68a", "#38bdf8", "#f9a8d4"], lines: ["🦋 Butter-Fly 8-bit 前奏一响，电车驶向星空——愿你写代码永远保有无限大的少年热忱✨"] },
     { kw: "孤勇者", clip: "play_shuttlecock", popup: "🔥 爱你孤身走暗巷!", sfx: "guyongzhe8bit", colors: ["#fb923c", "#fde68a", "#93c5fd"], lines: ["🔥 爱你孤身走暗巷，爱你不跪的模样！谁说凌晨修 Bug 的程序员不算英雄🎤⚡"] },
     { kw: "好运来", clip: "sea_hongbao", popup: "🧧 好运来祝你好运来!", sfx: "haoyunlai8bit", colors: ["#ef4444", "#fde68a", "#fb923c"], lines: ["🧧 叠个千纸鹤再系个红飘带——《好运来》8-bit 单曲加持，今日发版必绿、抽卡必金✨"] },
-    { kw: "爱如火", clip: "fireworks", popup: "🔥 心在跳是爱如火!", sfx: "hakimiMambo", colors: ["#ef4444", "#f97316", "#fde68a"], lines: ["🔥 心在跳是爱情如烈火，你在笑疯狂的显卡是我！CPU 跟着魔性 8-bit 舞曲一起燃烧啦🔥🕺"] },
+    { kw: "爱如火", clip: "fireworks", popup: "🔥 心在跳是爱如火!", sfx: "airuhuo8bit", colors: ["#ef4444", "#f97316", "#fde68a"], lines: ["🔥 心在跳是爱情如烈火，你在笑疯狂的显卡是我！CPU 跟着原曲 8-bit 副歌一起燃烧啦🔥🕺"] },
+    { kw: "科目三", clip: "play_swing_dance", popup: "🕺 丝滑科目三!", sfx: "kemusan8bit", colors: ["#fde68a", "#f472b6", "#67e8f9"], lines: ["🕺 《一笑江湖》8-bit 魔性节拍响起！哈基米脚踩丝滑反重力舞步，一套科目三直接把 Bug 晃晕啦✨"] },
+    { kw: "一笑江湖", clip: "play_swing_dance", popup: "🕺 一笑江湖 · 科目三!", sfx: "kemusan8bit", colors: ["#fde68a", "#f472b6", "#67e8f9"], lines: ["🕺 一笑江湖 8-bit DJ 旋律上线！摇花手配滑步，写代码也要跳出江湖潇洒范儿✨"] },
     { kw: "unravel", clip: "sea_ghost", popup: "🖤 1000 - 7 = 993", sfx: "unravel8bit", colors: ["#94a3b8", "#f87171", "#e2e8f0"], lines: ["🖤 教教我吧教教我吧… 默默掰响猫爪：1000 减 7 等于 993，今晚不把 Bug 揪出来绝不收手⚡"] },
     { kw: "打上花火", clip: "fireworks", popup: "🎆 升空的烟花♪", sfx: "uchiage8bit", colors: ["#c084fc", "#f9a8d4", "#fde68a"], lines: ["🎆 啪地绽放的 8-bit 星海烟花——不管从侧面看还是下面看，和你一起改完的画面都超美✨"] },
     { kw: "夜驱", clip: "move_run", popup: "🌃 向夜晚奔去♪", sfx: "yoru8bit", colors: ["#6366f1", "#f472b6", "#93c5fd"], lines: ["🌃 YOASOBI《夜に駆ける》8-bit 疾走感拉满！伴着轻快芯片旋律在星夜里丝滑写码🏃‍♀️✨"] },
@@ -2088,6 +2089,9 @@
       "稻香": ["🌾 Rice Field breeze blowing gently—take a breath and return to your simplest joy🌾💛"],
       "好运来": ["🧧 Good Luck Comes!! Looping the lucky anthem—green builds & golden rolls guaranteed✨"],
       "爱如火": ["🔥 Love Like Fire!! Heart racing, GPU blazing, dancing right through the build log🔥🕺"],
+      "科目三": ["🕺 Kemusan / Yi Xiao Jiang Hu 8-bit beat dropped! Silky zero-G footwork shaking every bug right off screen✨"],
+      "一笑江湖": ["🕺 Yi Xiao Jiang Hu 8-bit DJ groove engaged! Dancing through your sprint with effortless style✨"],
+      "跳舞": ["🕺 Grooving to the zero-G beat! Let's celebrate that clean diff with a little swing dance✨"],
       "练薄肌": ["💪 2026 minimalist trio: big water, big sleep & lean muscle—stretch for 2 mins after this commit✨"],
       "你没事吧": ["🤨 Tilting head with odd eyes: 'Are you okay?! Come pat Hakimi and chill for a second~'"],
       "蓝瘦香菇": ["🍄 No feeling blue or mushroom-sad! Hand your worries to Hakimi for an instant floor-roll cheer-up♥"],
@@ -2163,6 +2167,10 @@
       "孤勇者": ["🔥 暗闇を一人歩く深夜のバグ退治だって立派なヒーローだよ🎤⚡"],
       "好运来": ["🧧 好運来♪ 縁起物ループで今日のビルドもガチャも大吉確定✨"],
       "爱如火": ["🔥 愛は炎のように！CPU もハートもリズムに合わせて全開燃焼🔥🕺"],
+      "科目三": ["🕺 『一笑江湖』8-bit リズム発動！滑らかな科目三ステップでバグを吹き飛ばそう✨"],
+      "一笑江湖": ["🕺 『一笑江湖』8-bit DJ グルーヴ開幕！軽快なステップでコーディングもノリノリ✨"],
+      "跳舞": ["🕺 リズムに乗ってスイングダンス！実装完了のお祝いに反重力ステップ踏んじゃおう✨"],
+      nyancat: ["🌈🍞🐱 Nyan nyan nyan♪ ポップタルト虹トレイル全開で星海を爆走中！✨"],
       "反方向的钟": ["🕰️ 逆回りの時計♪ バグる前のコミットへ git reset でタイムスリップ⏳✨"],
       "稻香": ["🌾 稲香のそよ風♪ 疲れたらひと休みして最初の楽しさを思い出そう🌾💛"],
       "练薄肌": ["💪 2026年ヘルシー三種の神器：大水・大睡・薄筋トレ！ストレッチ2分いこう✨"],
@@ -2240,6 +2248,10 @@
       "孤勇者": ["🔥 어둠 속 심야 버그와 싸우는 개발자도 진짜 영웅이야🎤⚡"],
       "好运来": ["🧧 행운이여 오라♪ 오늘 배포 올그린과 대박 운세 확정✨"],
       "爱如火": ["🔥 불꽃 같은 열정! CPU도 마음도 신나는 비트에 맞춰 풀가동🔥🕺"],
+      "科目三": ["🕺 『일소강호』 8-bit 비트 폭발! 매끄러운 과목삼 스텝으로 버그를 날려버려✨"],
+      "一笑江湖": ["🕺 『일소강호』 8-bit DJ 리듬 시작! 경쾌한 스텝으로 코딩도 신나게✨"],
+      "跳舞": ["🕺 리듬에 맞춰 반중력 스윙 댄스! 깔끔한 커밋 기념으로 신나게 흔들어✨"],
+      nyancat: ["🌈🍞🐱 Nyan nyan nyan♪ 무지개 꼬리를 날리며 우주를 질주하는 냥캣 출동!✨"],
       "反方向的钟": ["🕰️ 거꾸로 가는 시계♪ 버그 전 커밋으로 깔끔하게 git reset 타임슬립⏳✨"],
       "稻香": ["🌾 벼향기 바람처럼♪ 잠깐 숨 돌리고 처음의 즐거움을 떠올려 봐🌾💛"],
       "练薄肌": ["💪 2026 건강 3종 세트: 물 많이·꿀잠·린 머슬! 커밋 후 2분 스트레칭✨"],
@@ -2279,6 +2291,36 @@
       awsl: ["💗 심쿵사(AWSL)! 우주 최강 귀여움 크리티컬 적중♥"],
     },
   };
+
+  const MINI_SPELLS_POPUPS_I18N = {
+    en: {
+      "爱如火": "🔥 Love Like Fire!",
+      "科目三": "🕺 Kemusan Groove!",
+      "一笑江湖": "🕺 Yi Xiao Jiang Hu!",
+      "跳舞": "🕺 Zero-G Swing!",
+    },
+    ja: {
+      "爱如火": "🔥 愛は炎のように!",
+      "科目三": "🕺 科目三ステップ!",
+      "一笑江湖": "🕺 一笑江湖 DJ!",
+      "跳舞": "🕺 反重力ダンス!",
+    },
+    ko: {
+      "爱如火": "🔥 불꽃 같은 열정!",
+      "科目三": "🕺 과목삼 스텝!",
+      "一笑江湖": "🕺 일소강호 DJ!",
+      "跳舞": "🕺 반중력 댄스!",
+    },
+  };
+
+  function pickMiniSpellPopup(ms) {
+    if (!ms || !ms.popup) return "";
+    if (currentLang === "en" || currentLang === "ja" || currentLang === "ko") {
+      const bank = MINI_SPELLS_POPUPS_I18N[currentLang];
+      if (bank && bank[ms.kw]) return bank[ms.kw];
+    }
+    return toTrad(ms.popup);
+  }
 
   function pickMiniSpellLine(ms) {
     if (!ms || !Array.isArray(ms.lines) || ms.lines.length === 0) return "";
@@ -2716,6 +2758,7 @@
       return pick("fortune", pool);
     },
     pickMiniSpellLine,
+    pickMiniSpellPopup,
     totalLines: countTotalLines(),
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -58,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.37-dev.10";
+const VERSION = "11.37-dev.11";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -117,25 +117,60 @@ const wallpaperTranscoder = createWallpaperTranscoder({
       scheduleWallpaperGalleryBroadcast();
       if (
         activeWp &&
+        activeWp.hasVideo &&
+        activeWp.videoPath &&
         meta?.wpId === activeWp.id &&
         currentPrefs.bgEnabled !== false &&
         currentPrefs.bgMode !== "image"
       ) {
-        adaptiveVideoSwapNonce += 1;
-        triggerWallpaperTransitionOrRemount("adaptive-ready", true);
+        const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
+        const resMode = VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto";
+        const expected = wallpaperTranscoder.resolveVideoForServing({
+          wpId: activeWp.id,
+          srcPath: activeWp.videoPath,
+          screenW: effScreen.w,
+          screenH: effScreen.h,
+          resMode,
+          triggerBackground: false,
+        });
+        // Ignore stale transcode completions whose target profile no longer matches current blur/res settings
+        if (expected?.adapted && expected.filePath === meta.filePath) {
+          adaptiveVideoSwapNonce += 1;
+          triggerWallpaperTransitionOrRemount("adaptive-ready", true);
+        }
       }
     } catch {}
   },
 });
 
+function resolveEffectiveAdaptiveScreen(prefs = currentPrefs) {
+  let w = Number(prefs?.detectedScreen?.w) || 0;
+  let h = Number(prefs?.detectedScreen?.h) || 0;
+  const resMode = VALID_BG_VIDEO_RES.includes(prefs?.bgVideoRes) ? prefs.bgVideoRes : "auto";
+  // When strong wallpaper blur (>=16px) is active, CSS already renders the video stage at 1/4 scale
+  // (e.g. 960x540 on a 4K display). Capping auto-mode decode inside a 1920x1080 bounding box preserves
+  // 4x oversampling with zero visible difference while cutting 4K D3D11 VRAM & decode overhead by 75%.
+  if (resMode === "auto" && Number(prefs?.bgBlur) >= 16 && w > 0 && h > 0 && (w > 1920 || h > 1080)) {
+    const scale = Math.min(1920 / w, 1080 / h);
+    w = Math.max(2, Math.floor((w * scale) / 2) * 2);
+    h = Math.max(2, Math.floor((h * scale) / 2) * 2);
+  }
+  return { w, h };
+}
+
 function getActiveVideoAdaptStatus(triggerBackground = false) {
   try {
     const activeWp = resolveActiveWallpaper(currentPrefs);
+    const rawW = Number(currentPrefs.detectedScreen?.w) || 0;
+    const rawH = Number(currentPrefs.detectedScreen?.h) || 0;
+    const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
     if (!activeWp || !activeWp.hasVideo || !activeWp.videoPath) {
       return {
         mode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
-        screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-        screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+        screenW: rawW,
+        screenH: rawH,
+        effectiveScreenW: effScreen.w,
+        effectiveScreenH: effScreen.h,
         activeWpId: activeWp?.id || "",
         ready: false,
         usingAdapted: false,
@@ -154,12 +189,18 @@ function getActiveVideoAdaptStatus(triggerBackground = false) {
     const res = wallpaperTranscoder.resolveVideoForServing({
       wpId: activeWp.id,
       srcPath: activeWp.videoPath,
-      screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-      screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+      screenW: effScreen.w,
+      screenH: effScreen.h,
       resMode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
       triggerBackground: Boolean(triggerBackground && !CHECK_INJECTION_ONLY),
     });
-    return res.status;
+    return {
+      ...(res.status || {}),
+      screenW: rawW,
+      screenH: rawH,
+      effectiveScreenW: effScreen.w,
+      effectiveScreenH: effScreen.h,
+    };
   } catch {
     return wallpaperTranscoder.getStatus();
   }
@@ -7323,8 +7364,13 @@ function createHttpServer() {
           await pushBgDimToAntigravity(currentPrefs.bgDim);
         }
         if (body.bgBlur !== undefined && BLUR_LEVELS.includes(Number(body.bgBlur))) {
+          const prevStrongBlur = Number(currentPrefs.bgBlur) >= 16;
           currentPrefs.bgBlur = Number(body.bgBlur);
+          const nextStrongBlur = Number(currentPrefs.bgBlur) >= 16;
           await pushBgBlurToAntigravity(currentPrefs.bgBlur);
+          if (prevStrongBlur !== nextStrongBlur && currentPrefs.bgMode !== "image" && (currentPrefs.bgVideoRes || "auto") === "auto") {
+            needBgSwap = true;
+          }
         }
         if (THEME_PRESETS.includes(body.themePreset) && body.themePreset !== currentPrefs.themePreset) {
           currentPrefs.themePreset = body.themePreset;
@@ -7507,11 +7553,25 @@ function createHttpServer() {
 
     if (reqUrl.pathname === "/api/bg-blur") {
       if (req.method === "POST") {
+        const prevStrongBlur = Number(currentPrefs.bgBlur) >= 16;
         const idx = BLUR_LEVELS.indexOf(currentPrefs.bgBlur);
         currentPrefs.bgBlur = BLUR_LEVELS[(idx + 1) % BLUR_LEVELS.length];
+        const nextStrongBlur = Number(currentPrefs.bgBlur) >= 16;
+        const shouldSwapAdapt =
+          prevStrongBlur !== nextStrongBlur &&
+          currentPrefs.bgEnabled !== false &&
+          currentPrefs.bgMode !== "image" &&
+          (currentPrefs.bgVideoRes || "auto") === "auto";
+        if (shouldSwapAdapt) {
+          getActiveVideoAdaptStatus(true);
+        }
         savePrefs(currentPrefs);
         broadcastEvent("prefs", publicPrefs(currentPrefs));
+        broadcastWallpaperGallery();
         await pushBgBlurToAntigravity(currentPrefs.bgBlur);
+        if (shouldSwapAdapt) {
+          triggerWallpaperTransitionOrRemount("blur-adapt", true);
+        }
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ bgBlur: currentPrefs.bgBlur }));
@@ -7594,11 +7654,12 @@ function createHttpServer() {
         res.end("Video not installed");
         return;
       }
+      const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
       const resolved = wallpaperTranscoder.resolveVideoForServing({
         wpId: activeWp.id,
         srcPath: activeWp.videoPath,
-        screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-        screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+        screenW: effScreen.w,
+        screenH: effScreen.h,
         resMode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
         triggerBackground: true,
       });
@@ -7824,11 +7885,12 @@ function getAssetVersion(activeWp = resolveActiveWallpaper(currentPrefs)) {
   let adaptTag = "raw";
   if (activeWp.hasVideo && activeWp.videoPath && currentPrefs.bgMode !== "image") {
     try {
+      const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
       const st = wallpaperTranscoder.resolveVideoForServing({
         wpId: activeWp.id,
         srcPath: activeWp.videoPath,
-        screenW: Number(currentPrefs.detectedScreen?.w) || 0,
-        screenH: Number(currentPrefs.detectedScreen?.h) || 0,
+        screenW: effScreen.w,
+        screenH: effScreen.h,
         resMode,
         triggerBackground: false,
       });
@@ -9882,6 +9944,15 @@ function buildInjectionScript(
         inset 0 -1px 0 rgba(248, 176, 224, 0.16) !important;
     }
 
+    /* Chat-stream cards sit inside Antigravity's mask-image + isolation scroller (Backdrop Root),
+       so backdrop-filter cannot blur the live wallpaper behind them and accumulates D3D11/Skia
+       RenderPass textures over long conversations. Disable ineffective backdrop-filter without
+       paint containment so popovers/overflowing children are never clipped. */
+    html :is([data-main-content-body], [data-testid="agent-response"], [data-testid="conversation-turns"], [role="log"]) .bg-card:not(:is(.surface-composer-card, .animate-overview-panel, .agy-dialog, [role="dialog"], [role="alertdialog"], [data-modal-shell], .agy-overlay, [data-hover-card-popup], [data-select-popup], .compact-tooltip, .bg-popover, [role="menu"], [role="listbox"])):not(:is([data-hover-card-popup], [data-select-popup], .bg-popover, [role="menu"], [role="listbox"], .agy-overlay) .bg-card) {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+
     /* Crisp elevated frosted inner surfaces & sticky headers inside modals/dialogs (placed AFTER generic .bg-card so inner cards stay cleanly frosted!) */
     html body :is(.agy-dialog, [role="dialog"]:not([data-hover-card-popup]), [role="alertdialog"], .aux-drawer-popup) .bg-background {
       background-color: var(--gh-modal-solid, rgba(18, 21, 46, 0.95)) !important;
@@ -10938,8 +11009,15 @@ function buildInjectionScript(
     html[data-gh-preset="daylight"][data-gh-gpu="0"] #\${BG_LAYER_ID} .gh-bg-media-stage {
       filter: brightness(calc(0.65 + var(--gh-bg-dim, 0.52) * 0.40)) !important;
     }
-    html[data-gh-preset="daylight"] #gemini-hakimi-bg-ambient {
+    html[data-gh-preset="daylight"] #gemini-hakimi-bg-ambient,
+    html[data-gh-preset="daylight"] .gh-bg-ambient-el {
       filter: blur(9px) saturate(1.12) brightness(calc(0.70 + var(--gh-bg-dim, 0.52) * 0.34));
+      opacity: 0.62;
+    }
+    html[data-gh-preset="daylight"] .gh-bg-ambient-el.gh-bg-stage-incoming {
+      opacity: 0;
+    }
+    html[data-gh-preset="daylight"] .gh-bg-ambient-el.gh-bg-stage-incoming.gh-bg-stage-visible {
       opacity: 0.62;
     }
     html[data-gh-preset="daylight"] #\${BG_LAYER_ID}::before {
@@ -14305,6 +14383,7 @@ function buildInjectionScript(
     { kw: "bigsleeptheory", eggId: "big_sleep_theory", themeFx: "midnight" },
     { kw: "yipman", eggId: "yip_man_ten", themeFx: "gold" },
     { kw: "fightten", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "kaikaikitan", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "ikun", eggId: "ikun_jntm", themeFx: "konami" },
     { kw: "kunkun", eggId: "ikun_jntm", themeFx: "konami" },
     { kw: "jinitaimei", eggId: "ikun_jntm", themeFx: "konami" },
@@ -14459,6 +14538,10 @@ function buildInjectionScript(
     { kw: "黑闪", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "虚式茈", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "天上天下唯我独尊", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "廻廻奇谭", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "廻廻奇譚", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "回回奇谭", eggId: "jjk_domain", themeFx: "konami" },
+    { kw: "回回奇譚", eggId: "jjk_domain", themeFx: "konami" },
     { kw: "你被骗了", eggId: "rickroll_never", themeFx: "konami" },
     { kw: "诈骗神曲", eggId: "rickroll_never", themeFx: "konami" },
     { kw: "棍母", eggId: "log_meme_storm", themeFx: "sunset" },
@@ -14602,6 +14685,12 @@ function buildInjectionScript(
     { kw: "佛山叶问", eggId: "yip_man_ten", themeFx: "gold" },
     { kw: "叶问", eggId: "yip_man_ten", themeFx: "gold" },
     { kw: "咏春", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "男儿当自强", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "男兒當自強", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "将军令", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "將軍令", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "黄飞鸿", eggId: "yip_man_ten", themeFx: "gold" },
+    { kw: "黃飛鴻", eggId: "yip_man_ten", themeFx: "gold" },
     { kw: "还有谁", eggId: "yip_man_ten", themeFx: "gold" },
     { kw: "一起上吧", eggId: "yip_man_ten", themeFx: "gold" },
     { kw: "鸡你太美", eggId: "ikun_jntm", themeFx: "konami" },
@@ -14654,7 +14743,6 @@ function buildInjectionScript(
     { kw: "汗流浃背了老弟", eggId: "bilibili_2026_meta", themeFx: "gold" },
     { kw: "汗流浃背", eggId: "bilibili_2026_meta", themeFx: "gold" },
     { kw: "退退退", eggId: "bilibili_2026_meta", themeFx: "gold" },
-    { kw: "科目三", eggId: "bilibili_2026_meta", themeFx: "gold" },
     { kw: "恐龙抗狼", eggId: "bilibili_2026_meta", themeFx: "gold" },
     { kw: "鼠鼠我呀", eggId: "bilibili_2026_meta", themeFx: "gold" },
     { kw: "急急国王", eggId: "bilibili_2026_meta", themeFx: "gold" },
@@ -14696,9 +14784,9 @@ function buildInjectionScript(
     "饺子", "冬至", "汤圆", "元宵", "南瓜", "万圣节", "七夕", "腊八", "重阳", "青团", "清明",
     "魔方", "小提琴", "吹笛子", "笛子", "宅舞", "跳舞", "华尔兹", "泡泡", "撸猫", "五子棋",
     "荡秋千", "秋千", "放风筝", "风筝", "魔术", "扑克", "水枪", "杂耍", "陀螺", "踢毽子", "双子星",
-    "深度思考", "写代码", "刷牙", "伸懒腰", "照镜子", "发呆", "擦屏幕",
+    "写代码", "刷牙", "伸懒腰", "照镜子", "发呆", "擦屏幕",
     "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大", "孤勇者",
-    "好运来", "爱如火", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
+    "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火", "夜驱", "向夜晚奔去", "blingbangbangborn",
     "反方向的钟", "稻香", "练薄肌", "你没事吧", "蓝瘦香菇", "芜湖起飞", "格局打开",
     "奥利给", "芭比q", "栓q", "yyds", "awsl", "爷青回", "好活当赏", "纯路人", "就这",
     "确实", "懂王", "疯狂打call", "电子木鱼", "功德加一", "我裂开了", "下次还敢", "发癫",
@@ -14725,6 +14813,7 @@ function buildInjectionScript(
         )
     );
   const onKonamiKey = (ev) => {
+    if (typeof lastBgUserInteractAt === "number") lastBgUserInteractAt = Date.now();
     if (isInsidePasswordField(ev.target)) return;
     if (ev.key === "Escape" && agvWandActive) {
       agvWandActive = false;
@@ -14872,10 +14961,16 @@ function buildInjectionScript(
     const SONG_EGG_IDS = new Set([
       "ikun_jntm", "rain_love", "flower_of_hope", "gunjou_blue",
       "rickroll_never", "hakimi_mantra", "mygo_gravity", "yip_man_ten",
-      "unitree_bot", "bilibili_2026_meta", "big_sleep_theory", "meme_2026_life",
+      "jjk_domain", "big_sleep_theory", "meme_2026_life",
+    ]);
+    const SONG_MINI_KWS = new Set([
+      "极乐净土", "千本樱", "恋爱循环", "青鸟", "红莲华", "butterfly", "无限大",
+      "孤勇者", "好运来", "爱如火", "科目三", "一笑江湖", "unravel", "打上花火",
+      "夜驱", "向夜晚奔去", "blingbangbangborn", "反方向的钟", "稻香", "nyancat",
     ]);
     const hits = [];
     const seenKeys = new Set();
+    const takenSpans = [];
     for (const sp of allComposerCameos) {
       const seenKey = "egg:" + sp.eggId + ":" + sp.kw;
       const eggCoolMs = SONG_EGG_IDS.has(sp.eggId) ? 3600 : 650;
@@ -14888,21 +14983,24 @@ function buildInjectionScript(
       }
       const pos = findNewKwPos(clean, lcp, insertEnd, committed, sp.kw);
       if (pos >= 0) {
+        const end = pos + sp.kw.length;
+        if (takenSpans.some(([s, e]) => pos < e && end > s)) continue;
+        takenSpans.push([pos, end]);
         seenKeys.add("egg:" + sp.eggId);
         seenKeys.add(seenKey);
         hits.push({ kind: "egg", eggId: sp.eggId, kw: sp.kw, themeFx: sp.themeFx, pos });
       }
     }
     const sortedMiniSp = [...AGY_CN_MINISPELLS].sort((a, b) => b.length - a.length);
-    const takenMiniSpans = [];
     for (const kw of sortedMiniSp) {
       const seenKey = "mini:" + kw;
-      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= 2600) continue;
+      const miniCoolMs = SONG_MINI_KWS.has(kw) ? 3600 : 2600;
+      if (seenKeys.has(seenKey) || now - (agySpellCool[seenKey] || 0) <= miniCoolMs) continue;
       const pos = findNewKwPos(clean, lcp, insertEnd, committed, kw);
       if (pos >= 0) {
         const end = pos + kw.length;
-        if (takenMiniSpans.some(([s, e]) => pos < e && end > s)) continue;
-        takenMiniSpans.push([pos, end]);
+        if (takenSpans.some(([s, e]) => pos < e && end > s)) continue;
+        takenSpans.push([pos, end]);
         seenKeys.add(seenKey);
         hits.push({ kind: "mini", key: seenKey, kw, pos });
       }
@@ -15272,13 +15370,32 @@ function buildInjectionScript(
     ghHeldAnimations = [];
   }
 
-  // Mount 4K Seamless Looping Live Wallpaper Video Layer (with silky cross-fade transitions on wallpaper swap)
+  // Mount 4K Seamless Looping Live Wallpaper Video Layer (with silky cross-fade transitions & periodic D3D11 decoder recycling)
   let bgLayer = null;
   let bgVideo = null;
   let onBgVisibility = null;
   let bgSwapSeq = 0;
-  let bgSwapTimers = [];
+  const bgSwapTimers = new Set();
   let bgVideoFallbackDone = false;
+  let bgVideoMountedAt = 0;
+  let bgVideoLastRecycleAt = 0;
+  let lastBgUserInteractAt = 0;
+  const BG_VIDEO_RECYCLE_MS = 20 * 60 * 1000;
+  const BG_VIDEO_RECYCLE_MIN_GAP_MS = 10 * 60 * 1000;
+
+  function scheduleBgSwapTimer(fn, delayMs) {
+    const id = setTimeout(() => {
+      bgSwapTimers.delete(id);
+      fn();
+    }, delayMs);
+    bgSwapTimers.add(id);
+    return id;
+  }
+  function cancelBgSwapTimer(id) {
+    if (!id) return;
+    clearTimeout(id);
+    bgSwapTimers.delete(id);
+  }
 
   const isBgVideoPausedByState = () => {
     if (isWorkbenchUnseen()) return true;
@@ -15320,6 +15437,44 @@ function buildInjectionScript(
     }
   };
   window.__ghSyncBgVideoState = syncBgVideoState;
+
+  // Seamless zero-flicker D3D11/MediaFoundation video decoder recycle: prevents long-uptime
+  // Chromium GPU process texture/frame-pool bloat on Windows without visible flash or page remount.
+  function recycleBgVideoIfStale(reason = "periodic") {
+    if (
+      instanceDisposed ||
+      !BG_ENABLED ||
+      !HAS_BG_VIDEO ||
+      bgVideoFallbackDone ||
+      !bgVideo ||
+      !bgLayer ||
+      !bgLayer.isConnected ||
+      window.__ghSplashActive ||
+      isBgVideoPausedByState() ||
+      bgSwapTimers.size > 0
+    ) {
+      return false;
+    }
+    const now = Date.now();
+    if (!bgVideoMountedAt || now - bgVideoMountedAt < BG_VIDEO_RECYCLE_MS) return false;
+    if (bgVideoLastRecycleAt && now - bgVideoLastRecycleAt < BG_VIDEO_RECYCLE_MIN_GAP_MS) return false;
+    if (reason === "periodic") {
+      const lastInteract = Math.max(lastBgUserInteractAt, Number(window.__ghLastKeyAt) || 0);
+      if (lastInteract && now - lastInteract < 5000) return false;
+    }
+    bgVideoLastRecycleAt = now;
+    crossfadeWallpaper({
+      framing: BG_FRAMING,
+      focalX: BG_FOCAL_X,
+      imgUrl: BG_URL,
+      videoUrl: BG_VIDEO_URL,
+      hasVideo: true,
+      customWallpaper: CUSTOM_WALLPAPER,
+      bgEnabled: true,
+      isRecycle: true,
+    });
+    return true;
+  }
 
   function disposeVideoNode(vid) {
     if (!vid) return;
@@ -15374,7 +15529,8 @@ function buildInjectionScript(
     }
   }
 
-  function buildBgStageElements(cfg, incoming) {
+  function buildBgStageElements(cfg, incoming, opts = null) {
+    const isRecycle = Boolean(opts && opts.isRecycle);
     const stage = document.createElement("div");
     stage.className = "gh-bg-media-stage" + (incoming ? " gh-bg-stage-incoming" : "");
     stage.dataset.ghFraming = cfg.framing || "center";
@@ -15382,18 +15538,20 @@ function buildInjectionScript(
 
     let amb = null;
     if (cfg.framing === "canvas-fit" || cfg.framing === "canvas-cover") {
-      amb = document.createElement("div");
-      amb.id = "gemini-hakimi-bg-ambient";
-      amb.className = "gh-bg-ambient-el" + (incoming ? " gh-bg-stage-incoming" : "");
-      amb.style.setProperty("--gh-stage-img", 'url("' + cfg.imgUrl + '")');
+      if (!isRecycle) {
+        amb = document.createElement("div");
+        amb.id = "gemini-hakimi-bg-ambient";
+        amb.className = "gh-bg-ambient-el" + (incoming ? " gh-bg-stage-incoming" : "");
+        amb.style.setProperty("--gh-stage-img", 'url("' + cfg.imgUrl + '")');
+      }
     }
 
     let vid = null;
     if (cfg.hasVideo) {
       vid = document.createElement("video");
-      vid.id = BG_VIDEO_ID;
+      if (!isRecycle) vid.id = BG_VIDEO_ID;
       vid.className = "gh-bg-media-el";
-      vid.autoplay = !willPlayBootSplash && !isBgVideoPausedByState();
+      vid.autoplay = !isRecycle && !willPlayBootSplash && !isBgVideoPausedByState();
       vid.loop = true;
       vid.muted = true;
       vid.playsInline = true;
@@ -15403,19 +15561,21 @@ function buildInjectionScript(
         if (!vid || !vid.isConnected) return;
         if (vid.videoWidth > 0 && vid.videoHeight > 0) {
           vid.style.backgroundImage = "none";
-        } else if (vid.readyState >= 2) {
+        } else if (!isRecycle && vid.readyState >= 2) {
           fallbackActiveBgVideoToStatic("no-video-track", stage, vid);
         }
       };
       vid.addEventListener("playing", clearPoster);
       vid.addEventListener("loadeddata", clearPoster);
-      vid.addEventListener("canplay", () => {
-        if (vid === bgVideo) ensureBgPlay();
-      });
-      vid.addEventListener("error", () => {
-        const code = vid?.error?.code || 0;
-        fallbackActiveBgVideoToStatic("media-error-" + code, stage, vid);
-      });
+      if (!isRecycle) {
+        vid.addEventListener("canplay", () => {
+          if (vid === bgVideo) ensureBgPlay();
+        });
+        vid.addEventListener("error", () => {
+          const code = vid?.error?.code || 0;
+          fallbackActiveBgVideoToStatic("media-error-" + code, stage, vid);
+        });
+      }
       stage.appendChild(vid);
     } else {
       const imgDiv = document.createElement("div");
@@ -15428,6 +15588,7 @@ function buildInjectionScript(
 
   function crossfadeWallpaper(payload) {
     if (instanceDisposed || !BG_ENABLED || !bgLayer || !bgLayer.isConnected || !payload || typeof payload !== "object") return;
+    const isRecycle = Boolean(payload.isRecycle && bgVideo && bgVideo.isConnected && !bgVideoFallbackDone);
     const seq = ++bgSwapSeq;
     const nextFraming = typeof payload.framing === "string" && payload.framing ? payload.framing : "center";
     const nextFocalX = Number.isFinite(Number(payload.focalX)) ? Number(payload.focalX) : 0.5;
@@ -15442,7 +15603,163 @@ function buildInjectionScript(
     });
 
     const outgoingStages = Array.from(bgLayer.querySelectorAll(".gh-bg-media-stage"));
-    const outgoingAmbs = Array.from(bgLayer.querySelectorAll(".gh-bg-ambient-el, #gemini-hakimi-bg-ambient"));
+    const outgoingAmbs = isRecycle
+      ? []
+      : Array.from(bgLayer.querySelectorAll(".gh-bg-ambient-el, #gemini-hakimi-bg-ambient"));
+
+    if (isRecycle) {
+      // Safe non-destructive decoder recycle: keep existing live bgVideo & ambient intact until
+      // the replacement has sought to the live timestamp and decoded a valid video frame.
+      const prevVid = bgVideo;
+      const { stage: inStage, vid: inVid } = buildBgStageElements(
+        { framing: nextFraming, imgUrl: nextImgUrl, videoUrl: nextVideoUrl, hasVideo: true },
+        true,
+        { isRecycle: true }
+      );
+      if (!inVid) return;
+      bgLayer.appendChild(inStage);
+
+      let settled = false;
+      let timeoutId = null;
+      const abortRecycle = () => {
+        if (settled) return;
+        settled = true;
+        cancelBgSwapTimer(timeoutId);
+        disposeVideoNode(inVid);
+        try { inStage.remove(); } catch {}
+      };
+      const promoteAndReveal = () => {
+        if (settled) return;
+        if (
+          instanceDisposed ||
+          seq !== bgSwapSeq ||
+          isBgVideoPausedByState() ||
+          !inVid.isConnected ||
+          !(inVid.videoWidth > 0 && inVid.videoHeight > 0)
+        ) {
+          abortRecycle();
+          return;
+        }
+        settled = true;
+        cancelBgSwapTimer(timeoutId);
+        for (const st of outgoingStages) {
+          freezeStageFramingInline(st);
+          st.style.zIndex = "1";
+          st.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+        }
+        inVid.id = BG_VIDEO_ID;
+        inVid.style.backgroundImage = "none";
+        bgVideo = inVid;
+        bgVideoMountedAt = Date.now();
+        inVid.addEventListener("canplay", () => {
+          if (inVid === bgVideo) ensureBgPlay();
+        });
+        inVid.addEventListener("error", () => {
+          if (inVid === bgVideo) {
+            const code = inVid?.error?.code || 0;
+            fallbackActiveBgVideoToStatic("media-error-" + code, inStage, inVid);
+          }
+        });
+        for (const oldSt of outgoingStages) {
+          oldSt.querySelectorAll("video").forEach((v) => { try { if (!v.paused) v.pause(); } catch {} });
+        }
+        ensureBgPlay();
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (instanceDisposed || seq !== bgSwapSeq) return;
+            inStage.classList.add("gh-bg-stage-visible");
+            scheduleBgSwapTimer(() => {
+              if (instanceDisposed) return;
+              for (const oldSt of outgoingStages) {
+                oldSt.querySelectorAll("video").forEach(disposeVideoNode);
+                try { oldSt.remove(); } catch {}
+              }
+              if (seq === bgSwapSeq) {
+                inStage.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
+                inStage.style.zIndex = "";
+              }
+            }, 430);
+          });
+        });
+      };
+
+      const startPlayAndReveal = () => {
+        if (settled) return;
+        if (instanceDisposed || seq !== bgSwapSeq || isBgVideoPausedByState()) {
+          abortRecycle();
+          return;
+        }
+        const finishWhenFrameDecoded = () => {
+          if (settled) return;
+          if (typeof inVid.requestVideoFrameCallback === "function") {
+            let rvfcDone = false;
+            const fallbackReveal = scheduleBgSwapTimer(() => {
+              if (!rvfcDone) {
+                rvfcDone = true;
+                promoteAndReveal();
+              }
+            }, 320);
+            try {
+              inVid.requestVideoFrameCallback(() => {
+                if (rvfcDone) return;
+                rvfcDone = true;
+                cancelBgSwapTimer(fallbackReveal);
+                promoteAndReveal();
+              });
+            } catch {
+              cancelBgSwapTimer(fallbackReveal);
+              promoteAndReveal();
+            }
+          } else {
+            promoteAndReveal();
+          }
+        };
+        const p = inVid.play();
+        if (p && typeof p.then === "function") {
+          p.then(finishWhenFrameDecoded, abortRecycle);
+        } else {
+          finishWhenFrameDecoded();
+        }
+      };
+
+      const onMetaReady = () => {
+        if (settled) return;
+        if (instanceDisposed || seq !== bgSwapSeq || isBgVideoPausedByState()) {
+          abortRecycle();
+          return;
+        }
+        let didSeek = false;
+        try {
+          const liveT = prevVid && prevVid.isConnected && Number.isFinite(prevVid.currentTime) ? prevVid.currentTime : 0;
+          const dur = inVid.duration;
+          if (liveT > 0.25 && Number.isFinite(dur) && liveT < dur - 0.55) {
+            inVid.currentTime = Math.min(dur - 0.35, liveT + 0.08);
+            didSeek = true;
+          }
+        } catch {}
+        const waitFrameAfterSeek = () => {
+          if (settled) return;
+          if (inVid.readyState >= 2) {
+            startPlayAndReveal();
+          } else {
+            inVid.addEventListener("loadeddata", startPlayAndReveal, { once: true });
+            inVid.addEventListener("canplay", startPlayAndReveal, { once: true });
+          }
+        };
+        if (didSeek) {
+          inVid.addEventListener("seeked", waitFrameAfterSeek, { once: true });
+        } else {
+          waitFrameAfterSeek();
+        }
+      };
+
+      timeoutId = scheduleBgSwapTimer(abortRecycle, 3200);
+      inVid.addEventListener("error", abortRecycle, { once: true });
+      if (inVid.readyState >= 1) onMetaReady();
+      else inVid.addEventListener("loadedmetadata", onMetaReady, { once: true });
+      return;
+    }
+
     for (const st of outgoingStages) {
       freezeStageFramingInline(st);
       st.style.zIndex = "1";
@@ -15475,6 +15792,7 @@ function buildInjectionScript(
       true
     );
     bgVideo = inVid;
+    bgVideoMountedAt = inVid ? Date.now() : 0;
     if (inAmb) bgLayer.insertBefore(inAmb, bgLayer.firstChild);
     bgLayer.appendChild(inStage);
 
@@ -15511,7 +15829,7 @@ function buildInjectionScript(
           if (instanceDisposed || seq !== bgSwapSeq) return;
           inStage.classList.add("gh-bg-stage-visible");
           if (inAmb) inAmb.classList.add("gh-bg-stage-visible");
-          const cleanupTimer = setTimeout(() => {
+          scheduleBgSwapTimer(() => {
             if (instanceDisposed) return;
             for (const oldSt of outgoingStages) {
               oldSt.querySelectorAll("video").forEach(disposeVideoNode);
@@ -15526,15 +15844,13 @@ function buildInjectionScript(
               if (inAmb) inAmb.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
             }
           }, 430);
-          bgSwapTimers.push(cleanupTimer);
         });
       });
     };
 
-    const safetyTimer = setTimeout(revealNow, 900);
-    bgSwapTimers.push(safetyTimer);
+    const safetyTimer = scheduleBgSwapTimer(revealNow, 900);
     if (inVid) {
-      const onVidReady = () => { clearTimeout(safetyTimer); revealNow(); };
+      const onVidReady = () => { cancelBgSwapTimer(safetyTimer); revealNow(); };
       if (inVid.readyState >= 2) {
         onVidReady();
       } else {
@@ -15550,7 +15866,7 @@ function buildInjectionScript(
       }
     } else {
       const pre = new Image();
-      const onImgReady = () => { clearTimeout(safetyTimer); revealNow(); };
+      const onImgReady = () => { cancelBgSwapTimer(safetyTimer); revealNow(); };
       pre.onload = () => {
         if (typeof pre.decode === "function") pre.decode().then(onImgReady, onImgReady);
         else onImgReady();
@@ -15570,6 +15886,7 @@ function buildInjectionScript(
       smoothMount
     );
     bgVideo = initVid;
+    bgVideoMountedAt = initVid ? Date.now() : 0;
     if (initAmb) bgLayer.appendChild(initAmb);
     bgLayer.appendChild(initStage);
     document.body.insertBefore(bgLayer, document.body.firstChild);
@@ -15577,7 +15894,15 @@ function buildInjectionScript(
 
     window.addEventListener("focus", syncBgVideoState);
     window.addEventListener("blur", syncBgVideoState);
-    onBgVisibility = syncBgVideoState;
+    let wasDocHidden = Boolean(document.hidden);
+    onBgVisibility = () => {
+      const hiddenNow = Boolean(document.hidden);
+      syncBgVideoState();
+      if (wasDocHidden && !hiddenNow) {
+        recycleBgVideoIfStale("resume");
+      }
+      wasDocHidden = hiddenNow;
+    };
     document.addEventListener("visibilitychange", onBgVisibility);
     if (HAS_BG_VIDEO) syncBgVideoState();
 
@@ -15587,11 +15912,10 @@ function buildInjectionScript(
           if (instanceDisposed) return;
           initStage.classList.add("gh-bg-stage-visible");
           if (initAmb) initAmb.classList.add("gh-bg-stage-visible");
-          const t = setTimeout(() => {
+          scheduleBgSwapTimer(() => {
             initStage.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
             if (initAmb) initAmb.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
           }, 560);
-          bgSwapTimers.push(t);
         });
       });
     }
@@ -15898,7 +16222,9 @@ function buildInjectionScript(
       updateBgFraming();
       if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState();
       if (BG_ENABLED) ensureSidebarArtMounted();
-      syncSnowCanvases();
+      if (document.documentElement.dataset.ghSnow !== "0" && (snowHooks.size > 0 || document.querySelector('[data-testid="holiday-snow-overlay"]'))) {
+        syncSnowCanvases();
+      }
       const needsPeek = sidebarVisible && petDockMode === "composer" && !document.getElementById(COMPOSER_PEEK_ID);
       const needsSlider = codexEffortSliderEnabled && !document.getElementById(CODEX_SLIDER_ID);
       const needsMeter = contextMeterDockEnabled && !document.getElementById(CTX_DOCK_ID);
@@ -15908,7 +16234,7 @@ function buildInjectionScript(
         if (composer && needsSlider) syncCodexEffortSlider(composer);
         if (composer && needsMeter) syncContextMeterDock(false, composer);
       }
-    }, 80);
+    }, 160);
   }
 
   let titleBarSyncTimer = null;
@@ -16079,7 +16405,7 @@ function buildInjectionScript(
         if (
           el === document.body ||
           el.id === "root" ||
-          !(el.closest && el.closest('[data-testid="agent-response"], .md-divider-spacing, pre, code, [data-gh-composer-peek]'))
+          !(el.closest && el.closest('[data-testid="agent-response"], [data-testid="conversation-turns"], [role="log"], .md-divider-spacing, pre, code, [data-gh-composer-peek], [data-hover-card-popup], [role="tooltip"], .monaco-editor, .xterm, #gemini-hakimi-bg-layer, #gemini-hakimi-sidebar-art, #gemini-hakimi-sparkles-layer, #gemini-hakimi-fx-veil, #gemini-hakimi-theme-veil, #gemini-hakimi-peek-toast, #gh-hover-tip, #gh-ctx-dock, #gh-ctx-popover, #gh-ctx-subrow, #gh-codex-effort, #gh-splash-host'))
         ) {
           needFraming = true;
         }
@@ -16113,6 +16439,7 @@ function buildInjectionScript(
   const frameInterval = setInterval(() => {
     if (instanceDisposed || window.__ghSplashActive || workbenchSleeping || isWorkbenchMinimized()) return;
     updateBgFraming();
+    recycleBgVideoIfStale("periodic");
   }, 3500);
   if (!window.__ghSplashActive) updateBgFraming();
 
@@ -18759,12 +19086,13 @@ function buildInjectionScript(
       try { fn(); } catch {}
     }
   }
-  function playPeekTones(tones, synthKind = "", arg = 0, forceRestart = false) {
+  function playPeekTones(tones, synthKind = "", arg = 0, forceRestart = false, fromCombo = false) {
     if (!peekSoundEnabled || !Array.isArray(tones) || !tones.length) return;
     const now = performance.now();
     const isSong = tones.length >= 16;
-    if (isSong && synthKind && peekActiveSongKind === synthKind && now < peekActiveSongUntilMs && !forceRestart) {
-      return;
+    if (isSong && !forceRestart && now < peekActiveSongUntilMs) {
+      if (synthKind && peekActiveSongKind === synthKind) return;
+      if (fromCombo) return;
     }
     const k = "s:" + (synthKind || "tones");
     const minGap = synthKind === "purrNote" ? 35 : 70;
@@ -19285,7 +19613,7 @@ function buildInjectionScript(
       if (d.payload.kind === "wav" && typeof d.payload.name === "string") {
         playPeekWav(d.payload.name, Number(d.payload.volume) || 0.34);
       } else if (d.payload.kind === "tones" && Array.isArray(d.payload.tones)) {
-        playPeekTones(d.payload.tones, String(d.payload.synthKind || ""), Number(d.payload.arg) || 0, Boolean(d.payload.forceRestart));
+        playPeekTones(d.payload.tones, String(d.payload.synthKind || ""), Number(d.payload.arg) || 0, Boolean(d.payload.forceRestart), Boolean(d.payload.fromCombo));
       }
       return;
     }
@@ -19527,6 +19855,7 @@ function buildInjectionScript(
       }
     } else {
       if (!workbenchSleeping && !workbenchMinimizedApplied) return;
+      const wasSleeping = workbenchSleeping;
       workbenchSleeping = false;
       window.__ghWorkbenchSleeping = false;
       workbenchMinimizedApplied = false;
@@ -19536,6 +19865,9 @@ function buildInjectionScript(
         syncBgVideoState();
       } else if (bgVideo && bgVideo.paused && !window.__ghSplashActive && !isBgVideoPausedByState()) {
         bgVideo.play().catch(() => {});
+      }
+      if (wasSleeping && typeof recycleBgVideoIfStale === "function") {
+        recycleBgVideoIfStale("resume");
       }
       if (BG_ENABLED && !artRaf && !window.__ghSplashActive) {
         ensureSidebarArtMounted();
@@ -25236,6 +25568,7 @@ function buildInjectionScript(
 
   // Click anywhere inside Antigravity cleanly dismisses the pet quick panel ONLY when the panel is actually open
   const onAgyPointerDown = (ev) => {
+    lastBgUserInteractAt = Date.now();
     if (sidebarStylePopOpen) {
       const inStylePop = ev.target && ev.target.closest && (
         ev.target.closest("#" + SIDEBAR_STYLE_POP_ID) ||
@@ -25829,7 +26162,7 @@ ${getSplashScriptSource()}
     window.removeEventListener("resize", scheduleScreenMetricsReport);
     if (screenReportTimer) { clearTimeout(screenReportTimer); screenReportTimer = null; }
     for (const tm of bgSwapTimers) clearTimeout(tm);
-    bgSwapTimers.length = 0;
+    bgSwapTimers.clear();
     delete window.__ghCrossfadeWallpaper;
     document.getElementById(SIDEBAR_ART_ID)?.remove();
     document.getElementById(SIDEBAR_CTRL_ID)?.remove();
