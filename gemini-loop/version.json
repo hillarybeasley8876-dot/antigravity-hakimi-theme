@@ -1,7 +1,7 @@
 {
-  "version": "11.38-dev.3",
+  "version": "11.38-dev.4",
   "versionEpoch": 1,
-  "displayVersion": "2.6-dev.3",
+  "displayVersion": "2.6-dev.4",
   "repo": "hillarybeasley8876-dot/antigravity-hakimi-theme",
   "branch": "dev",
   "stableBranch": "release/v2.5",
@@ -9,12 +9,12 @@
   "releaseZipUrl": "",
   "codeZipUrl": "",
   "pack106ZipUrl": "https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme/releases/download/wallpaper-packs-v1/antigravity-hakimi-106-pack-v5.zip",
-  "updatedAt": "2026-12-31T23:45:00+08:00",
+  "updatedAt": "2027-01-01T23:59:00+08:00",
   "notes": {
-    "zh-CN": "[Dev 分支更新 v2.6-dev.3 (v11.38-dev.3)] Windows 显示修复。#34 桌宠和面板在显示设置变化、DWM 重启或 GPU 进程退出后恢复透明度，合并重复通知，拖动时延后重启。#35 加固主页、聊天区和输入框的主题样式。动态壁纸首帧显示前保留静态图，连续尝试播放 5 秒仍无首帧时切换到静态图，暂停时间不计入超时。",
-    "zh-TW": "[Dev 分支更新 v2.6-dev.3 (v11.38-dev.3)] Windows 顯示修正。#34 桌寵與面板在顯示設定變更、DWM 重新啟動或 GPU 處理程序結束後恢復透明度，合併重複通知，拖曳時延後重新啟動。#35 強化首頁、聊天區與輸入框的佈景主題樣式。動態桌布首幀顯示前保留靜態圖，連續嘗試播放 5 秒仍無首幀時切換至靜態圖，暫停時間不計入逾時。",
-    "en": "[Dev v2.6-dev.3 (v11.38-dev.3)] Windows display fixes. #34 The pet and panel refresh transparency after display changes, DWM restarts and GPU process exits. Duplicate notifications are combined and restarts wait for dragging to end. #35 Home, Chat and composer styles resist late host stylesheets. The static wallpaper stays visible until the first video frame. Playback falls back to the still image after five uninterrupted seconds without a frame.",
-    "ja": "[Dev v2.6-dev.3 (v11.38-dev.3)] Windows の表示を修正。#34 ディスプレイ設定の変更、DWM の再起動、GPU プロセスの終了後にペットとパネルの透過を復元します。重複通知をまとめ、ドラッグ中は再起動を保留します。#35 ホーム、チャット、入力欄のテーマ表示を改善しました。動画の最初のフレームが表示されるまで静止画を維持し、再生を 5 秒間連続で試みても表示されない場合は静止画に切り替えます。",
-    "ko": "[Dev v2.6-dev.3 (v11.38-dev.3)] Windows 표시 오류 수정. #34 디스플레이 설정 변경, DWM 재시작 또는 GPU 프로세스 종료 후 펫과 패널의 투명도를 복원합니다. 중복 알림을 통합하고 드래그가 끝날 때까지 재시작을 보류합니다. #35 홈, 채팅 및 입력창의 테마 표시를 개선했습니다. 첫 프레임이 나타날 때까지 정적 배경을 유지하며 5초 동안 중단 없이 재생을 시도해도 첫 프레임이 없으면 정적 배경으로 전환합니다."
+    "zh-CN": "[Dev 分支更新 v2.6-dev.4 (v11.38-dev.4)] 修复全部 3 个最新显示 Bug（#34 / #35 / #36）：1) #36 修复 Antigravity 侧边栏预览 PDF 时正文文字出现错位灰色重影及划选叠字问题，清除 PDF.js / react-pdf 透明选字层与批注层继承的 text-shadow，并在暗色与日光（Daylight）预设下保持选区文字透明；2) #34 加固 Windows DWM 重启 / GPU TDR 透明恢复，支持多会话 DWM 容错、缓存失效校验、面板显示同步恢复及桌宠隐藏期间的延迟自重启保留；3) #35 增强不透明外壳自愈对 CSS Color 4（oklch/oklab/color()）的识别、防止透明渐变遮罩误判，并修复关闭毛玻璃（glass=off）时日光与暗色输入框的 backdrop-filter 优先级冲突。",
+    "zh-TW": "[Dev 分支更新 v2.6-dev.4 (v11.38-dev.4)] 修正全部 3 個最新顯示 Bug（#34 / #35 / #36）：1) #36 修正 Antigravity 側邊欄預覽 PDF 時正文文字出現錯位灰色重影及選取疊字問題，清除 PDF.js / react-pdf 透明選字層與註解層繼承的 text-shadow，並在暗色與日光（Daylight）預設下維持選區文字透明；2) #34 強化 Windows DWM 重新啟動 / GPU TDR 透明復原，支援多工作階段 DWM 容錯、快取失效校驗、面板顯示同步恢復與桌寵隱藏期間的延遲重啟保留；3) #35 增強不透明外殼自癒對 CSS Color 4（oklch/oklab/color()）的辨識、避免透明漸層遮罩誤判，並修正關閉毛玻璃（glass=off）時日光與暗色輸入框的 backdrop-filter 優先級衝突。",
+    "en": "[Dev v2.6-dev.4 (v11.38-dev.4)] Fixes & hardening for Issues #34, #35, and #36: (1) #36 Eliminates offset gray text ghosting and double-printed selection glyphs in Antigravity's sidebar PDF preview by clearing inherited text-shadow on PDF.js / react-pdf text and annotation layers and keeping ::selection text transparent across dark and Daylight presets; (2) #34 Hardens Windows DWM restart & GPU TDR transparency recovery with multi-session DWM fault tolerance, cache invalidation on WM_DWMCOMPOSITIONCHANGED, panel show recovery arming, and deferred pet restart preservation while hidden; (3) #35 Extends opaque shell wallpaper blocker healing to CSS Color 4 formats (oklch/oklab/color()), avoids misclassifying fade-to-transparent gradients, and fixes @layer ghWallpaper composer backdrop-filter precedence with glass=off.",
+    "ja": "[Dev v2.6-dev.4 (v11.38-dev.4)] 最新表示バグ 3 件（#34 / #35 / #36）の修正と強化：1) #36 サイドバーの PDF プレビューで文字にずれた灰色の残像や選択時の二重文字が出る不具合を修正（PDF.js / react-pdf の透明テキスト層・注釈層の text-shadow 継承を解除し、ダーク／Daylight 全プリセットで ::selection の文字色を透明維持）；2) #34 Windows の DWM 再起動・GPU TDR 透過復元を強化（マルチセッション DWM 探索の耐障害化、キャッシュ即時無効化、パネル表示時の復元起動、非表示中の遅延再起動保持）；3) #35 不透明シェル自動修復を CSS Color 4（oklch/oklab/color()）へ対応させ、透明グラデーション誤判定と glass=off 時の入力欄 backdrop-filter 競合を解消。",
+    "ko": "[Dev v2.6-dev.4 (v11.38-dev.4)] 최신 표시 버그 3건(#34 / #35 / #36) 수정 및 보강: 1) #36 사이드바 PDF 미리보기에서 어긋난 회색 잔상과 드래그 선택 시 겹침 글자 문제를 수정(PDF.js / react-pdf 투명 텍스트·주석 레이어의 text-shadow 상속 제거 및 다크/Daylight 프리셋 ::selection 글자 투명 유지); 2) #34 Windows DWM 재시작·GPU TDR 투명 복원을 보강(다중 세션 DWM 조회 예외 처리, 캐시 무효화, 패널 표시 시 복원 트리거, 숨김 중 지연 재시작 보존); 3) #35 불투명 셸 자동 복구에 CSS Color 4(oklch/oklab/color()) 지원을 추가하고 투명 그라데이션 오탐 및 glass=off 입력창 backdrop-filter 충돌을 수정."
   }
 }

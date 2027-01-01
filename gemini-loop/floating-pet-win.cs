@@ -469,6 +469,9 @@ namespace HakimiFloatingPetWin
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool DestroyIcon(IntPtr hIcon);
 
+        [DllImport("shcore.dll")]
+        public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
         [DllImport("winmm.dll")]
         public static extern uint timeBeginPeriod(uint uPeriod);
 
@@ -503,6 +506,24 @@ namespace HakimiFloatingPetWin
             }
             catch { }
             return 1.0;
+        }
+
+        public static double GetDpiScaleForPoint(POINT pt, double fallbackScale)
+        {
+            try
+            {
+                IntPtr mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                if (mon != IntPtr.Zero)
+                {
+                    uint dpiX, dpiY;
+                    if (GetDpiForMonitor(mon, 0, out dpiX, out dpiY) == 0 && dpiX >= 72 && dpiX <= 480)
+                    {
+                        return dpiX / 96.0;
+                    }
+                }
+            }
+            catch { }
+            return fallbackScale;
         }
 
         public static RECT GetWorkAreaForPoint(POINT pt)
@@ -685,16 +706,20 @@ namespace HakimiFloatingPetWin
             try { e.Graphics.Clear(Color.FromArgb(0, 0, 0, 0)); } catch { }
         }
 
-        public void SyncWebViewBounds()
+        public bool SyncWebViewBounds()
         {
-            if (Controller == null || !IsHandleCreated || IsDisposed || Disposing) return;
+            if (Controller == null || !IsHandleCreated || IsDisposed || Disposing) return true;
             try
             {
                 var r = new RECT { Left = 0, Top = 0, Right = ClientSize.Width, Bottom = ClientSize.Height };
-                Controller.put_Bounds(r);
-                Controller.NotifyParentWindowPositionChanged();
+                int hrBounds = Controller.put_Bounds(r);
+                int hrPos = Controller.NotifyParentWindowPositionChanged();
+                return hrBounds >= 0 && hrPos >= 0;
             }
-            catch { }
+            catch
+            {
+                return false;
+            }
         }
 
         protected override void OnResize(EventArgs e)
@@ -754,18 +779,22 @@ namespace HakimiFloatingPetWin
     // repaint and one visibility cycle after the last notification has settled.
     sealed class SurfaceRecovery
     {
+        private const int MAX_COM_RETRIES = 3;
         private long _settleAt;
         private bool _firstPass;
         private long _lastGpuExit = -1;
         private string _lastGpuSource;
         private string _restartReason;
+        private int _comRetryCount;
         public bool Pending { get; private set; }
         public bool NeedsRestart { get { return _restartReason != null; } }
+        public string DeferredRestartReason { get; private set; }
 
         public void Queue(long now, int settleMs, string restartReason)
         {
             if (!Pending) _firstPass = true;
             Pending = true;
+            _comRetryCount = 0;
             _settleAt = Math.Max(_settleAt, now + settleMs);
             if (restartReason != null) _restartReason = restartReason;
         }
@@ -773,9 +802,10 @@ namespace HakimiFloatingPetWin
         public bool QueueGpuExit(long now, string source)
         {
             // Pet and panel share a WebView2 environment. A single GPU exit is
-            // reported to both controllers. Pair the two callbacks only once.
+            // reported to both controllers; pair the companion callback even if
+            // UI-thread scheduling delays the second controller notification.
             long elapsed = now - _lastGpuExit;
-            if (_lastGpuSource != null && _lastGpuSource != source && elapsed <= 1000)
+            if (_lastGpuSource != null && _lastGpuSource != source && (Pending || elapsed <= 5000))
             {
                 _lastGpuSource = null;
                 return false;
@@ -803,12 +833,141 @@ namespace HakimiFloatingPetWin
             return cycle;
         }
 
+        public bool RetryAfterComFailure(long now, int retryDelayMs)
+        {
+            if (_comRetryCount >= MAX_COM_RETRIES) return false;
+            _comRetryCount++;
+            Pending = true;
+            _firstPass = false;
+            _settleAt = Math.Max(_settleAt, now + retryDelayMs);
+            return true;
+        }
+
         public string Complete()
         {
             Pending = false;
+            _comRetryCount = 0;
             string reason = _restartReason;
             _restartReason = null;
             return reason;
+        }
+
+        // Evaluates completion of a settled visibility cycle: retries bounded COM
+        // failures, executes safe restarts immediately, or defers destructive host
+        // restarts (e.g. while panel edits are open, pet is cloaked/covered, or dragging).
+        public bool EvaluateCycleCompletion(bool comOk, long now, bool restartEligible, bool canRestartNow, out string restartToExecute)
+        {
+            restartToExecute = null;
+            if (!comOk && RetryAfterComFailure(now, 450))
+            {
+                return false;
+            }
+            string reason = Complete();
+            if (!restartEligible)
+            {
+                DeferredRestartReason = null;
+                return true;
+            }
+            if (reason == null) return true;
+            if (canRestartNow)
+            {
+                DeferredRestartReason = null;
+                restartToExecute = reason;
+            }
+            else
+            {
+                DeferredRestartReason = reason;
+            }
+            return true;
+        }
+
+        public string FlushDeferredRestart(bool restartEligible, bool canRestartNow)
+        {
+            if (DeferredRestartReason == null) return null;
+            if (!restartEligible)
+            {
+                DeferredRestartReason = null;
+                return null;
+            }
+            if (!canRestartNow) return null;
+            string reason = DeferredRestartReason;
+            DeferredRestartReason = null;
+            return reason;
+        }
+
+        public void ClearEscalation(bool clearPending)
+        {
+            _restartReason = null;
+            DeferredRestartReason = null;
+            if (clearPending)
+            {
+                Pending = false;
+                _firstPass = false;
+                _comRetryCount = 0;
+            }
+        }
+
+        // Pure geometry helper for fullscreen coverage: clips off-screen docked margins
+        // against the visible desktop bounds before subtracting covering windows.
+        public static bool IsBoundsCovered(RECT target, RECT clipBounds, IList<RECT> covers)
+        {
+            int l = Math.Max(target.Left, clipBounds.Left);
+            int t = Math.Max(target.Top, clipBounds.Top);
+            int r = Math.Min(target.Right, clipBounds.Right);
+            int b = Math.Min(target.Bottom, clipBounds.Bottom);
+            if (r - l < 12 || b - t < 12) return true;
+            var rest = new List<RECT>();
+            rest.Add(new RECT { Left = l, Top = t, Right = r, Bottom = b });
+            if (covers != null)
+            {
+                for (int ci = 0; ci < covers.Count && rest.Count > 0; ci++)
+                {
+                    RECT c = covers[ci];
+                    for (int i = rest.Count - 1; i >= 0; i--)
+                    {
+                        RECT a = rest[i];
+                        int il = Math.Max(a.Left, c.Left), it = Math.Max(a.Top, c.Top);
+                        int ir = Math.Min(a.Right, c.Right), ib = Math.Min(a.Bottom, c.Bottom);
+                        if (il >= ir || it >= ib) continue;
+                        rest.RemoveAt(i);
+                        if (a.Right - a.Left >= 12 && it - a.Top >= 12)
+                            rest.Add(new RECT { Left = a.Left, Top = a.Top, Right = a.Right, Bottom = it });
+                        if (a.Right - a.Left >= 12 && a.Bottom - ib >= 12)
+                            rest.Add(new RECT { Left = a.Left, Top = ib, Right = a.Right, Bottom = a.Bottom });
+                        if (il - a.Left >= 12 && ib - it >= 12)
+                            rest.Add(new RECT { Left = a.Left, Top = it, Right = il, Bottom = ib });
+                        if (a.Right - ir >= 12 && ib - it >= 12)
+                            rest.Add(new RECT { Left = ir, Top = it, Right = a.Right, Bottom = ib });
+                    }
+                }
+            }
+            return rest.Count == 0;
+        }
+
+        // Pure placement helpers for mixed-DPI restart restoration: locate the original
+        // monitor using the saved physical size before rescaling and clamping on arrival.
+        public static POINT ComputeRestartTargetPoint(int px, int py, int origW, int origH, int fallbackW, int fallbackH)
+        {
+            int refW = origW > 0 ? origW : fallbackW;
+            int refH = origH > 0 ? origH : fallbackH;
+            return new POINT { X = px + refW / 2, Y = py + refH / 2 };
+        }
+
+        public static void ClampRestartPlacement(int px, int py, int physW, int physH, RECT wa, double scale, out int x, out int y)
+        {
+            double s = scale > 0.25 ? scale : 1.0;
+            int padX = (int)Math.Round(physW * 0.28);
+            int topAllow = Math.Max(16, (int)Math.Round(16 * s));
+            int bottomAllow = Math.Max(24, (int)Math.Round(36 * s));
+            x = Math.Max(wa.Left - padX, Math.Min(wa.Right - physW + padX, px));
+            y = Math.Max(wa.Top - topAllow, Math.Min(wa.Bottom - physH + bottomAllow, py));
+        }
+
+        public static bool IsRestartCooldownActive(long nowMs, long lastSelfRestartMs, long appStartedAtMs, long uptimeMs, int restartCount)
+        {
+            if (nowMs - lastSelfRestartMs < 60000) return true;
+            if (nowMs - appStartedAtMs >= 600000) restartCount = 0;
+            return restartCount >= 5 || (restartCount > 0 && uptimeMs < 60000);
         }
     }
 
@@ -886,8 +1045,16 @@ namespace HakimiFloatingPetWin
         private System.Windows.Forms.Timer _dwmRecoverTimer;
         private readonly SurfaceRecovery _surfaceRecovery = new SurfaceRecovery();
         private bool _refreshingSurfaces;
+        private bool _effectiveGpuAcceleration = true;
+        private bool _petNeedsVisibilityRestore;
+        private bool _panelNeedsVisibilityRestore;
+        private int _petVisRestoreRetries;
+        private int _panelVisRestoreRetries;
+        private const int MAX_VIS_RESTORE_RETRIES = 3;
+        private bool _pendingReplaySideDockAfterRestart;
         private uint _sessionDwmPid;
         private long _dwmPidCheckedAt;
+        private long _dwmScanSeq;
 
         // Logical & host state (mirrors macOS floating-pet.js)
         private int _savedSizeH = 240;
@@ -1083,6 +1250,8 @@ namespace HakimiFloatingPetWin
             }
 
             HydrateInitialPrefs();
+            _effectiveGpuAcceleration = _gpuAcceleration;
+            RestoreRestartTransferredTrayHiddenHwnds();
 
             _petWin = new FloatingHostForm(true);
             _panelWin = new FloatingHostForm(false);
@@ -1099,7 +1268,14 @@ namespace HakimiFloatingPetWin
             double scale = Native.GetDpiScale(_petWin.Handle);
             int physW = ScalePx(logW, scale);
             int physH = ScalePx(logH, scale);
-            if (_initialPopAtCursor)
+            int restoredX, restoredY;
+            if (TryConsumeRestartPetPlacement(logW, logH, ref scale, ref wa, ref physW, ref physH, out restoredX, out restoredY))
+            {
+                _savedFullX = restoredX;
+                _savedFullY = restoredY;
+                _dockedOnce = true;
+            }
+            else if (_initialPopAtCursor)
             {
                 Point ml = Cursor.Position;
                 Rectangle curWa = Screen.FromPoint(ml).WorkingArea;
@@ -1742,6 +1918,7 @@ namespace HakimiFloatingPetWin
                 bool useGpuAccel = _gpuAcceleration;
                 if (string.Equals(envAccelOverride, "1", StringComparison.OrdinalIgnoreCase)) useGpuAccel = true;
                 else if (string.Equals(envAccelOverride, "0", StringComparison.OrdinalIgnoreCase)) useGpuAccel = false;
+                _effectiveGpuAcceleration = useGpuAccel;
                 if (!useGpuAccel)
                 {
                     mergedArgs = (mergedArgs + " --disable-accelerated-2d-canvas").Trim();
@@ -2088,35 +2265,142 @@ namespace HakimiFloatingPetWin
             return Native.DwmGetWindowAttributeInt(host.Handle, Native.DWMWA_CLOAKED, out cloaked, 4) != 0 || cloaked == 0;
         }
 
-        private void ReapplyTransparentSurface(ICoreWebView2Controller ctrl, FloatingHostForm host, bool cycleVisibility)
+        private void MarkControllerNeedsVisibilityRestore(FloatingHostForm host, bool needed, bool resetRetries = false)
         {
-            if (IsQuitting || host == null || !host.IsHandleCreated || host.IsDisposed || host.Disposing) return;
+            if (host == _petWin)
+            {
+                _petNeedsVisibilityRestore = needed;
+                if (!needed || resetRetries) _petVisRestoreRetries = 0;
+            }
+            else if (host == _panelWin)
+            {
+                _panelNeedsVisibilityRestore = needed;
+                if (!needed || resetRetries) _panelVisRestoreRetries = 0;
+            }
+        }
+
+        private bool SetControllerVisibleChecked(ICoreWebView2Controller ctrl, FloatingHostForm host, bool visible)
+        {
+            if (ctrl == null) return true;
+            try
+            {
+                int hr = ctrl.put_IsVisible(visible);
+                if (hr < 0)
+                {
+                    Log("WARN: WebView2 put_IsVisible(" + visible + ") failed hr=0x" + hr.ToString("X8", CultureInfo.InvariantCulture));
+                    if (visible) MarkControllerNeedsVisibilityRestore(host, true);
+                    return false;
+                }
+                if (visible) MarkControllerNeedsVisibilityRestore(host, false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log("WARN: WebView2 put_IsVisible(" + visible + ") threw: " + ex.Message);
+                if (visible) MarkControllerNeedsVisibilityRestore(host, true);
+                return false;
+            }
+        }
+
+        private void SyncPendingControllerVisibility()
+        {
+            if (IsQuitting || _hostPowerSuspended) return;
+            if (_petNeedsVisibilityRestore && _petCtrl != null && CanShowController(_petWin))
+            {
+                if (_petVisRestoreRetries >= MAX_VIS_RESTORE_RETRIES)
+                {
+                    _petNeedsVisibilityRestore = false;
+                    Log("WARN: Giving up periodic pet visibility restore after " + MAX_VIS_RESTORE_RETRIES + " failed attempts.");
+                }
+                else
+                {
+                    _petWin.ApplyGlassTransparency();
+                    if (!SetControllerVisibleChecked(_petCtrl, _petWin, true))
+                    {
+                        _petVisRestoreRetries++;
+                        if (_petVisRestoreRetries >= MAX_VIS_RESTORE_RETRIES)
+                        {
+                            _petNeedsVisibilityRestore = false;
+                            Log("WARN: Pet visibility restore reached retry cap (" + MAX_VIS_RESTORE_RETRIES + ").");
+                        }
+                    }
+                }
+            }
+            if (_panelNeedsVisibilityRestore && _panelCtrl != null && CanShowController(_panelWin))
+            {
+                if (_panelVisRestoreRetries >= MAX_VIS_RESTORE_RETRIES)
+                {
+                    _panelNeedsVisibilityRestore = false;
+                    Log("WARN: Giving up periodic panel visibility restore after " + MAX_VIS_RESTORE_RETRIES + " failed attempts.");
+                }
+                else
+                {
+                    _panelWin.ApplyGlassTransparency();
+                    if (!SetControllerVisibleChecked(_panelCtrl, _panelWin, true))
+                    {
+                        _panelVisRestoreRetries++;
+                        if (_panelVisRestoreRetries >= MAX_VIS_RESTORE_RETRIES)
+                        {
+                            _panelNeedsVisibilityRestore = false;
+                            Log("WARN: Panel visibility restore reached retry cap (" + MAX_VIS_RESTORE_RETRIES + ").");
+                        }
+                    }
+                }
+            }
+        }
+
+        private bool ReapplyTransparentSurface(ICoreWebView2Controller ctrl, FloatingHostForm host, bool cycleVisibility)
+        {
+            if (IsQuitting || host == null || !host.IsHandleCreated || host.IsDisposed || host.Disposing) return true;
             host.ApplyGlassTransparency();
-            if (ctrl == null) return;
+            if (ctrl == null) return true;
+            bool ok = true;
             try
             {
                 var ctrl2 = ctrl as ICoreWebView2Controller2;
                 if (ctrl2 != null)
                 {
                     var transparent = new COREWEBVIEW2_COLOR { A = 0, R = 0, G = 0, B = 0 };
-                    ctrl2.put_DefaultBackgroundColor(transparent);
+                    int hrBg = ctrl2.put_DefaultBackgroundColor(transparent);
+                    if (hrBg < 0)
+                    {
+                        ok = false;
+                        Log("WARN: WebView2 put_DefaultBackgroundColor failed hr=0x" + hrBg.ToString("X8", CultureInfo.InvariantCulture));
+                    }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                ok = false;
+                Log("WARN: WebView2 put_DefaultBackgroundColor threw: " + ex.Message);
+            }
             if (cycleVisibility && CanRecoverSurface(host))
             {
-                try { ctrl.put_IsVisible(false); } catch { }
+                if (!SetControllerVisibleChecked(ctrl, host, false)) ok = false;
                 // A COM call can pump messages, including a hide, lock or shutdown.
-                if (CanShowController(host)) { try { ctrl.put_IsVisible(true); } catch { } }
+                if (CanShowController(host))
+                {
+                    if (!SetControllerVisibleChecked(ctrl, host, true)) ok = false;
+                }
+                else if (host == _petWin ? _isShowingOnScreen : _isPanelOpen)
+                {
+                    MarkControllerNeedsVisibilityRestore(host, true);
+                }
             }
-            host.SyncWebViewBounds();
+            if (!host.SyncWebViewBounds())
+            {
+                ok = false;
+                Log("WARN: WebView2 SyncWebViewBounds failed during surface recovery.");
+            }
             try { host.Invalidate(true); } catch { }
+            return ok;
         }
 
-        private void ReapplyAllTransparentSurfaces(bool cycleVisibility)
+        private bool ReapplyAllTransparentSurfaces(bool cycleVisibility)
         {
-            ReapplyTransparentSurface(_petCtrl, _petWin, cycleVisibility);
-            ReapplyTransparentSurface(_panelCtrl, _panelWin, cycleVisibility);
+            bool petOk = ReapplyTransparentSurface(_petCtrl, _petWin, cycleVisibility);
+            bool panelOk = ReapplyTransparentSurface(_panelCtrl, _panelWin, cycleVisibility);
+            return petOk && panelOk;
         }
 
         private int RecoveryDelay()
@@ -2125,14 +2409,44 @@ namespace HakimiFloatingPetWin
                 CanRecoverSurface(_petWin) || CanRecoverSurface(_panelWin), _nativeDragging || _dragArmed);
         }
 
+        private bool IsSurfaceRestartEligible()
+        {
+            return !IsQuitting && _effectiveGpuAcceleration && _isPetVisible && !_isOrbMode;
+        }
+
+        private bool IsInSurfaceRestartCooldown()
+        {
+            long now = NowMs();
+            int restartCount = 0;
+            try
+            {
+                string rawCnt = Environment.GetEnvironmentVariable("HAKIMI_WIN_RESTART_COUNT");
+                int parsedCnt;
+                if (!string.IsNullOrEmpty(rawCnt) && int.TryParse(rawCnt.Trim(), out parsedCnt)) restartCount = parsedCnt;
+            }
+            catch { }
+            return SurfaceRecovery.IsRestartCooldownActive(now, _lastSelfRestartMs, _appStartedAtMs, _watchdogClock.ElapsedMilliseconds, restartCount);
+        }
+
+        private bool CanExecuteSurfaceRestartNow()
+        {
+            // Never kill the native host while the panel is open (preserves unsaved drafts/edits),
+            // while dragging, while the pet is hidden/cloaked, while covered, or during cooldown.
+            return IsSurfaceRestartEligible() && !_isPanelOpen && !_nativeDragging && !_dragArmed &&
+                !IsInSurfaceRestartCooldown() && CanRecoverSurface(_petWin) && !IsPetCoveredForRestart();
+        }
+
         private bool IsPetCoveredForRestart()
         {
-            // A topmost pet can remain visible above a covered IDE. Check only
-            // windows above this HWND and only when a real restart is pending.
+            // A topmost pet can remain visible above a covered IDE. Clip off-screen
+            // side-docked margins to the monitor bounds so a fullscreen window covering
+            // the visible portion still counts as covering the pet.
             IntPtr target = _petWin.Handle;
             RECT bounds;
             if (!TryGetVisibleBounds(target, out bounds)) return false;
-            var rest = new List<RECT> { bounds };
+            Rectangle mon = Screen.FromHandle(target).Bounds;
+            var clip = new RECT { Left = mon.Left, Top = mon.Top, Right = mon.Right, Bottom = mon.Bottom };
+            var covers = new List<RECT>();
             IntPtr foreground = Native.GetForegroundWindow();
             Native.EnumWindows(delegate(IntPtr h, IntPtr unused)
             {
@@ -2142,10 +2456,10 @@ namespace HakimiFloatingPetWin
                 int cloaked;
                 if (TryGetVisibleBounds(h, out r) && HidesWhatIsBelow(h, foreground, r) &&
                     !(Native.DwmGetWindowAttributeInt(h, Native.DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0))
-                    Subtract(rest, r);
-                return rest.Count > 0;
+                    covers.Add(r);
+                return true;
             }, IntPtr.Zero);
-            return rest.Count == 0;
+            return SurfaceRecovery.IsBoundsCovered(bounds, clip, covers);
         }
 
         private void ArmDwmRecoverTimer()
@@ -2162,6 +2476,10 @@ namespace HakimiFloatingPetWin
         private void OnHostDwmCompositionChanged()
         {
             if (IsQuitting) return;
+            // Atomically invalidate the 30s PID-reuse cache (aborts any in-flight scan publish).
+            Interlocked.Exchange(ref _dwmPidCheckedAt, 0);
+            _petVisRestoreRetries = 0;
+            _panelVisRestoreRetries = 0;
             // A broadcast alone does not establish that the DWM process was replaced.
             _surfaceRecovery.Queue(_watchdogClock.ElapsedMilliseconds, 1400, null);
             ArmDwmRecoverTimer();
@@ -2173,6 +2491,8 @@ namespace HakimiFloatingPetWin
             _cachedDpiScaleAt = 0;
             _lastIdleGeometryAt = 0;
             _panelBoundsValid = false;
+            _petVisRestoreRetries = 0;
+            _panelVisRestoreRetries = 0;
             _surfaceRecovery.Queue(_watchdogClock.ElapsedMilliseconds, 450, null);
             ArmDwmRecoverTimer();
         }
@@ -2184,25 +2504,38 @@ namespace HakimiFloatingPetWin
             if (RecoveryDelay() == 0)
             {
                 bool cycle = _surfaceRecovery.BeginRefresh();
-                if (cycle && _surfaceRecovery.NeedsRestart && _gpuAcceleration && _isPetVisible &&
-                    CanRecoverSurface(_petWin) && IsPetCoveredForRestart())
-                {
-                    _dwmRecoverTimer.Interval = 1000;
-                    _dwmRecoverTimer.Start();
-                    return;
-                }
+                bool comOk = true;
                 _refreshingSurfaces = true;
-                try { ReapplyAllTransparentSurfaces(cycle); }
+                try { comOk = ReapplyAllTransparentSurfaces(cycle); }
                 finally { _refreshingSurfaces = false; }
                 // Re-check after COM in case another notification extended the deadline.
                 if (cycle && RecoveryDelay() == 0)
                 {
-                    string reason = _surfaceRecovery.Complete();
-                    if (reason != null && _gpuAcceleration && _isPetVisible && !_isOrbMode && CanRecoverSurface(_petWin))
-                        ScheduleCleanSelfRestart(reason, false, true);
+                    string restartReason;
+                    _surfaceRecovery.EvaluateCycleCompletion(
+                        comOk,
+                        _watchdogClock.ElapsedMilliseconds,
+                        IsSurfaceRestartEligible(),
+                        CanExecuteSurfaceRestartNow(),
+                        out restartReason
+                    );
+                    if (restartReason != null)
+                    {
+                        ScheduleCleanSelfRestart(restartReason, false, true);
+                    }
                 }
             }
             ArmDwmRecoverTimer();
+        }
+
+        private void FlushDeferredPetRestartIfVisible()
+        {
+            if (IsQuitting || _surfaceRecovery.DeferredRestartReason == null) return;
+            string reason = _surfaceRecovery.FlushDeferredRestart(IsSurfaceRestartEligible(), CanExecuteSurfaceRestartNow());
+            if (reason != null)
+            {
+                ScheduleCleanSelfRestart(reason, false, true);
+            }
         }
 
         private void SetHostPowerSuspended(bool suspended, string reason)
@@ -2223,9 +2556,20 @@ namespace HakimiFloatingPetWin
             }
             else
             {
-                ReapplyAllTransparentSurfaces(false);
-                if (_petCtrl != null) { try { _petCtrl.put_IsVisible(CanShowController(_petWin)); } catch { } }
-                if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(CanShowController(_panelWin)); } catch { } }
+                _petVisRestoreRetries = 0;
+                _panelVisRestoreRetries = 0;
+                bool resumeOk = ReapplyAllTransparentSurfaces(false);
+                bool canShowPet = CanShowController(_petWin);
+                bool canShowPanel = CanShowController(_panelWin);
+                if (_petCtrl != null && !SetControllerVisibleChecked(_petCtrl, _petWin, canShowPet)) resumeOk = false;
+                if (_isShowingOnScreen && !canShowPet) MarkControllerNeedsVisibilityRestore(_petWin, true, true);
+                if (_panelCtrl != null && !SetControllerVisibleChecked(_panelCtrl, _panelWin, canShowPanel)) resumeOk = false;
+                if (_isPanelOpen && !canShowPanel) MarkControllerNeedsVisibilityRestore(_panelWin, true, true);
+                if (!resumeOk)
+                {
+                    _surfaceRecovery.Queue(_watchdogClock.ElapsedMilliseconds, 450, null);
+                }
+                FlushDeferredPetRestartIfVisible();
                 ArmDwmRecoverTimer();
                 NotifyPetHostSuspended(!_isShowingOnScreen || _isOrbMode);
                 if (_isShowingOnScreen || _isPanelOpen) UpdateFastTimerPace(true);
@@ -2239,6 +2583,8 @@ namespace HakimiFloatingPetWin
         {
             // WebView2 restarts its GPU automatically. Reloading the documents here
             // would reset panel edits and race the controller visibility cycle.
+            _petVisRestoreRetries = 0;
+            _panelVisRestoreRetries = 0;
             if (_surfaceRecovery.QueueGpuExit(_watchdogClock.ElapsedMilliseconds, source))
                 ArmDwmRecoverTimer();
         }
@@ -2445,6 +2791,92 @@ namespace HakimiFloatingPetWin
             ScheduleCleanSelfRestart(reason, false);
         }
 
+        private bool TryConsumeRestartPetPlacement(int logW, int logH, ref double scale, ref Rectangle targetWa, ref int physW, ref int physH, out int x, out int y)
+        {
+            x = 0;
+            y = 0;
+            string rawX = Environment.GetEnvironmentVariable("HAKIMI_RESTART_PET_X");
+            string rawY = Environment.GetEnvironmentVariable("HAKIMI_RESTART_PET_Y");
+            string rawW = Environment.GetEnvironmentVariable("HAKIMI_RESTART_PET_W");
+            string rawH = Environment.GetEnvironmentVariable("HAKIMI_RESTART_PET_H");
+            string rawDock = Environment.GetEnvironmentVariable("HAKIMI_RESTART_SIDE_DOCK");
+            Environment.SetEnvironmentVariable("HAKIMI_RESTART_PET_X", null);
+            Environment.SetEnvironmentVariable("HAKIMI_RESTART_PET_Y", null);
+            Environment.SetEnvironmentVariable("HAKIMI_RESTART_PET_W", null);
+            Environment.SetEnvironmentVariable("HAKIMI_RESTART_PET_H", null);
+            Environment.SetEnvironmentVariable("HAKIMI_RESTART_SIDE_DOCK", null);
+            int px, py;
+            if (string.IsNullOrEmpty(rawX) || string.IsNullOrEmpty(rawY) ||
+                !int.TryParse(rawX.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out px) ||
+                !int.TryParse(rawY.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out py))
+            {
+                return false;
+            }
+            int origW = 0, origH = 0;
+            if (!string.IsNullOrEmpty(rawW)) int.TryParse(rawW.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out origW);
+            if (!string.IsNullOrEmpty(rawH)) int.TryParse(rawH.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out origH);
+            int fallbackW = physW;
+            int fallbackH = physH;
+            if (origW <= 0 || origH <= 0)
+            {
+                double originScale = Native.GetDpiScaleForPoint(new POINT { X = px, Y = py }, scale);
+                fallbackW = ScalePx(logW, originScale);
+                fallbackH = ScalePx(logH, originScale);
+            }
+            POINT centerPt = SurfaceRecovery.ComputeRestartTargetPoint(px, py, origW, origH, fallbackW, fallbackH);
+            double destScale = Native.GetDpiScaleForPoint(centerPt, scale);
+            scale = destScale;
+            physW = ScalePx(logW, destScale);
+            physH = ScalePx(logH, destScale);
+            Rectangle wa = Screen.FromPoint(new Point(centerPt.X, centerPt.Y)).WorkingArea;
+            targetWa = wa;
+            var waRect = new RECT { Left = wa.Left, Top = wa.Top, Right = wa.Right, Bottom = wa.Bottom };
+            SurfaceRecovery.ClampRestartPlacement(px, py, physW, physH, waRect, destScale, out x, out y);
+            if (string.Equals(rawDock, "left", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(rawDock, "right", StringComparison.OrdinalIgnoreCase))
+            {
+                _sideDockEdge = rawDock.ToLowerInvariant();
+                _sideDockSurface = _boundToAgy ? "ide" : "desktop";
+                _pendingReplaySideDockAfterRestart = true;
+            }
+            return true;
+        }
+
+        private string FormatTrayHiddenHwndsForRestart()
+        {
+            PruneTrayHiddenAgyHwnds();
+            if (_trayHiddenAgyHwnds.Count == 0) return "";
+            var parts = new List<string>(_trayHiddenAgyHwnds.Count);
+            for (int i = 0; i < _trayHiddenAgyHwnds.Count; i++)
+            {
+                long raw = _trayHiddenAgyHwnds[i].ToInt64();
+                if (raw != 0) parts.Add(raw.ToString(CultureInfo.InvariantCulture));
+            }
+            return string.Join(",", parts.ToArray());
+        }
+
+        private void RestoreRestartTransferredTrayHiddenHwnds()
+        {
+            string raw = Environment.GetEnvironmentVariable("HAKIMI_TRAY_HIDDEN_HWNDS");
+            Environment.SetEnvironmentVariable("HAKIMI_TRAY_HIDDEN_HWNDS", null);
+            if (string.IsNullOrEmpty(raw)) return;
+            var pids = GetAntigravityPids();
+            if (pids.Count == 0) return;
+            string[] tokens = raw.Split(',');
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                long val;
+                if (!long.TryParse(tokens[i].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out val) || val == 0) continue;
+                IntPtr h = new IntPtr(val);
+                if (!Native.IsWindow(h) || Native.IsWindowVisible(h)) continue;
+                uint pid;
+                Native.GetWindowThreadProcessId(h, out pid);
+                if (!pids.Contains(pid)) continue;
+                if (!string.Equals(GetWindowClassSafe(h), "Chrome_WidgetWin_1", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!_trayHiddenAgyHwnds.Contains(h)) _trayHiddenAgyHwnds.Add(h);
+            }
+        }
+
         private void ScheduleCleanSelfRestart(string reason, bool userInitiated, bool surfaceRecovery = false)
         {
             if (IsQuitting || HasRecentIntentionalShutdownMarker()) return;
@@ -2495,6 +2927,30 @@ namespace HakimiFloatingPetWin
                 psi.EnvironmentVariables["HAKIMI_GPU_ACCEL"] = _gpuAcceleration ? "1" : "0";
                 psi.EnvironmentVariables["HAKIMI_REOPEN_SETTINGS"] = (userInitiated && _isPanelOpen) ? "1" : "0";
                 psi.EnvironmentVariables["HAKIMI_REOPEN_PANEL"] = (surfaceRecovery && CanShowController(_panelWin)) ? "1" : "0";
+                RECT curPetRect;
+                if (_petWin != null && _petWin.IsHandleCreated && !_petWin.IsDisposed && !_isOrbMode && Native.GetWindowRect(_petWin.Handle, out curPetRect))
+                {
+                    psi.EnvironmentVariables["HAKIMI_RESTART_PET_X"] = curPetRect.Left.ToString(CultureInfo.InvariantCulture);
+                    psi.EnvironmentVariables["HAKIMI_RESTART_PET_Y"] = curPetRect.Top.ToString(CultureInfo.InvariantCulture);
+                    psi.EnvironmentVariables["HAKIMI_RESTART_PET_W"] = curPetRect.Width.ToString(CultureInfo.InvariantCulture);
+                    psi.EnvironmentVariables["HAKIMI_RESTART_PET_H"] = curPetRect.Height.ToString(CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    psi.EnvironmentVariables["HAKIMI_RESTART_PET_X"] = _savedFullX.ToString(CultureInfo.InvariantCulture);
+                    psi.EnvironmentVariables["HAKIMI_RESTART_PET_Y"] = _savedFullY.ToString(CultureInfo.InvariantCulture);
+                    if (_petWin != null && !_petWin.IsDisposed && _petWin.Width > 0 && _petWin.Height > 0)
+                    {
+                        psi.EnvironmentVariables["HAKIMI_RESTART_PET_W"] = _petWin.Width.ToString(CultureInfo.InvariantCulture);
+                        psi.EnvironmentVariables["HAKIMI_RESTART_PET_H"] = _petWin.Height.ToString(CultureInfo.InvariantCulture);
+                    }
+                }
+                psi.EnvironmentVariables["HAKIMI_RESTART_SIDE_DOCK"] = _sideDockEdge ?? "";
+                string trayHidden = FormatTrayHiddenHwndsForRestart();
+                if (!string.IsNullOrEmpty(trayHidden))
+                {
+                    psi.EnvironmentVariables["HAKIMI_TRAY_HIDDEN_HWNDS"] = trayHidden;
+                }
                 if (psi.EnvironmentVariables.ContainsKey("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"))
                 {
                     psi.EnvironmentVariables["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = StripWebView2GpuDisableFlags(psi.EnvironmentVariables["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]);
@@ -2600,7 +3056,10 @@ namespace HakimiFloatingPetWin
             Native.ShowWindow(_petWin.Handle, Native.SW_SHOWNOACTIVATE);
             Native.SetWindowPos(_petWin.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             _isShowingOnScreen = true;
-            if (_petCtrl != null && CanShowController(_petWin)) { try { _petCtrl.put_IsVisible(true); } catch { } }
+            _petVisRestoreRetries = 0;
+            if (_petCtrl != null && CanShowController(_petWin)) SetControllerVisibleChecked(_petCtrl, _petWin, true);
+            else if (!_hostPowerSuspended) MarkControllerNeedsVisibilityRestore(_petWin, true, true);
+            FlushDeferredPetRestartIfVisible();
             ArmDwmRecoverTimer();
             _lastIdleGeometryAt = 0;
             NotifyPetHostSuspended(_hostPowerSuspended || _isOrbMode);
@@ -2633,6 +3092,7 @@ namespace HakimiFloatingPetWin
             {
                 try { _fastTimer.Stop(); } catch { }
             }
+            _petNeedsVisibilityRestore = false;
             TrimWorkingSetAsync();
         }
 
@@ -2645,8 +3105,14 @@ namespace HakimiFloatingPetWin
             PositionPanelNearPet();
             Native.ShowWindow(_panelWin.Handle, Native.SW_SHOW);
             Native.SetWindowPos(_panelWin.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_SHOWWINDOW);
-            if (!CanShowController(_panelWin)) return;
-            if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(true); } catch { } }
+            if (!CanShowController(_panelWin))
+            {
+                if (!_hostPowerSuspended && _isPanelOpen) MarkControllerNeedsVisibilityRestore(_panelWin, true, true);
+                return;
+            }
+            _panelVisRestoreRetries = 0;
+            if (_panelCtrl != null) SetControllerVisibleChecked(_panelCtrl, _panelWin, true);
+            ArmDwmRecoverTimer();
             Native.SetForegroundWindow(_panelWin.Handle);
             if (_panelCtrl != null) { try { _panelCtrl.MoveFocus(0); } catch { } }
             if (!_hostPowerSuspended) UpdateFastTimerPace(true);
@@ -2655,6 +3121,7 @@ namespace HakimiFloatingPetWin
         private void HidePanelWindow()
         {
             if (!_panelWin.IsHandleCreated) return;
+            _panelNeedsVisibilityRestore = false;
             SetPanelIgnoresMouse(false);
             if (_panelCtrl != null) { try { _panelCtrl.put_IsVisible(false); } catch { } }
             Native.ShowWindow(_panelWin.Handle, Native.SW_HIDE);
@@ -2662,6 +3129,7 @@ namespace HakimiFloatingPetWin
             {
                 try { _fastTimer.Stop(); } catch { }
             }
+            FlushDeferredPetRestartIfVisible();
         }
 
         private void OnPetDpiChanged()
@@ -4704,10 +5172,14 @@ namespace HakimiFloatingPetWin
             }
             else if (useOrb)
             {
+                // Intentional switch to orb mode clears stale restart escalation while keeping glass refresh.
+                _surfaceRecovery.ClearEscalation(false);
                 EnterOrbMode();
             }
             else
             {
+                // Intentional hide or dock-to-composer clears stale pending restart escalation.
+                _surfaceRecovery.ClearEscalation(true);
                 ClearSideDock();
                 _dragArmed = false;
                 _dragArmSawNativeBtnDown = false;
@@ -5072,30 +5544,47 @@ namespace HakimiFloatingPetWin
         private void CheckSessionDwm()
         {
             uint session;
+            if (!Native.ProcessIdToSessionId(_myPid, out session)) return;
+            uint cachedSession;
             // Periodically revalidate the executable in case the old PID was reused.
             long now = _watchdogClock.ElapsedMilliseconds;
-            if (_sessionDwmPid != 0 && now - _dwmPidCheckedAt < 30000 &&
-                Native.ProcessIdToSessionId(_sessionDwmPid, out session)) return;
-            if (!Native.ProcessIdToSessionId(_myPid, out session)) return;
+            long checkedAt = Interlocked.Read(ref _dwmPidCheckedAt);
+            if (_sessionDwmPid != 0 && checkedAt > 0 && now - checkedAt < 30000 &&
+                Native.ProcessIdToSessionId(_sessionDwmPid, out cachedSession) && cachedSession == session) return;
+            // Claim an atomic negative scan token; any concurrent invalidation sets
+            // _dwmPidCheckedAt back to 0 so CompareExchange refuses stale publication.
+            long scanToken = -Interlocked.Increment(ref _dwmScanSeq);
+            Interlocked.Exchange(ref _dwmPidCheckedAt, scanToken);
             uint current = 0;
             foreach (var process in Process.GetProcessesByName("dwm"))
             {
                 using (process)
                 {
-                    if (process.SessionId == session) current = (uint)process.Id;
+                    try
+                    {
+                        if (process.SessionId == session) current = (uint)process.Id;
+                    }
+                    catch { }
                 }
             }
             // Keep the previous PID across the gap between exit and replacement.
-            if (current == 0) return;
-            _dwmPidCheckedAt = now;
+            if (current == 0)
+            {
+                Interlocked.CompareExchange(ref _dwmPidCheckedAt, 0, scanToken);
+                return;
+            }
+            Interlocked.CompareExchange(ref _dwmPidCheckedAt, Math.Max(1L, now), scanToken);
             if (current == _sessionDwmPid) return;
             uint previous = _sessionDwmPid;
             if (previous != 0 && !IsQuitting)
             {
+                if (_petWin == null || !_petWin.IsHandleCreated || _petWin.IsDisposed) return;
                 _petWin.BeginInvoke((MethodInvoker)delegate
                 {
                     if (IsQuitting) return;
                     Log("Session DWM changed PID " + previous + " -> " + current + ". Recovering transparent surfaces.");
+                    _petVisRestoreRetries = 0;
+                    _panelVisRestoreRetries = 0;
                     _surfaceRecovery.Queue(_watchdogClock.ElapsedMilliseconds, 1400, "dwm-composition-changed");
                     ArmDwmRecoverTimer();
                 });
@@ -5354,7 +5843,10 @@ namespace HakimiFloatingPetWin
                 CheckCompanionLiveness();
                 CheckWebViewMemoryWatchdog();
                 SyncAgyCoverage();
-                // Resume an interrupted recovery once a long drag or temporary hide ends.
+                // Restore any controller hidden across minimize/COM failure, flush deferred
+                // recovery after uncloak/uncover/panel-close, and resume pending DWM recovery.
+                SyncPendingControllerVisibility();
+                FlushDeferredPetRestartIfVisible();
                 ArmDwmRecoverTimer();
                 if (_nativeDragging || _hostPowerSuspended) return;
 
@@ -5535,6 +6027,12 @@ namespace HakimiFloatingPetWin
                 if (string.IsNullOrEmpty(type)) return;
 
                 double scale = Native.GetDpiScale(_petWin.Handle);
+
+                if (_pendingReplaySideDockAfterRestart && (type == "alphaMask" || type == "setSize" || type == "setBound"))
+                {
+                    _pendingReplaySideDockAfterRestart = false;
+                    if (!string.IsNullOrEmpty(_sideDockEdge)) NotifySideDockState(true, false);
+                }
 
                 if (type == "dragArm")
                 {

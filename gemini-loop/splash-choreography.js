@@ -2230,6 +2230,9 @@
     let bgWokenForDissolve = false;
     window.__ghSplashActive = true;
     try {
+      if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState();
+    } catch {}
+    try {
       const bgVid = document.getElementById("gemini-hakimi-bg-video");
       if (bgVid && typeof bgVid.pause === "function") {
         pausedBgVideo = true;
@@ -2860,6 +2863,9 @@
         deferredExpireTimer = 0;
       }
       window.__ghSplashActive = true;
+      try {
+        if (typeof window.__ghSyncBgVideoState === "function") window.__ghSyncBgVideoState();
+      } catch {}
       try {
         const bgVid = document.getElementById("gemini-hakimi-bg-video");
         if (bgVid && typeof bgVid.pause === "function") {

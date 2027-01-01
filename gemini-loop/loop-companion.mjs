@@ -58,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.38-dev.3";
+const VERSION = "11.38-dev.4";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -5045,7 +5045,14 @@ function serveFileWithRange(req, res, filePath, contentType, cacheControlOverrid
   const range = req.headers.range;
 
   const isCodeDoc = /^(?:text\/html|application\/javascript)/i.test(String(contentType || ""));
-  const hasVersionQuery = !isCodeDoc && /[?&]v=[^&\s]+/.test(String(req.url || ""));
+  let hasVersionQuery = false;
+  if (!isCodeDoc) {
+    try {
+      const parsed = new URL(String(req.url || "/"), "http://127.0.0.1");
+      const vParams = parsed.searchParams.getAll("v");
+      hasVersionQuery = vParams.length === 1 && vParams[0].trim().length > 0 && !/\s/.test(vParams[0]);
+    } catch {}
+  }
   const cacheHeader = cacheControlOverride || (isCodeDoc ? "no-store" : (hasVersionQuery ? "public, max-age=31536000, immutable" : "public, max-age=300"));
 
   // Versioned sheets normally hit the immutable browser cache. Reloads and
@@ -7642,16 +7649,23 @@ function createHttpServer() {
     if (reqUrl.pathname === "/theme/bg.jpg") {
       const activeWp = resolveActiveWallpaper(currentPrefs);
       const imgFile = activeWp.hasImage ? activeWp.imagePath : (activeWp.previewPath && fs.existsSync(activeWp.previewPath) ? activeWp.previewPath : BG_PATH);
-      const version = reqUrl.searchParams.get("v");
-      const stale = version && version !== getAssetVersion(activeWp);
+      const vParams = reqUrl.searchParams.getAll("v");
+      const expected = getAssetVersion(activeWp);
+      const stale = vParams.length > 0 && (vParams.length !== 1 || vParams[0] !== expected);
       serveFileWithRange(req, res, imgFile, "image/jpeg", stale ? "no-store" : "");
       return;
     }
 
     if (reqUrl.pathname === "/theme/bg.mp4") {
       const activeWp = resolveActiveWallpaper(currentPrefs);
+      const vParams = reqUrl.searchParams.getAll("v");
       if (!activeWp.hasVideo || !activeWp.videoPath) {
-        res.writeHead(404);
+        if (vParams.length > 0 && req.headers?.range) {
+          res.writeHead(410, { "Cache-Control": "no-store" });
+          res.end("Stale video asset range");
+          return;
+        }
+        res.writeHead(404, { "Cache-Control": "no-store" });
         res.end("Video not installed");
         return;
       }
@@ -7667,10 +7681,15 @@ function createHttpServer() {
       // During an encoder cooldown allow range reuse, but avoid marking the
       // temporary original immutable. A completed encode has its own URL.
       const fallback = !resolved.adapted && resolved.target?.needTranscode;
-      // A late request (including a range read) for the previous wallpaper must
-      // never cache the new selection under the old immutable URL.
-      const version = reqUrl.searchParams.get("v");
-      const stale = version && version !== getAssetVersion(activeWp, resolved);
+      // A late request (including a range read) for a previous wallpaper or
+      // resolution must never cache or mix the new file's bytes into the old stream.
+      const expected = getAssetVersion(activeWp, resolved);
+      const stale = vParams.length > 0 && (vParams.length !== 1 || vParams[0] !== expected);
+      if (stale && req.headers?.range) {
+        res.writeHead(410, { "Cache-Control": "no-store" });
+        res.end("Stale video asset range");
+        return;
+      }
       const videoCache = stale || resolved.pending ? "no-store" : fallback ? "private, max-age=300" : "";
       serveFileWithRange(req, res, resolved.filePath || activeWp.videoPath, "video/mp4", videoCache);
       return;
@@ -7887,7 +7906,11 @@ async function silentSyncQuotaIfNeeded(force = false, opts = {}) {
 
 function getAssetVersion(activeWp = resolveActiveWallpaper(currentPrefs), resolvedVideo = null) {
   const mtime = file => file ? Math.floor(fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs || 0) : 0;
-  const jpgMtime = mtime(activeWp.imagePath);
+  const fallbackBg = typeof BG_PATH === "string" ? BG_PATH : "";
+  const servedImg = activeWp.hasImage
+    ? activeWp.imagePath
+    : (activeWp.previewPath && fs.existsSync(activeWp.previewPath) ? activeWp.previewPath : fallbackBg);
+  const jpgMtime = mtime(servedImg);
   const mp4Mtime = activeWp.hasVideo ? mtime(activeWp.videoPath) : 0;
   const plateMtime = mtime(path.join(PLATES_DIR, "sidebar-plate.png"));
   const resMode = VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto";
@@ -7908,7 +7931,7 @@ function getAssetVersion(activeWp = resolveActiveWallpaper(currentPrefs), resolv
       }
     } catch {}
   }
-  return `${activeWp.id}-${activeWp.framing}-${jpgMtime}-${mp4Mtime}-${plateMtime}-${currentPrefs.bgEnabled ? 1 : 0}-${currentPrefs.bgMode}-${resMode}-${adaptTag}-${adaptiveVideoSwapNonce}`;
+  return `v2-${activeWp.id}-${activeWp.framing}-${jpgMtime}-${mp4Mtime}-${plateMtime}-${currentPrefs.bgEnabled ? 1 : 0}-${currentPrefs.bgMode}-${resMode}-${adaptTag}-${adaptiveVideoSwapNonce}`;
 }
 
 // --- v6.0 Restrained Architectural & Mathematical Composition Engine ---
@@ -8418,8 +8441,19 @@ function buildInjectionScript(
   if (
     window.__geminiHakimiLoopVersion === TARGET_VERSION &&
     (!BG_ENABLED || (document.getElementById(THEME_STYLE_ID) &&
-      document.getElementById(BG_LAYER_ID)?.querySelector(".gh-bg-media-stage > .gh-bg-media-el[id]"))) &&
-    (!HAS_BG_VIDEO || document.getElementById(BG_VIDEO_ID) || document.querySelector('#gemini-hakimi-bg-img[data-gh-video-fallback="1"]'))
+      document.getElementById(BG_LAYER_ID)?.querySelector(
+        document.documentElement?.dataset?.ghGpu === "0"
+          ? '.gh-bg-media-stage > .gh-bg-media-el[id]:not([data-gh-img-failed="1"]):not([data-gh-hidden-unframed="1"])'
+          : '.gh-bg-media-stage > .gh-bg-media-el[id]:not([data-gh-img-failed="1"])'
+      ))) &&
+    (!HAS_BG_VIDEO ||
+      (() => {
+        const v = document.getElementById(BG_VIDEO_ID);
+        if (v && (document.documentElement?.dataset?.ghGpu !== "0" || v.dataset?.ghHiddenUnframed !== "1" || document.querySelector('#gemini-hakimi-bg-img:not([data-gh-img-failed="1"])'))) return true;
+        if (document.querySelector('#gemini-hakimi-bg-img[data-gh-video-fallback="1"]:not([data-gh-img-failed="1"])')) return true;
+        const u = Number(document.querySelector('#gemini-hakimi-bg-img[data-gh-poster-verify-until]:not([data-gh-img-failed="1"])')?.dataset?.ghPosterVerifyUntil || 0);
+        return u > Date.now() && u <= Date.now() + 10000;
+      })())
   ) {
     return "already-mounted";
   }
@@ -8750,7 +8784,9 @@ function buildInjectionScript(
   // the CSS reset and the inline fallback so nested overlays keep their surfaces.
   const SHELL_EXCLUSIONS =
     'aside, nav, dialog, [role="navigation"], [role="complementary"], [role="dialog"], [role="alertdialog"], ' +
-    '[role="menu"], [role="listbox"], [aria-modal="true"], [data-modal-shell], [data-hover-card-popup], ' +
+    '[role="menu"], [role="listbox"], [role="tooltip"], [aria-modal="true"], [data-modal-shell], [data-hover-card-popup], ' +
+    '[data-select-popup], [popover], .compact-tooltip, .agy-selection-pill, .selection-popup, .agy-takeover-card, ' +
+    '.agy-fastpick, .quick-input-widget, [data-testid="webview-prompt-card"], [data-testid="webview-device-chooser-bubble"], ' +
     '.agy-dialog, .agy-overlay, .aux-drawer-popup, .aux-drawer-backdrop, [data-slot="dialog-overlay"], ' +
     '[data-floating-ui-portal], [data-radix-popper-content-wrapper], [data-base-ui-portal], [data-ag-overlay-host="1"], ' +
     '#ag-usage-monitor-portal, #ag-usage-monitor-capsule, .wm-portal-host, .wm-capsule-host, .wm-zone-satellite, ' +
@@ -9389,9 +9425,11 @@ function buildInjectionScript(
       opacity: 0.85;
       transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1);
     }
+    #gemini-hakimi-bg-ambient.gh-bg-stage-incoming,
     .gh-bg-ambient-el.gh-bg-stage-incoming {
       opacity: 0;
     }
+    #gemini-hakimi-bg-ambient.gh-bg-stage-incoming.gh-bg-stage-visible,
     .gh-bg-ambient-el.gh-bg-stage-incoming.gh-bg-stage-visible {
       opacity: 0.85;
     }
@@ -9825,8 +9863,10 @@ function buildInjectionScript(
         inset 0 -1px 0 rgba(248, 176, 224, 0.16),
         inset 0 0 0 3px var(--gh-bevel-inner-dark),
         inset 0 0 0 4px var(--gh-bevel-inner-light) !important;
-      -webkit-backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel));
-      backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel));
+    }
+    html:not([data-gh-glass="off"]):not([data-gh-gpu="0"]) .surface-composer-card {
+      -webkit-backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel)) !important;
+      backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel)) !important;
     }
     }
     /* Let Antigravity's native typing-reactive frost/snow crystals shine cleanly without right-corner plate collision */
@@ -10608,9 +10648,9 @@ function buildInjectionScript(
     /* --- v11.05 Starlight Optical Contrast & Luminescence for Hyperlinks, File Pills & Key Fields ---
        Guarantees razor-sharp legibility over unblurred (bgBlur = 0) dark blue/indigo/violet 4K wallpapers
        via dual-layer obsidian micro-halo + preset-harmonized starlight bloom, strictly scoped away from UI chrome. */
-    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button),
-    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)),
-    html :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]) {
+    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *),
+    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *),
+    html :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *) {
       color: var(--gh-link-ink, #92dcff) !important;
       font-weight: 500;
       text-decoration-line: underline !important;
@@ -10624,9 +10664,9 @@ function buildInjectionScript(
         0 0 11px var(--gh-link-glow, rgba(104, 198, 255, 0.48)) !important;
       transition: color 0.16s ease, text-shadow 0.16s ease, text-decoration-color 0.16s ease, filter 0.16s ease;
     }
-    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button):hover,
-    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)):hover,
-    html :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):hover {
+    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *):hover,
+    html :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *):hover,
+    html :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *):hover {
       color: var(--gh-link-hover-ink, #d4f2ff) !important;
       text-decoration-color: var(--gh-link-hover-line, rgba(210, 242, 255, 0.92)) !important;
       text-shadow:
@@ -10722,7 +10762,7 @@ function buildInjectionScript(
         0 0 3.5px rgba(4, 7, 22, 0.86),
         0 0 14px var(--gh-heading-glow, rgba(172, 208, 255, 0.34)) !important;
     }
-    html :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, blockquote) mark {
+    html :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, blockquote) mark:not(:where(.textLayer, .react-pdf__Page__textContent) *) {
       color: #fff9ec !important;
       background: linear-gradient(135deg, rgba(255, 212, 134, 0.26) 0%, rgba(246, 162, 220, 0.24) 100%) !important;
       border: 1px solid rgba(255, 224, 164, 0.42) !important;
@@ -11034,9 +11074,11 @@ function buildInjectionScript(
       filter: blur(9px) saturate(1.12) brightness(calc(0.70 + var(--gh-bg-dim, 0.52) * 0.34));
       opacity: 0.62;
     }
+    html[data-gh-preset="daylight"] #gemini-hakimi-bg-ambient.gh-bg-stage-incoming,
     html[data-gh-preset="daylight"] .gh-bg-ambient-el.gh-bg-stage-incoming {
       opacity: 0;
     }
+    html[data-gh-preset="daylight"] #gemini-hakimi-bg-ambient.gh-bg-stage-incoming.gh-bg-stage-visible,
     html[data-gh-preset="daylight"] .gh-bg-ambient-el.gh-bg-stage-incoming.gh-bg-stage-visible {
       opacity: 0.62;
     }
@@ -11200,13 +11242,18 @@ function buildInjectionScript(
       background-size: 100% 100%, var(--gh-grain-size), 100% 1px, 100% 100%, 100% 100%, 100% 100%, 100% 100% !important;
       background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat !important;
       background-position: 0 0, 0 0, top center, 0 0, 0 0, 0 0, 0 0 !important;
-      -webkit-backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel)) !important;
-      backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel)) !important;
       box-shadow:
         inset 0 -10px 18px rgba(108, 142, 214, 0.05),
         inset 0 -1px 0 rgba(226, 152, 208, 0.16),
         inset 0 1px 0 rgba(255, 255, 255, 0.94),
         inset 0 0 0 1px rgba(255, 255, 255, 0.72) !important;
+    }
+    html[data-gh-preset="daylight"]:not([data-gh-glass="off"]):not([data-gh-gpu="0"]) body .surface-composer-card,
+    html[data-gh-preset="daylight"]:not([data-gh-glass="off"]):not([data-gh-gpu="0"]) body[data-agy-theme] .surface-composer > .surface-composer-card,
+    html[data-gh-preset="daylight"]:not([data-gh-glass="off"]):not([data-gh-gpu="0"]) body[data-agy-theme].dark .surface-composer > .surface-composer-card,
+    html[data-gh-preset="daylight"]:not([data-gh-glass="off"]):not([data-gh-gpu="0"]) body[data-agy-theme].dark .surface-composer:focus-within > .surface-composer-card {
+      -webkit-backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel)) !important;
+      backdrop-filter: blur(var(--gh-blur-panel)) saturate(var(--gh-sat-panel)) !important;
     }
     }
     html[data-gh-preset="daylight"] [data-testid="holiday-frost-overlay"] canvas {
@@ -11370,6 +11417,19 @@ function buildInjectionScript(
       html[data-gh-preset="daylight"]:is([data-gh-glass="off"], [data-gh-gpu="0"]) :is([role="menu"], [role="listbox"]:not(:empty), .bg-popover, .agy-overlay, [data-hover-card-popup], [data-select-popup]) {
         background-color: var(--gh-menu-solid) !important;
       }
+      html[data-gh-preset="daylight"]:is([data-gh-glass="off"], [data-gh-gpu="0"]) :is(
+        .agy-dialog, .bg-background.rounded-2xl.shadow-2xl, [data-modal-shell][role="dialog"]:not([data-testid="media-modal"]),
+        [role="dialog"]:not([data-testid="media-modal"]), [role="alertdialog"], .aux-drawer-popup, [data-testid="webview-prompt-card"],
+        [data-testid="webview-device-chooser-bubble"], [role="menu"], [role="listbox"]:not(:empty), .bg-popover,
+        .agy-overlay, [data-hover-card-popup], [data-select-popup], [role="tooltip"].surface-glass,
+        .agy-selection-pill, .selection-popup .surface-glass, .agy-takeover-card,
+        .agy-fastpick.surface-glass, .quick-input-widget.surface-glass,
+        .compact-tooltip, [popover]
+      ),
+      html[data-gh-preset="daylight"]:is([data-gh-glass="off"], [data-gh-gpu="0"]) body :is(.agy-selection-pill, .selection-popup .surface-glass):not([data-gh-noop]) {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
       html[data-gh-preset="daylight"] [role="menu"].agy-overlay :is([data-testid="model-selector-header"], [data-testid="model-selector-effort-header"]),
       html[data-gh-preset="daylight"] [data-testid="model-quota-panel"] > div:first-child {
         color: #465884 !important;
@@ -11517,7 +11577,7 @@ function buildInjectionScript(
     html[data-gh-preset="daylight"] :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert) {
       text-shadow: none !important;
     }
-    html[data-gh-preset="daylight"] :is(input:not([type="button"], [type="submit"], [type="reset"]), textarea, [contenteditable="true"]):not(.text-transparent) {
+    html[data-gh-preset="daylight"] :is(input:not([type="button"], [type="submit"], [type="reset"]), textarea, [contenteditable="true"]):not(.text-transparent):not(:where(.annotationLayer, .react-pdf__Page__annotations, .textLayer, .react-pdf__Page__textContent) *) {
       color: #16203d !important;
       caret-color: #2c67e0;
     }
@@ -11674,16 +11734,16 @@ function buildInjectionScript(
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38) !important;
       text-shadow: none !important;
     }
-    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button),
-    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)),
-    html[data-gh-preset="daylight"] :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]) {
+    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *),
+    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *),
+    html[data-gh-preset="daylight"] :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *) {
       color: var(--gh-link-ink, #1752c4) !important;
       text-decoration-color: var(--gh-link-line, rgba(23, 82, 196, 0.44)) !important;
       text-shadow: none !important;
     }
-    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button):hover,
-    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)):hover,
-    html[data-gh-preset="daylight"] :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):hover {
+    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) .text-link:not(.inline-pill):not(.agy-button):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *):hover,
+    html[data-gh-preset="daylight"] :is(#root, .agy-dialog, [role="dialog"], .aux-drawer-popup, [data-hover-card-popup]) a:is([href^="http://"], [href^="https://"], [href^="mailto:"]):not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:has(div, img)):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *):hover,
+    html[data-gh-preset="daylight"] :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, .md-table-host, .agy-md-table, blockquote) a[href]:not(.agy-button):not(.inline-pill):not([role="button"]):not([role="tab"]):not([role="menuitem"]):not(:where(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *):hover {
       color: var(--gh-link-hover-ink, #0f3ea6) !important;
       text-decoration-color: var(--gh-link-hover-line, rgba(15, 62, 166, 0.88)) !important;
       text-shadow: none !important;
@@ -11728,7 +11788,7 @@ function buildInjectionScript(
       color: #172042 !important;
       text-shadow: none !important;
     }
-    html[data-gh-preset="daylight"] :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, blockquote) mark {
+    html[data-gh-preset="daylight"] :is(.md-divider-spacing, .agy-user-bubble, .markdown-alert, blockquote) mark:not(:where(.textLayer, .react-pdf__Page__textContent) *) {
       color: #3d270c !important;
       background: linear-gradient(135deg, rgba(252, 224, 152, 0.56) 0%, rgba(248, 196, 232, 0.46) 100%) !important;
       border-color: rgba(226, 176, 86, 0.54) !important;
@@ -11751,6 +11811,58 @@ function buildInjectionScript(
     }
     html[data-gh-preset="daylight"] ::-webkit-scrollbar-thumb:hover {
       background: linear-gradient(180deg, rgba(96, 142, 236, 0.72), rgba(218, 114, 186, 0.72));
+    }
+
+    /* Issue #36: PDF.js / react-pdf dual-layer viewers paint text onto <canvas> and overlay
+       transparent <span> glyphs in .textLayer / .react-pdf__Page__textContent for selection.
+       Inherited text-shadow still renders on color:transparent text (causing offset gray
+       ghosting), nested search <mark> styling can paint duplicate shifted glyphs, and global
+       ::selection text colors make the overlay glyphs double-print on select. */
+    html :is(body, #root) :is(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations),
+    html :is(body, #root) :is(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *,
+    html :is(body, #root) :is(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *::before,
+    html :is(body, #root) :is(.textLayer, .react-pdf__Page__textContent, .annotationLayer, .react-pdf__Page__annotations) *::after {
+      text-shadow: none !important;
+    }
+    html :is(body, #root) :is(.textLayer, .react-pdf__Page__textContent) mark {
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+      border: none !important;
+      padding: 0 !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+    /* Layered zero-specificity translucent fallback so bare <mark> elements inside PDF text layers
+       do not paint Chromium's opaque yellow UA default over the underlying <canvas> glyphs,
+       while letting both unlayered and later-layer viewer highlight rules win cleanly. */
+    @layer ghWallpaper {
+      :where(html :is(body, #root) :is(.textLayer, .react-pdf__Page__textContent) mark) {
+        background-color: rgba(255, 224, 102, 0.38);
+      }
+    }
+    html body :is(.textLayer, .react-pdf__Page__textContent)::selection,
+    html body :is(.textLayer, .react-pdf__Page__textContent) ::selection,
+    html[data-gh-preset="daylight"] body :is(.textLayer, .react-pdf__Page__textContent)::selection,
+    html[data-gh-preset="daylight"] body :is(.textLayer, .react-pdf__Page__textContent) ::selection {
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+      text-shadow: none !important;
+    }
+    html body :is(.textLayer, .react-pdf__Page__textContent) .text-transparent::selection {
+      background: rgba(154, 184, 255, 0.36) !important;
+    }
+    html[data-gh-preset="daylight"] body :is(.textLayer, .react-pdf__Page__textContent) .text-transparent::selection {
+      background: rgba(88, 152, 252, 0.24) !important;
+    }
+    /* Placing glass=off / gpu=0 in the first layer ensures its !important beats every
+       unlayered and later-layer popup/dialog/listbox backdrop-filter regardless of specificity. */
+    @layer ghWallpaper {
+      html:is([data-gh-glass="off"], [data-gh-gpu="0"]) *,
+      html:is([data-gh-glass="off"], [data-gh-gpu="0"]) *::before,
+      html:is([data-gh-glass="off"], [data-gh-gpu="0"]) *::after {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
     }
   \`;
   // Important declarations in the first layer win over Tailwind's layered
@@ -11791,6 +11903,20 @@ function buildInjectionScript(
     }
     .surface-composer.gh-composer-snap-target {
       box-shadow: 0 -2px 22px rgba(154, 206, 255, 0.44), 0 0 0 1.5px rgba(246, 178, 228, 0.64) !important;
+    }
+    @layer ghWallpaper {
+      html .surface-composer.gh-composer-snap-target,
+      html .surface-composer.gh-composer-snap-target:focus-within,
+      html[data-gh-preset="daylight"] body .surface-composer.gh-composer-snap-target,
+      html[data-gh-preset="daylight"] body[data-agy-theme] .surface-composer.gh-composer-snap-target,
+      html[data-gh-preset="daylight"] body[data-agy-theme].dark .surface-composer.gh-composer-snap-target,
+      html[data-gh-preset="daylight"] body[data-agy-theme].dark .agy-floating-composer-pill.surface-composer.gh-composer-snap-target,
+      html[data-gh-preset="daylight"] body[data-agy-theme].dark .agy-floating-composer-expanded .surface-composer.gh-composer-snap-target,
+      html[data-gh-preset="daylight"] body[data-agy-theme].dark .surface-composer.gh-composer-snap-target:focus-within,
+      html[data-gh-preset="daylight"] body[data-agy-theme].dark .agy-floating-composer-pill.surface-composer.gh-composer-snap-target:focus-within,
+      html[data-gh-preset="daylight"] body[data-agy-theme].dark .agy-floating-composer-expanded .surface-composer.gh-composer-snap-target:focus-within {
+        box-shadow: 0 -2px 22px rgba(154, 206, 255, 0.44), 0 0 0 1.5px rgba(246, 178, 228, 0.64) !important;
+      }
     }
     /* Always keep Antigravity's native Version Update pills & confirm modal strictly no-drag and clickable above header overlays */
     html body [data-testid="pane-titlebar-toolbar"]:has([data-testid="app-update-button"], [data-testid="manual-update-button"], .update-nudge) {
@@ -15435,8 +15561,14 @@ function buildInjectionScript(
   // Mount 4K Seamless Looping Live Wallpaper Video Layer (with silky cross-fade transitions & periodic D3D11 decoder recycling)
   let bgLayer = null;
   let bgVideo = null;
+  let committedBgStage = null;
+  let committedBgAmb = null;
+  let activeRevealFinish = null;
   let abortPendingBgRecycle = null;
+  let pendingBgSwap = null;
+  let cancelInitPosterProbe = null;
   let onBgVisibility = null;
+  window.__ghWallpaperSwapState = { pendingVersion: "", failedVersion: "", failedAt: 0 };
   let bgSwapSeq = 0;
   const bgSwapTimers = new Set();
   let bgVideoFallbackDone = false;
@@ -15479,7 +15611,7 @@ function buildInjectionScript(
 
   // A play promise can stay pending forever without loadeddata or playing. Count only
   // uninterrupted playback attempts, including when a hidden window finally wakes.
-  function watchFirstBgFrame(vid, onFrame, onStall) {
+  function watchFirstBgFrame(vid, onFrame, onStall, allowPending = false) {
     if (vid.__ghFramePresented || vid.__ghCancelFrameWatch) return;
     let callbackId = null;
     let timer = null;
@@ -15513,7 +15645,7 @@ function buildInjectionScript(
       timer = scheduleBgSwapTimer(() => {
         if (vid.__ghCancelFrameWatch !== cancel) return;
         cancel();
-        if (!instanceDisposed && vid === bgVideo && vid.isConnected && !isBgVideoPausedByState()) onStall();
+        if (!instanceDisposed && (allowPending || vid === bgVideo) && vid.isConnected && !isBgVideoPausedByState()) onStall();
       }, 5000);
     }
     if (typeof vid.requestVideoFrameCallback === "function") {
@@ -15526,20 +15658,149 @@ function buildInjectionScript(
     vid.addEventListener("playing", checkLegacyFrame);
     checkLegacyFrame();
   }
+  function probeBgPoster(imgUrl, imgDiv, onReady, onFail, stageEl = null, timeoutMs = 0) {
+    const ownerStage = stageEl || imgDiv?.parentElement || null;
+    // Only one authoritative poster probe may remain active per stage; cancel any prior probe.
+    ownerStage?.__ghCancelPosterProbe?.();
+    const clearVerifyMarker = () => {
+      if (imgDiv) delete imgDiv.dataset.ghPosterVerifyUntil;
+      if (ownerStage) {
+        ownerStage.__ghPosterProbeBounded = false;
+        ownerStage.querySelectorAll?.("#gemini-hakimi-bg-img, .gh-bg-media-el").forEach((el) => {
+          if (el.tagName === "VIDEO" || el.tag === "video") return;
+          delete el.dataset.ghPosterVerifyUntil;
+        });
+      }
+    };
+    const markStagePostersFailed = () => {
+      clearVerifyMarker();
+      if (imgDiv) {
+        delete imgDiv.dataset.ghImgLoaded;
+        delete imgDiv.dataset.ghVideoFallback;
+        imgDiv.dataset.ghImgFailed = "1";
+      }
+      if (ownerStage) {
+        delete ownerStage.dataset.ghPosterLoaded;
+        ownerStage.dataset.ghPosterFailed = "1";
+        ownerStage.querySelectorAll?.("#gemini-hakimi-bg-img, .gh-bg-media-el").forEach((el) => {
+          if (el.tagName === "VIDEO" || el.tag === "video") return;
+          delete el.dataset.ghImgLoaded;
+          delete el.dataset.ghVideoFallback;
+          el.dataset.ghImgFailed = "1";
+        });
+      }
+      if (bgLayer && !bgVideo && ownerStage === committedBgStage) {
+        delete bgLayer.dataset.ghVideoFallback;
+      }
+    };
+    if (!imgUrl || typeof Image !== "function") {
+      markStagePostersFailed();
+      onFail?.();
+      return () => {};
+    }
+    let settled = false;
+    let probeTimer = null;
+    const pre = new Image();
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cancelBgSwapTimer(probeTimer);
+      probeTimer = null;
+      if (ownerStage && ownerStage.__ghCancelPosterProbe === cancel) {
+        ownerStage.__ghCancelPosterProbe = null;
+        ownerStage.__ghPosterProbeBounded = false;
+      }
+      if (imgDiv) delete imgDiv.dataset.ghPosterVerifyUntil;
+      pre.onload = null;
+      pre.onerror = null;
+    };
+    if (ownerStage) {
+      ownerStage.__ghCancelPosterProbe = cancel;
+      ownerStage.__ghPosterProbeBounded = timeoutMs > 0;
+    }
+    const succeed = () => {
+      if (settled || instanceDisposed) return;
+      settled = true;
+      cancelBgSwapTimer(probeTimer);
+      probeTimer = null;
+      if (ownerStage && ownerStage.__ghCancelPosterProbe === cancel) ownerStage.__ghCancelPosterProbe = null;
+      clearVerifyMarker();
+      pre.onload = null;
+      pre.onerror = null;
+      if (imgDiv) {
+        imgDiv.dataset.ghImgLoaded = "1";
+        delete imgDiv.dataset.ghImgFailed;
+      }
+      if (ownerStage) {
+        ownerStage.dataset.ghPosterLoaded = "1";
+        delete ownerStage.dataset.ghPosterFailed;
+      }
+      onReady?.();
+    };
+    const fail = () => {
+      if (settled || instanceDisposed) return;
+      settled = true;
+      cancelBgSwapTimer(probeTimer);
+      probeTimer = null;
+      if (ownerStage && ownerStage.__ghCancelPosterProbe === cancel) ownerStage.__ghCancelPosterProbe = null;
+      pre.onload = null;
+      pre.onerror = null;
+      markStagePostersFailed();
+      onFail?.();
+    };
+    if (timeoutMs > 0) {
+      if (imgDiv) imgDiv.dataset.ghPosterVerifyUntil = String(Date.now() + timeoutMs);
+      probeTimer = scheduleBgSwapTimer(fail, timeoutMs);
+    }
+    pre.onload = () => {
+      if (settled || instanceDisposed) return;
+      if (typeof pre.decode === "function") {
+        // Explicit decode rejection is always failure; metadata fallback is only for engines without decode().
+        pre.decode().then(succeed, fail);
+      } else if (pre.naturalWidth === undefined || pre.naturalWidth > 0) {
+        succeed();
+      } else {
+        fail();
+      }
+    };
+    pre.onerror = fail;
+    pre.src = imgUrl;
+    return cancel;
+  }
   const pauseBgForSleep = () => {
     abortPendingBgRecycle?.();
+    pendingBgSwap?.pauseVideo?.();
     bgVideo?.__ghCancelFrameWatch?.();
     if (bgVideo && !bgVideo.paused) {
       try { bgVideo.pause(); } catch {}
     }
+    // Under GPU-disabled mode, an unframed video stays invisible (opacity: 0), so the
+    // static poster is the only visible surface and must have a bounded verification window.
+    if (
+      document.documentElement.dataset.ghGpu === "0" &&
+      bgVideo &&
+      bgVideo.dataset.ghHiddenUnframed === "1" &&
+      committedBgStage &&
+      committedBgStage.dataset.ghPosterLoaded !== "1" &&
+      committedBgStage.dataset.ghPosterFailed !== "1" &&
+      !committedBgStage.__ghPosterProbeBounded
+    ) {
+      const livePoster = committedBgStage.querySelector("#gemini-hakimi-bg-img");
+      if (livePoster) {
+        probeBgPoster(BG_URL, livePoster, null, null, committedBgStage, 5500);
+      }
+    }
   };
   const syncBgVideoState = () => {
-    const vid = bgVideo;
-    if (instanceDisposed || !vid?.isConnected || bgVideoFallbackDone) return;
+    if (instanceDisposed) return;
     if (isBgVideoPausedByState()) return pauseBgForSleep();
+    pendingBgSwap?.resumeVideo?.();
+    const vid = bgVideo;
+    if (!vid?.isConnected || bgVideoFallbackDone) return;
     watchFirstBgFrame(vid, () => {
       if (vid !== bgVideo) return;
       vid.style.opacity = "";
+      delete vid.dataset.ghHiddenUnframed;
       vid.parentElement.querySelector("#gemini-hakimi-bg-img")?.remove();
     }, () => fallbackActiveBgVideoToStatic("decode-stall", vid));
     if (!vid.paused) return;
@@ -15611,14 +15872,41 @@ function buildInjectionScript(
     bgVideo = null;
     disposeVideoNode(targetVid);
     let fallbackImg = targetStage.querySelector("#gemini-hakimi-bg-img, .gh-bg-media-el");
+    const recreated = !fallbackImg;
     if (!fallbackImg) {
       fallbackImg = document.createElement("div");
       fallbackImg.id = "gemini-hakimi-bg-img";
       fallbackImg.className = "gh-bg-media-el";
       targetStage.appendChild(fallbackImg);
     }
-    fallbackImg.dataset.ghVideoFallback = "1";
-    if (bgLayer) bgLayer.dataset.ghVideoFallback = "1";
+    const knownPosterFailed = targetStage.dataset.ghPosterFailed === "1" || fallbackImg.dataset.ghImgFailed === "1";
+    // Never mark a poster known to have failed loading as a healthy fallback.
+    // For any unverified poster (original or recreated), wait for authoritative
+    // bounded verification before reporting data-gh-video-fallback="1".
+    if (knownPosterFailed) {
+      targetStage.__ghCancelPosterProbe?.();
+      fallbackImg.dataset.ghImgFailed = "1";
+      delete fallbackImg.dataset.ghVideoFallback;
+      if (bgLayer) delete bgLayer.dataset.ghVideoFallback;
+    } else if (targetStage.dataset.ghPosterLoaded !== "1") {
+      delete fallbackImg.dataset.ghVideoFallback;
+      if (bgLayer) delete bgLayer.dataset.ghVideoFallback;
+      probeBgPoster(
+        BG_URL,
+        fallbackImg,
+        () => {
+          if (instanceDisposed || bgVideo || !fallbackImg.isConnected || targetStage !== committedBgStage) return;
+          fallbackImg.dataset.ghVideoFallback = "1";
+          if (bgLayer) bgLayer.dataset.ghVideoFallback = "1";
+        },
+        null,
+        targetStage,
+        5500
+      );
+    } else {
+      fallbackImg.dataset.ghVideoFallback = "1";
+      if (bgLayer) bgLayer.dataset.ghVideoFallback = "1";
+    }
     try {
       console.warn("[Hakimi] Background video decode unsupported (" + String(reason || "error") + "); using static wallpaper without re-injection.");
     } catch {}
@@ -15654,7 +15942,7 @@ function buildInjectionScript(
     if (cfg.framing === "canvas-fit" || cfg.framing === "canvas-cover") {
       if (!isRecycle) {
         amb = document.createElement("div");
-        amb.id = "gemini-hakimi-bg-ambient";
+        if (!incoming) amb.id = "gemini-hakimi-bg-ambient";
         amb.className = "gh-bg-ambient-el" + (incoming ? " gh-bg-stage-incoming" : "");
         amb.style.setProperty("--gh-stage-img", 'url("' + cfg.imgUrl + '")');
       }
@@ -15662,19 +15950,23 @@ function buildInjectionScript(
 
     // A CSS background on a replaced <video> is covered by the decoder's black
     // surface. Keep a separate, identically framed still until a frame is presented.
+    let imgDiv = null;
     if (!isRecycle) {
-      const imgDiv = document.createElement("div");
-      imgDiv.id = "gemini-hakimi-bg-img";
+      imgDiv = document.createElement("div");
+      if (!incoming) imgDiv.id = "gemini-hakimi-bg-img";
       imgDiv.className = "gh-bg-media-el";
       stage.appendChild(imgDiv);
     }
     let vid = null;
     if (cfg.hasVideo) {
       vid = document.createElement("video");
-      if (!isRecycle) vid.id = BG_VIDEO_ID;
+      if (!isRecycle && !incoming) vid.id = BG_VIDEO_ID;
       vid.className = "gh-bg-media-el";
       vid.style.backgroundImage = "none";
-      if (!isRecycle) vid.style.opacity = "0";
+      if (!isRecycle) {
+        vid.style.opacity = "0";
+        vid.dataset.ghHiddenUnframed = "1";
+      }
       vid.loop = true;
       vid.muted = true;
       vid.playsInline = true;
@@ -15698,41 +15990,65 @@ function buildInjectionScript(
       vid.src = cfg.videoUrl;
       stage.appendChild(vid);
     }
-    return { stage, amb, vid };
+    return { stage, amb, vid, imgDiv };
   }
 
   // Native-window switches can arrive while Chromium throttles rAF. The timer
   // and both animation frames share ownership of exactly one current stage.
   function revealBgStage(seq, stage, amb, outgoingStages = [], outgoingAmbs = []) {
     let revealed = false;
+    let cleaned = false;
+    let cleanupTimer = null;
     const stale = () => instanceDisposed || seq !== bgSwapSeq || !stage.isConnected;
+    const finishCleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      cancelBgSwapTimer(mountSafetyTimer);
+      cancelBgSwapTimer(cleanupTimer);
+      cleanupTimer = null;
+      if (activeRevealFinish === finishCleanup) activeRevealFinish = null;
+      for (const old of outgoingStages) {
+        if (old === stage) continue;
+        old.querySelectorAll("video").forEach(disposeVideoNode);
+        try { old.remove(); } catch {}
+      }
+      for (const old of outgoingAmbs) {
+        if (old === amb) continue;
+        try { old.remove(); } catch {}
+      }
+      if (stage.isConnected) {
+        stage.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
+        stage.style.zIndex = "";
+      }
+      if (amb?.isConnected) {
+        amb.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
+      }
+    };
+    activeRevealFinish = finishCleanup;
     const revealMount = () => {
-      if (revealed || stale()) return;
+      if (revealed || cleaned || stale()) return;
       revealed = true;
       cancelBgSwapTimer(mountSafetyTimer);
       stage.classList.add("gh-bg-stage-visible");
       amb?.classList.add("gh-bg-stage-visible");
-      scheduleBgSwapTimer(() => {
-        if (stale()) return;
-        for (const old of outgoingStages) {
-          old.querySelectorAll("video").forEach(disposeVideoNode);
-          old.remove();
-        }
-        for (const old of outgoingAmbs) old.remove();
-        stage.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
-        stage.style.zIndex = "";
-        amb?.classList.remove("gh-bg-stage-incoming", "gh-bg-stage-visible");
+      cleanupTimer = scheduleBgSwapTimer(() => {
+        if (!cleaned && !stale()) finishCleanup();
       }, amb ? 560 : 430);
     };
     const mountSafetyTimer = scheduleBgSwapTimer(revealMount, 180);
     requestAnimationFrame(() => {
-      if (!revealed && !stale()) requestAnimationFrame(revealMount);
+      if (!revealed && !cleaned && !stale()) requestAnimationFrame(revealMount);
     });
   }
 
   function crossfadeWallpaper(payload) {
     if (instanceDisposed || !BG_ENABLED || !bgLayer || !bgLayer.isConnected || !payload || typeof payload !== "object") return;
     abortPendingBgRecycle?.();
+    pendingBgSwap?.abort(true);
+    // Finalize any in-flight reveal cleanup on the latest committed stage before
+    // capturing outgoingStages so a rapid next swap never discards a committed stage
+    // or leaves older stages orphaned.
+    activeRevealFinish?.();
     const isRecycle = Boolean(payload.isRecycle && bgVideo && bgVideo.isConnected && !bgVideoFallbackDone);
     const seq = ++bgSwapSeq;
     const nextFraming = typeof payload.framing === "string" && payload.framing ? payload.framing : "center";
@@ -15740,17 +16056,26 @@ function buildInjectionScript(
     const nextImgUrl = typeof payload.imgUrl === "string" && payload.imgUrl ? payload.imgUrl : BG_URL;
     const nextVideoUrl = typeof payload.videoUrl === "string" && payload.videoUrl ? payload.videoUrl : BG_VIDEO_URL;
     const nextHasVideo = Boolean(payload.hasVideo);
+    const nextTargetVer = typeof payload.assetVersion === "string" && payload.assetVersion
+      ? "${VERSION}:" +
+        payload.assetVersion +
+        ":" +
+        (USE_EMBEDDED_PET ? "emb" : "nat") +
+        ":" +
+        (payload.bgEnabled !== false ? "bg1" : "bg0") +
+        ":" +
+        (payload.bgEnabled !== false && nextHasVideo ? "v1" : "v0") +
+        ":${COMPANION_MTIME}:${process.pid}"
+      : "";
 
-    // Strip any unrevealed stale incoming stages from rapid clicking
-    bgLayer.querySelectorAll(".gh-bg-stage-incoming:not(.gh-bg-stage-visible)").forEach((el) => {
-      el.querySelectorAll("video").forEach(disposeVideoNode);
-      try { el.remove(); } catch {}
-    });
-
-    const outgoingStages = Array.from(bgLayer.querySelectorAll(".gh-bg-media-stage"));
+    const outgoingStages = committedBgStage && committedBgStage.isConnected
+      ? [committedBgStage]
+      : Array.from(bgLayer.querySelectorAll(".gh-bg-media-stage"));
     const outgoingAmbs = isRecycle
       ? []
-      : Array.from(bgLayer.querySelectorAll(".gh-bg-ambient-el, #gemini-hakimi-bg-ambient"));
+      : (committedBgAmb && committedBgAmb.isConnected
+          ? [committedBgAmb]
+          : Array.from(bgLayer.querySelectorAll(".gh-bg-ambient-el, #gemini-hakimi-bg-ambient")));
 
     if (isRecycle) {
       // Safe non-destructive decoder recycle: keep existing live bgVideo & ambient intact until
@@ -15798,6 +16123,7 @@ function buildInjectionScript(
         inVid.id = BG_VIDEO_ID;
         bgVideo = inVid;
         bgVideoMountedAt = Date.now();
+        committedBgStage = inStage;
         for (const oldSt of outgoingStages) {
           oldSt.querySelectorAll("video").forEach((v) => { try { if (!v.paused) v.pause(); } catch {} });
         }
@@ -15864,69 +16190,206 @@ function buildInjectionScript(
       return;
     }
 
-    bgVideo?.__ghCancelFrameWatch?.();
-    for (const st of outgoingStages) {
-      freezeStageFramingInline(st);
-      st.style.zIndex = "1";
-      st.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
-    }
-    for (const amb of outgoingAmbs) {
-      amb.removeAttribute("id");
-    }
-
-    BG_URL = nextImgUrl;
-    BG_VIDEO_URL = nextVideoUrl;
-    HAS_BG_VIDEO = nextHasVideo;
-    BG_FRAMING = nextFraming;
-    BG_FOCAL_X = nextFocalX;
-    CANVAS_FIT = nextFraming === "canvas-fit";
-    CANVAS_COVER = nextFraming === "canvas-cover";
-    CUSTOM_WALLPAPER = Boolean(payload.customWallpaper);
-    bgVideoFallbackDone = false;
-    delete bgLayer.dataset.ghVideoFallback;
-
-    // Recompute framing CSS custom properties immediately for the incoming wallpaper
-    lastFramingFitSig = "";
-    lastFramingBgPos = "";
-    lastFramingObjPos = "";
-    lastFramingEarSafe = "";
-    if (typeof updateBgFraming === "function") updateBgFraming();
-
-    const { stage: inStage, amb: inAmb, vid: inVid } = buildBgStageElements(
+    const hasOutgoing = outgoingStages.length > 0;
+    const { stage: inStage, amb: inAmb, vid: inVid, imgDiv: inImg } = buildBgStageElements(
       { framing: nextFraming, imgUrl: nextImgUrl, videoUrl: nextVideoUrl, hasVideo: nextHasVideo },
       true
     );
-    bgVideo = inVid;
-    bgVideoMountedAt = inVid ? Date.now() : 0;
     if (inAmb) bgLayer.insertBefore(inAmb, bgLayer.firstChild);
     bgLayer.appendChild(inStage);
 
-    if (typeof payload.assetVersion === "string" && payload.assetVersion) {
-      window.__geminiHakimiLoopVersion =
-        "${VERSION}:" +
-        payload.assetVersion +
-        ":" +
-        (USE_EMBEDDED_PET ? "emb" : "nat") +
-        ":" +
-        (payload.bgEnabled !== false ? "bg1" : "bg0") +
-        ":" +
-        (payload.bgEnabled !== false && nextHasVideo ? "v1" : "v0") +
-        ":${COMPANION_MTIME}:${process.pid}";
-    }
+    let committed = false;
+    let aborted = false;
+    let posterReady = false;
+    let posterFailed = false;
+    let videoFrameReady = false;
+    let videoFailed = false;
+    let cancelPosterProbe = null;
+    let swapTimeout = null;
+    let swapBudgetMs = 5500;
+    let swapDeadlineStartedAt = 0;
 
-    let revealed = false;
-    const revealNow = () => {
-      if (revealed || instanceDisposed) return;
-      revealed = true;
-      cancelBgSwapTimer(safetyTimer);
-      for (const type of ["loadeddata", "canplay", "error"]) inVid?.removeEventListener(type, revealNow);
-      if (seq !== bgSwapSeq) {
-        if (inVid) disposeVideoNode(inVid);
-        try { inStage.remove(); } catch {}
-        try { inAmb?.remove(); } catch {}
+    const pauseSwapTimeout = () => {
+      if (!swapTimeout) return;
+      cancelBgSwapTimer(swapTimeout);
+      swapTimeout = null;
+      if (swapDeadlineStartedAt) {
+        swapBudgetMs = Math.max(1, swapBudgetMs - Math.max(0, Date.now() - swapDeadlineStartedAt));
+        swapDeadlineStartedAt = 0;
+      }
+    };
+
+    const isGpuDisabled = () => document.documentElement.dataset.ghGpu === "0";
+
+    const armSwapTimeout = () => {
+      if (committed || aborted || swapTimeout) return;
+      // Pause the swap budget only for temporary sleep; when GPU is disabled, video
+      // cannot play so an unresolved poster must still expire within the bounded budget.
+      if (inVid && !videoFailed && !isGpuDisabled() && isBgVideoPausedByState()) return;
+      swapDeadlineStartedAt = Date.now();
+      swapTimeout = scheduleBgSwapTimer(() => {
+        swapTimeout = null;
+        swapDeadlineStartedAt = 0;
+        if (!committed && !aborted) abortSwap(false);
+      }, Math.max(1, swapBudgetMs));
+    };
+
+    const cleanupPendingListeners = () => {
+      cancelBgSwapTimer(swapTimeout);
+      swapTimeout = null;
+      swapDeadlineStartedAt = 0;
+      if (inVid) {
+        inVid.removeEventListener("error", onPendingVideoError);
+        inVid.removeEventListener("loadeddata", onPendingVideoLoadedData);
+      }
+    };
+
+    const startPendingVideoPlayback = () => {
+      if (committed || aborted || videoFailed || !inVid || !inVid.isConnected || isBgVideoPausedByState()) return;
+      armSwapTimeout();
+      watchFirstBgFrame(
+        inVid,
+        () => {
+          if (aborted || instanceDisposed || seq !== bgSwapSeq) return;
+          videoFrameReady = true;
+          commitAndReveal();
+        },
+        () => onPendingVideoFailed(),
+        true
+      );
+      if (!inVid.paused) return;
+      try {
+        inVid.play()?.catch((err) => {
+          if (err?.name === "NotSupportedError") onPendingVideoFailed();
+        });
+      } catch (err) {
+        if (err?.name === "NotSupportedError") onPendingVideoFailed();
+      }
+    };
+
+    const pausePendingVideo = () => {
+      if (committed || aborted) return;
+      if (isGpuDisabled()) {
+        // Reevaluate pending swap when GPU is disabled: video cannot present a frame,
+        // so abort immediately if poster already failed or keep a bounded poster deadline.
+        if (posterFailed) {
+          abortSwap(false);
+          return;
+        }
+        if (inVid) {
+          inVid.__ghCancelFrameWatch?.();
+          if (!inVid.paused) {
+            try { inVid.pause(); } catch {}
+          }
+        }
+        armSwapTimeout();
         return;
       }
-      if (inVid) syncBgVideoState();
+      if (inVid && !videoFailed) pauseSwapTimeout();
+      if (!inVid) return;
+      inVid.__ghCancelFrameWatch?.();
+      if (!inVid.paused) {
+        try { inVid.pause(); } catch {}
+      }
+    };
+
+    const abortSwap = (superseded = false) => {
+      if (committed || aborted) return;
+      aborted = true;
+      if (pendingBgSwap && pendingBgSwap.abort === abortSwap) pendingBgSwap = null;
+      cleanupPendingListeners();
+      cancelPosterProbe?.();
+      cancelPosterProbe = null;
+      if (inVid) disposeVideoNode(inVid);
+      try { inStage.remove(); } catch {}
+      try { inAmb?.remove(); } catch {}
+      if (!superseded && nextTargetVer) {
+        window.__ghWallpaperSwapState = { pendingVersion: "", failedVersion: nextTargetVer, failedAt: Date.now() };
+      } else if (window.__ghWallpaperSwapState?.pendingVersion === nextTargetVer) {
+        window.__ghWallpaperSwapState = { pendingVersion: "", failedVersion: "", failedAt: 0 };
+      }
+      // Retain the last working wallpaper stage intact when replacement media fails.
+      if (bgVideo && bgVideo.isConnected && !bgVideoFallbackDone) syncBgVideoState();
+    };
+
+    const commitAndReveal = () => {
+      if (committed || aborted || instanceDisposed) return;
+      if (seq !== bgSwapSeq) {
+        abortSwap(true);
+        return;
+      }
+      committed = true;
+      if (pendingBgSwap && pendingBgSwap.abort === abortSwap) pendingBgSwap = null;
+      cleanupPendingListeners();
+      if (posterReady || videoFrameReady) {
+        cancelPosterProbe?.();
+        cancelPosterProbe = null;
+      }
+      window.__ghWallpaperSwapState = { pendingVersion: "", failedVersion: "", failedAt: 0 };
+
+      bgVideo?.__ghCancelFrameWatch?.();
+      for (const st of outgoingStages) {
+        freezeStageFramingInline(st);
+        st.style.zIndex = "1";
+        st.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+      }
+      for (const amb of outgoingAmbs) {
+        amb.removeAttribute("id");
+      }
+      if (inAmb && inAmb.isConnected) {
+        inAmb.id = "gemini-hakimi-bg-ambient";
+      }
+
+      BG_URL = nextImgUrl;
+      BG_VIDEO_URL = nextVideoUrl;
+      HAS_BG_VIDEO = nextHasVideo;
+      BG_FRAMING = nextFraming;
+      BG_FOCAL_X = nextFocalX;
+      CANVAS_FIT = nextFraming === "canvas-fit";
+      CANVAS_COVER = nextFraming === "canvas-cover";
+      CUSTOM_WALLPAPER = Boolean(payload.customWallpaper);
+      bgVideoFallbackDone = false;
+      delete bgLayer.dataset.ghVideoFallback;
+      committedBgStage = inStage;
+      committedBgAmb = inAmb || null;
+
+      if (inImg && inImg.isConnected && !videoFrameReady) {
+        inImg.id = "gemini-hakimi-bg-img";
+      }
+      if (inVid && !videoFailed && inVid.isConnected) {
+        inVid.id = BG_VIDEO_ID;
+        bgVideo = inVid;
+        bgVideoMountedAt = Date.now();
+        if (videoFrameReady) {
+          inVid.style.opacity = "";
+          delete inVid.dataset.ghHiddenUnframed;
+          inImg?.remove();
+        } else {
+          // Hand off first-frame watching from pending swap to live committed ownership.
+          inVid.__ghCancelFrameWatch?.();
+        }
+      } else {
+        bgVideo = null;
+        bgVideoMountedAt = 0;
+        if (nextHasVideo && inImg && inImg.isConnected && inStage.dataset.ghPosterFailed !== "1" && inImg.dataset.ghImgFailed !== "1") {
+          bgVideoFallbackDone = true;
+          inImg.dataset.ghVideoFallback = "1";
+          bgLayer.dataset.ghVideoFallback = "1";
+        }
+      }
+
+      // Recompute framing CSS custom properties immediately for the incoming wallpaper
+      lastFramingFitSig = "";
+      lastFramingBgPos = "";
+      lastFramingObjPos = "";
+      lastFramingEarSafe = "";
+      if (typeof updateBgFraming === "function") updateBgFraming();
+
+      if (nextTargetVer) {
+        window.__geminiHakimiLoopVersion = nextTargetVer;
+      }
+
+      if (bgVideo) syncBgVideoState();
       // Pause outgoing videos immediately so only one hardware decoder runs while freezing their last frame
       for (const oldSt of outgoingStages) {
         oldSt.querySelectorAll("video").forEach((v) => { try { if (!v.paused) v.pause(); } catch {} });
@@ -15934,19 +16397,64 @@ function buildInjectionScript(
       revealBgStage(seq, inStage, inAmb, outgoingStages, outgoingAmbs);
     };
 
-    const safetyTimer = scheduleBgSwapTimer(revealNow, 900);
-    if (!outgoingStages.length || inVid?.readyState >= 2) {
-      revealNow();
-    } else {
-      for (const type of ["loadeddata", "canplay", "error"]) inVid?.addEventListener(type, revealNow, { once: true });
-      const pre = new Image();
-      pre.onload = () => {
-        if (typeof pre.decode === "function") pre.decode().then(revealNow, revealNow);
-        else revealNow();
-      };
-      pre.onerror = revealNow;
-      pre.src = nextImgUrl;
+    const onPendingVideoFailed = () => {
+      if (committed || aborted || videoFailed) return;
+      videoFailed = true;
+      if (inVid) disposeVideoNode(inVid);
+      if (posterReady) {
+        commitAndReveal();
+      } else if (posterFailed) {
+        abortSwap(false);
+      } else {
+        armSwapTimeout();
+      }
+    };
+    const onPendingVideoError = () => onPendingVideoFailed();
+    const onPendingVideoLoadedData = () => {
+      if (!committed && !aborted && inVid && inVid.readyState >= 2 && !(inVid.videoWidth > 0 && inVid.videoHeight > 0) && !isBgVideoPausedByState()) {
+        onPendingVideoFailed();
+      }
+    };
+
+    if (!hasOutgoing) {
+      cancelPosterProbe = probeBgPoster(nextImgUrl, inImg, null, null, inStage);
+      commitAndReveal();
+      return;
     }
+
+    if (nextTargetVer) {
+      window.__ghWallpaperSwapState = { pendingVersion: nextTargetVer, failedVersion: "", failedAt: 0 };
+    }
+    pendingBgSwap = { inStage, inAmb, inVid, pauseVideo: pausePendingVideo, resumeVideo: startPendingVideoPlayback, abort: abortSwap };
+    cancelPosterProbe = probeBgPoster(
+      nextImgUrl,
+      inImg,
+      () => {
+        if (aborted || instanceDisposed || seq !== bgSwapSeq) return;
+        posterReady = true;
+        commitAndReveal();
+      },
+      () => {
+        if (aborted || instanceDisposed || seq !== bgSwapSeq) return;
+        posterFailed = true;
+        // Retain a viable pending decoder through temporary workbench sleep so wake
+        // can still present a frame; only abort immediately when no viable decoder remains.
+        if (!committed && (!inVid || videoFailed || document.documentElement.dataset.ghGpu === "0")) {
+          abortSwap(false);
+        }
+      },
+      inStage
+    );
+
+    if (inVid) {
+      inVid.addEventListener("error", onPendingVideoError, { once: true });
+      inVid.addEventListener("loadeddata", onPendingVideoLoadedData);
+      startPendingVideoPlayback();
+    }
+
+    // Never retire the last working stage if neither poster decoding nor video
+    // frame presentation completes within the active (non-sleeping) swap budget.
+    armSwapTimeout();
   }
   window.__ghCrossfadeWallpaper = crossfadeWallpaper;
 
@@ -15954,10 +16462,25 @@ function buildInjectionScript(
     bgLayer = document.createElement("div");
     bgLayer.id = BG_LAYER_ID;
     const smoothMount = Boolean(hadPriorThemeMount && !willPlayBootSplash);
-    const { stage: initStage, amb: initAmb, vid: initVid } = buildBgStageElements(
+    const { stage: initStage, amb: initAmb, vid: initVid, imgDiv: initImg } = buildBgStageElements(
       { framing: BG_FRAMING, imgUrl: BG_URL, videoUrl: BG_VIDEO_URL, hasVideo: HAS_BG_VIDEO },
       smoothMount
     );
+    committedBgStage = initStage;
+    committedBgAmb = initAmb || null;
+    if (initAmb) initAmb.id = "gemini-hakimi-bg-ambient";
+    if (initImg) {
+      initImg.id = "gemini-hakimi-bg-img";
+      cancelInitPosterProbe = probeBgPoster(
+        BG_URL,
+        initImg,
+        null,
+        null,
+        initStage,
+        document.documentElement.dataset.ghGpu === "0" ? 5500 : 0
+      );
+    }
+    if (initVid) initVid.id = BG_VIDEO_ID;
     bgVideo = initVid;
     bgVideoMountedAt = initVid ? Date.now() : 0;
     if (initAmb) bgLayer.appendChild(initAmb);
@@ -16093,14 +16616,33 @@ function buildInjectionScript(
   let lastFramingFitSig = "";
 
   const shellOverrides = new Map();
+  let shellNeedsRemeasure = false;
   const shellObserver = BG_ENABLED ? new MutationObserver((records) => {
+    const isHostSheetNode = (node) => {
+      if (!node || !node.tagName) return false;
+      const id = String(node.id || "");
+      if (id.startsWith("gh-") || id.startsWith("gemini-hakimi-")) return false;
+      if (node.tagName === "STYLE") return true;
+      if (node.tagName === "LINK") {
+        const rel = node.relList?.contains ? node.relList.contains("stylesheet") : String(node.rel || "").toLowerCase().includes("stylesheet");
+        const href = String(node.href || "");
+        return rel && !href.startsWith("https://fonts.googleapis.com/");
+      }
+      return false;
+    };
     for (const record of records) {
-      if (record.type === "attributes") return scheduleBgFraming();
-      // Late CSS can paint an otherwise anonymous ancestor. Never move any
-      // stylesheets in response, or observe streaming workbench content here.
-      const styles = record.target === document.head ? record.addedNodes : [record.target];
-      for (const node of styles) {
-        if (node.tagName === "STYLE" && !node.id.startsWith("gh-") && !node.id.startsWith("gemini-hakimi-")) {
+      if (record.type === "attributes") {
+        shellNeedsRemeasure = true;
+        return scheduleBgFraming();
+      }
+      // Late CSS additions, removals, or inline <style> mutations can change an
+      // anonymous ancestor's opacity. Never move stylesheets or watch streaming prose.
+      const nodes = record.target === document.head
+        ? [...(record.addedNodes || []), ...(record.removedNodes || [])]
+        : [record.target];
+      for (const node of nodes) {
+        if (isHostSheetNode(node)) {
+          shellNeedsRemeasure = true;
           return scheduleBgFraming();
         }
       }
@@ -16109,26 +16651,75 @@ function buildInjectionScript(
   function onShellSheetLoaded(event) {
     const link = event.target;
     if (link.tagName === "LINK" && link.relList.contains("stylesheet") && !link.href.startsWith("https://fonts.googleapis.com/")) {
+      shellNeedsRemeasure = true;
       scheduleBgFraming();
     }
   }
   if (BG_ENABLED) document.head.addEventListener("load", onShellSheetLoaded, true);
 
   function parseCssAlpha(color) {
-    // Computed sRGB colors use rgb()/rgba(). This code passes through the
-    // outer injection template, so regex escapes must survive both parsers.
-    const match = /^rgba?\\(([^)]+)\\)$/i.exec(color);
+    // Support sRGB and CSS Color 4 computed formats (rgb/rgba/hsl/hsla/hwb/lab/lch/oklab/oklch/color).
+    // This code passes through the outer injection template, so regex escapes must survive both parsers.
+    if (typeof color !== "string") return 0;
+    const trimmed = color.trim();
+    if (!trimmed || /^transparent$/i.test(trimmed)) return 0;
+    const match = /^(rgba?|hsla?|hwb|oklab|oklch|lab|lch|color)\\(([^)]+)\\)$/i.exec(trimmed);
     if (!match) return 0;
-    const parts = match[1].trim().split(/[,\\s/]+/);
-    if (parts.length === 3) return 1;
-    const alpha = parseFloat(parts[3]);
-    return Number.isFinite(alpha) ? alpha / (parts[3].endsWith("%") ? 100 : 1) : 0;
+    const fn = match[1].toLowerCase();
+    const inner = match[2].trim();
+    let alphaToken = null;
+    const slashIdx = inner.indexOf("/");
+    if (slashIdx >= 0) {
+      alphaToken = inner.slice(slashIdx + 1).trim();
+    } else if (fn === "color") {
+      return 1;
+    } else {
+      const parts = inner.split(/[,\\s]+/).filter(Boolean);
+      if (parts.length === 3) return 1;
+      if (parts.length >= 4) alphaToken = parts[3];
+    }
+    if (!alphaToken) return 0;
+    const alpha = parseFloat(alphaToken);
+    if (!Number.isFinite(alpha)) return 0;
+    const normalized = alphaToken.endsWith("%") ? alpha / 100 : alpha;
+    return Math.max(0, Math.min(1, normalized));
+  }
+
+  function splitCssBackgroundLayers(image) {
+    const layers = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < image.length; i++) {
+      const ch = image[i];
+      if (ch === "(") depth++;
+      else if (ch === ")" && depth > 0) depth--;
+      else if (ch === "," && depth === 0) {
+        layers.push(image.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    layers.push(image.slice(start).trim());
+    return layers.filter(Boolean);
   }
 
   function opaqueShellGradient(image) {
-    if (!image.includes("gradient(") || image.includes("url(")) return false;
-    const stops = image.match(/rgba?\\([^)]+\\)/gi);
-    return stops?.length >= 2 && stops.every(color => parseCssAlpha(color) >= 0.85);
+    if (typeof image !== "string" || !image.includes("gradient(")) return false;
+    for (const layer of splitCssBackgroundLayers(image)) {
+      if (!layer.includes("gradient(") || layer.includes("url(")) continue;
+      if (/\\btransparent\\b/i.test(layer)) continue;
+      const stops = layer.match(/(?:rgba?|hsla?|hwb|oklab|oklch|lab|lch|color)\\([^)]+\\)/gi);
+      if (stops?.length >= 2 && stops.every(color => parseCssAlpha(color) >= 0.85)) return true;
+    }
+    return false;
+  }
+
+  function restoreShellProp(el, name, saved) {
+    if (el.style.getPropertyValue(name) === saved.applied && el.style.getPropertyPriority(name) === "important") {
+      if (saved.value) el.style.setProperty(name, saved.value, saved.priority);
+      else el.style.removeProperty(name);
+      return true;
+    }
+    return false;
   }
 
   function restoreOpaqueWallpaperBlockers(keep = null) {
@@ -16137,8 +16728,7 @@ function buildInjectionScript(
         // A router or theme may have written a newer inline declaration.
         if (el.style.getPropertyValue(name) === saved.applied && el.style.getPropertyPriority(name) === "important") {
           if (keep?.has(el)) continue;
-          if (saved.value) el.style.setProperty(name, saved.value, saved.priority);
-          else el.style.removeProperty(name);
+          restoreShellProp(el, name, saved);
         }
         props.delete(name);
       }
@@ -16157,13 +16747,16 @@ function buildInjectionScript(
   }
 
   // Never infer ownership from a screen coordinate. Only Home/Chat ancestors
-  // can qualify, even when a translucent dialog covers the whole viewport.
-  function healOpaqueWallpaperBlockers(vw, vh) {
+  // (including Daylight and split-pane workbenches) can qualify, even when a
+  // translucent dialog covers the whole viewport.
+  function healOpaqueWallpaperBlockers(vw, vh, forceRemeasure = false) {
     if (!BG_ENABLED || instanceDisposed) return;
     shellObserver.disconnect();
+    const shouldRemeasure = forceRemeasure || shellNeedsRemeasure;
+    shellNeedsRemeasure = false;
     const html = document.documentElement;
     const root = document.getElementById("root");
-    if (html.dataset.ghBg !== "1" || html.dataset.ghPreset === "daylight" || !bgLayer?.isConnected || !root) {
+    if (html.dataset.ghBg !== "1" || !bgLayer?.isConnected || !root) {
       restoreOpaqueWallpaperBlockers();
       return;
     }
@@ -16173,13 +16766,27 @@ function buildInjectionScript(
       if (anchor.closest(SHELL_EXCLUSIONS) || isSplitPaneHidden(anchor)) continue;
       const box = anchor.getBoundingClientRect();
       if (box.width <= 0 || box.height <= 0 || box.right <= 0 || box.bottom <= 0 || box.left >= vw || box.top >= vh) continue;
-      let el = anchor.matches(".agy-home") ? anchor : anchor.parentElement;
+      const paneEl = anchor.closest("[data-main-content-body], [data-tiling-pane], [class~='group/pane'], .agy-sheet, .agy-shell");
+      let paneW = vw;
+      let paneH = vh;
+      if (paneEl && paneEl !== root && !paneEl.closest(SHELL_EXCLUSIONS)) {
+        const pr = paneEl.getBoundingClientRect();
+        const pw = Math.min(vw, pr.right) - Math.max(0, pr.left);
+        const ph = Math.min(vh, pr.bottom) - Math.max(0, pr.top);
+        if (pw >= 240 && ph >= 200) {
+          paneW = pw;
+          paneH = ph;
+        }
+      }
+      const minW = Math.min(vw * 0.6, Math.max(240, paneW * 0.75));
+      const minH = Math.min(vh * 0.6, Math.max(200, paneH * 0.6));
+      let el = anchor.matches(".agy-home, [data-testid='conversation-turns']") ? anchor : anchor.parentElement;
       for (; el && el !== root && !watched.has(el); el = el.parentElement) {
         watched.add(el);
-        if (!el.matches("div, main, section")) continue;
+        if (!el.matches("div, main, section") || el.matches(SHELL_EXCLUSIONS)) continue;
         const r = el.getBoundingClientRect();
-        if (Math.min(vw, r.right) - Math.max(0, r.left) < vw * 0.6 ||
-            Math.min(vh, r.bottom) - Math.max(0, r.top) < vh * 0.6) continue;
+        if (Math.min(vw, r.right) - Math.max(0, r.left) < minW ||
+            Math.min(vh, r.bottom) - Math.max(0, r.top) < minH) continue;
         const cs = getComputedStyle(el);
         if (Number(cs.zIndex) > 0 || cs.position === "fixed" || cs.visibility === "hidden" || Number(cs.opacity) < 0.85) continue;
         candidates.add(el);
@@ -16188,11 +16795,21 @@ function buildInjectionScript(
     restoreOpaqueWallpaperBlockers(candidates);
     const changes = [];
     for (const el of candidates) {
+      // On stylesheet/attribute changes, temporarily uncover tracked inline overrides
+      // so wrappers that became translucent in CSS are cleanly restored instead of pinned.
+      if (shouldRemeasure && shellOverrides.has(el)) {
+        const props = shellOverrides.get(el);
+        for (const [name, saved] of props) {
+          restoreShellProp(el, name, saved);
+          props.delete(name);
+        }
+        if (!props.size) shellOverrides.delete(el);
+      }
       const cs = getComputedStyle(el);
       const opaque = parseCssAlpha(cs.backgroundColor) >= 0.85;
       if (opaque) changes.push([el, "background-color", "transparent"]);
       if (cs.backgroundImage && cs.backgroundImage !== "none" &&
-          (opaque || opaqueShellGradient(cs.backgroundImage) ||
+          (opaqueShellGradient(cs.backgroundImage) ||
            el.matches("body, #root, .agy-shell, .agy-inset-shell, .agy-sheet, .agy-home, [data-main-content-body], [data-tiling-pane]"))) {
         changes.push([el, "background-image", "none"]);
       }
@@ -16551,9 +17168,11 @@ function buildInjectionScript(
   const rootThemeObserver = new MutationObserver((records) => {
     scheduleTitleBarSync(40);
     if (!BG_ENABLED || instanceDisposed) return;
+    shellNeedsRemeasure = true;
     if (records.some(m => m.attributeName === "data-gh-preset" || m.attributeName === "data-gh-bg")) {
-      shellObserver.disconnect();
-      restoreOpaqueWallpaperBlockers();
+      const vw = Math.max(1, Math.round(window.innerWidth || 1440));
+      const vh = Math.max(1, Math.round(window.innerHeight || 900));
+      healOpaqueWallpaperBlockers(vw, vh, true);
     }
     scheduleBgFraming();
   });
@@ -16593,7 +17212,10 @@ function buildInjectionScript(
     for (const m of mutations) {
       const target = m.target;
       if (m.type === "attributes") {
-        if (m.attributeName === "data-agy-theme") needTitleBar = needFraming = true;
+        if (m.attributeName === "data-agy-theme") {
+          shellNeedsRemeasure = true;
+          needTitleBar = needFraming = true;
+        }
         else if (m.attributeName === "data-closed" || m.attributeName === "data-state") {
           if (target.matches(VIDEO_OVERLAYS)) needFraming = true;
           if (checkDodge && target.matches(DODGE_STRUCTURES)) needDodge = true;
@@ -20166,7 +20788,7 @@ function buildInjectionScript(
       window.__ghWorkbenchSleeping = true;
       if (enteredSleep) {
         if (typeof postPeekPanelVisibility === "function") postPeekPanelVisibility();
-        if (bgVideo) pauseBgForSleep();
+        if (typeof pauseBgForSleep === "function") pauseBgForSleep();
         cancelArtSchedule();
         cancelPeekFrame();
         if (typeof peekBlinkTimer !== "undefined" && peekBlinkTimer) { clearTimeout(peekBlinkTimer); peekBlinkTimer = null; }
@@ -26613,8 +27235,14 @@ ${getSplashScriptSource()}
       document.getElementById(PEEK_TOAST_ID)?.remove();
     }
     abortPendingBgRecycle?.();
+    pendingBgSwap?.abort(true);
+    activeRevealFinish?.();
+    cancelInitPosterProbe?.();
     bgLayer?.querySelectorAll("video").forEach(disposeVideoNode);
     bgVideo = null;
+    committedBgStage = null;
+    committedBgAmb = null;
+    delete window.__ghWallpaperSwapState;
     document.getElementById(BG_LAYER_ID)?.remove();
     document.getElementById(SPARKLES_ID)?.remove();
     document.getElementById(FX_VEIL_ID)?.remove();
@@ -26972,21 +27600,36 @@ async function probeAgyLoadingCoverState(targets) {
   return sawError ? "unknown" : "hidden";
 }
 
-const WORKBENCH_PROBE_EXPR = `(() => ({
-  ver: typeof window.__geminiHakimiLoopVersion === "string" ? window.__geminiHakimiLoopVersion : "",
-  ready: Boolean(document.body && document.head),
-  readyState: String(document.readyState || ""),
-  perfMs: typeof performance !== "undefined" ? Math.round(performance.now()) : 0,
-  hasStyle: Boolean(document.getElementById("gemini-hakimi-theme-style")),
-  hasBg: Boolean(document.getElementById("gemini-hakimi-bg-layer")?.querySelector(".gh-bg-media-stage > .gh-bg-media-el[id]")),
-  hasVideo: Boolean(document.getElementById("gemini-hakimi-bg-video")),
-  hasVideoFallback: Boolean(document.querySelector('#gemini-hakimi-bg-img[data-gh-video-fallback="1"]')),
-  isAgy: Boolean(
-    window.electronNative ||
-    window.__geminiHakimiLoopVersion ||
-    document.querySelector('.agy-shell, .agy-inset-shell, .monaco-workbench, [data-agy-theme], [role="navigation"].bg-sidebar, [role="navigation"][aria-label="Sidebar"], [role="navigation"][aria-label="侧边栏"], [role="navigation"][aria-label="側邊欄"], .surface-composer')
-  )
-}))()`;
+const WORKBENCH_PROBE_EXPR = `(() => {
+  const gpuOff = document.documentElement?.dataset?.ghGpu === "0";
+  const vidEl = document.getElementById("gemini-hakimi-bg-video");
+  const posterOk = Boolean(document.querySelector('#gemini-hakimi-bg-img:not([data-gh-img-failed="1"])'));
+  const verifyEl = document.querySelector('#gemini-hakimi-bg-img[data-gh-poster-verify-until]:not([data-gh-img-failed="1"])');
+  return {
+    ver: typeof window.__geminiHakimiLoopVersion === "string" ? window.__geminiHakimiLoopVersion : "",
+    ready: Boolean(document.body && document.head),
+    readyState: String(document.readyState || ""),
+    perfMs: typeof performance !== "undefined" ? Math.round(performance.now()) : 0,
+    hasStyle: Boolean(document.getElementById("gemini-hakimi-theme-style")),
+    hasBg: Boolean(document.getElementById("gemini-hakimi-bg-layer")?.querySelector(
+      gpuOff
+        ? '.gh-bg-media-stage > .gh-bg-media-el[id]:not([data-gh-img-failed="1"]):not([data-gh-hidden-unframed="1"])'
+        : '.gh-bg-media-stage > .gh-bg-media-el[id]:not([data-gh-img-failed="1"])'
+    )),
+    hasVideo: Boolean(vidEl && (!gpuOff || vidEl.dataset?.ghHiddenUnframed !== "1" || posterOk)),
+    hasVideoFallback: Boolean(document.querySelector('#gemini-hakimi-bg-img[data-gh-video-fallback="1"]:not([data-gh-img-failed="1"])')),
+    posterVerifyUntil: Number(verifyEl?.dataset?.ghPosterVerifyUntil || 0),
+    hasCrossfadeFn: typeof window.__ghCrossfadeWallpaper === "function",
+    swapPendingVer: typeof window.__ghWallpaperSwapState?.pendingVersion === "string" ? window.__ghWallpaperSwapState.pendingVersion : "",
+    swapFailedVer: typeof window.__ghWallpaperSwapState?.failedVersion === "string" ? window.__ghWallpaperSwapState.failedVersion : "",
+    swapFailedAt: Number(window.__ghWallpaperSwapState?.failedAt || 0),
+    isAgy: Boolean(
+      window.electronNative ||
+      window.__geminiHakimiLoopVersion ||
+      document.querySelector('.agy-shell, .agy-inset-shell, .monaco-workbench, [data-agy-theme], [role="navigation"].bg-sidebar, [role="navigation"][aria-label="Sidebar"], [role="navigation"][aria-label="侧边栏"], [role="navigation"][aria-label="側邊欄"], .surface-composer')
+    )
+  };
+})()`;
 
 const cachedScriptsByMode = { embKey: "", embCode: "", natKey: "", natCode: "" };
 let scriptCachePurgeTimer = null;
@@ -27316,11 +27959,46 @@ async function tick() {
             }
             const allowEmb = USE_EMBEDDED_PET && wsUrl === primaryEmbeddedWsUrl;
             chosenTargetKey = `${VERSION}:${assetVersion}:${allowEmb ? "emb" : "nat"}:${currentPrefs.bgEnabled ? "bg1" : "bg0"}:${currentPrefs.bgEnabled && hasBgVideo ? "v1" : "v0"}:${COMPANION_MTIME}:${process.pid}`;
+            const posterVerifyUntil = Number(info.posterVerifyUntil || 0);
+            const posterVerifyPending = posterVerifyUntil > now && posterVerifyUntil <= now + 10000;
             const domIntact =
               (!currentPrefs.bgEnabled || (info.hasStyle && info.hasBg)) &&
               (!(currentPrefs.bgEnabled && hasBgVideo) || info.hasVideo || info.hasVideoFallback);
             if (info.ver === chosenTargetKey && domIntact) {
               return { mount: false, alreadyMounted: true };
+            }
+            if (info.ver === chosenTargetKey && currentPrefs.bgEnabled && info.hasStyle && info.hasBg && posterVerifyPending) {
+              return { mount: false, alreadyMounted: true, preserveWorkingMount: true };
+            }
+            // Preserve an already-working mount during pending or failed wallpaper
+            // transitions instead of forcing a destructive full remount over a working stage.
+            if (info.ver !== chosenTargetKey && currentPrefs.bgEnabled && info.hasStyle && info.hasBg && info.hasCrossfadeFn && typeof info.ver === "string") {
+              const curParts = info.ver.split(":");
+              const nextParts = chosenTargetKey.split(":");
+              const curDomHealthy = curParts[4] !== "v1" || info.hasVideo || info.hasVideoFallback;
+              const sameRuntime =
+                curDomHealthy &&
+                curParts.length === 7 &&
+                nextParts.length === 7 &&
+                curParts[0] === nextParts[0] &&
+                curParts[2] === nextParts[2] &&
+                curParts[3] === "bg1" &&
+                nextParts[3] === "bg1" &&
+                curParts[5] === nextParts[5] &&
+                curParts[6] === nextParts[6];
+              if (sameRuntime) {
+                if (info.swapPendingVer === chosenTargetKey) {
+                  return { mount: false, alreadyMounted: true, preserveWorkingMount: true };
+                }
+                if (info.swapFailedVer === chosenTargetKey) {
+                  const failedAge = now - Number(info.swapFailedAt || 0);
+                  if (failedAge < 15000) {
+                    return { mount: false, alreadyMounted: true, preserveWorkingMount: true };
+                  }
+                  return { mount: false, alreadyMounted: true, retrySwap: true };
+                }
+                return { mount: false, alreadyMounted: true, retrySwap: true };
+              }
             }
             willHoldSplashForTarget = Boolean(preloadCover && !sessionSplashDone);
             const bootHints =
@@ -27338,6 +28016,23 @@ async function tick() {
             continue;
           }
           if (outcome?.plan?.alreadyMounted && chosenTargetKey) {
+            if (outcome.plan.retrySwap) {
+              const swapPayload = buildWallpaperSwapPayload("cdp-reconcile");
+              cdpSend(wsUrl, [
+                {
+                  method: "Runtime.evaluate",
+                  params: {
+                    expression: `window.__ghCrossfadeWallpaper && window.__ghCrossfadeWallpaper(${JSON.stringify(swapPayload)});`,
+                  },
+                },
+              ]).catch(() => {});
+              anySuccess = true;
+              continue;
+            }
+            if (outcome.plan.preserveWorkingMount) {
+              anySuccess = true;
+              continue;
+            }
             const wasRegistered = registeredVersions.get(wsUrl) === chosenTargetKey;
             registeredVersions.set(wsUrl, chosenTargetKey);
             if (!wasRegistered) {

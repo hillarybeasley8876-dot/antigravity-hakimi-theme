@@ -7423,15 +7423,34 @@ test("Issue #34: Windows native host recovers transparency on WM_DWMCOMPOSITIONC
   assert.match(cs, /CanShowController\(FloatingHostForm host\)[^}]*_hostPowerSuspended[^}]*Native\.IsWindowVisible\(host\.Handle\)/);
   assert.match(cs, /CanRecoverSurface\(_petWin\) \|\| CanRecoverSurface\(_panelWin\), _nativeDragging \|\| _dragArmed/);
   assert.match(cs, /CanRecoverSurface\(FloatingHostForm host\)[^}]*DWMWA_CLOAKED/);
-  assert.match(cs, /_surfaceRecovery\.NeedsRestart[^}]*IsPetCoveredForRestart\(\)[^}]*_dwmRecoverTimer\.Start\(\);/);
-  assert.match(cs, /_isPetVisible && !_isOrbMode && CanRecoverSurface\(_petWin\)\)\s*ScheduleCleanSelfRestart\(reason, false, true\);/);
-  assert.match(cs, /if \(CanShowController\(host\)\) \{ try \{ ctrl\.put_IsVisible\(true\);/);
+  assert.match(cs, /_effectiveGpuAcceleration/);
+  assert.match(cs, /private bool IsSurfaceRestartEligible\(\)[\s\S]*?_effectiveGpuAcceleration && _isPetVisible && !_isOrbMode/);
+  assert.match(cs, /private bool CanExecuteSurfaceRestartNow\(\)[\s\S]*?!_isPanelOpen[\s\S]*?!IsInSurfaceRestartCooldown\(\)[\s\S]*?CanRecoverSurface\(_petWin\) && !IsPetCoveredForRestart\(\)/);
+  assert.match(cs, /_surfaceRecovery\.EvaluateCycleCompletion\(/);
+  assert.match(cs, /_surfaceRecovery\.FlushDeferredRestart\(/);
+  assert.match(cs, /_surfaceRecovery\.ClearEscalation\(false\)/);
+  assert.match(cs, /_surfaceRecovery\.ClearEscalation\(true\)/);
+  assert.match(cs, /SyncPendingControllerVisibility\(\);/);
+  assert.match(cs, /MAX_VIS_RESTORE_RETRIES/);
+  assert.match(cs, /SetControllerVisibleChecked\(/);
+  assert.match(cs, /long scanToken = -Interlocked\.Increment\(ref _dwmScanSeq\);/);
+  assert.match(cs, /Interlocked\.CompareExchange\(ref _dwmPidCheckedAt, Math\.Max\(1L, now\), scanToken\);/);
+  assert.match(cs, /Interlocked\.Exchange\(ref _dwmPidCheckedAt, 0\);/);
+  assert.match(cs, /checkedAt > 0 && now - checkedAt < 30000[\s\S]*?cachedSession == session/);
+  assert.match(cs, /try\s*\{\s*if \(process\.SessionId == session\) current = \(uint\)process\.Id;\s*\}\s*catch \{ \}/);
+  assert.match(cs, /"HAKIMI_RESTART_PET_X"\]/);
+  assert.match(cs, /"HAKIMI_TRAY_HIDDEN_HWNDS"\]/);
+  assert.match(cs, /_dockedOnce = true;/);
+  assert.match(cs, /_pendingReplaySideDockAfterRestart/);
+  assert.match(cs, /RestoreRestartTransferredTrayHiddenHwnds\(\);/);
+  assert.match(cs, /SurfaceRecovery\.IsBoundsCovered\(/);
+  assert.match(cs, /private void ShowPanelWindow\(\)[\s\S]*?_panelWin\.ApplyGlassTransparency\(\);[\s\S]*?ArmDwmRecoverTimer\(\);/);
+  assert.match(cs, /private void HidePanelWindow\(\)[\s\S]*?FlushDeferredPetRestartIfVisible\(\);/);
   assert.match(cs, /surfaceRecovery && restartCount > 0 && _watchdogClock\.ElapsedMilliseconds < 60000/);
   assert.match(cs, /"HAKIMI_REOPEN_PANEL"\] = \(surfaceRecovery && CanShowController\(_panelWin\)\)/);
   assert.match(cs, /SetHostPowerSuspended\(_sessionLocked \|\| _sessionDisconnected \|\| _systemAsleep, "PowerMode:/);
-  assert.match(cs, /ReapplyAllTransparentSurfaces\(false\);[\s\S]{0,350}ArmDwmRecoverTimer\(\);/);
+  assert.match(cs, /bool resumeOk = ReapplyAllTransparentSurfaces\(false\);[\s\S]{0,750}if \(!resumeOk\)[\s\S]{0,120}_surfaceRecovery\.Queue\(/);
   assert.match(cs, /private void ShowPetWindowNoActivate\(\)[\s\S]*?_petWin\.ApplyGlassTransparency\(\);/);
-  assert.match(cs, /private void ShowPanelWindow\(\)[\s\S]*?_panelWin\.ApplyGlassTransparency\(\);/);
   assert.match(cs, /_dwmRecoverTimer\.Dispose\(\);/);
 
   if (process.platform === "win32") {
@@ -7492,6 +7511,65 @@ class RecoveryProbe {
         !r.QueueGpuExit(200100, "pet") || r.QueueGpuExit(200105, "panel")) return 19;
     if (r.BeginRefresh() || r.Delay(200550, true, false) != 0 || !r.BeginRefresh() ||
         r.Complete() != "repeated-gpu-process-exit") return 20;
+
+    // P2-07: delayed companion GPU callback (>1s) pairs cleanly without false restart
+    if (!r.QueueGpuExit(300000, "pet") || r.QueueGpuExit(301200, "panel")) return 21;
+    if (r.BeginRefresh() || r.Delay(300450, true, false) != 0 || !r.BeginRefresh() || r.Complete() != null) return 22;
+
+    // P2-04: bounded COM failure retries keep Pending until success or 3-retry cap
+    r.Queue(400000, 1400, "dwm-composition-changed");
+    if (r.BeginRefresh() || r.Delay(401400, true, false) != 0 || !r.BeginRefresh()) return 23;
+    string execReason;
+    if (r.EvaluateCycleCompletion(false, 401400, true, true, out execReason) || !r.Pending || execReason != null) return 24;
+    if (r.Delay(401849, true, false) != 1 || r.Delay(401850, true, false) != 0 || !r.BeginRefresh()) return 25;
+    if (r.EvaluateCycleCompletion(false, 401850, true, true, out execReason) || !r.Pending) return 26;
+    if (r.EvaluateCycleCompletion(false, 402300, true, true, out execReason) || !r.Pending) return 27;
+    // 4th failure exhausts retry cap and falls through to restart escalation
+    if (!r.EvaluateCycleCompletion(false, 402750, true, true, out execReason) || r.Pending || execReason != "dwm-composition-changed") return 28;
+
+    // P1-01 + P2-01 + P2-03: panel open / covered / cloaked defers restart without blocking refresh, then flushes cleanly
+    r.Queue(500000, 1400, "dwm-composition-changed");
+    if (r.BeginRefresh() || r.Delay(501400, true, false) != 0 || !r.BeginRefresh()) return 29;
+    if (!r.EvaluateCycleCompletion(true, 501400, true, false, out execReason) || r.Pending || execReason != null) return 30;
+    if (r.DeferredRestartReason != "dwm-composition-changed") return 31;
+    if (r.FlushDeferredRestart(true, false) != null || r.DeferredRestartReason == null) return 32;
+    if (r.FlushDeferredRestart(true, true) != "dwm-composition-changed" || r.DeferredRestartReason != null) return 33;
+
+    // P2-02: intentional hide/dock clears stale restart escalation; orb switch clears escalation while keeping glass refresh
+    r.Queue(600000, 1400, "dwm-composition-changed");
+    r.ClearEscalation(true);
+    if (r.Pending || r.NeedsRestart || r.DeferredRestartReason != null) return 34;
+    r.Queue(700000, 1400, "dwm-composition-changed");
+    r.ClearEscalation(false);
+    if (!r.Pending || r.NeedsRestart || r.DeferredRestartReason != null) return 35;
+
+    // Round-2 P2: left-docked pet spanning off-screen (-139..293) is covered by fullscreen (0..1920)
+    var monitor = new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+    var dockedPet = new RECT { Left = -139, Top = 300, Right = 293, Bottom = 620 };
+    var fullCover = new System.Collections.Generic.List<RECT> { monitor };
+    if (!SurfaceRecovery.IsBoundsCovered(dockedPet, monitor, fullCover)) return 36;
+    var halfCover = new System.Collections.Generic.List<RECT> { new RECT { Left = 100, Top = 0, Right = 1920, Bottom = 1080 } };
+    if (SurfaceRecovery.IsBoundsCovered(dockedPet, monitor, halfCover)) return 37;
+
+    // Round-3 P2-02: mixed-DPI restart placement locates original left 100% monitor (-1920..0) instead of 200% primary
+    POINT targetPt = SurfaceRecovery.ComputeRestartTargetPoint(-432, 440, 432, 344, 864, 688);
+    if (targetPt.X != -216 || targetPt.Y != 612) return 38;
+    var leftMonWa = new RECT { Left = -1920, Top = 0, Right = 0, Bottom = 1040 };
+    int rx, ry;
+    SurfaceRecovery.ClampRestartPlacement(-432, 440, 432, 344, leftMonWa, 1.0, out rx, out ry);
+    if (rx != -432 || ry != 440) return 39;
+
+    // Round-3 P2-03: restart cooldown retains deferred restart through both 60s replacement cooldown AND 10-min 5-restart cap
+    if (!SurfaceRecovery.IsRestartCooldownActive(100000, 0, 40001, 59999, 1)) return 40;
+    if (SurfaceRecovery.IsRestartCooldownActive(100000, 0, 40000, 60000, 1)) return 41;
+    if (!SurfaceRecovery.IsRestartCooldownActive(100000, 0, 40000, 60000, 5)) return 42;
+    if (SurfaceRecovery.IsRestartCooldownActive(700000, 0, 100000, 600000, 5)) return 43;
+
+    // Round-4 observation: 200% DPI clamping preserves lowest permitted drag Y (wa.Bottom - physH + 72) without upward shift
+    var hiDpiWa = new RECT { Left = 0, Top = 0, Right = 3840, Bottom = 2080 };
+    int hrx, hry;
+    SurfaceRecovery.ClampRestartPlacement(2900, 2080 - 688 + 72, 864, 688, hiDpiWa, 2.0, out hrx, out hry);
+    if (hrx != 2900 || hry != 2080 - 688 + 72) return 44;
     return 0;
   }
 }
@@ -7500,6 +7578,10 @@ class RecoveryProbe {
       assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
       const probe = spawnSync(probeExe, [], options);
       assert.equal(probe.status, 0, "SurfaceRecovery assertion " + probe.status + " failed. " + (probe.error || probe.stderr));
+      assert.match(cs, /public bool SyncWebViewBounds\(\)[\s\S]{0,400}Controller\.put_Bounds\(r\);[\s\S]{0,160}Controller\.NotifyParentWindowPositionChanged\(\);[\s\S]{0,120}return hrBounds >= 0 && hrPos >= 0;/);
+      assert.match(cs, /if \(!host\.SyncWebViewBounds\(\)\)\s*\{\s*ok = false;/);
+      assert.match(cs, /HAKIMI_RESTART_PET_W[\s\S]{0,160}HAKIMI_RESTART_PET_H/);
+      assert.match(cs, /GetDpiScaleForPoint\(centerPt, scale\)/);
     }
   }
 });
@@ -7579,7 +7661,8 @@ test("Issue #35: cooked shell repair follows Home and Chat, restores inline pain
   home.style.setProperty("background-image", image, "important");
   home.color = "transparent";
   const blocked = ['[role="dialog"]', '[aria-modal="true"]', ".aux-drawer-popup", "[data-modal-shell]", "[data-side-panel-body]",
-    '[data-browser-hole]:not([data-browser-hole="false"])', '[data-testid="settings-page"]', ".bg-card", "aside", ".wm-portal-host"];
+    '[data-browser-hole]:not([data-browser-hole="false"])', '[data-testid="settings-page"]', ".bg-card", "aside", ".wm-portal-host",
+    "[popover]", "[data-select-popup]", ".compact-tooltip"];
   const others = blocked.map(kind => node(".agy-home", node(kind, root)));
   const small = node("div", root, 420);
   const overlay = node("div", root);
@@ -7588,7 +7671,17 @@ test("Issue #35: cooked shell repair follows Home and Chat, restores inline pain
   high.zIndex = 2;
   const pane = node("div", root);
   pane.color = "rgba(11, 11, 14, 0.5)";
-  let anchors = [home, ...others, ...[small, overlay, high, pane].map(parent => node(".surface-composer", parent))];
+  const splitPane = node("[data-tiling-pane]", root, 750);
+  const splitWrap = node("div", splitPane, 750);
+  const turns = node("[data-testid='conversation-turns']", splitWrap, 750);
+  turns.matches = sel => sel.split(/, */).some(s => s === "[data-testid='conversation-turns']" || s === "div");
+  splitPane.matches = sel => sel.split(/, */).some(s => s === "[data-tiling-pane]" || s === "div");
+  const fadeWrap = node("div", root);
+  const fadeImage = "linear-gradient(to bottom, rgb(11, 11, 14), transparent)";
+  fadeWrap.style.setProperty("background-color", "rgb(11, 11, 14)");
+  fadeWrap.style.setProperty("background-image", fadeImage);
+  const fadeComposer = node(".surface-composer", fadeWrap, 600);
+  let anchors = [home, turns, fadeComposer, ...others, ...[small, overlay, high, pane].map(parent => node(".surface-composer", parent))];
   root.querySelectorAll = () => anchors;
   const dataset = { ghBg: "1", ghPreset: "aurora" };
   const head = new EventTarget();
@@ -7602,14 +7695,16 @@ test("Issue #35: cooked shell repair follows Home and Chat, restores inline pain
       zIndex: el.zIndex || "auto", position: el.position || "relative", opacity: "1",
     }),
   };
-  const api = vm.runInNewContext(js + "\n({ healOpaqueWallpaperBlockers, parseCssAlpha, shellObserver, onShellSheetLoaded })", env);
+  const api = vm.runInNewContext(js + "\n({ healOpaqueWallpaperBlockers, parseCssAlpha, opaqueShellGradient, shellObserver, onShellSheetLoaded })", env);
   assert.equal(api.parseCssAlpha("rgb(11, 11, 14)"), 1);
   assert.equal(api.parseCssAlpha("rgb(11 11 14 / 50%)"), 0.5);
-  const heal = () => api.healOpaqueWallpaperBlockers(1500, 1000);
+  assert.equal(api.opaqueShellGradient("linear-gradient(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.1)), linear-gradient(rgb(11, 11, 14), rgb(11, 11, 14))"), true);
+  const heal = (remeasure = false) => api.healOpaqueWallpaperBlockers(1500, 1000, remeasure);
   const color = el => el.style.getPropertyValue("background-color");
   heal();
-  for (const el of [body, root, wrapper]) assert.equal(color(el), "transparent");
+  for (const el of [body, root, wrapper, splitWrap, turns, fadeWrap]) assert.equal(color(el), "transparent", el.kind);
   for (const el of [...others, small, overlay, high, pane]) assert.equal(color(el), "", el.kind);
+  assert.equal(fadeWrap.style.getPropertyValue("background-image"), fadeImage, "fade-to-transparent background-image must be preserved");
   assert.equal(home.style.getPropertyValue("background-image"), "none");
   assert.equal(backdrop.style.getPropertyValue("background-image"), "none");
   const once = writes;
@@ -7625,6 +7720,9 @@ test("Issue #35: cooked shell repair follows Home and Chat, restores inline pain
   inserted({ tagName: "STYLE", id: "" }, { tagName: "STYLE", id: "another" });
   link("app://workbench/compiled_tailwind.css");
   assert.equal(scheduled, 3);
+  // Round-2 P2: stylesheet removal also schedules remeasurement
+  api.shellObserver.fn([{ type: "childList", target: head, addedNodes: [], removedNodes: [{ tagName: "STYLE", id: "another" }] }]);
+  assert.equal(scheduled, 4);
 
   anchors = [chat];
   heal();
@@ -7633,13 +7731,25 @@ test("Issue #35: cooked shell repair follows Home and Chat, restores inline pain
   assert.equal(backdrop.style.getPropertyPriority("background-image"), "");
   assert.equal(home.style.getPropertyPriority("background-image"), "important");
   assert.equal(color(wrapper), "transparent");
+  // P1-02: switching to Daylight must NOT restore an opaque black wrapper blocker
   dataset.ghPreset = "daylight";
+  heal(true);
+  assert.equal(color(wrapper), "transparent", "Daylight must keep opaque wallpaper blockers cleared");
+  assert.ok(watched.has(wrapper));
+  // P2-13: when a wrapper's underlying CSS becomes translucent, remeasure restores it cleanly
+  const cssTranslucent = node("div", root);
+  cssTranslucent.color = "rgb(11, 11, 14)";
+  const cssAnchor = node(".surface-composer", cssTranslucent, 600);
+  anchors = [chat, cssAnchor];
   heal();
-  assert.equal(color(wrapper), "rgb(11, 11, 14)");
-  assert.equal(wrapper.style.getPropertyPriority("background-color"), "important");
-  assert.equal(watched.size, 0);
+  assert.equal(color(cssTranslucent), "transparent");
+  cssTranslucent.color = "rgba(11, 11, 14, 0.3)";
+  api.shellObserver.fn([{ type: "attributes", target: cssTranslucent }]);
+  heal();
+  assert.equal(color(cssTranslucent), "", "translucent wrapper should not remain pinned to inline transparent");
+  anchors = [chat];
   dataset.ghPreset = "aurora";
-  heal();
+  heal(true);
   wrapper.style.setProperty("background-color", "rgb(31, 32, 33)");
   anchors = [];
   heal();
@@ -7680,11 +7790,11 @@ test("Issue #35: routes invalidate framing without a resize and a stale shell fl
   assert.deepEqual([...holes], [box]);
 });
 
-function mountWallpaper({ hidden = false, focused = true, splash = false, smooth = false, rvfc = true, play } = {}) {
+function mountWallpaper({ hidden = false, focused = true, splash = false, smooth = false, rvfc = true, initialReadyState = 2, imageMode = "manual", play } = {}) {
   const js = wallpaperInjectionSection("  let bgLayer = null;", "  let lastReportedScreenSig =", {
     VERSION: "test", COMPANION_MTIME: 100, process: { pid: 123 },
   });
-  const timers = new Set(), frames = [];
+  const timers = new Set(), frames = [], images = [];
   let now = 1000;
   function advance(ms) {
     const end = now + ms;
@@ -7696,6 +7806,45 @@ function mountWallpaper({ hidden = false, focused = true, splash = false, smooth
       t.fn();
     }
     now = end;
+  }
+  class MockImage {
+    constructor() {
+      this.complete = false;
+      this.naturalWidth = 0;
+      images.push(this);
+    }
+    set src(val) {
+      this._src = val;
+      if (imageMode === "auto-ok") {
+        this.complete = true;
+        this.naturalWidth = 2560;
+        this.onload?.();
+      } else if (imageMode === "auto-fail") {
+        this.onerror?.();
+      } else if (imageMode === "decode-reject") {
+        this.complete = true;
+        this.naturalWidth = 2560;
+        this.decode = () => Promise.reject(new Error("decode failed"));
+        this.onload?.();
+      }
+    }
+    get src() { return this._src; }
+    succeed() {
+      this.complete = true;
+      this.naturalWidth = 2560;
+      this.onload?.();
+    }
+    fail() {
+      this.complete = false;
+      this.naturalWidth = 0;
+      this.onerror?.();
+    }
+    rejectDecode() {
+      this.complete = true;
+      this.naturalWidth = 2560;
+      this.decode = () => Promise.reject(new Error("decode failed"));
+      this.onload?.();
+    }
   }
   class Element extends EventTarget {
     constructor(tag) {
@@ -7709,9 +7858,9 @@ function mountWallpaper({ hidden = false, focused = true, splash = false, smooth
       if (tag === "video") {
         this.paused = true;
         this.currentTime = 0;
-        this.readyState = 2;
-        this.videoWidth = 3840;
-        this.videoHeight = 2160;
+        this.readyState = initialReadyState;
+        this.videoWidth = initialReadyState >= 2 ? 3840 : 0;
+        this.videoHeight = initialReadyState >= 2 ? 2160 : 0;
         if (rvfc) this.requestVideoFrameCallback = cb => { this.frame = cb; return 1; };
       }
     }
@@ -7755,22 +7904,22 @@ function mountWallpaper({ hidden = false, focused = true, splash = false, smooth
   });
   document.documentElement.dataset.ghVidUnfocus = "1";
   const window = Object.assign(new EventTarget(), { __ghSplashActive: splash });
-  const api = vm.runInNewContext(js + "\n({ get vid() { return bgVideo; }, bgLayer, syncBgVideoState, crossfadeWallpaper })", {
-    document, window, Date: { now: () => now }, console: { warn() {} }, Image: class {},
+  const api = vm.runInNewContext(js + "\n({ get vid() { return bgVideo; }, bgLayer, pauseBgForSleep, syncBgVideoState, crossfadeWallpaper })", {
+    document, window, Date: { now: () => now }, console: { warn() {} }, Image: MockImage,
     setTimeout(fn, ms) { const timer = { fn, at: now + ms }; timers.add(timer); return timer; },
     clearTimeout(t) { timers.delete(t); }, requestAnimationFrame(cb) { frames.push(cb); },
-    instanceDisposed: false, isWorkbenchUnseen: () => document.hidden, willPlayBootSplash: splash, hadPriorThemeMount: smooth, USE_EMBEDDED_PET: false,
+    instanceDisposed: false, isWorkbenchUnseen: () => document.hidden || Boolean(window.__ghWorkbenchSleeping), willPlayBootSplash: splash, hadPriorThemeMount: smooth, USE_EMBEDDED_PET: false,
     BG_LAYER_ID: "gemini-hakimi-bg-layer", BG_VIDEO_ID: "gemini-hakimi-bg-video", HOST_PLATFORM: "win32",
     BG_ENABLED: true, HAS_BG_VIDEO: true, BG_FRAMING: "canvas-cover", BG_URL: "/bg.jpg", BG_VIDEO_URL: "/bg.mp4",
   });
-  return Object.assign(api, { window, document, advance, timers, frames,
+  return Object.assign(api, { window, document, advance, timers, frames, images,
     poster: () => api.bgLayer.querySelector("#gemini-hakimi-bg-img"),
   });
 }
 
 test("Issue #35: hidden, unfocused, GPU-disabled and splash startup only time out after an uninterrupted playback attempt", () => {
   for (const opts of [{ hidden: true }, { focused: false }, { splash: true }]) {
-    const w = mountWallpaper(opts);
+    const w = mountWallpaper({ ...opts, imageMode: "auto-ok" });
     const v = w.vid;
     v.videoWidth = v.videoHeight = 0;
     v.fire("loadeddata");
@@ -7809,11 +7958,11 @@ test("Issue #35: hidden, unfocused, GPU-disabled and splash startup only time ou
 });
 
 test("Issue #35: an unresolved play or an advancing clock without a frame retains the 2K poster and falls back once", () => {
-  const silent = mountWallpaper({ play: () => new Promise(() => {}) });
+  const silent = mountWallpaper({ imageMode: "auto-ok", play: () => new Promise(() => {}) });
   silent.advance(5000);
   assert.equal(silent.vid, null, "even a decoder emitting no events has a deadline");
   assert.equal(silent.poster().dataset.ghVideoFallback, "1");
-  const w = mountWallpaper();
+  const w = mountWallpaper({ imageMode: "auto-ok" });
   const v = w.vid;
   v.pause();
   v.fire("pause");
@@ -7835,7 +7984,7 @@ test("Issue #35: an unresolved play or an advancing clock without a frame retain
 
 test("Issue #35: presented frames cancel the deadline, with a dropped-frame check on legacy engines", () => {
   for (const rvfc of [true, false]) {
-    const w = mountWallpaper({ rvfc });
+    const w = mountWallpaper({ rvfc, imageMode: "auto-ok" });
     const v = w.vid;
     if (rvfc) v.frame();
     else {
@@ -7858,18 +8007,18 @@ test("Issue #35: presented frames cancel the deadline, with a dropped-frame chec
 
 test("Issue #35: rapid wallpaper swaps ignore late timers, stale decoder errors, play rejections and queued rAF", async () => {
   let reject;
-  const w = mountWallpaper({ smooth: true, play: () => reject ? undefined : new Promise((_, fail) => { reject = fail; }) });
+  const w = mountWallpaper({ smooth: true, imageMode: "auto-ok", play: () => reject ? undefined : new Promise((_, fail) => { reject = fail; }) });
   const init = w.vid;
   const staleStage = init.parentElement;
   const next = { hasVideo: true, imgUrl: "/next.jpg", videoUrl: "/next.mp4", framing: "canvas-cover" };
   w.crossfadeWallpaper(next);
-  w.advance(180);
-  assert.equal(staleStage.isConnected, false);
-  assert.equal(staleStage.classList.has("gh-bg-stage-visible"), false);
-  assert.equal(init.flushed, true);
   const outgoing = w.vid;
+  w.advance(180);
   assert.ok(outgoing.parentElement.classList.has("gh-bg-stage-visible"));
   w.crossfadeWallpaper({ ...next, imgUrl: "/new.jpg" });
+  // Starting the next swap finalizes the previous reveal cleanup cleanly.
+  assert.equal(staleStage.isConnected, false);
+  assert.equal(init.flushed, true);
   const active = w.vid;
   reject({ name: "NotSupportedError" });
   await Promise.resolve();
@@ -7877,6 +8026,8 @@ test("Issue #35: rapid wallpaper swaps ignore late timers, stale decoder errors,
   assert.equal(w.vid, active);
   assert.equal(w.bgLayer.dataset.ghVideoFallback, undefined);
   active.frame();
+  assert.equal(active.style.opacity, "", "poster-first commit must hand off first-frame watch to live video");
+  assert.equal(w.poster(), undefined);
   w.advance(6000);
   while (w.frames.length) w.frames.shift()();
   assert.equal(w.bgLayer.querySelectorAll(".gh-bg-media-stage").length, 1);
@@ -7884,6 +8035,333 @@ test("Issue #35: rapid wallpaper swaps ignore late timers, stale decoder errors,
   assert.equal(active.parentElement.style["--gh-stage-img"], 'url("/new.jpg")');
   assert.equal(outgoing.flushed, true);
   assert.equal(w.timers.size, 0);
+});
+
+test("Issue #35 (Round-2 P1-01..04 & sleep): rollback, decode rejection, A->B->C rapid failure, post-video poster health, sleep pause & CDP preservation", async () => {
+  const w = mountWallpaper({ initialReadyState: 0, imageMode: "manual" });
+  const working = w.vid;
+  working.readyState = 2;
+  working.videoWidth = 3840;
+  working.videoHeight = 2160;
+  working.frame();
+  const workingStage = working.parentElement;
+  assert.equal(working.style.opacity, "");
+
+  // P1-03 + P1-01: stalled replacement with readyState=0 keeps working stage and records swap state for CDP.
+  w.crossfadeWallpaper({ hasVideo: true, imgUrl: "/broken.jpg", videoUrl: "/broken.mp4", framing: "canvas-cover", assetVersion: "v2-broken" });
+  assert.match(w.window.__ghWallpaperSwapState.pendingVersion, /^test:v2-broken:/);
+  // Sleep pauses the pending replacement decoder as well as the active video.
+  const pendingSleepVid = w.bgLayer.querySelectorAll("video")[1];
+  assert.equal(pendingSleepVid.paused, false);
+  w.document.hidden = true;
+  w.document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(pendingSleepVid.paused, true, "hiding workbench must pause pending replacement decoder too");
+  w.document.hidden = false;
+  w.document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(pendingSleepVid.paused, false);
+
+  w.advance(1700);
+  assert.equal(workingStage.isConnected, true, "outgoing working stage must not be retired before replacement paints");
+  assert.equal(w.vid, working);
+  w.advance(4000);
+  assert.equal(workingStage.isConnected, true, "stalled replacement must abort and keep last working wallpaper");
+  assert.equal(w.bgLayer.querySelectorAll(".gh-bg-media-stage").length, 1);
+  assert.equal(w.vid, working);
+  assert.equal(w.bgLayer.dataset.ghVideoFallback, undefined);
+  assert.equal(w.window.__ghWallpaperSwapState.pendingVersion, "");
+  assert.match(w.window.__ghWallpaperSwapState.failedVersion, /^test:v2-broken:/);
+
+  // P1-02: explicit Image.decode() rejection must fail even when complete=true & naturalWidth>0.
+  w.crossfadeWallpaper({ hasVideo: false, imgUrl: "/corrupt.jpg", framing: "canvas-cover", assetVersion: "v2-corrupt" });
+  w.images[w.images.length - 1].rejectDecode();
+  await Promise.resolve();
+  assert.equal(workingStage.isConnected, true, "rejected decode() must NOT commit or destroy working stage");
+  assert.equal(w.vid, working);
+  assert.equal(w.bgLayer.querySelectorAll(".gh-bg-media-stage").length, 1);
+
+  // P1-03 rapid A -> B(commit) -> C(fail) at 0ms before B reveals AND at 200ms after B reveals!
+  w.crossfadeWallpaper({ hasVideo: true, imgUrl: "/b.jpg", videoUrl: "/b.mp4", framing: "canvas-cover", assetVersion: "v2-b" });
+  w.images[w.images.length - 1].succeed();
+  const vidB = w.vid;
+  const stageB = vidB.parentElement;
+  // Request C IMMEDIATELY (0ms, before B's 180ms reveal runs), then fail C:
+  w.crossfadeWallpaper({ hasVideo: false, imgUrl: "/c-fail.jpg", framing: "canvas-cover", assetVersion: "v2-c" });
+  w.images[w.images.length - 1].fail();
+  assert.equal(stageB.isConnected, true, "committed stage B must survive immediate failed C swap");
+  assert.equal(workingStage.isConnected, false, "older stage A must be cleaned up when B commits");
+  assert.equal(w.vid, vidB);
+  assert.equal(vidB.id, "gemini-hakimi-bg-video");
+  assert.equal(w.bgLayer.querySelectorAll(".gh-bg-media-stage").length, 1);
+  // Also test 200ms mid-reveal interruption followed by failed D:
+  w.crossfadeWallpaper({ hasVideo: true, imgUrl: "/d.jpg", videoUrl: "/d.mp4", framing: "canvas-cover", assetVersion: "v2-d" });
+  w.images[w.images.length - 1].succeed();
+  const vidD = w.vid;
+  const stageD = vidD.parentElement;
+  w.advance(200);
+  w.crossfadeWallpaper({ hasVideo: false, imgUrl: "/e-fail.jpg", framing: "canvas-cover", assetVersion: "v2-e" });
+  w.images[w.images.length - 1].fail();
+  assert.equal(stageD.isConnected, true);
+  assert.equal(w.bgLayer.querySelectorAll(".gh-bg-media-stage").length, 1, "no duplicate retained stages after mid-reveal failed swap");
+
+  // P1-04: poster fails, video presents a frame (removing poster), then video later errors -> must NOT report healthy fallback!
+  w.crossfadeWallpaper({ hasVideo: true, imgUrl: "/missing2.jpg", videoUrl: "/live2.mp4", framing: "canvas-cover", assetVersion: "v2-live2" });
+  w.images[w.images.length - 1].fail();
+  const pendingVid = w.bgLayer.querySelectorAll("video")[1];
+  pendingVid.readyState = 2;
+  pendingVid.videoWidth = 3840;
+  pendingVid.videoHeight = 2160;
+  pendingVid.frame();
+  w.advance(1000);
+  assert.equal(w.vid, pendingVid);
+  assert.equal(pendingVid.style.opacity, "");
+  assert.equal(stageD.isConnected, false);
+  // Now video errors AFTER poster had already failed and been removed:
+  pendingVid.fire("error");
+  assert.equal(w.vid, null);
+  assert.equal(w.poster().dataset.ghImgFailed, "1", "stage must remember failed poster after video removed imgDiv");
+  assert.equal(w.poster().dataset.ghVideoFallback, undefined, "failed poster must never be stamped as healthy video fallback");
+  assert.equal(w.bgLayer.dataset.ghVideoFallback, undefined);
+
+  // P1-01: verify CDP reconciliation logic preserves working mount during pending & failed swaps (and retries after 15s).
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const cdpBlockStart = lc.indexOf("            const posterVerifyUntil =");
+  const cdpBlockEnd = lc.indexOf("            willHoldSplashForTarget =", cdpBlockStart);
+  assert.ok(cdpBlockStart > 0 && cdpBlockEnd > cdpBlockStart);
+  const evalCdpPlan = (info, chosenTargetKey, now) => ({
+    ...vm.runInNewContext(
+      "(() => {\n" + lc.slice(cdpBlockStart, cdpBlockEnd) + "\nreturn { mount: true };\n})()",
+      { currentPrefs: { bgEnabled: true }, hasBgVideo: true, info, chosenTargetKey, now }
+    )
+  });
+  const curVer = "11.38-dev.4:v2-wpA:nat:bg1:v1:100:42";
+  const nextVer = "11.38-dev.4:v2-wpB:nat:bg1:v1:100:42";
+  const baseInfo = { ver: curVer, hasStyle: true, hasBg: true, hasVideo: true, hasVideoFallback: false, posterVerifyUntil: 0, hasCrossfadeFn: true };
+  // 3s tick while swap is pending -> preserve working mount (no destructive remount)
+  assert.deepEqual(evalCdpPlan({ ...baseInfo, swapPendingVer: nextVer, swapFailedVer: "", swapFailedAt: 0 }, nextVer, 3000), { mount: false, alreadyMounted: true, preserveWorkingMount: true });
+  // 6s tick right after swap failed at 5500ms -> preserve working mount (no destructive remount)
+  assert.deepEqual(evalCdpPlan({ ...baseInfo, swapPendingVer: "", swapFailedVer: nextVer, swapFailedAt: 5500 }, nextVer, 6000), { mount: false, alreadyMounted: true, preserveWorkingMount: true });
+  // After 15s cooldown -> retry non-destructively via crossfadeWallpaper (still no full remount)
+  assert.deepEqual(evalCdpPlan({ ...baseInfo, swapPendingVer: "", swapFailedVer: nextVer, swapFailedAt: 5500 }, nextVer, 21000), { mount: false, alreadyMounted: true, retrySwap: true });
+  // Broken DOM on same version -> full remount still triggers
+  assert.deepEqual(evalCdpPlan({ ...baseInfo, hasBg: false, swapPendingVer: "", swapFailedVer: "", swapFailedAt: 0 }, curVer, 6000), { mount: true });
+  // Round-5 P2-R5-01: same-version CDP poll at 3,000ms defers remount during bounded poster verification (posterVerifyUntil=5500),
+  // while keeping hasVideoFallback=false, and triggers remount once verification expires at 5,500ms.
+  assert.deepEqual(evalCdpPlan({ ...baseInfo, hasVideo: false, hasVideoFallback: false, posterVerifyUntil: 5500, swapPendingVer: "", swapFailedVer: "", swapFailedAt: 0 }, curVer, 3000), { mount: false, alreadyMounted: true, preserveWorkingMount: true });
+  assert.deepEqual(evalCdpPlan({ ...baseInfo, hasVideo: false, hasVideoFallback: false, posterVerifyUntil: 5500, swapPendingVer: "", swapFailedVer: "", swapFailedAt: 0 }, curVer, 5500), { mount: true });
+
+  // Round-3 P1-01: original poster pending when video frames -> video errors -> recreated poster must NOT
+  // claim data-gh-video-fallback="1" before authoritative verification, and rejecting the superseded probe must be ignored.
+  const wR3 = mountWallpaper({ imageMode: "manual" });
+  const initPosterProbe = wR3.images[0];
+  const initVid = wR3.vid;
+  initVid.frame();
+  assert.equal(wR3.poster(), undefined);
+  initVid.fire("error");
+  assert.equal(wR3.vid, null);
+  const recreatedPoster = wR3.poster();
+  const verifyProbe = wR3.images[1];
+  assert.ok(recreatedPoster && verifyProbe && verifyProbe !== initPosterProbe);
+  assert.equal(recreatedPoster.dataset.ghVideoFallback, undefined, "unverified recreated poster must not report healthy before decode succeeds");
+  assert.equal(wR3.bgLayer.dataset.ghVideoFallback, undefined);
+  // Reject original superseded probe while new verification is pending -> must leave stage/poster uncorrupted and still unhealthy
+  initPosterProbe.rejectDecode();
+  await Promise.resolve();
+  assert.equal(recreatedPoster.dataset.ghVideoFallback, undefined);
+  assert.equal(wR3.bgLayer.dataset.ghVideoFallback, undefined);
+  // Now verifyProbe succeeds -> recreated poster becomes healthy fallback
+  verifyProbe.succeed();
+  assert.equal(recreatedPoster.dataset.ghVideoFallback, "1");
+  assert.equal(wR3.bgLayer.dataset.ghVideoFallback, "1");
+
+  // Also confirm verifyProbe decode rejection marks recreated poster failed and never healthy
+  const wR3Fail = mountWallpaper({ imageMode: "manual" });
+  wR3Fail.vid.frame();
+  wR3Fail.vid.fire("error");
+  wR3Fail.images[1].rejectDecode();
+  await Promise.resolve();
+  assert.equal(wR3Fail.poster().dataset.ghImgFailed, "1");
+  assert.equal(wR3Fail.poster().dataset.ghVideoFallback, undefined);
+  assert.equal(wR3Fail.bgLayer.dataset.ghVideoFallback, undefined);
+
+  // Round-3 P2-01 + P2-05: native sleep pauses pending video & swap deadline even when current wallpaper is static,
+  // and pending canvas-to-canvas swap never creates duplicate #gemini-hakimi-bg-ambient IDs.
+  assert.match(lc, /if \(typeof postPeekPanelVisibility === "function"\) postPeekPanelVisibility\(\);\s*if \(typeof pauseBgForSleep === "function"\) pauseBgForSleep\(\);/);
+  const wStatic = mountWallpaper({ imageMode: "manual" });
+  wStatic.images[0].succeed();
+  // Fall back current video to static so bgVideo === null
+  wStatic.vid.fire("error");
+  assert.equal(wStatic.vid, null);
+  assert.equal(wStatic.bgLayer.querySelectorAll("#gemini-hakimi-bg-ambient").length, 1);
+  wStatic.crossfadeWallpaper({ hasVideo: true, imgUrl: "/next-canvas.jpg", videoUrl: "/next-canvas.mp4", framing: "canvas-fit", assetVersion: "v2-canvas-fit" });
+  assert.equal(wStatic.bgLayer.querySelectorAll("#gemini-hakimi-bg-ambient").length, 1, "pending incoming canvas ambient must not duplicate #gemini-hakimi-bg-ambient");
+  assert.equal(wStatic.bgLayer.querySelectorAll(".gh-bg-ambient-el").length, 2);
+  const pendingVidStatic = wStatic.bgLayer.querySelectorAll("video")[0];
+  assert.equal(pendingVidStatic.paused, false);
+  assert.equal(typeof pendingVidStatic.frame, "function");
+  // Simulate native workbench sleep (without visibilitychange, with ghVidUnfocus="0" & unfocused)
+  wStatic.document.documentElement.dataset.ghVidUnfocus = "0";
+  wStatic.document.focused = false;
+  wStatic.advance(500);
+  wStatic.window.__ghWorkbenchSleeping = true;
+  wStatic.pauseBgForSleep();
+  assert.equal(pendingVidStatic.paused, true, "native sleep must pause pending decoder even when active wallpaper is static");
+  assert.equal(pendingVidStatic.frame, null, "native sleep must cancel pending decoder frame watch");
+  // Sleep past 5,500ms swap deadline -> swap budget must pause during sleep and not discard the pending swap
+  wStatic.advance(6000);
+  assert.equal(wStatic.bgLayer.querySelectorAll(".gh-bg-ambient-el").length, 2, "pending video swap must not expire while workbench is sleeping");
+  assert.equal(wStatic.bgLayer.querySelectorAll("#gemini-hakimi-bg-ambient").length, 1);
+  // Wake -> pending decoder resumes and commits cleanly on first frame, transferring #gemini-hakimi-bg-ambient to committed ambient
+  wStatic.window.__ghWorkbenchSleeping = false;
+  wStatic.syncBgVideoState();
+  assert.equal(pendingVidStatic.paused, false);
+  pendingVidStatic.frame();
+  assert.equal(wStatic.vid, pendingVidStatic);
+  assert.equal(wStatic.bgLayer.querySelectorAll("#gemini-hakimi-bg-ambient").length, 1);
+  wStatic.advance(1000);
+  assert.equal(wStatic.bgLayer.querySelectorAll(".gh-bg-ambient-el").length, 1);
+  assert.equal(wStatic.bgLayer.querySelectorAll("#gemini-hakimi-bg-ambient").length, 1);
+
+  // Round-4 P2-R4-01: unverified ORIGINAL poster (video fails before first frame) must NOT report healthy fallback
+  // until verification succeeds, and a stalled poster verification must fail cleanly after 5,500ms.
+  const wOrigStall = mountWallpaper({ imageMode: "manual" });
+  wOrigStall.vid.fire("error");
+  assert.equal(wOrigStall.vid, null);
+  assert.equal(wOrigStall.poster().dataset.ghVideoFallback, undefined, "unverified original poster must not claim healthy fallback");
+  assert.equal(wOrigStall.bgLayer.dataset.ghVideoFallback, undefined);
+  assert.equal(wOrigStall.timers.size, 1, "bounded poster verification timer must be armed");
+  wOrigStall.advance(5500);
+  assert.equal(wOrigStall.poster().dataset.ghImgFailed, "1", "stalled poster verification must fail after timeout");
+  assert.equal(wOrigStall.poster().dataset.ghVideoFallback, undefined);
+  assert.equal(wOrigStall.bgLayer.dataset.ghVideoFallback, undefined);
+  assert.equal(wOrigStall.timers.size, 0);
+
+  const wOrigOk = mountWallpaper({ imageMode: "manual" });
+  wOrigOk.vid.fire("error");
+  assert.equal(wOrigOk.poster().dataset.ghVideoFallback, undefined);
+  wOrigOk.images[wOrigOk.images.length - 1].succeed();
+  assert.equal(wOrigOk.poster().dataset.ghVideoFallback, "1");
+  assert.equal(wOrigOk.bgLayer.dataset.ghVideoFallback, "1");
+  assert.equal(wOrigOk.timers.size, 0);
+
+  // Round-4 P2-R4-02: poster failure during temporary sleep must NOT discard a viable pending video swap;
+  // waking must resume the decoder and commit cleanly.
+  const wSleepPosterFail = mountWallpaper({ imageMode: "manual" });
+  wSleepPosterFail.images[0].succeed();
+  wSleepPosterFail.vid.fire("error");
+  assert.equal(wSleepPosterFail.vid, null);
+  wSleepPosterFail.document.documentElement.dataset.ghVidUnfocus = "0";
+  wSleepPosterFail.crossfadeWallpaper({ hasVideo: true, imgUrl: "/bad-poster.jpg", videoUrl: "/good-vid.mp4", framing: "canvas-fit", assetVersion: "v2-sleep-ok" });
+  const pendingViableVid = wSleepPosterFail.bgLayer.querySelectorAll("video")[0];
+  const swapPosterProbe = wSleepPosterFail.images[wSleepPosterFail.images.length - 1];
+  wSleepPosterFail.advance(500);
+  wSleepPosterFail.document.focused = false;
+  wSleepPosterFail.window.__ghWorkbenchSleeping = true;
+  wSleepPosterFail.pauseBgForSleep();
+  assert.equal(pendingViableVid.paused, true);
+  // Reject incoming poster decode DURING sleep -> viable pending video must remain connected
+  swapPosterProbe.rejectDecode();
+  await Promise.resolve();
+  wSleepPosterFail.advance(6100);
+  assert.equal(pendingViableVid.isConnected, true, "viable pending video must survive poster failure during temporary sleep");
+  // Wake -> decoder resumes and commits on first frame
+  wSleepPosterFail.window.__ghWorkbenchSleeping = false;
+  wSleepPosterFail.syncBgVideoState();
+  assert.equal(pendingViableVid.paused, false);
+  pendingViableVid.frame();
+  assert.equal(wSleepPosterFail.vid, pendingViableVid);
+  assert.equal(pendingViableVid.id, "gemini-hakimi-bg-video");
+
+  // Round-4 observation: smooth initial remount still assigns #gemini-hakimi-bg-ambient
+  const wSmooth = mountWallpaper({ smooth: true, imageMode: "auto-ok" });
+  assert.equal(wSmooth.bgLayer.querySelectorAll("#gemini-hakimi-bg-ambient").length, 1);
+
+  // Round-5 P2-R5-01: authoritative poster verification exposes bounded data-gh-poster-verify-until and clears it on settle
+  const wVerify = mountWallpaper({ imageMode: "manual" });
+  wVerify.vid.fire("error");
+  assert.equal(wVerify.poster().dataset.ghVideoFallback, undefined);
+  assert.equal(Number(wVerify.poster().dataset.ghPosterVerifyUntil), 6500);
+  wVerify.advance(3000);
+  assert.equal(Number(wVerify.poster().dataset.ghPosterVerifyUntil), 6500);
+  wVerify.advance(1000);
+  wVerify.images[wVerify.images.length - 1].succeed();
+  assert.equal(wVerify.poster().dataset.ghVideoFallback, "1");
+  assert.equal(wVerify.poster().dataset.ghPosterVerifyUntil, undefined);
+
+  // Round-5 P2-R5-02: GPU-disabled startup marks unframed video hidden and exposes failed/hung poster to CDP
+  const wGpuOff = mountWallpaper({ imageMode: "manual" });
+  wGpuOff.document.documentElement.dataset.ghGpu = "0";
+  wGpuOff.syncBgVideoState();
+  assert.equal(wGpuOff.vid.dataset.ghHiddenUnframed, "1");
+  assert.equal(wGpuOff.vid.paused, true);
+  assert.equal(Number(wGpuOff.poster().dataset.ghPosterVerifyUntil), 6500);
+  wGpuOff.images[wGpuOff.images.length - 1].rejectDecode();
+  await Promise.resolve();
+  assert.equal(wGpuOff.poster().dataset.ghImgFailed, "1");
+  assert.equal(wGpuOff.poster().dataset.ghPosterVerifyUntil, undefined);
+  assert.equal(wGpuOff.timers.size, 0);
+
+  // Round-5 P2-R5-03: disabling GPU during pending video swap immediately aborts if poster already failed,
+  // and keeps a bounded poster deadline if poster is still unresolved.
+  const wGpuSwapFail = mountWallpaper({ imageMode: "manual" });
+  wGpuSwapFail.images[0].succeed();
+  wGpuSwapFail.vid.fire("error");
+  wGpuSwapFail.crossfadeWallpaper({ hasVideo: true, imgUrl: "/b-bad.jpg", videoUrl: "/b-vid.mp4", framing: "canvas-fit", assetVersion: "v2-b-bad" });
+  const pendingGpuVid = wGpuSwapFail.bgLayer.querySelectorAll("video")[0];
+  wGpuSwapFail.advance(500);
+  wGpuSwapFail.images[wGpuSwapFail.images.length - 1].rejectDecode();
+  await Promise.resolve();
+  assert.equal(pendingGpuVid.isConnected, true);
+  wGpuSwapFail.document.documentElement.dataset.ghGpu = "0";
+  wGpuSwapFail.syncBgVideoState();
+  assert.equal(pendingGpuVid.isConnected, false, "disabling GPU must immediately abort pending video swap whose poster already failed");
+  assert.equal(wGpuSwapFail.timers.size, 0);
+  assert.equal(wGpuSwapFail.window.__ghWallpaperSwapState.pendingVersion, "");
+  assert.match(wGpuSwapFail.window.__ghWallpaperSwapState.failedVersion, /^test:v2-b-bad:/);
+
+  // Also test starting a video swap while GPU is already disabled and poster never resolves -> aborts at 5,500ms
+  wGpuSwapFail.crossfadeWallpaper({ hasVideo: true, imgUrl: "/b-hang.jpg", videoUrl: "/b-hang.mp4", framing: "canvas-fit", assetVersion: "v2-b-hang" });
+  const pendingHangVid = wGpuSwapFail.bgLayer.querySelectorAll("video")[0];
+  assert.equal(pendingHangVid.paused, true);
+  wGpuSwapFail.advance(5499);
+  assert.equal(pendingHangVid.isConnected, true);
+  wGpuSwapFail.advance(1);
+  assert.equal(pendingHangVid.isConnected, false, "unresolved poster swap under GPU=0 must abort at 5,500ms");
+  assert.equal(wGpuSwapFail.window.__ghWallpaperSwapState.pendingVersion, "");
+  assert.match(wGpuSwapFail.window.__ghWallpaperSwapState.failedVersion, /^test:v2-b-hang:/);
+
+  // Round-6 P2-R6-01: splash replay (and deferred-focus replay) syncs pending swap state so
+  // active splash pauses pending video B + its swap deadline instead of aborting B mid-splash.
+  const splashSrc = fs.readFileSync(path.join(source, "splash-choreography.js"), "utf8");
+  const splashActivations = splashSrc.match(/window\.__ghSplashActive = true;\s*try \{\s*if \(typeof window\.__ghSyncBgVideoState === "function"\) window\.__ghSyncBgVideoState\(\);\s*\} catch \{\}/g) || [];
+  assert.equal(splashActivations.length, 2, "both splash activation and deferred-focus replay must sync background video state");
+  for (const rejectPoster of [false, true]) {
+    const wSplashSwap = mountWallpaper({ imageMode: "manual" });
+    wSplashSwap.images[0].succeed();
+    wSplashSwap.vid.fire("error");
+    assert.equal(wSplashSwap.vid, null);
+    wSplashSwap.crossfadeWallpaper({ hasVideo: true, imgUrl: "/splash-b.jpg", videoUrl: "/splash-b.mp4", framing: "canvas-fit", assetVersion: "v2-splash-b" });
+    const pendingSplashVid = wSplashSwap.bgLayer.querySelectorAll("video")[0];
+    if (rejectPoster) {
+      wSplashSwap.images[wSplashSwap.images.length - 1].rejectDecode();
+      await Promise.resolve();
+    }
+    wSplashSwap.advance(1000);
+    // Splash replay starts at 1,000ms and invokes __ghSyncBgVideoState
+    wSplashSwap.window.__ghSplashActive = true;
+    wSplashSwap.syncBgVideoState();
+    assert.equal(pendingSplashVid.paused, true);
+    assert.equal(wSplashSwap.timers.size, 0, "splash activation must pause pending swap deadline while GPU is enabled");
+    // Splash runs past 5,500ms (ends at 5,850ms) -> B must NOT be aborted during splash
+    wSplashSwap.advance(4850);
+    assert.equal(pendingSplashVid.isConnected, true);
+    // Splash exits -> B resumes and commits cleanly on first frame
+    wSplashSwap.window.__ghSplashActive = false;
+    wSplashSwap.syncBgVideoState();
+    assert.equal(pendingSplashVid.paused, false);
+    pendingSplashVid.frame();
+    assert.equal(wSplashSwap.vid, pendingSplashVid);
+    assert.equal(pendingSplashVid.id, "gemini-hakimi-bg-video");
+  }
 });
 
 test("Issue #35: recycle only promotes a live replacement after a presented frame", () => {
@@ -7915,20 +8393,27 @@ test("Issue #35: CDP and injection agree on fallback, missing layers and empty s
   const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const guard = lc.slice(lc.indexOf("  if (\n    window.__geminiHakimiLoopVersion === TARGET_VERSION"), lc.indexOf('  if (!document.body || !document.head) return "not-ready";'));
   const probe = vm.runInNewContext(lc.match(/const WORKBENCH_PROBE_EXPR = ([\s\S]*?);\n\nconst cachedScriptsByMode/)[1]);
-  let hasLayer = true, hasMedia = true;
-  const layer = { querySelector: sel => hasMedia && sel === ".gh-bg-media-stage > .gh-bg-media-el[id]" };
+  let hasLayer = true, hasMedia = true, imgFailed = false;
+  const layer = {
+    querySelector: sel => hasMedia && !imgFailed && sel === '.gh-bg-media-stage > .gh-bg-media-el[id]:not([data-gh-img-failed="1"])',
+  };
   const env = {
     window: { __geminiHakimiLoopVersion: "v1" }, TARGET_VERSION: "v1", BG_ENABLED: true, HAS_BG_VIDEO: true,
     THEME_STYLE_ID: "gemini-hakimi-theme-style", BG_LAYER_ID: "gemini-hakimi-bg-layer", BG_VIDEO_ID: "gemini-hakimi-bg-video",
     document: {
       getElementById: id => id === env.THEME_STYLE_ID ? {} : (id === env.BG_LAYER_ID && hasLayer ? layer : null),
-      querySelector: sel => hasLayer && hasMedia && sel === '#gemini-hakimi-bg-img[data-gh-video-fallback="1"]',
+      querySelector: sel => hasLayer && hasMedia && !imgFailed && sel === '#gemini-hakimi-bg-img[data-gh-video-fallback="1"]:not([data-gh-img-failed="1"])',
     },
   };
   const testGuard = () => vm.runInNewContext("(() => {" + guard + "})()", env);
   const info = vm.runInNewContext(probe, env);
   assert.ok(info.hasStyle && info.hasBg && !info.hasVideo && info.hasVideoFallback);
   assert.equal(testGuard(), "already-mounted");
+  imgFailed = true;
+  assert.equal(vm.runInNewContext(probe, env).hasBg, false, "failed fallback poster must not report healthy hasBg");
+  assert.equal(vm.runInNewContext(probe, env).hasVideoFallback, false);
+  assert.equal(testGuard(), undefined);
+  imgFailed = false;
   env.HAS_BG_VIDEO = false;
   hasMedia = false;
   assert.equal(vm.runInNewContext(probe, env).hasBg, false);
@@ -7938,6 +8423,40 @@ test("Issue #35: CDP and injection agree on fallback, missing layers and empty s
   assert.equal(testGuard(), undefined);
   env.BG_ENABLED = false;
   assert.equal(testGuard(), "already-mounted");
+
+  // Round-5 P2-R5-02: under ghGpu="0", an unframed opacity:0 video cannot satisfy hasBg or hasVideo once its poster fails.
+  let gpuOffPosterFailed = true;
+  let videoHiddenUnframed = true;
+  const gpuEnv = {
+    window: { __geminiHakimiLoopVersion: "v1" }, TARGET_VERSION: "v1", BG_ENABLED: true, HAS_BG_VIDEO: true,
+    THEME_STYLE_ID: "gemini-hakimi-theme-style", BG_LAYER_ID: "gemini-hakimi-bg-layer", BG_VIDEO_ID: "gemini-hakimi-bg-video",
+    document: {
+      documentElement: { dataset: { ghGpu: "0" } },
+      getElementById: id => {
+        if (id === gpuEnv.THEME_STYLE_ID) return {};
+        if (id === gpuEnv.BG_LAYER_ID) {
+          return {
+            querySelector: sel => sel.includes(':not([data-gh-hidden-unframed="1"])') ? (!gpuOffPosterFailed || !videoHiddenUnframed) : true,
+          };
+        }
+        if (id === gpuEnv.BG_VIDEO_ID) return { dataset: videoHiddenUnframed ? { ghHiddenUnframed: "1" } : {} };
+        return null;
+      },
+      querySelector: sel => {
+        if (sel === '#gemini-hakimi-bg-img:not([data-gh-img-failed="1"])') return !gpuOffPosterFailed;
+        return null;
+      },
+    },
+  };
+  const gpuFailedInfo = vm.runInNewContext(probe, gpuEnv);
+  assert.equal(gpuFailedInfo.hasBg, false, "GPU=0 with failed poster and unframed video must report hasBg=false");
+  assert.equal(gpuFailedInfo.hasVideo, false, "GPU=0 with failed poster and unframed video must report hasVideo=false");
+  assert.equal(vm.runInNewContext("(() => {" + guard + "})()", gpuEnv), undefined);
+  gpuOffPosterFailed = false;
+  const gpuHealthyInfo = vm.runInNewContext(probe, gpuEnv);
+  assert.equal(gpuHealthyInfo.hasBg, true);
+  assert.equal(gpuHealthyInfo.hasVideo, true);
+  assert.equal(vm.runInNewContext("(() => {" + guard + "})()", gpuEnv), "already-mounted");
 });
 
 test("Issue #35: Windows hidden cover release at 675ms leaves playback paused until splash completion", async () => {
@@ -7974,21 +8493,28 @@ test("Issue #35: Windows hidden cover release at 675ms leaves playback paused un
   assert.equal(w.poster(), undefined);
 });
 
-test("Issue #35: stale image and video requests cannot cache another wallpaper or resolution as immutable", () => {
+test("Issue #35: stale image and video requests reject mismatched ranges, duplicate v params, and version fallback previews", () => {
   const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
   const routes = lc.slice(lc.indexOf('    if (reqUrl.pathname === "/theme/bg.jpg")'), lc.indexOf("    const galleryPreviewMatch ="));
   const version = lc.match(/function getAssetVersion\([\s\S]*?\n\}/)[0];
-  const active = { id: "shattered_prism", framing: "canvas-cover", hasImage: true, imagePath: "bg.jpg", hasVideo: true, videoPath: "bg.mp4" };
+  const mtimes = { "bg.jpg": 123, "preview.jpg": 200, "bg.mp4": 456 };
+  const active = { id: "shattered_prism", framing: "canvas-cover", hasImage: true, imagePath: "bg.jpg", previewPath: "preview.jpg", hasVideo: true, videoPath: "bg.mp4" };
   const currentPrefs = { bgEnabled: true, bgMode: "video", bgVideoRes: "original" };
-  let cache;
+  let cache = null, status = 200, headers = {};
+  const req = { headers: {} };
+  const res = {
+    writeHead(code, hdrs) { status = code; headers = hdrs || {}; },
+    end() {},
+  };
   const { getAssetVersion, serve } = vm.runInNewContext(version + "\n({ getAssetVersion, serve(reqUrl) {" + routes + "} })", {
-    currentPrefs, resolveActiveWallpaper: () => active, PLATES_DIR: "", adaptiveVideoSwapNonce: 0,
-    fs: { statSync: () => ({ mtimeMs: 123 }) }, path, VALID_BG_VIDEO_RES: ["original", "1080p"],
+    currentPrefs, resolveActiveWallpaper: () => active, PLATES_DIR: "", BG_PATH: "fallback.jpg", adaptiveVideoSwapNonce: 0,
+    fs: { statSync: p => ({ mtimeMs: mtimes[p] || 0 }), existsSync: p => Boolean(mtimes[p]) }, path, VALID_BG_VIDEO_RES: ["original", "1080p"],
     resolveEffectiveAdaptiveScreen: () => ({ w: 3840, h: 2160 }),
     wallpaperTranscoder: { resolveVideoForServing: () => ({ adapted: false }) },
-    req: {}, res: {}, serveFileWithRange: (_req, _res, _file, _type, header) => { cache = header; },
+    req, res, serveFileWithRange: (_req, _res, _file, _type, header) => { status = 200; cache = header; },
   });
   const key = getAssetVersion();
+  assert.match(key, /^v2-/, "schema prefix must bust legacy v11.37.1 immutable cache entries");
   for (const ext of ["jpg", "mp4"]) {
     const url = new URL("http://localhost/theme/bg." + ext + "?v=" + key);
     serve(url);
@@ -7997,8 +8523,134 @@ test("Issue #35: stale image and video requests cannot cache another wallpaper o
     serve(url);
     assert.equal(cache, "no-store");
     active.id = "shattered_prism";
+    // Duplicate v parameter (?v=&v=<key>) must never bypass stale detection
+    serve(new URL("http://localhost/theme/bg." + ext + "?v=&v=" + key));
+    assert.equal(cache, "no-store");
   }
+  // Stale Range request for a previously selected video must return 410 no-store (never mix new bytes as 206)
+  active.id = "default";
+  req.headers.range = "bytes=1024-2047";
+  cache = null;
+  serve(new URL("http://localhost/theme/bg.mp4?v=" + key));
+  assert.equal(status, 410);
+  assert.equal(headers["Cache-Control"], "no-store");
+  assert.equal(cache, null);
+  req.headers.range = undefined;
+  active.id = "shattered_prism";
+
+  // Stale Range request after switching to an image-only wallpaper must also return 410 no-store
+  active.hasVideo = false;
+  req.headers.range = "bytes=2048-4095";
+  status = 200;
+  headers = {};
+  serve(new URL("http://localhost/theme/bg.mp4?v=" + key));
+  assert.equal(status, 410);
+  assert.equal(headers["Cache-Control"], "no-store");
+  req.headers.range = undefined;
+  serve(new URL("http://localhost/theme/bg.mp4?v=" + key));
+  assert.equal(status, 404);
+  assert.equal(headers["Cache-Control"], "no-store");
+  active.hasVideo = true;
+
   currentPrefs.bgVideoRes = "1080p";
   serve(new URL("http://localhost/theme/bg.mp4?v=" + key));
   assert.equal(cache, "no-store");
+
+  // Replacing fallback previewPath when full image is absent must change the asset version
+  active.hasImage = false;
+  const previewKey1 = getAssetVersion();
+  mtimes["preview.jpg"] = 999;
+  const previewKey2 = getAssetVersion();
+  assert.notEqual(previewKey1, previewKey2);
+});
+
+test("Issue #35: CSS Color 4 shell colors (oklch/oklab/color()), transparent gradient guard, GPU/glass precedence and snap-target glow", () => {
+  const script = wallpaperInjectionSection("const SHELL_EXCLUSIONS =", "// Always-mounted Composer Peeking", {
+    GRAIN_TILE_URL: "grain", SILK_TILE_URL: "silk", BUBBLE_PLATE_URL: "bubble", COMPOSER_PLATE_URL: "composer", CARD_PLATE_URL: "card",
+  });
+  const styles = [];
+  vm.runInNewContext(script, {
+    BG_ENABLED: true, THEME_STYLE_ID: "theme", BG_LAYER_ID: "bg", FX_VEIL_ID: "fx", THEME_VEIL_ID: "veil",
+    CUSTOM_WALLPAPER: true, CANVAS_FIT: false, CANVAS_COVER: true, BG_URL: "bg.jpg",
+    document: { createElement: () => ({}), head: { prepend: el => styles.unshift(el), appendChild: el => styles.push(el) } },
+  });
+  const css = styles[1].textContent;
+  const lc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const peekCss = lc.slice(
+    lc.indexOf(".surface-composer.gh-composer-snap-target {"),
+    lc.indexOf("/* Always keep Antigravity's native Version Update")
+  );
+  assert.match(css, /@layer ghWallpaper[\s\S]*?html:not\(\[data-gh-glass="off"\]\):not\(\[data-gh-gpu="0"\]\) \.surface-composer-card\s*\{[^}]*backdrop-filter:[^}]*!important;/);
+  assert.match(css, /@layer ghWallpaper[\s\S]*?html\[data-gh-preset="daylight"\]:not\(\[data-gh-glass="off"\]\):not\(\[data-gh-gpu="0"\]\) body \.surface-composer-card[\s\S]*?backdrop-filter:[^}]*!important;/);
+  const daylightStart = css.indexOf('html[data-gh-preset="daylight"] body .surface-composer-card');
+  const daylightGlassStart = css.indexOf('html[data-gh-preset="daylight"]:not([data-gh-glass="off"])', daylightStart);
+  assert.ok(daylightStart > 0 && daylightGlassStart > daylightStart + 20, "expected non-empty unconditional Daylight composer rule slice");
+  const unconditionalDaylightCard = css.slice(daylightStart, daylightGlassStart);
+  assert.doesNotMatch(unconditionalDaylightCard, /backdrop-filter/, "unconditional layered Daylight composer rule must not override glass=off or gpu=0");
+  assert.match(css, /#gemini-hakimi-bg-ambient\.gh-bg-stage-incoming,\s*\.gh-bg-ambient-el\.gh-bg-stage-incoming\s*\{\s*opacity:\s*0;\s*\}/);
+  assert.match(css, /html\[data-gh-preset="daylight"\] #gemini-hakimi-bg-ambient\.gh-bg-stage-incoming,\s*html\[data-gh-preset="daylight"\] \.gh-bg-ambient-el\.gh-bg-stage-incoming\s*\{\s*opacity:\s*0;\s*\}/);
+  assert.match(css, /@layer ghDaylightSurfaces[\s\S]*?html\[data-gh-preset="daylight"\]:is\(\[data-gh-glass="off"\], \[data-gh-gpu="0"\]\)[\s\S]*?backdrop-filter:\s*none\s*!important;/);
+  assert.match(css, /@layer ghWallpaper\s*\{\s*html:is\(\[data-gh-glass="off"\], \[data-gh-gpu="0"\]\) \*,[\s\S]*?backdrop-filter:\s*none\s*!important;/);
+  assert.match(peekCss, /@layer ghWallpaper\s*\{\s*html \.surface-composer\.gh-composer-snap-target,[\s\S]*?box-shadow:[^}]*!important;/);
+
+  const js = wallpaperInjectionSection("const SHELL_EXCLUSIONS =", "const themeStyle =") +
+    wallpaperInjectionSection("const shellOverrides =", "function updateBgFraming()");
+  const api = vm.runInNewContext(js + "\n({ parseCssAlpha, opaqueShellGradient })", {
+    BG_ENABLED: false, MutationObserver: class {}, document: { head: new EventTarget() },
+  });
+  assert.equal(api.parseCssAlpha("oklch(0.145 0 0)"), 1);
+  assert.equal(api.parseCssAlpha("oklch(0.145 0 0 / 0.92)"), 0.92);
+  assert.equal(api.parseCssAlpha("oklch(0.145 0 0 / 40%)"), 0.4);
+  assert.equal(api.parseCssAlpha("oklch(0.145 0 0 / none)"), 0);
+  assert.equal(api.parseCssAlpha("oklab(0.14 0 0)"), 1);
+  assert.equal(api.parseCssAlpha("color(srgb 0.04 0.04 0.05)"), 1);
+  assert.equal(api.parseCssAlpha("color(display-p3 0.05 0.05 0.07 / 90%)"), 0.9);
+  assert.equal(api.parseCssAlpha("color(srgb 0.04 0.04 0.05 / 0.25)"), 0.25);
+  assert.equal(api.parseCssAlpha("hsl(240 10% 5%)"), 1);
+  assert.equal(api.parseCssAlpha("hsla(240, 10%, 5%, 0.5)"), 0.5);
+  assert.equal(api.parseCssAlpha("transparent"), 0);
+  assert.equal(api.opaqueShellGradient("linear-gradient(oklch(0.145 0 0), oklch(0.18 0 0))"), true);
+  assert.equal(api.opaqueShellGradient("linear-gradient(color(srgb 0.04 0.04 0.05), color(srgb 0.06 0.06 0.08))"), true);
+  assert.equal(api.opaqueShellGradient("linear-gradient(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.1)), linear-gradient(rgb(11, 11, 14), rgb(11, 11, 14))"), true);
+  assert.equal(api.opaqueShellGradient("linear-gradient(to bottom, rgb(11, 11, 14), rgb(11, 11, 14), transparent)"), false);
+  assert.equal(api.opaqueShellGradient("linear-gradient(oklch(0.145 0 0), oklch(0.145 0 0 / 0.2))"), false);
+});
+
+test("Issue #36: PDF.js and react-pdf text/annotation layers clear shadows, preserve highlights, and isolate marks, links & forms across all presets", () => {
+  const script = wallpaperInjectionSection("const SHELL_EXCLUSIONS =", "// Always-mounted Composer Peeking", {
+    GRAIN_TILE_URL: "grain", SILK_TILE_URL: "silk", BUBBLE_PLATE_URL: "bubble", COMPOSER_PLATE_URL: "composer", CARD_PLATE_URL: "card",
+  });
+  const styles = [];
+  vm.runInNewContext(script, {
+    BG_ENABLED: true, THEME_STYLE_ID: "theme", BG_LAYER_ID: "bg", FX_VEIL_ID: "fx", THEME_VEIL_ID: "veil",
+    CUSTOM_WALLPAPER: true, CANVAS_FIT: false, CANVAS_COVER: true, BG_URL: "bg.jpg",
+    document: { createElement: () => ({}), head: { prepend: el => styles.unshift(el), appendChild: el => styles.push(el) } },
+  });
+  const css = styles[1].textContent;
+  const darkSelIdx = css.indexOf("html ::selection {");
+  const fgShadowIdx = css.indexOf("html .text-foreground {");
+  const daylightSelIdx = css.indexOf('html[data-gh-preset="daylight"] ::selection {');
+  const pdfShadowMatch = css.match(/html :is\(body, #root\) :is\(\.textLayer, \.react-pdf__Page__textContent, \.annotationLayer, \.react-pdf__Page__annotations\),[\s\S]*?\{[^}]*text-shadow:\s*none\s*!important;[^}]*\}/);
+  const pdfMarkMatch = css.match(/html :is\(body, #root\) :is\(\.textLayer, \.react-pdf__Page__textContent\) mark\s*\{([^}]*)\}/);
+  const pdfSelMatch = css.match(/html body :is\(\.textLayer, \.react-pdf__Page__textContent\)::selection,\s*html body :is\(\.textLayer, \.react-pdf__Page__textContent\) ::selection,\s*html\[data-gh-preset="daylight"\] body :is\(\.textLayer, \.react-pdf__Page__textContent\)::selection,\s*html\[data-gh-preset="daylight"\] body :is\(\.textLayer, \.react-pdf__Page__textContent\) ::selection\s*\{([^}]*)\}/);
+  assert.ok(darkSelIdx >= 0 && fgShadowIdx > darkSelIdx && daylightSelIdx > fgShadowIdx);
+  assert.ok(pdfShadowMatch, "expected PDF text & annotation layer text-shadow reset rule");
+  assert.ok(pdfMarkMatch, "expected PDF text layer search <mark> isolation rule");
+  assert.ok(pdfSelMatch, "expected PDF text layer ::selection override for both dark and Daylight presets");
+  assert.ok(pdfShadowMatch.index > daylightSelIdx, "PDF text-shadow reset must appear after dark and Daylight typography rules");
+  assert.ok(pdfSelMatch.index > daylightSelIdx, "PDF ::selection override must appear after dark and Daylight ::selection rules");
+  assert.match(pdfMarkMatch[1], /color:\s*transparent\s*!important;/);
+  assert.match(pdfMarkMatch[1], /border:\s*none\s*!important;/);
+  assert.match(pdfMarkMatch[1], /padding:\s*0\s*!important;/);
+  assert.match(css, /@layer ghWallpaper\s*\{\s*:where\(html :is\(body, #root\) :is\(\.textLayer, \.react-pdf__Page__textContent\) mark\)\s*\{\s*background-color:\s*rgba\(255, 224, 102, 0\.38\);\s*\}\s*\}/);
+  const selBody = pdfSelMatch[1];
+  assert.match(selBody, /color:\s*transparent\s*!important;/);
+  assert.match(selBody, /-webkit-text-fill-color:\s*transparent\s*!important;/);
+  assert.match(selBody, /text-shadow:\s*none\s*!important;/);
+  assert.doesNotMatch(selBody, /background\s*:/, "PDF ::selection must preserve translucent selection highlight background");
+  assert.doesNotMatch(pdfSelMatch[0], /annotationLayer|react-pdf__Page__annotations/, "PDF annotation popups/inputs must keep visible selection text");
+  assert.match(css, /html body :is\(\.textLayer, \.react-pdf__Page__textContent\) \.text-transparent::selection\s*\{\s*background:\s*rgba\(154, 184, 255, 0\.36\)\s*!important;\s*\}/);
+  assert.match(css, /html\[data-gh-preset="daylight"\] body :is\(\.textLayer, \.react-pdf__Page__textContent\) \.text-transparent::selection\s*\{\s*background:\s*rgba\(88, 152, 252, 0\.24\)\s*!important;\s*\}/);
+  assert.match(css, /html\[data-gh-preset="daylight"\] :is\(input:not\(\[type="button"\], \[type="submit"\], \[type="reset"\]\), textarea, \[contenteditable="true"\]\):not\(\.text-transparent\):not\(:where\(\.annotationLayer, \.react-pdf__Page__annotations, \.textLayer, \.react-pdf__Page__textContent\) \*\)/);
+  assert.match(css, /mark:not\(:where\(\.textLayer, \.react-pdf__Page__textContent\) \*\)/);
 });
