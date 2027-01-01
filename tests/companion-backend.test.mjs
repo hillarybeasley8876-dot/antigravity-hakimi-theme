@@ -8133,8 +8133,8 @@ test("Issue #35 (Round-2 P1-01..04 & sleep): rollback, decode rejection, A->B->C
       { currentPrefs: { bgEnabled: true }, hasBgVideo: true, info, chosenTargetKey, now }
     )
   });
-  const curVer = "11.38-dev.4:v2-wpA:nat:bg1:v1:100:42";
-  const nextVer = "11.38-dev.4:v2-wpB:nat:bg1:v1:100:42";
+  const curVer = "11.38:v2-wpA:nat:bg1:v1:100:42";
+  const nextVer = "11.38:v2-wpB:nat:bg1:v1:100:42";
   const baseInfo = { ver: curVer, hasStyle: true, hasBg: true, hasVideo: true, hasVideoFallback: false, posterVerifyUntil: 0, hasCrossfadeFn: true };
   // 3s tick while swap is pending -> preserve working mount (no destructive remount)
   assert.deepEqual(evalCdpPlan({ ...baseInfo, swapPendingVer: nextVer, swapFailedVer: "", swapFailedAt: 0 }, nextVer, 3000), { mount: false, alreadyMounted: true, preserveWorkingMount: true });
