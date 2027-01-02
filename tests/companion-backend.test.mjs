@@ -8654,3 +8654,133 @@ test("Issue #36: PDF.js and react-pdf text/annotation layers clear shadows, pres
   assert.match(css, /html\[data-gh-preset="daylight"\] :is\(input:not\(\[type="button"\], \[type="submit"\], \[type="reset"\]\), textarea, \[contenteditable="true"\]\):not\(\.text-transparent\):not\(:where\(\.annotationLayer, \.react-pdf__Page__annotations, \.textLayer, \.react-pdf__Page__textContent\) \*\)/);
   assert.match(css, /mark:not\(:where\(\.textLayer, \.react-pdf__Page__textContent\) \*\)/);
 });
+
+test("Linux compatibility: binary discovery, wrapper-aware antigravity-app matching, safe PID termination, companion bootstrap, and uninstall", (t) => {
+  const relaunchSrc = fs.readFileSync(path.join(source, "relaunch-antigravity-themed.mjs"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  const uninstallSrc = fs.readFileSync(path.join(source, "uninstall.mjs"), "utf8");
+
+  const sidecarMatch = relaunchSrc.match(/const AGY_NODE_SIDECAR_RE =\s*[\s\S]*?;/);
+  assert.ok(sidecarMatch, "AGY_NODE_SIDECAR_RE must exist in relaunch script");
+  const helperStart = relaunchSrc.indexOf("function firstCommandToken");
+  const helperEnd = relaunchSrc.indexOf("async function resolveAgyBinary");
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, "Linux helper block must exist before resolveAgyBinary");
+
+  const linuxHelpers = vm.runInNewContext(
+    `${sidecarMatch[0]}\n${relaunchSrc.slice(helperStart, helperEnd)}\n({ firstCommandToken, parseLinuxDesktopExec, resolveLinuxDesktopBinary, resolveLinuxAgyBinary, isLinuxAntigravityMainCmd })`,
+    { fs, os, path, process }
+  );
+
+  // 1. Desktop Exec= parsing handles quotes, env prefixes, and field codes
+  assert.equal(
+    linuxHelpers.parseLinuxDesktopExec(
+      "[Desktop Entry]\nName=Antigravity\nExec=/opt/antigravity/antigravity-app --remote-debugging-port=0 %U\n"
+    ),
+    "/opt/antigravity/antigravity-app"
+  );
+  assert.equal(
+    linuxHelpers.parseLinuxDesktopExec(
+      '[Desktop Entry]\nExec=env OZONE_PLATFORM=wayland "/opt/My App/antigravity-app" %F\n[Desktop Action new]\nExec=/bin/false\n'
+    ),
+    "/opt/My App/antigravity-app"
+  );
+
+  // 2. Binary discovery covers ~/.local/bin, ~/.local/opt, .desktop, and PATH
+  const makeExec = (filePath) => {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, "#!/bin/sh\nexit 0\n");
+    fs.chmodSync(filePath, 0o755);
+  };
+
+  if (process.platform !== "win32") {
+    const fakeHome1 = temporary(t);
+    const localWrapper = path.join(fakeHome1, ".local", "bin", "antigravity");
+    makeExec(localWrapper);
+    assert.equal(linuxHelpers.resolveLinuxAgyBinary(fakeHome1, { PATH: "" }), localWrapper);
+
+    const fakeHome2 = temporary(t);
+    const optCurrent = path.join(fakeHome2, ".local", "opt", "antigravity", "current", "antigravity-app");
+    makeExec(optCurrent);
+    assert.equal(linuxHelpers.resolveLinuxAgyBinary(fakeHome2, { PATH: "" }), optCurrent);
+
+    const fakeHome3 = temporary(t);
+    const customBin = path.join(fakeHome3, "custom", "antigravity-app");
+    makeExec(customBin);
+    const desktopDir = path.join(fakeHome3, ".local", "share", "applications");
+    fs.mkdirSync(desktopDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(desktopDir, "antigravity-hakimi.desktop"),
+      "[Desktop Entry]\nExec=/bin/false\n"
+    );
+    fs.writeFileSync(
+      path.join(desktopDir, "antigravity-app.desktop"),
+      `[Desktop Entry]\nName=Antigravity\nExec=${customBin} --remote-debugging-port=0 %U\n`
+    );
+    assert.equal(
+      linuxHelpers.resolveLinuxDesktopBinary(fakeHome3, { XDG_DATA_HOME: path.join(fakeHome3, ".local", "share"), XDG_DATA_DIRS: "", PATH: "" }),
+      customBin
+    );
+
+    const fakeHome4 = temporary(t);
+    const pathBinDir = path.join(fakeHome4, "extra-bin");
+    const pathBin = path.join(pathBinDir, "antigravity-app");
+    makeExec(pathBin);
+    assert.equal(
+      linuxHelpers.resolveLinuxAgyBinary(fakeHome4, { XDG_DATA_HOME: path.join(fakeHome4, "empty"), XDG_DATA_DIRS: "", PATH: pathBinDir }),
+      pathBin
+    );
+  }
+
+  // 3. Wrapper-aware process matching detects antigravity-app while excluding helpers, sidecars, and unrelated processes
+  const wrapperPath = "/home/user/.local/bin/antigravity";
+  assert.equal(
+    linuxHelpers.isLinuxAntigravityMainCmd(
+      "/home/user/.local/opt/antigravity/current/antigravity-app --no-sandbox --remote-debugging-port=0",
+      wrapperPath
+    ),
+    true
+  );
+  assert.equal(linuxHelpers.isLinuxAntigravityMainCmd("/usr/bin/antigravity --ozone-platform-hint=auto", ""), true);
+  assert.equal(linuxHelpers.isLinuxAntigravityMainCmd('"/opt/Antigravity/antigravity-app" --foo', ""), true);
+  assert.equal(
+    linuxHelpers.isLinuxAntigravityMainCmd("/home/user/.local/opt/antigravity/current/antigravity-app --type=renderer", wrapperPath),
+    false
+  );
+  assert.equal(
+    linuxHelpers.isLinuxAntigravityMainCmd("/home/user/.local/opt/antigravity/current/antigravity-app --import=/tmp/sidecar_sdk/register_loader.mjs", wrapperPath),
+    false
+  );
+  assert.equal(
+    linuxHelpers.isLinuxAntigravityMainCmd("node /home/user/.agent-theme/gemini-loop/loop-companion.mjs", "antigravity"),
+    false
+  );
+  assert.equal(
+    linuxHelpers.isLinuxAntigravityMainCmd("node /home/user/antigravity-hakimi-theme/gemini-loop/relaunch-antigravity-themed.mjs", "antigravity"),
+    false
+  );
+  assert.equal(
+    linuxHelpers.isLinuxAntigravityMainCmd("/usr/bin/cat /home/user/.local/bin/antigravity", wrapperPath),
+    false
+  );
+
+  // 4. Relaunch script uses exact PID termination (no pkill -f) and bootstraps companion on Linux
+  assert.doesNotMatch(relaunchSrc, /execFileAsync\("pkill"/, "Linux quit must not use broad pkill -f");
+  assert.match(relaunchSrc, /Sending SIGKILL to stubborn Linux Antigravity process\(es\)/);
+  assert.match(relaunchSrc, /async function ensureLinuxCompanionRunning\(port\)/);
+  assert.match(relaunchSrc, /if \(!IS_MAC && !IS_WIN\) \{\s*await ensureLinuxCompanionRunning\(port\);/);
+
+  // 5. loop-companion Linux fixes: antigravity-app detection, ss/lsof ephemeral CDP port discovery, restart handoff, kdialog fallback
+  const linuxMainRe = /^["']?(?:[^"'\s]*\/)?antigravity(?:-app)?["']?(?:\s|$)/i;
+  assert.equal(linuxMainRe.test("/home/user/.local/opt/antigravity/current/antigravity-app --remote-debugging-port=0"), true);
+  assert.equal(linuxMainRe.test("/usr/bin/antigravity"), true);
+  assert.equal(linuxMainRe.test("node /home/user/antigravity-hakimi-theme/gemini-loop/loop-companion.mjs"), false);
+  assert.equal(linuxMainRe.test("cat /usr/bin/antigravity"), false);
+  assert.match(lcSrc, /antigravity\(\?:-app\)\?/);
+  assert.match(lcSrc, /execFileAsync\("ss", \["-ltnp"\]/);
+  assert.match(lcSrc, /HAKIMI_RESTART_PID: String\(process\.pid\)/);
+  assert.match(lcSrc, /execFileAsync\("kdialog"/);
+
+  // 6. uninstall.mjs uses portable ps on Linux and matches loop-companion.mjs with or without trailing args
+  assert.match(uninstallSrc, /const psBin = IS_MAC \? "\/bin\/ps" : "ps";/);
+  assert.match(uninstallSrc, /cmd\.includes\(" " \+ loopPath \+ " "\)/);
+});

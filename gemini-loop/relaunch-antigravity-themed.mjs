@@ -210,6 +210,187 @@ async function detectWindowsRunningExe() {
   return "";
 }
 
+function firstCommandToken(rawCmd) {
+  const s = String(rawCmd || "").trim();
+  if (!s) return "";
+  if (s[0] === '"' || s[0] === "'") {
+    const q = s[0];
+    let out = "";
+    for (let i = 1; i < s.length; i++) {
+      if (s[i] === "\\" && i + 1 < s.length && s[i + 1] === q) {
+        out += q;
+        i++;
+      } else if (s[i] === q) {
+        break;
+      } else {
+        out += s[i];
+      }
+    }
+    return out;
+  }
+  const m = s.match(/^\S+/);
+  return m ? m[0] : "";
+}
+
+function parseLinuxDesktopExec(content) {
+  const text = String(content || "");
+  let inDesktopEntry = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("[")) {
+      inDesktopEntry = line === "[Desktop Entry]";
+      continue;
+    }
+    if (!inDesktopEntry || !line.startsWith("Exec=")) continue;
+    const execVal = line.slice(5).trim();
+    if (!execVal) return "";
+    // Tokenize Exec= value and skip leading `env` / `KEY=VAL` assignments
+    const tokens = [];
+    let cur = "";
+    let quote = "";
+    for (let i = 0; i < execVal.length; i++) {
+      const ch = execVal[i];
+      if (quote) {
+        if (ch === "\\" && quote === '"' && i + 1 < execVal.length) {
+          cur += execVal[++i];
+        } else if (ch === quote) {
+          quote = "";
+        } else {
+          cur += ch;
+        }
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (/\s/.test(ch)) {
+        if (cur) {
+          tokens.push(cur);
+          cur = "";
+        }
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) tokens.push(cur);
+    let idx = 0;
+    while (idx < tokens.length) {
+      const t = tokens[idx];
+      if (idx === 0 && (t === "env" || t === "/usr/bin/env")) {
+        idx++;
+        continue;
+      }
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) {
+        idx++;
+        continue;
+      }
+      if (/^%[a-zA-Z]$/.test(t)) {
+        idx++;
+        continue;
+      }
+      return t;
+    }
+  }
+  return "";
+}
+
+function isExecutableFileSync(filePath) {
+  try {
+    if (!filePath || !fs.statSync(filePath).isFile()) return false;
+    fs.accessSync(filePath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findExecutableInPath(names, pathEnv = process.env.PATH || "") {
+  const dirs = String(pathEnv || "").split(path.delimiter).filter(Boolean);
+  for (const name of names) {
+    for (const dir of dirs) {
+      const full = path.join(dir, name);
+      if (isExecutableFileSync(full)) return full;
+    }
+  }
+  return "";
+}
+
+function resolveLinuxDesktopBinary(homeDir = os.homedir(), env = process.env) {
+  const dataHome = env.XDG_DATA_HOME || path.join(homeDir, ".local", "share");
+  const dataDirs = String(env.XDG_DATA_DIRS || "/usr/local/share:/usr/share")
+    .split(path.delimiter)
+    .filter(Boolean);
+  const appDirs = [path.join(dataHome, "applications"), ...dataDirs.map((d) => path.join(d, "applications"))];
+  for (const dir of appDirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      const entries = fs.readdirSync(dir).filter((n) => /^antigravity.*\.desktop$/i.test(n) && !/hakimi/i.test(n)).sort();
+      for (const name of entries) {
+        const execBin = parseLinuxDesktopExec(fs.readFileSync(path.join(dir, name), "utf8"));
+        if (!execBin) continue;
+        if (execBin.includes("/")) {
+          if (isExecutableFileSync(execBin)) return execBin;
+        } else {
+          const found = findExecutableInPath([execBin], env.PATH || "");
+          if (found) return found;
+        }
+      }
+    } catch {}
+  }
+  return "";
+}
+
+function resolveLinuxAgyBinary(homeDir = os.homedir(), env = process.env) {
+  const candidates = [
+    path.join(homeDir, ".local", "bin", "antigravity"),
+    path.join(homeDir, ".local", "bin", "antigravity-app"),
+    path.join(homeDir, ".local", "opt", "antigravity", "current", "antigravity-app"),
+    "/usr/bin/antigravity",
+    "/usr/bin/antigravity-app",
+    "/usr/local/bin/antigravity",
+    "/usr/local/bin/antigravity-app",
+    "/opt/Antigravity/antigravity",
+    "/opt/Antigravity/antigravity-app",
+    "/opt/antigravity/antigravity",
+    "/opt/antigravity/antigravity-app",
+  ];
+  for (const c of candidates) {
+    if (isExecutableFileSync(c)) return c;
+  }
+  try {
+    const optBase = path.join(homeDir, ".local", "opt", "antigravity");
+    if (fs.existsSync(optBase)) {
+      for (const entry of fs.readdirSync(optBase).sort().reverse()) {
+        const cand = path.join(optBase, entry, "antigravity-app");
+        if (isExecutableFileSync(cand)) return cand;
+      }
+    }
+  } catch {}
+  const fromDesktop = resolveLinuxDesktopBinary(homeDir, env);
+  if (fromDesktop) return fromDesktop;
+  const fromPath = findExecutableInPath(["antigravity", "antigravity-app"], env.PATH || "");
+  if (fromPath) return fromPath;
+  return "";
+}
+
+function isLinuxAntigravityMainCmd(cmd, agyBin = "") {
+  const raw = String(cmd || "").trim();
+  if (!raw) return false;
+  if (/--type=|relaunch-antigravity|loop-companion|--crashpad/i.test(raw)) return false;
+  if (AGY_NODE_SIDECAR_RE.test(raw)) return false;
+  const argv0 = firstCommandToken(raw);
+  if (!argv0) return false;
+  const base = path.basename(argv0);
+  if (/^antigravity(?:-app)?$/i.test(base)) return true;
+  if (agyBin && agyBin.includes("/")) {
+    if (argv0 === agyBin) return true;
+    try {
+      if (fs.existsSync(argv0) && fs.existsSync(agyBin) && fs.realpathSync(argv0) === fs.realpathSync(agyBin)) {
+        return true;
+      }
+    } catch {}
+  }
+  return false;
+}
+
 async function resolveAgyBinary() {
   if (process.env.ANTIGRAVITY_BIN && fs.existsSync(process.env.ANTIGRAVITY_BIN)) {
     saveCachedAgyBin(process.env.ANTIGRAVITY_BIN);
@@ -297,11 +478,15 @@ async function resolveAgyBinary() {
     return "";
   }
 
-  // Linux fallback
-  for (const c of ["/usr/bin/antigravity", "/usr/local/bin/antigravity", "/opt/Antigravity/antigravity"]) {
-    if (fs.existsSync(c)) return c;
+  // Linux discovery: cache -> standard user/system install paths -> .desktop Exec= -> PATH
+  const cached = readCachedAgyBin();
+  if (cached && isExecutableFileSync(cached)) return cached;
+  const linuxBin = resolveLinuxAgyBinary();
+  if (linuxBin) {
+    saveCachedAgyBin(linuxBin);
+    return linuxBin;
   }
-  return "antigravity";
+  return "";
 }
 
 // Antigravity 2.41.1+ spawns Node sidecars via agy-node.cmd (`Antigravity.exe --import=...sidecar_sdk/register_loader.js`)
@@ -390,7 +575,7 @@ async function findRunningAgyPids(agyBin, includeMacHelpers = false) {
             hasCdpFlag: false,
           });
         }
-      } else if (cmd.includes(agyBin) && !/--type=|relaunch-antigravity|--crashpad/i.test(cmd)) {
+      } else if (isLinuxAntigravityMainCmd(cmd, agyBin)) {
         hits.push({ pid, cmd, isHelper: false, hasCdpFlag: /--remote-debugging-port=/.test(cmd) });
       }
     }
@@ -503,10 +688,22 @@ async function quitAntigravity(agyBin) {
   }
 
   const linuxHits = await findRunningAgyPids(agyBin);
-  try {
-    await execFileAsync("pkill", ["-TERM", "-f", agyBin], { timeout: 3000 });
-  } catch {}
-  await waitPidsGone(linuxHits.map((h) => h.pid), 4500);
+  if (linuxHits.length === 0) return;
+  const initialPids = linuxHits.map((h) => h.pid);
+  log(`Sending SIGTERM to Linux Antigravity process(es): ${initialPids.join(",")}`);
+  for (const pid of initialPids) {
+    try { process.kill(Number(pid), "SIGTERM"); } catch {}
+  }
+  await waitPidsGone(initialPids, 4500);
+  const remaining = await findRunningAgyPids(agyBin);
+  if (remaining.length > 0) {
+    const remPids = remaining.map((h) => h.pid);
+    log(`Sending SIGKILL to stubborn Linux Antigravity process(es): ${remPids.join(",")}`);
+    for (const pid of remPids) {
+      try { process.kill(Number(pid), "SIGKILL"); } catch {}
+    }
+    await waitPidsGone(remPids, 2500);
+  }
 }
 
 function hasAnyLockFile() {
@@ -1122,6 +1319,45 @@ async function launchAgyWithCdp(agyBin, args, launchEnv) {
   log(`Spawned Antigravity PID=${child.pid}`);
 }
 
+async function ensureLinuxCompanionRunning(port) {
+  if (IS_MAC || IS_WIN) return false;
+  if (await probeCompanion(port)) return true;
+  const loopJs = path.join(BASE_DIR, "loop-companion.mjs");
+  if (!fs.existsSync(loopJs)) return false;
+  const outLog = path.join(BASE_DIR, "companion.log");
+  const errLog = path.join(BASE_DIR, "companion-err.log");
+  let outFd = "ignore";
+  let errFd = "ignore";
+  try { outFd = fs.openSync(outLog, "a"); } catch {}
+  try { errFd = fs.openSync(errLog, "a"); } catch {}
+  try {
+    log(`Starting Linux companion service: ${loopJs}`);
+    const child = spawn(process.execPath, [loopJs], {
+      cwd: BASE_DIR,
+      detached: true,
+      stdio: ["ignore", outFd, errFd],
+      env: { ...process.env, HOME: os.homedir() },
+    });
+    await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("spawn", resolve);
+    });
+    child.unref();
+  } catch (e) {
+    log(`Failed to start Linux companion service: ${e?.message || e}`);
+    return false;
+  } finally {
+    if (typeof outFd === "number") try { fs.closeSync(outFd); } catch {}
+    if (typeof errFd === "number") try { fs.closeSync(errFd); } catch {}
+  }
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    if (await probeCompanion(port)) return true;
+    await sleep(120);
+  }
+  return false;
+}
+
 async function main() {
   const port = companionPort();
   const smartMode = process.argv.slice(2).includes("--smart");
@@ -1161,6 +1397,17 @@ async function main() {
         existing = await findLiveCdpPort();
       }
       if (existing || companionCdpOk) {
+        if (!IS_MAC && !IS_WIN) {
+          await ensureLinuxCompanionRunning(port);
+          if (typeof globalThis.fetch === "function") {
+            try {
+              const res = await fetch(`http://127.0.0.1:${port}/api/nudge-tick`, {
+                method: "POST", redirect: "error", signal: AbortSignal.timeout(1500),
+              });
+              await res.body?.cancel();
+            } catch {}
+          }
+        }
         log(
           `Smart launch: Antigravity already running with live CDP (port=${existing?.port || "companion"}, companion=${companionCdpOk}); focusing window.`
         );
@@ -1210,6 +1457,9 @@ async function main() {
       const found = await findLiveCdpPort();
       if (found) {
         log(`SUCCESS: DevToolsActivePort live on port ${found.port} (${found.file})`);
+        if (!IS_MAC && !IS_WIN) {
+          await ensureLinuxCompanionRunning(port);
+        }
         if (typeof globalThis.fetch === "function") {
           try {
             const res = await fetch(`http://127.0.0.1:${port}/api/nudge-tick`, {

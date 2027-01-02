@@ -172,9 +172,11 @@
 
 ### 🐧 Linux
 ```bash
-git clone https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme.git ~/.agent-theme
+git clone --depth 1 https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme.git ~/.agent-theme
 node ~/.agent-theme/gemini-loop/relaunch-antigravity-themed.mjs
 ```
+- 支持 `~/.local/bin/antigravity`、`~/.local/opt/antigravity/current/antigravity-app`、`.desktop` 入口及 `PATH` 自动探测，并自动拉起 `loop-companion.mjs` 后台服务（也可设置 `ANTIGRAVITY_BIN` 手动指定路径）。
+- 若 Antigravity 已以 `--remote-debugging-port=0` 启动，运行 `node ~/.agent-theme/gemini-loop/relaunch-antigravity-themed.mjs --smart` 可直接挂载主题而无需重启窗口。
 
 ---
 
