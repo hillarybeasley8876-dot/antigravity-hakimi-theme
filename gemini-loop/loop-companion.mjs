@@ -58,7 +58,7 @@ const CHECK_INJECTION_ONLY = process.argv.includes("--check-injection");
   process.env.no_proxy = merged;
 })();
 
-const VERSION = "11.38";
+const VERSION = "11.39-dev.1";
 const COMPANION_MTIME = (() => {
   try {
     return Math.floor(fs.statSync(fileURLToPath(import.meta.url)).mtimeMs);
@@ -8794,9 +8794,11 @@ function buildInjectionScript(
     '[data-browser-hole]:not([data-browser-hole="false"]), .browser-hole-opaque, [data-testid="bottom-terminal-panel"], ' +
     '.bg-card, .bg-popover, .surface-composer-card, .monaco-editor, [data-testid="settings"], [data-testid="settings-page"]';
   const shellFilter = ":not(:where(" + SHELL_EXCLUSIONS + ", :is(" + SHELL_EXCLUSIONS + ") *))";
-  const themeStyle = document.createElement("style");
-  themeStyle.id = THEME_STYLE_ID;
-  themeStyle.textContent = \`
+  const themeStyle = BG_ENABLED ? document.createElement("style") : null;
+  const layerOrder = BG_ENABLED ? document.createElement("style") : null;
+  if (BG_ENABLED) {
+    themeStyle.id = THEME_STYLE_ID;
+    themeStyle.textContent = \`
     /* Tactile material presets (Crystal / Velvet / Aurora / Daylight) */
     :root, html[data-gh-preset="crystal"] {
       --gh-grain-img: url("${GRAIN_TILE_URL}");
@@ -11864,11 +11866,8 @@ function buildInjectionScript(
         backdrop-filter: none !important;
       }
     }
-  \`;
-  // Important declarations in the first layer win over Tailwind's layered
-  // utilities too. Register just its name early, preserving all other style order.
-  const layerOrder = BG_ENABLED ? document.createElement("style") : null;
-  if (BG_ENABLED) {
+    \`;
+    // Register the first layer early, preserving the host's existing style order.
     layerOrder.textContent = "@layer ghWallpaper;";
     document.head.prepend(layerOrder);
     document.head.appendChild(themeStyle);
@@ -15791,19 +15790,33 @@ function buildInjectionScript(
       }
     }
   };
+  // Both committed and incoming wallpapers wait for permission to play before
+  // attaching their source. Setting src alone can wake Chromium's decoder.
+  function attachDeferredBgSource(vid) {
+    const src = vid.dataset.ghDeferredSrc;
+    if (!src) return false;
+    delete vid.dataset.ghDeferredSrc;
+    vid.preload = "auto";
+    vid.src = src;
+    return true;
+  }
   const syncBgVideoState = () => {
-    if (instanceDisposed) return;
+    if (instanceDisposed || (!bgVideo && !pendingBgSwap)) return;
     if (isBgVideoPausedByState()) return pauseBgForSleep();
     pendingBgSwap?.resumeVideo?.();
     const vid = bgVideo;
     if (!vid?.isConnected || bgVideoFallbackDone) return;
+    // Keep the old poster while a replacement is pending. If it fails, abortSwap
+    // re-enters this function to start the original video.
+    if (pendingBgSwap && vid.dataset.ghDeferredSrc) return;
+    const materializedDeferred = attachDeferredBgSource(vid);
     watchFirstBgFrame(vid, () => {
       if (vid !== bgVideo) return;
       vid.style.opacity = "";
       delete vid.dataset.ghHiddenUnframed;
       vid.parentElement.querySelector("#gemini-hakimi-bg-img")?.remove();
     }, () => fallbackActiveBgVideoToStatic("decode-stall", vid));
-    if (!vid.paused) return;
+    if (!vid.paused && !materializedDeferred) return;
     const onError = (err) => {
       if (err?.name === "NotSupportedError") fallbackActiveBgVideoToStatic(err.name, vid);
     };
@@ -15854,11 +15867,16 @@ function buildInjectionScript(
     if (!vid || vid.__ghDisposed) return;
     vid.__ghDisposed = true;
     vid.__ghCancelFrameWatch?.();
-    try {
-      vid.pause();
-      vid.removeAttribute("src");
-      vid.load();
-    } catch {}
+    if (vid.dataset?.ghDeferredSrc) {
+      // A never-started element has no decoder to flush.
+      delete vid.dataset.ghDeferredSrc;
+    } else {
+      try {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      } catch {}
+    }
     try { vid.remove(); } catch {}
   }
 
@@ -15970,7 +15988,8 @@ function buildInjectionScript(
       vid.loop = true;
       vid.muted = true;
       vid.playsInline = true;
-      vid.preload = "auto";
+      const deferLoad = !isRecycle && (window.__ghSplashActive || document.documentElement.dataset.ghGpu === "0");
+      vid.preload = deferLoad ? "none" : "auto";
       // The user agent and replayed splashes can pause the media element directly.
       vid.addEventListener("pause", () => {
         if (vid === bgVideo && vid.paused) pauseBgForSleep();
@@ -15987,7 +16006,11 @@ function buildInjectionScript(
         }
       });
       vid.addEventListener("error", () => fallbackActiveBgVideoToStatic("media-error-" + (vid.error?.code || 0), vid));
-      vid.src = cfg.videoUrl;
+      if (deferLoad) {
+        vid.dataset.ghDeferredSrc = cfg.videoUrl;
+      } else {
+        vid.src = cfg.videoUrl;
+      }
       stage.appendChild(vid);
     }
     return { stage, amb, vid, imgDiv };
@@ -16247,6 +16270,7 @@ function buildInjectionScript(
     const startPendingVideoPlayback = () => {
       if (committed || aborted || videoFailed || !inVid || !inVid.isConnected || isBgVideoPausedByState()) return;
       armSwapTimeout();
+      const materializedDeferred = attachDeferredBgSource(inVid);
       watchFirstBgFrame(
         inVid,
         () => {
@@ -16257,7 +16281,7 @@ function buildInjectionScript(
         () => onPendingVideoFailed(),
         true
       );
-      if (!inVid.paused) return;
+      if (!inVid.paused && !materializedDeferred) return;
       try {
         inVid.play()?.catch((err) => {
           if (err?.name === "NotSupportedError") onPendingVideoFailed();
@@ -16309,7 +16333,7 @@ function buildInjectionScript(
         window.__ghWallpaperSwapState = { pendingVersion: "", failedVersion: "", failedAt: 0 };
       }
       // Retain the last working wallpaper stage intact when replacement media fails.
-      if (bgVideo && bgVideo.isConnected && !bgVideoFallbackDone) syncBgVideoState();
+      if (!superseded && bgVideo?.isConnected && !bgVideoFallbackDone) syncBgVideoState();
     };
 
     const commitAndReveal = () => {
@@ -16792,19 +16816,11 @@ function buildInjectionScript(
         candidates.add(el);
       }
     }
-    restoreOpaqueWallpaperBlockers(candidates);
+    // Uncover all tracked paint together before reading computed backgrounds.
+    // Alternating one restoration and one style read flushes CSS for each ancestor.
+    restoreOpaqueWallpaperBlockers(shouldRemeasure ? null : candidates);
     const changes = [];
     for (const el of candidates) {
-      // On stylesheet/attribute changes, temporarily uncover tracked inline overrides
-      // so wrappers that became translucent in CSS are cleanly restored instead of pinned.
-      if (shouldRemeasure && shellOverrides.has(el)) {
-        const props = shellOverrides.get(el);
-        for (const [name, saved] of props) {
-          restoreShellProp(el, name, saved);
-          props.delete(name);
-        }
-        if (!props.size) shellOverrides.delete(el);
-      }
       const cs = getComputedStyle(el);
       const opaque = parseCssAlpha(cs.backgroundColor) >= 0.85;
       if (opaque) changes.push([el, "background-color", "transparent"]);
@@ -16826,7 +16842,6 @@ function buildInjectionScript(
   function updateBgFraming() {
     const vw = Math.max(1, Math.round(window.innerWidth || 1440));
     const vh = Math.max(1, Math.round(window.innerHeight || 900));
-    healOpaqueWallpaperBlockers(vw, vh);
     const holeRects = getActiveBrowserHoleRects();
     const hasHole = holeRects.length > 0;
 
@@ -16895,8 +16910,8 @@ function buildInjectionScript(
     }
     const nextEarSafeStr = earSafePx + "px";
 
-    if (CANVAS_COVER) {
-      let sidebarRight = 0;
+    let sidebarRight = 0;
+    if (CANVAS_COVER || CANVAS_FIT) {
       const sbEl = document.querySelector(
         '[role="navigation"].bg-sidebar, [role="navigation"][aria-label="Sidebar"], [role="navigation"][aria-label="侧边栏"], [role="navigation"][aria-label="側邊欄"], [role="navigation"][aria-label="サイドバー"], [role="navigation"][aria-label="사이드바"], aside'
       );
@@ -16906,6 +16921,10 @@ function buildInjectionScript(
           sidebarRight = Math.round(sr.right);
         }
       }
+    }
+    // Read all framing geometry before shell repair starts writing inline styles.
+    healOpaqueWallpaperBlockers(vw, vh);
+    if (CANVAS_COVER) {
       const canvasLeft = sidebarRight;
       const canvasRight = splitLeft > 300 ? Math.round(splitLeft) : vw;
       const canvasW = Math.max(240, canvasRight - canvasLeft);
@@ -16930,16 +16949,6 @@ function buildInjectionScript(
         document.documentElement.style.setProperty("--gh-bg-fit-mask", fitMask);
       }
     } else if (CANVAS_FIT) {
-      let sidebarRight = 0;
-      const sbEl = document.querySelector(
-        '[role="navigation"].bg-sidebar, [role="navigation"][aria-label="Sidebar"], [role="navigation"][aria-label="侧边栏"], [role="navigation"][aria-label="側邊欄"], [role="navigation"][aria-label="サイドバー"], [role="navigation"][aria-label="사이드바"], aside'
-      );
-      if (sbEl) {
-        const sr = sbEl.getBoundingClientRect();
-        if (sr.width >= 48 && sr.left <= 24 && sr.right < vw * 0.48 && sr.height > vh * 0.4) {
-          sidebarRight = Math.round(sr.right);
-        }
-      }
       const canvasLeft = sidebarRight;
       const canvasRight = splitLeft > 300 ? Math.round(splitLeft) : vw;
       const canvasW = Math.max(240, canvasRight - canvasLeft);
@@ -17397,47 +17406,6 @@ function buildInjectionScript(
     };
   }
 
-  // Fast precomputed ribbon LUT (zero Math.pow in the 8,000-particle render loop)
-  const LUT_N = 256;
-  const U_LUT = new Float32Array((LUT_N + 1) * 7); // inX, inY, outX, outY, footRound, capX, capY
-  for (let i = 0; i <= LUT_N; i++) {
-    const u = -1 + (2 * i) / LUT_N;
-    const sc = Math.abs(u);
-    const pIn = agyInner(u);
-    const pOut = agyOuter(u);
-    const footRound = Math.sqrt(Math.max(0, 1 - Math.pow(sc, 9.2)));
-    const capPush = (1 - footRound) * 0.026;
-    const o = i * 7;
-    U_LUT[o] = pIn.x;
-    U_LUT[o + 1] = pIn.y;
-    U_LUT[o + 2] = pOut.x;
-    U_LUT[o + 3] = pOut.y;
-    U_LUT[o + 4] = footRound;
-    U_LUT[o + 5] = (u < 0 ? -1 : 1) * capPush;
-    U_LUT[o + 6] = capPush * 0.92;
-  }
-
-  function agyLocalFast(u, v, out) {
-    const uc = u < -1 ? -1 : u > 1 ? 1 : u;
-    const fi = (uc + 1) * 0.5 * LUT_N;
-    const i0 = fi >= LUT_N ? LUT_N - 1 : fi < 0 ? 0 : fi | 0;
-    const f = fi - i0;
-    const o0 = i0 * 7;
-    const o1 = o0 + 7;
-    const inX = U_LUT[o0] + (U_LUT[o1] - U_LUT[o0]) * f;
-    const inY = U_LUT[o0 + 1] + (U_LUT[o1 + 1] - U_LUT[o0 + 1]) * f;
-    const outX = U_LUT[o0 + 2] + (U_LUT[o1 + 2] - U_LUT[o0 + 2]) * f;
-    const outY = U_LUT[o0 + 3] + (U_LUT[o1 + 3] - U_LUT[o0 + 3]) * f;
-    const fr = U_LUT[o0 + 4] + (U_LUT[o1 + 4] - U_LUT[o0 + 4]) * f;
-    const capX = U_LUT[o0 + 5] + (U_LUT[o1 + 5] - U_LUT[o0 + 5]) * f;
-    const capY = U_LUT[o0 + 6] + (U_LUT[o1 + 6] - U_LUT[o0 + 6]) * f;
-    const vEff = 0.5 + (v - 0.5) * fr;
-    const vc = vEff < 0 ? 0 : vEff > 1 ? 1 : vEff;
-    out.x = inX + (outX - inX) * vEff + capX;
-    out.y = inY + (outY - inY) * vEff + capY;
-    out.z = Math.sin(Math.PI * vc) * 0.07 - uc * uc * 0.045;
-  }
-
   function sampleClosedAgySilhouette(stepsTop, stepsCap, expand) {
     const pts = [];
     for (let i = 0; i <= stepsTop; i++) {
@@ -17556,7 +17524,7 @@ function buildInjectionScript(
 
   // Fast 2D C2 Perlin noise for subtle theme-matched twilight mineral mist
   const AK_PERM = new Uint8Array(512);
-  {
+  function seedArtNoise() {
     const p = new Uint8Array(256);
     for (let i = 0; i < 256; i++) p[i] = i;
     for (let i = 255; i > 0; i--) {
@@ -17631,7 +17599,7 @@ function buildInjectionScript(
 
   // Recursive BSP Tectonic Fracturing of the Antigravity A Silhouette + Micro-Splinter Cascade
   const AK_PLATES = [];
-  {
+  function buildSidebarPlates() {
     const baseA = sampleClosedAgySilhouette(48, 12, 0).map((p) => ({ x: p.x, y: p.y }));
     const faultAngles = [1.50, -0.62, 0.78, -1.08, 1.12, -0.36, 0.44, -0.84];
 
@@ -17805,7 +17773,7 @@ function buildInjectionScript(
 
   // Ultra-Refined Restrained Twin-Channel 45deg/90deg Architectural Traces (unified theme colors, laser-fine weights!)
   const AK_TRACES = [];
-  {
+  function buildSidebarTraces() {
     const specs = [
       // Primary fault spine twin trace (restrained 0.64px pearl-lavender + 0.36px parallel echo)
       { back: false, z: 0.08, w: 0.64, a: 0.50, twin: 0.018, pulse: true, spd: 0.14, ticks: true, pts: [[-0.045, -1.10], [-0.045, -0.66], [-0.008, -0.623], [-0.008, -0.15], [0.020, -0.122], [0.020, 0.44], [-0.028, 0.488], [-0.028, 1.00]] },
@@ -17843,66 +17811,75 @@ function buildInjectionScript(
     }
   }
 
-  // Deep-field out-of-focus background crystal shards (optically blurred into the theme-unified twilight mist)
   const AK_BG_SHARDS = [];
-  for (let i = 0; i < 16; i++) {
-    const ang = artRand() * Math.PI * 2;
-    const rad = 0.16 + artRand() * 0.72;
-    const cx0 = Math.cos(ang) * rad * 0.80;
-    const cy0 = Math.sin(ang) * rad * 1.06;
-    const len = 0.08 + artRand() * 0.20;
-    const wid = len * (0.26 + artRand() * 0.32);
-    const rot = (artRand() - 0.5) * Math.PI;
-    const ca = Math.cos(rot), sa = Math.sin(rot);
-    AK_BG_SHARDS.push({
-      pts: [
-        [cx0 - ca * len * 0.5, cy0 - sa * len * 0.5],
-        [cx0 + ca * len * 0.1 - sa * wid, cy0 + sa * len * 0.1 + ca * wid],
-        [cx0 + ca * len * 0.6, cy0 + sa * len * 0.6],
-        [cx0 - ca * len * 0.15 + sa * wid * 0.6, cy0 - sa * len * 0.15 - ca * wid * 0.6],
-      ],
-      cy: cy0,
-      a: 0.07 + artRand() * 0.09,
-    });
-  }
-
-  // Fine upward-drifting atmospheric stardust motes (restrained, theme-unified periwinkle -> sakura)
   const AK_DUST = [];
-  for (let i = 0; i < 64; i++) {
-    AK_DUST.push({
-      x: (artRand() * 2 - 1) * 0.84,
-      y: (artRand() * 2 - 1) * 1.15,
-      z: (artRand() - 0.4) * 0.24,
-      vy: -(0.012 + artRand() * 0.028),
-      vx: (artRand() - 0.5) * 0.006,
-      r: 0.40 + Math.pow(artRand(), 2.4) * 1.35,
-      tw: artRand() * Math.PI * 2,
-    });
+  // Generate the seeded scene once, in its original order, only for a visible sidebar.
+  function prepareSidebarScene() {
+    seedArtNoise();
+    buildSidebarPlates();
+    buildSidebarTraces();
+
+    // Deep-field out-of-focus background crystal shards (optically blurred into the theme-unified twilight mist)
+    for (let i = 0; i < 16; i++) {
+      const ang = artRand() * Math.PI * 2;
+      const rad = 0.16 + artRand() * 0.72;
+      const cx0 = Math.cos(ang) * rad * 0.80;
+      const cy0 = Math.sin(ang) * rad * 1.06;
+      const len = 0.08 + artRand() * 0.20;
+      const wid = len * (0.26 + artRand() * 0.32);
+      const rot = (artRand() - 0.5) * Math.PI;
+      const ca = Math.cos(rot), sa = Math.sin(rot);
+      AK_BG_SHARDS.push({
+        pts: [
+          [cx0 - ca * len * 0.5, cy0 - sa * len * 0.5],
+          [cx0 + ca * len * 0.1 - sa * wid, cy0 + sa * len * 0.1 + ca * wid],
+          [cx0 + ca * len * 0.6, cy0 + sa * len * 0.6],
+          [cx0 - ca * len * 0.15 + sa * wid * 0.6, cy0 - sa * len * 0.15 - ca * wid * 0.6],
+        ],
+        cy: cy0,
+        a: 0.07 + artRand() * 0.09,
+      });
+    }
+
+    // Fine upward-drifting atmospheric stardust motes (restrained, theme-unified periwinkle -> sakura)
+    for (let i = 0; i < 64; i++) {
+      AK_DUST.push({
+        x: (artRand() * 2 - 1) * 0.84,
+        y: (artRand() * 2 - 1) * 1.15,
+        z: (artRand() - 0.4) * 0.24,
+        vy: -(0.012 + artRand() * 0.028),
+        vx: (artRand() - 0.5) * 0.006,
+        r: 0.40 + Math.pow(artRand(), 2.4) * 1.35,
+        tw: artRand() * Math.PI * 2,
+      });
+    }
   }
 
   // Pre-baked domain-warped twilight-periwinkle -> dusty-sakura mineral mist + soft DOF shards
   let akMistCanvas = null;
   let akMistKey = "";
-  function buildAkMist(W, H, S, dpr) {
-    const MW = Math.max(64, Math.round(W * 0.75));
-    const MH = Math.max(64, Math.round(H * 0.75));
+  function buildAkMist(W, H, S) {
+    // Keep the fog and distant shards in CSS coordinates even when one axis hits the sample floor.
+    const mistScale = Math.min(0.75, 144 / Math.max(1, W, H));
+    const MW = Math.max(48, Math.round(W * mistScale));
+    const MH = Math.max(48, Math.round(H * mistScale));
     if (!akMistCanvas) akMistCanvas = document.createElement("canvas");
     akMistCanvas.width = MW;
     akMistCanvas.height = MH;
     const mc = akMistCanvas.getContext("2d");
     const img = mc.createImageData(MW, MH);
     const d = img.data;
-    const cxm = MW * 0.5, cym = MH * 0.5, sm = S * 0.75;
+    const cxm = MW * 0.5, cym = MH * 0.5, smX = S * MW / W, smY = S * MH / H;
 
     for (let y = 0; y < MH; y++) {
-      const ly = (y - cym) / sm;
+      const ly = (y - cym) / smY;
       const ny = Math.abs((y - cym) / (MH * 0.5));
       const ty = ny <= 0.42 ? 0 : ny >= 0.88 ? 1 : (ny - 0.42) / 0.46;
       const edgeY = 1 - ty * ty * (3 - 2 * ty);
       if (edgeY <= 0.002) continue;
       const baseCol = akThemeCol(ly, 0);
       for (let x = 0; x < MW; x++) {
-        const lx = (x - cxm) / sm;
+        const lx = (x - cxm) / smX;
         const nx = Math.abs((x - cxm) / (MW * 0.5));
         const tx = nx <= 0.60 ? 0 : nx >= 0.94 ? 1 : (nx - 0.60) / 0.34;
         const edgeX = 1 - tx * tx * (3 - 2 * tx);
@@ -17942,8 +17919,8 @@ function buildInjectionScript(
         mc.fillStyle = rgbaStr(col, sh.a * shardWeights[pass]);
         mc.beginPath();
         for (let k = 0; k < sh.pts.length; k++) {
-          const px = cxm + (scx + (sh.pts[k][0] - scx) * sc) * sm;
-          const py = cym + (scy + (sh.pts[k][1] - scy) * sc) * sm;
+          const px = cxm + (scx + (sh.pts[k][0] - scx) * sc) * smX;
+          const py = cym + (scy + (sh.pts[k][1] - scy) * sc) * smY;
           if (k === 0) mc.moveTo(px, py);
           else mc.lineTo(px, py);
         }
@@ -17973,7 +17950,6 @@ function buildInjectionScript(
     mc.fillStyle = mGradX;
     mc.fillRect(0, 0, MW, MH);
     mc.restore();
-    void dpr;
   }
 
   let artParX = 0;
@@ -18055,16 +18031,9 @@ function buildInjectionScript(
     const dpr = artMode === "eco" ? Math.min(1.25, baseArtDpr) : baseArtDpr;
     const wInt = Math.round(sbRect.width);
     const hInt = Math.round(bandH);
-    const targetCW = Math.round(wInt * dpr);
-    const targetCH = Math.round(hInt * dpr);
-    if (artW !== wInt || artH !== hInt || artDpr !== dpr || artCanvas.width !== targetCW || artCanvas.height !== targetCH) {
-      artW = wInt;
-      artH = hInt;
-      artDpr = dpr;
-      artCanvas.width = targetCW;
-      artCanvas.height = targetCH;
-      artCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
+    artW = wInt;
+    artH = hInt;
+    artDpr = dpr;
     artCachedRect = {
       left: sbRect.left,
       top: sbRect.top + bandTop,
@@ -18074,7 +18043,9 @@ function buildInjectionScript(
   }
 
   function ensureSidebarArtMounted() {
-    if (instanceDisposed || window.__ghMountGen !== MOUNT_GEN || !BG_ENABLED || window.__ghSplashActive) return;
+    // Task polling and framing can both request a mount before the splash exit timer fires.
+    if (instanceDisposed || window.__ghMountGen !== MOUNT_GEN || !BG_ENABLED ||
+        window.__ghSplashActive || window.__ghPostSplashArtTimer) return;
     // React can discard the entire navigation tree between conversations.
     if (artWrap && (!artWrap.isConnected || !artCanvas?.isConnected)) {
       artObserver?.disconnect();
@@ -18151,9 +18122,8 @@ function buildInjectionScript(
     };
   }
 
-  // Resting look of the sculpture, drawn once: every plate as a sprite (twice the resolution, so that sliding by
-  // fractions of a pixel stays crisp) and the still parts of the light traces as two transparent sheets.
-  const artStill = { key: "", atlas: null, back: null, front: null };
+  // Oversampled sprites keep fractional motion crisp. Trace sheets retain the full display DPR.
+  const artStill = { key: "", q: 2, atlas: null, back: null, front: null };
   function paintPlate(c, P, geo, light) {
     c.fillStyle = geo.gradient;
     c.fill(geo.face);
@@ -18195,7 +18165,8 @@ function buildInjectionScript(
   // Called with every plate and trace already prepared in its resting colours.
   function buildArtStill(key, light) {
     dropArtStill();
-    const q = artDpr * 2, pad = 2, sheetW = 2048;
+    const q = Math.min(3, artDpr * 2), pad = 2, sheetW = 2048;
+    artStill.q = q;
     let x = 0, y = 0, rowH = 0;
     const order = AK_PLATES.map((P) => {
       const g = P.geometry;
@@ -18240,16 +18211,20 @@ function buildInjectionScript(
       cancelArtSchedule();
       return;
     }
-    if (window.__ghSplashActive) {
-      scheduleArtFrame(60);
-      return;
-    }
+    // The exit callback restarts the loop, including after a replay.
+    if (window.__ghSplashActive || window.__ghPostSplashArtTimer) return;
     if (!artCtx || !artCanvas || artW < 80 || artH < 120) {
       scheduleArtFrame(120);
       return;
     }
     if (artWrap && parseFloat(artWrap.style.opacity || "1") <= 0.01) {
       scheduleArtFrame(250);
+      return;
+    }
+    // Keep the one-time polygon clipping and the first mist bake on separate frames.
+    if (!AK_PLATES.length) {
+      prepareSidebarScene();
+      scheduleArtFrame();
       return;
     }
     const isEcoArt = document.documentElement.dataset.ghArt === "eco";
@@ -18301,6 +18276,11 @@ function buildInjectionScript(
     }
 
     const c = artCtx;
+    // Resizing clears a canvas. Keep its last paint visible until we're ready to redraw it.
+    const targetCW = Math.round(W * artDpr), targetCH = Math.round(H * artDpr);
+    if (artCanvas.width !== targetCW) artCanvas.width = targetCW;
+    if (artCanvas.height !== targetCH) artCanvas.height = targetCH;
+    c.setTransform(artDpr, 0, 0, artDpr, 0, 0);
     const akLight = isDaylightPreset();
     const atRest = hov === 0 && bloom === 0 && gl === 1 && !pointerInside && artParX === 0 && artParY === 0;
     const stillKey = [W, H, artDpr, S, akLight].join("|");
@@ -18404,9 +18384,9 @@ function buildInjectionScript(
 
     // 2. Pre-baked Theme-Unified Twilight/Daylight Mineral Mist + Out-of-Focus Deep-Field Crystal Shards
     {
-      const key = W + "x" + H + "@" + artDpr + (akLight ? ":L" : ":D");
+      const key = W + "x" + H + (akLight ? ":L" : ":D");
       if (akMistKey !== key) {
-        buildAkMist(W, H, S, artDpr);
+        buildAkMist(W, H, S);
         akMistKey = key;
       }
       if (akMistCanvas) {
@@ -18442,6 +18422,7 @@ function buildInjectionScript(
       }
 
       const kSpring = 22, kDamp = 6.2;
+      const qInv = 1 / artStill.q;
       for (let i = 0; i < AK_PLATES.length; i++) {
         const P = AK_PLATES[i];
         const levY = Math.sin(t * 0.48 + P.phase) * P.amp;
@@ -18484,7 +18465,7 @@ function buildInjectionScript(
         const geo = P.geometry;
         if (useStill) {
           const sp = P.sprite;
-          c.drawImage(artStill.atlas, sp.x, sp.y, sp.w, sp.h, p0Ref.x + baseOffX + sp.ox, p0Ref.y + baseOffY + sp.oy, sp.w / (artDpr * 2), sp.h / (artDpr * 2));
+          c.drawImage(artStill.atlas, sp.x, sp.y, sp.w, sp.h, p0Ref.x + baseOffX + sp.ox, p0Ref.y + baseOffY + sp.oy, sp.w * qInv, sp.h * qInv);
           continue;
         }
         c.setTransform(artDpr, 0, 0, artDpr, (p0Ref.x + baseOffX) * artDpr, (p0Ref.y + baseOffY) * artDpr);
@@ -18638,7 +18619,7 @@ function buildInjectionScript(
     window.addEventListener("pointerleave", onArtPointerLeave, { passive: true });
     window.addEventListener("pointerdown", onArtPointerDown, true);
     document.addEventListener("visibilitychange", onArtVisibility);
-    if (!window.__ghSplashActive) ensureSidebarArtMounted();
+    // The first task poll mounts art after it has inserted the sidebar controls.
   }
 
   // --- Antigravity Sidebar Wallpaper & Pet Toggles (above Settings; includes community contribution from @wangwei-028) ---
@@ -20367,9 +20348,8 @@ function buildInjectionScript(
         }
       }
     } else {
-      const wrap = document.getElementById(COMPOSER_PEEK_ID);
-      const comp = findActiveComposer();
-      const r = wrap ? wrap.getBoundingClientRect() : (comp ? comp.getBoundingClientRect() : null);
+      const anchor = document.getElementById(COMPOSER_PEEK_ID) || findActiveComposer();
+      const r = anchor?.getBoundingClientRect();
       if (r && r.width > 10) {
         const m = getPeekMetrics();
         const halfH = Math.round(m.catH * 0.5);
@@ -20531,13 +20511,13 @@ function buildInjectionScript(
     peekPanelOpen = true;
     host.style.display = "block";
     if (typeof postPeekPanelVisibility === "function") postPeekPanelVisibility();
-    positionPeekPanel();
     syncPeekPanelOrbState();
+    // Measure once after the display/orb writes, just before the entry transition.
     requestAnimationFrame(() => {
-      if (peekPanelHost && peekPanelOpen) {
+      if (!instanceDisposed && peekPanelOpen && peekPanelHost === host && peekPanelAnchor === reqAnchor) {
         positionPeekPanel();
-        peekPanelHost.classList.add("gh-peek-panel-open");
-        try { peekPanelHost.querySelector("iframe")?.contentWindow?.focus?.(); } catch {}
+        host.classList.add("gh-peek-panel-open");
+        try { host.querySelector("iframe")?.contentWindow?.focus?.(); } catch {}
       }
     });
   }
@@ -20824,11 +20804,7 @@ function buildInjectionScript(
       workbenchMinimizedApplied = false;
       releaseHeldAnimations();
       delete document.documentElement.dataset.ghMinimized;
-      if (typeof syncBgVideoState === "function") {
-        syncBgVideoState();
-      } else if (bgVideo && bgVideo.paused && !window.__ghSplashActive && !isBgVideoPausedByState()) {
-        bgVideo.play().catch(() => {});
-      }
+      if (typeof syncBgVideoState === "function") syncBgVideoState();
       if (wasSleeping && typeof recycleBgVideoIfStale === "function") {
         recycleBgVideoIfStale("resume");
       }
@@ -20994,7 +20970,7 @@ function buildInjectionScript(
 
   function renderComposerSnapPreview(active, relPct) {
     const prevZone = document.getElementById(COMPOSER_SNAP_ID);
-    const sc = findActiveComposer();
+    const sc = active ? findActiveComposer() : null;
     if (!active || !sc) {
       if (prevZone) prevZone.remove();
       document.querySelectorAll(".surface-composer.gh-composer-snap-target").forEach((el) => {
@@ -22057,7 +22033,7 @@ function buildInjectionScript(
     drawPeekStill(Date.now() < peekNapUntil ? "sleep.png" : "rest.png");
     schedulePeekBlink();
     if (Date.now() >= peekNapUntil && peekWorkState && peekWorkState !== "idle") applyPeekWorkState(peekWorkState);
-    syncComposerPeekDodge(true);
+    syncComposerPeekDodge(true, composer);
     if (peekPanelOpen) {
       positionPeekPanel();
       syncPeekPanelOrbState();
@@ -26668,14 +26644,27 @@ function buildInjectionScript(
 
   window.__ghOnSplashEnd = () => {
     if (instanceDisposed) return;
+    try { updateBgFraming(); } catch {}
     try {
-      updateBgFraming();
       if (typeof window.__ghSyncBgVideoState === "function") {
         window.__ghSyncBgVideoState();
-      } else if (bgVideo && bgVideo.paused && BG_ENABLED && HAS_BG_VIDEO && document.documentElement.dataset.ghGpu !== "0") {
-        bgVideo.play().catch(() => {});
+      } else {
+        syncBgVideoState();
       }
-      if (BG_ENABLED) ensureSidebarArtMounted();
+    } catch {}
+    try {
+      if (BG_ENABLED) {
+        // Stagger sidebar 3D sculpture mount after splash exit so mist/atlas bake never collides with video wake frame.
+        if (typeof setTimeout === "function") {
+          if (window.__ghPostSplashArtTimer) clearTimeout(window.__ghPostSplashArtTimer);
+          window.__ghPostSplashArtTimer = setTimeout(() => {
+            window.__ghPostSplashArtTimer = null;
+            if (!instanceDisposed && !window.__ghSplashActive && BG_ENABLED) ensureSidebarArtMounted();
+          }, 180);
+        } else {
+          ensureSidebarArtMounted();
+        }
+      }
       detectTaskState();
       triggerAutoQuotaBootCheck(900);
     } catch {}
@@ -27088,6 +27077,7 @@ ${getSplashScriptSource()}
     }
     if (typeof cleanupEmbeddedPet === "function") cleanupEmbeddedPet();
     if (frameTimer) clearTimeout(frameTimer);
+    if (window.__ghPostSplashArtTimer) { clearTimeout(window.__ghPostSplashArtTimer); window.__ghPostSplashArtTimer = null; }
     if (rectTimer) clearTimeout(rectTimer);
     composerResize?.disconnect();
     if (fxVeilTimer) clearTimeout(fxVeilTimer);
@@ -27205,10 +27195,8 @@ ${getSplashScriptSource()}
     mo.disconnect();
     if (ro) ro.disconnect();
     if (onBgVisibility) document.removeEventListener("visibilitychange", onBgVisibility);
-    if (typeof window.__ghSyncBgVideoState === "function") {
-      window.removeEventListener("focus", window.__ghSyncBgVideoState);
-      window.removeEventListener("blur", window.__ghSyncBgVideoState);
-    }
+    window.removeEventListener("focus", syncBgVideoState);
+    window.removeEventListener("blur", syncBgVideoState);
     window.removeEventListener("resize", scheduleBgFraming);
     window.removeEventListener("resize", scheduleScreenMetricsReport);
     if (screenReportTimer) { clearTimeout(screenReportTimer); screenReportTimer = null; }

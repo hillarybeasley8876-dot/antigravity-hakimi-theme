@@ -1,5 +1,7 @@
 // node --test tests/companion-backend.test.mjs
 import test from "node:test";
+import "./companion-panel.cases.mjs";
+import { splashCases } from "./companion-splash.cases.mjs";
 import assert from "node:assert/strict";
 import { once, EventEmitter } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
@@ -765,6 +767,7 @@ test("front-only particles never clear the back layer, and both layers clear onc
     clears: 0, clearRect() { this.clears++; }, save() {}, restore() {}, beginPath() {},
     stroke() {}, ellipse() {}, fillText() {}, translate() {}, scale() {}, arc() {}, fill() {},
     createRadialGradient() { return { addColorStop() {} }; },
+    createLinearGradient() { return { addColorStop() {} }; },
   });
   const bgFxCtx = layer(), fxCtx = layer();
   const env = { bgFxCtx, fxCtx, mode: "rest", pomoEndAt: 0, activeEggFx: {}, wandMode: false, wandTrail: [],
@@ -7790,10 +7793,10 @@ test("Issue #35: routes invalidate framing without a resize and a stale shell fl
   assert.deepEqual([...holes], [box]);
 });
 
-function mountWallpaper({ hidden = false, focused = true, splash = false, smooth = false, rvfc = true, initialReadyState = 2, imageMode = "manual", play } = {}) {
+function mountWallpaper({ hidden = false, focused = true, splash = false, gpu = true, smooth = false, rvfc = true, initialReadyState = 2, imageMode = "manual", play } = {}) {
   const js = wallpaperInjectionSection("  let bgLayer = null;", "  let lastReportedScreenSig =", {
     VERSION: "test", COMPANION_MTIME: 100, process: { pid: 123 },
-  });
+  }) + wallpaperInjectionSection("window.__ghOnSplashEnd = () =>", "// --- Tectonic Crystal");
   const timers = new Set(), frames = [], images = [];
   let now = 1000;
   function advance(ms) {
@@ -7903,11 +7906,13 @@ function mountWallpaper({ hidden = false, focused = true, splash = false, smooth
     querySelector: () => null,
   });
   document.documentElement.dataset.ghVidUnfocus = "1";
+  document.documentElement.dataset.ghGpu = gpu ? "1" : "0";
   const window = Object.assign(new EventTarget(), { __ghSplashActive: splash });
   const api = vm.runInNewContext(js + "\n({ get vid() { return bgVideo; }, bgLayer, pauseBgForSleep, syncBgVideoState, crossfadeWallpaper })", {
     document, window, Date: { now: () => now }, console: { warn() {} }, Image: MockImage,
     setTimeout(fn, ms) { const timer = { fn, at: now + ms }; timers.add(timer); return timer; },
     clearTimeout(t) { timers.delete(t); }, requestAnimationFrame(cb) { frames.push(cb); },
+    updateBgFraming() {}, ensureSidebarArtMounted() {}, detectTaskState() {}, triggerAutoQuotaBootCheck() {},
     instanceDisposed: false, isWorkbenchUnseen: () => document.hidden || Boolean(window.__ghWorkbenchSleeping), willPlayBootSplash: splash, hadPriorThemeMount: smooth, USE_EMBEDDED_PET: false,
     BG_LAYER_ID: "gemini-hakimi-bg-layer", BG_VIDEO_ID: "gemini-hakimi-bg-video", HOST_PLATFORM: "win32",
     BG_ENABLED: true, HAS_BG_VIDEO: true, BG_FRAMING: "canvas-cover", BG_URL: "/bg.jpg", BG_VIDEO_URL: "/bg.mp4",
@@ -7930,7 +7935,6 @@ test("Issue #35: hidden, unfocused, GPU-disabled and splash startup only time ou
     assert.equal(w.poster().parentElement.style["--gh-stage-img"], 'url("/bg.jpg")');
     assert.equal(w.timers.size, 0);
     w.advance(6000);
-    if (opts.splash) v.play(); // splash may wake the decoder before calling sync
     w.window.__ghSplashActive = false;
     w.document.hidden = false;
     w.document.focused = true;
@@ -8426,7 +8430,7 @@ test("Issue #35: CDP and injection agree on fallback, missing layers and empty s
 
   // Round-5 P2-R5-02: under ghGpu="0", an unframed opacity:0 video cannot satisfy hasBg or hasVideo once its poster fails.
   let gpuOffPosterFailed = true;
-  let videoHiddenUnframed = true;
+  const deferred = mountWallpaper({ splash: true, gpu: false });
   const gpuEnv = {
     window: { __geminiHakimiLoopVersion: "v1" }, TARGET_VERSION: "v1", BG_ENABLED: true, HAS_BG_VIDEO: true,
     THEME_STYLE_ID: "gemini-hakimi-theme-style", BG_LAYER_ID: "gemini-hakimi-bg-layer", BG_VIDEO_ID: "gemini-hakimi-bg-video",
@@ -8436,10 +8440,10 @@ test("Issue #35: CDP and injection agree on fallback, missing layers and empty s
         if (id === gpuEnv.THEME_STYLE_ID) return {};
         if (id === gpuEnv.BG_LAYER_ID) {
           return {
-            querySelector: sel => sel.includes(':not([data-gh-hidden-unframed="1"])') ? (!gpuOffPosterFailed || !videoHiddenUnframed) : true,
+            querySelector: sel => sel.includes(':not([data-gh-hidden-unframed="1"])') ? (!gpuOffPosterFailed || deferred.vid.dataset.ghHiddenUnframed !== "1") : true,
           };
         }
-        if (id === gpuEnv.BG_VIDEO_ID) return { dataset: videoHiddenUnframed ? { ghHiddenUnframed: "1" } : {} };
+        if (id === gpuEnv.BG_VIDEO_ID) return deferred.vid;
         return null;
       },
       querySelector: sel => {
@@ -8456,6 +8460,12 @@ test("Issue #35: CDP and injection agree on fallback, missing layers and empty s
   const gpuHealthyInfo = vm.runInNewContext(probe, gpuEnv);
   assert.equal(gpuHealthyInfo.hasBg, true);
   assert.equal(gpuHealthyInfo.hasVideo, true);
+  assert.equal(vm.runInNewContext("(() => {" + guard + "})()", gpuEnv), "already-mounted");
+
+  gpuEnv.document.documentElement.dataset.ghGpu = "1";
+  assert.equal(deferred.vid.src, undefined);
+  const deferredInfo = vm.runInNewContext(probe, gpuEnv);
+  assert.ok(deferredInfo.hasBg && deferredInfo.hasVideo, "a cold, deferred video must satisfy the CDP probe");
   assert.equal(vm.runInNewContext("(() => {" + guard + "})()", gpuEnv), "already-mounted");
 });
 
@@ -8653,4 +8663,144 @@ test("Issue #36: PDF.js and react-pdf text/annotation layers clear shadows, pres
   assert.match(css, /html\[data-gh-preset="daylight"\] body :is\(\.textLayer, \.react-pdf__Page__textContent\) \.text-transparent::selection\s*\{\s*background:\s*rgba\(88, 152, 252, 0\.24\)\s*!important;\s*\}/);
   assert.match(css, /html\[data-gh-preset="daylight"\] :is\(input:not\(\[type="button"\], \[type="submit"\], \[type="reset"\]\), textarea, \[contenteditable="true"\]\):not\(\.text-transparent\):not\(:where\(\.annotationLayer, \.react-pdf__Page__annotations, \.textLayer, \.react-pdf__Page__textContent\) \*\)/);
   assert.match(css, /mark:not\(:where\(\.textLayer, \.react-pdf__Page__textContent\) \*\)/);
+});
+
+splashCases(mountWallpaper);
+
+test("Issue #37: missing wallpaper hook still honors focus, first-frame ownership and splash replay", () => {
+  const plays = [];
+  const w = mountWallpaper({ splash: true, focused: false, imageMode: "auto-ok", play: v => { plays.push(v.src); } });
+  delete w.window.__ghSyncBgVideoState;
+  const v = w.vid;
+  w.window.__ghSplashActive = false;
+  w.window.__ghOnSplashEnd();
+  assert.equal(v.src, undefined, "an unfocused exit must respect pause-on-unfocus");
+  assert.deepEqual(plays, []);
+  w.document.focused = true;
+  w.window.__ghOnSplashEnd();
+  assert.deepEqual(plays, ["/bg.mp4"]);
+  assert.equal(v.preload, "auto");
+  const staleFrame = v.frame;
+  w.window.__ghSplashActive = true;
+  w.syncBgVideoState();
+  assert.equal(v.paused, true);
+  staleFrame();
+  w.advance(6000);
+  assert.ok(w.poster(), "a stale frame must not uncover a paused video during replay");
+  w.window.__ghSplashActive = false;
+  w.window.__ghOnSplashEnd();
+  assert.deepEqual(plays, ["/bg.mp4", "/bg.mp4"]);
+  v.frame();
+  assert.equal(w.poster(), undefined);
+});
+
+test("Issue #37: GPU-disabled boot keeps a single 5.5s poster deadline across splash exit", () => {
+  const w = mountWallpaper({ splash: true, gpu: false });
+  const v = w.vid;
+  assert.equal(Number(w.poster().dataset.ghPosterVerifyUntil), 6500);
+  w.advance(3000);
+  w.window.__ghSplashActive = false;
+  w.window.__ghOnSplashEnd();
+  assert.equal(w.images.length, 1);
+  w.advance(2499);
+  assert.equal(w.poster().dataset.ghImgFailed, undefined);
+  w.advance(1);
+  assert.equal(w.poster().dataset.ghImgFailed, "1");
+  assert.equal(v.src, undefined);
+  assert.ok(v.paused);
+  w.document.documentElement.dataset.ghGpu = "1";
+  w.syncBgVideoState();
+  assert.equal(v.src, "/bg.mp4");
+  v.frame();
+  assert.equal(w.poster(), undefined);
+});
+
+test("Issue #37: swaps during splash defer both decoders, then start only the chosen wallpaper", () => {
+  for (const result of ["poster", "frame", "abort", "superseded"]) {
+    const plays = [];
+    const w = mountWallpaper({ splash: true, play: v => { plays.push(v.src); } });
+    const original = w.vid;
+    w.images[0].succeed();
+    w.crossfadeWallpaper({ hasVideo: true, imgUrl: "/b.jpg", videoUrl: "/b.mp4", assetVersion: "b" });
+    const incoming = w.bgLayer.querySelectorAll("video")[1];
+    if (result === "poster") w.images[1].succeed();
+    else w.images[1].fail();
+    w.advance(6000);
+    assert.equal(incoming.src, undefined);
+    assert.equal(incoming.dataset.ghDeferredSrc, "/b.mp4");
+    assert.deepEqual(plays, []);
+    w.window.__ghSplashActive = false;
+    w.window.__ghOnSplashEnd();
+    assert.deepEqual(plays, ["/b.mp4"]);
+    if (result === "abort") {
+      incoming.fire("error");
+      assert.equal(w.vid, original);
+      assert.deepEqual(plays, ["/b.mp4", "/bg.mp4"]);
+      assert.equal(incoming.isConnected, false);
+    } else if (result === "superseded") {
+      w.crossfadeWallpaper({ hasVideo: true, imgUrl: "/c.jpg", videoUrl: "/c.mp4", assetVersion: "c" });
+      w.images[2].succeed();
+      assert.deepEqual(plays, ["/b.mp4", "/c.mp4"]);
+      assert.equal(incoming.isConnected, false);
+      assert.equal(w.vid.src, "/c.mp4");
+    } else {
+      incoming.frame();
+      w.advance(800);
+      assert.equal(w.vid, incoming);
+      assert.equal(original.isConnected, false);
+      assert.equal(original.dataset.ghDeferredSrc, undefined);
+      assert.equal(original.flushed, undefined, "an empty media element needs no load() to release a decoder");
+      assert.equal(w.poster(), undefined);
+    }
+  }
+});
+
+test("Issue #37: cold-boot splash defers wallpaper video decode, uses Path2D/batched 60fps rendering, caps sidebar mist & skips no-op native panel blur", () => {
+  // 1) Deferred cold-boot <video> loading during boot splash: zero preload/src contention while splash plays, materializes on exit
+  const wSplash = mountWallpaper({ splash: true, imageMode: "auto-ok" });
+  const v = wSplash.vid;
+  assert.equal(v.preload, "none", "boot splash must keep background video preload=none to avoid cold-boot decoder contention");
+  assert.equal(v.src, undefined, "boot splash must not attach video src before splash finishes");
+  assert.equal(v.dataset.ghDeferredSrc, "/bg.mp4");
+  assert.equal(v.paused, true);
+  assert.ok(wSplash.poster(), "2K static poster stays mounted underneath splash");
+  wSplash.advance(6000);
+  assert.equal(wSplash.vid, v, "deferred video must not trigger stall fallback during splash");
+
+  // Once splash finishes, syncBgVideoState materializes src, sets preload=auto, arms frame watch and starts playback
+  wSplash.window.__ghSplashActive = false;
+  wSplash.syncBgVideoState();
+  assert.equal(v.preload, "auto");
+  assert.equal(v.src, "/bg.mp4");
+  assert.equal(v.dataset.ghDeferredSrc, undefined);
+  assert.equal(v.paused, false);
+  v.frame();
+  assert.equal(v.style.opacity, "");
+  assert.equal(wSplash.poster(), undefined);
+
+  // Non-splash startup mounts video immediately as before
+  const wNormal = mountWallpaper({ splash: false, imageMode: "auto-ok" });
+  assert.equal(wNormal.vid.preload, "auto");
+  assert.equal(wNormal.vid.src, "/bg.mp4");
+  assert.equal(wNormal.vid.dataset.ghDeferredSrc, undefined);
+
+  // 2) Splash choreography eliminates per-letter drop-shadow filter churn, premature dissolve wake, and adds Path2D + 60fps Windows pacing + adaptive DPR
+  const splashSrc = fs.readFileSync(path.join(source, "splash-choreography.js"), "utf8");
+  assert.doesNotMatch(splashSrc, /charEls\[ci\]\.style\.filter\s*=/, "splash title shimmer must not mutate per-letter drop-shadow filters every frame");
+  assert.doesNotMatch(splashSrc, /elapsed >= DISSOLVE_AT - 0\.24[\s\S]{0,60}wakeBgBeforeDissolve/, "splash must not wake 4K video decoder during dissolve fade-out");
+  assert.match(splashSrc, /facePath: localPath\(P, P\.pts\)/);
+  assert.match(splashSrc, /baseC\.gradCache/);
+
+  // 3) Sidebar mist offscreen bake capped <=144px, atlas oversample bounded <=3, and post-splash mount staggered
+  const lcSrc = fs.readFileSync(path.join(source, "loop-companion.mjs"), "utf8");
+  assert.match(lcSrc, /const mistScale = Math\.min\(0\.75, 144 \/ Math\.max\(1, W, H\)\);/);
+  assert.match(lcSrc, /const q = Math\.min\(3, artDpr \* 2\)/);
+  assert.match(lcSrc, /window\.__ghPostSplashArtTimer = setTimeout/);
+
+  // 4) Standalone native pet Quick Panel disables no-op 34px backdrop-filter and Pomodoro drops per-frame shadowBlur
+  const petHtml = fs.readFileSync(path.join(source, "pet-window.html"), "utf8");
+  assert.match(petHtml, /html\[data-gh-native-host="1"\] body\.panel-only #quick-panel\s*\{[\s\S]*?backdrop-filter:\s*none\s*!important;/);
+  const pomoSection = petHtml.slice(petHtml.indexOf("// 1. Focus Pomodoro 3D depth-split"), petHtml.indexOf("// 2. Active Easter Egg Special Overlays"));
+  assert.doesNotMatch(pomoSection, /\.shadowBlur\s*=/, "active Pomodoro ring must avoid per-frame shadowBlur");
+  assert.match(pomoSection, /drawGlowStarCached\(/);
 });

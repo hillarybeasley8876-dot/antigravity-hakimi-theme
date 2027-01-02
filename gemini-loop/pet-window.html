@@ -875,6 +875,11 @@
     body.panel-only #pet-stage, body.panel-only #restore-orb { display: none !important; }
     body.panel-only #quick-panel { display: flex !important; position: fixed; top: 22px; left: 28px; right: 28px; bottom: 34px; height: auto; }
     body.panel-only.peek-panel #quick-panel { top: 14px; left: 16px; right: 16px; bottom: 14px; }
+    /* Standalone WebView2 and WKWebView panels have only transparency behind the glass. */
+    html[data-gh-native-host="1"] body.panel-only #quick-panel {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
     body.panel-open #quick-panel { display: flex; }
 
     .qp-head {
@@ -3853,9 +3858,13 @@
       try { return new URLSearchParams(window.location.search).get("host") === "peek"; } catch { return false; }
     })();
     if (IS_PEEK_PANEL_HOST) document.body.classList.add("peek-panel");
+    // WebView bridges can also be exposed to subframes. Only a standalone
+    // panel has an empty backdrop, even when its parent is a native WebView.
+    const IS_NATIVE_HOST = !IS_EMBEDDED_HOST && Boolean(window.chrome?.webview || window.webkit?.messageHandlers?.pet);
+    if (IS_PANEL_VIEW && IS_NATIVE_HOST && !IS_PEEK_PANEL_HOST) document.documentElement.dataset.ghNativeHost = "1";
     // Native and embedded panel windows are preloaded while still closed.
     // Their initial and subsequent visibility arrive via the panel-state SSE.
-    const managedPanel = IS_PANEL_VIEW && Boolean(IS_EMBEDDED_HOST || window.webkit?.messageHandlers?.pet || window.chrome?.webview);
+    const managedPanel = IS_PANEL_VIEW && (IS_EMBEDDED_HOST || IS_NATIVE_HOST);
     panelUiPaused = managedPanel;
     let hostPetMode = "";
     let desktopFloatingActive = true;
@@ -3944,9 +3953,9 @@
       } else {
         const scroll = qpBody?.scrollTop || 0;
         updateCdpUi(cdpConnected, false);
+        if (activeTab === "settings") maybeSilentRefreshUpdate();
         renderQuickPanel(true);
         if (scroll && qpBody) qpBody.scrollTop = scroll;
-        if (activeTab === "settings") maybeSilentRefreshUpdate();
       }
     }
 
@@ -4898,14 +4907,24 @@
       enqueueCompanionPost(`${BASE}/api/pet-prefs`, patch);
     }
 
-    if (quickPanelEl) {
+    if (IS_PANEL_VIEW && quickPanelEl) {
+      let specularRaf = 0, pointerX = 0, pointerY = 0;
       quickPanelEl.addEventListener("pointermove", (ev) => {
-        if (document.documentElement.dataset.ghSpecular === "0") return;
-        const r = quickPanelEl.getBoundingClientRect();
-        quickPanelEl.style.setProperty("--gh-mx", Math.round(ev.clientX - r.left) + "px");
-        quickPanelEl.style.setProperty("--gh-my", Math.round(ev.clientY - r.top) + "px");
+        if (panelUiPaused || document.documentElement.dataset.ghSpecular === "0") return;
+        pointerX = ev.clientX;
+        pointerY = ev.clientY;
+        if (specularRaf) return;
+        specularRaf = requestAnimationFrame(() => {
+          specularRaf = 0;
+          if (panelUiPaused || document.documentElement.dataset.ghSpecular === "0") return;
+          const r = quickPanelEl.getBoundingClientRect();
+          quickPanelEl.style.setProperty("--gh-mx", Math.round(pointerX - r.left) + "px");
+          quickPanelEl.style.setProperty("--gh-my", Math.round(pointerY - r.top) + "px");
+        });
       });
       quickPanelEl.addEventListener("pointerleave", () => {
+        if (specularRaf) cancelAnimationFrame(specularRaf);
+        specularRaf = 0;
         quickPanelEl.style.removeProperty("--gh-mx");
         quickPanelEl.style.removeProperty("--gh-my");
       });
@@ -5993,14 +6012,15 @@
     const starStampCache = new Map();
     let starStampDpr = 0;
     const floorBloomCache = new Map();
+    let pomoPaint = null;
 
-    // Pre-bake exact native shadowBlur stars once per (color, radius, blur) at native DPR.
-    function drawGlowStarCached(c, x, y, r, rot, color, blur) {
+    // Bake each star and its glow once at the current canvas DPR.
+    function drawGlowStarCached(c, x, y, r, rot, color, blur, shadowColor = color, fixedRadius = false) {
       if (typeof document === "undefined" || !c || typeof c.drawImage !== "function") {
         c.fillStyle = color;
         if (blur > 0) {
           c.shadowBlur = blur;
-          c.shadowColor = color;
+          c.shadowColor = shadowColor;
         }
         drawFourPointStar(c, x, y, r, rot);
         return;
@@ -6011,9 +6031,9 @@
         floorBloomCache.clear();
         starStampDpr = dpr;
       }
-      const rQ = Math.max(2, Math.round(r * 2) / 2);
+      const rQ = fixedRadius ? r : Math.max(2, Math.round(r * 2) / 2);
       const bQ = Math.max(0, Math.round(blur));
-      const key = `${color}|${rQ}|${bQ}`;
+      const key = `${color}|${shadowColor}|${rQ}|${bQ}`;
       let stamp = starStampCache.get(key);
       if (!stamp) {
         const pad = Math.ceil(rQ + bQ * 2.2 + 2);
@@ -6027,7 +6047,7 @@
           oc.fillStyle = color;
           if (bQ > 0) {
             oc.shadowBlur = bQ;
-            oc.shadowColor = color;
+            oc.shadowColor = shadowColor;
           }
           drawFourPointStar(oc, pad, pad, rQ, 0);
           stamp = { canvas: off, pad, cssSide };
@@ -6317,15 +6337,25 @@
         const frac = Math.min(1, pomoRemain / pomoTotalMs);
         const cx = petCx, cy = H * 0.926, rx = W * 0.215 * petRxScale, ry = H * 0.044;
 
+        // The two depth layers use the same canvas coordinates. Only the
+        // angle changes on most frames, so reuse both gradients across arcs.
+        if (!pomoPaint || pomoPaint.cx !== cx || pomoPaint.cy !== cy || pomoPaint.rx !== rx) {
+          const floor = bgFxCtx.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx * 1.16);
+          floor.addColorStop(0, "rgba(154, 198, 255, 0.14)");
+          floor.addColorStop(0.58, "rgba(245, 166, 216, 0.07)");
+          floor.addColorStop(1, "rgba(148, 198, 255, 0)");
+          const arc = fxCtx.createLinearGradient(cx - rx, cy, cx + rx, cy);
+          arc.addColorStop(0, "#8ab8ff");
+          arc.addColorStop(0.5, "#f4d898");
+          arc.addColorStop(1, "#f5a6d8");
+          pomoPaint = { cx, cy, rx, floor, arc };
+        }
+
         // Soft starlight floor sanctuary aura strictly behind Hakimi
         bgFxCtx.save();
         bgFxCtx.translate(cx, cy);
         bgFxCtx.scale(1, ry / rx);
-        const floorGlow = bgFxCtx.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx * 1.16);
-        floorGlow.addColorStop(0, "rgba(154, 198, 255, 0.14)");
-        floorGlow.addColorStop(0.58, "rgba(245, 166, 216, 0.07)");
-        floorGlow.addColorStop(1, "rgba(148, 198, 255, 0)");
-        bgFxCtx.fillStyle = floorGlow;
+        bgFxCtx.fillStyle = pomoPaint.floor;
         bgFxCtx.beginPath();
         bgFxCtx.arc(0, 0, rx * 1.16, 0, Math.PI * 2);
         bgFxCtx.fill();
@@ -6349,30 +6379,27 @@
         fxCtx.stroke();
         fxCtx.restore();
 
-        // Depth-split luminous progress arc
+        // Depth-split luminous progress arc with a wider glow stroke.
         const startAng = -Math.PI / 2;
         const endAng = startAng + Math.PI * 2 * frac;
         forEachDepthEllipseSubArc(startAng, endAng, (c, segStart, segEnd, isFront) => {
           c.save();
-          const grad = c.createLinearGradient(cx - rx, cy, cx + rx, cy);
-          grad.addColorStop(0, "#8ab8ff");
-          grad.addColorStop(0.5, "#f4d898");
-          grad.addColorStop(1, "#f5a6d8");
-          c.strokeStyle = grad;
-          c.globalAlpha = isFront ? 1.0 : 0.84;
-          c.lineWidth = isFront ? 2.7 : 2.2;
           c.lineCap = "butt";
-          c.shadowColor = isFront ? "rgba(164, 202, 255, 0.72)" : "rgba(164, 202, 255, 0.45)";
-          c.shadowBlur = isFront ? 7 : 5;
           const padStart = !isFront && segStart > startAng + 1e-4 ? segStart - 0.015 : segStart;
           const padEnd = !isFront && segEnd < endAng - 1e-4 ? segEnd + 0.015 : segEnd;
           c.beginPath();
           c.ellipse(cx, cy, rx, ry, 0, padStart, padEnd);
+          c.strokeStyle = isFront ? "rgba(164, 202, 255, 0.28)" : "rgba(164, 202, 255, 0.16)";
+          c.lineWidth = isFront ? 7.2 : 5.4;
+          c.stroke();
+          c.strokeStyle = pomoPaint.arc;
+          c.globalAlpha = isFront ? 1.0 : 0.84;
+          c.lineWidth = isFront ? 2.7 : 2.2;
           c.stroke();
           c.restore();
         });
 
-        // Depth-sorted leading starlight spark at the progress tip
+        // Depth-sorted leading starlight spark at the progress tip.
         if (frac > 0.005) {
           const tipFront = Math.sin(endAng) >= 0;
           const tipCtx = tipFront ? fxCtx : bgFxCtx;
@@ -6380,10 +6407,7 @@
           const tipY = cy + Math.sin(endAng) * ry;
           tipCtx.save();
           tipCtx.globalAlpha = tipFront ? 0.96 : 0.78;
-          tipCtx.shadowColor = "#fde68a";
-          tipCtx.shadowBlur = tipFront ? 9 : 6;
-          tipCtx.fillStyle = "#fff8dc";
-          drawFourPointStar(tipCtx, tipX, tipY, tipFront ? 4.6 : 3.8, now * 0.003);
+          drawGlowStarCached(tipCtx, tipX, tipY, tipFront ? 4.6 : 3.8, now * 0.003, "#fff8dc", tipFront ? 9 : 6, "#fde68a", true);
           tipCtx.restore();
         }
       }
@@ -7531,6 +7555,9 @@
     }
 
     function syncCanvasSize() {
+      // The panel runs the command engine but never paints the pet. Avoid a
+      // layout read and five hidden backing-store resizes when it opens.
+      if (IS_PANEL_VIEW) return;
       const maxDpr = resolvePetMaxDpr();
       const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
       const w = Math.max(1, canvasBox.clientWidth || Math.round(prefs.sizePx * 1.5));
@@ -7538,9 +7565,9 @@
       const stageW = Math.max(w, stageEl?.clientWidth || window.innerWidth || w);
       const stageH = Math.max(h, stageEl?.clientHeight || window.innerHeight || h);
       const boxTop = Number.isFinite(canvasBox?.offsetTop) ? canvasBox.offsetTop : 50;
-      const nextPadX = IS_PANEL_VIEW ? 0 : Math.max(0, Math.min(Math.round(w * 0.18), Math.floor((stageW - w) / 2)));
-      const nextPadTop = IS_PANEL_VIEW ? 0 : Math.max(0, Math.min(28, Math.floor(boxTop)));
-      const nextPadBot = IS_PANEL_VIEW ? 0 : Math.max(0, Math.min(48, Math.floor(Math.max(0, stageH - boxTop - h))));
+      const nextPadX = Math.max(0, Math.min(Math.round(w * 0.18), Math.floor((stageW - w) / 2)));
+      const nextPadTop = Math.max(0, Math.min(28, Math.floor(boxTop)));
+      const nextPadBot = Math.max(0, Math.min(48, Math.floor(Math.max(0, stageH - boxTop - h))));
       hoverBoxRect = null;
       viewW = w;
       viewH = h;
@@ -7624,11 +7651,13 @@
         if (typeof wakeLoopNow === "function") wakeLoopNow();
       });
     }
-    window.addEventListener("resize", syncCanvasSize);
-    if (typeof ResizeObserver === "function" && canvasBox) {
-      new ResizeObserver(() => syncCanvasSize()).observe(canvasBox);
+    if (!IS_PANEL_VIEW) {
+      window.addEventListener("resize", syncCanvasSize);
+      if (typeof ResizeObserver === "function" && canvasBox) {
+        new ResizeObserver(() => syncCanvasSize()).observe(canvasBox);
+      }
+      syncCanvasSize();
     }
-    syncCanvasSize();
 
     // --- Full 106-Action Catalog (Core 18 + 88 Expansion) & Solar/Chinese-Lunar Festival Engine ---
     const ACTION_CATS = [
@@ -12716,13 +12745,16 @@
       if (manual) showBubble(tt("toast.checkingUpdate"), "", 2400);
       updateState.checking = true;
       renderUpdateBanner();
-      if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+      // Opening Settings already paints synchronously. Coalesce background
+      // checks with that paint or the accompanying update-status event.
+      if (manual) renderQuickPanel();
+      else if (activeTab === "settings") schedulePanelRefresh();
       try {
         const r = await fetch(`${BASE}/api/update/check`, { method: "POST" });
         const d = await r.json();
         updateState = { ...updateState, ...d };
         renderUpdateBanner();
-        if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+        schedulePanelRefresh();
         if (manual) {
           if (updateState.error) showBubble(tt("set.updateErr", { err: updateState.error }), "error", 4200);
           else if (updateState.hasUpdate) {
@@ -12736,7 +12768,7 @@
         updateState.checking = false;
         if (manual) showBubble(tt("toast.updateFail", { err: String(e?.message || e) }), "error", 3600);
         renderUpdateBanner();
-        if (IS_PANEL_VIEW || panelOpen) renderQuickPanel();
+        schedulePanelRefresh();
       }
     }
 
@@ -13085,10 +13117,10 @@
     }
 
     function schedulePanelRefresh() {
-      if (panelUiPaused || panelRefreshRaf || (!IS_PANEL_VIEW && !panelOpen)) return;
+      if (!IS_PANEL_VIEW || panelUiPaused || panelRefreshRaf) return;
       panelRefreshRaf = requestAnimationFrame(() => {
         panelRefreshRaf = 0;
-        if (panelUiPaused || (!IS_PANEL_VIEW && !panelOpen)) return;
+        if (panelUiPaused) return;
         const scroll = qpBody?.scrollTop || 0;
         renderQuickPanel();
         if (scroll && qpBody) qpBody.scrollTop = scroll;
@@ -13097,6 +13129,8 @@
 
     function renderQuickPanel(force = false) {
       if (panelUiPaused) return;
+      // The pet WebView receives panelOpen for its separate panel window.
+      if (!IS_PANEL_VIEW) return;
       updateHeaderMeta();
       updateStaticChromeLang();
       document.querySelectorAll(".qp-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === activeTab));
@@ -13108,6 +13142,10 @@
         return;
       }
       accentRerenderDeferred = false;
+      if (panelRefreshRaf) {
+        cancelAnimationFrame(panelRefreshRaf);
+        panelRefreshRaf = 0;
+      }
 
       const unlockedSet = new Set(prefs.unlockedEggs || []);
       const eggCount = unlockedSet.size;

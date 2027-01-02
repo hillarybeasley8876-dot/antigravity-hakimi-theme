@@ -281,6 +281,42 @@ test("pointer highlights reuse a measured card within 250ms and drop detached ta
   assert.equal(spec.active(), null);
 });
 
+test("Issue #37: wallpaper framing batches geometry, override removal and background reads", () => {
+  const events = [];
+  function shell() {
+    let color = "";
+    return {
+      querySelectorAll: () => [],
+      style: {
+        getPropertyValue: () => color, getPropertyPriority: () => color ? "important" : "",
+        setProperty(_, value) { events.push("paint"); color = value; },
+        removeProperty() { events.push("restore"); color = ""; },
+      },
+    };
+  }
+  const root = shell();
+  const env = {
+    BG_ENABLED: true, CANVAS_COVER: true, CUSTOM_WALLPAPER: true, BG_FOCAL_X: 0.5,
+    instanceDisposed: false, bgLayer: { isConnected: true }, window: { innerWidth: 1200, innerHeight: 850 },
+    document: {
+      head: new EventTarget(), body: shell(), getElementById: () => root,
+      documentElement: { dataset: { ghBg: "1" }, style: { setProperty() {} } },
+      querySelector: () => ({ getBoundingClientRect() { events.push("rect"); return rect(0, 0, 200, 800); } }),
+    },
+    MutationObserver: class { disconnect() {} observe() {} }, getActiveBrowserHoleRects: () => [],
+    getComputedStyle(el) {
+      events.push("read");
+      return { backgroundColor: el.style.getPropertyValue() || "rgb(0, 0, 0)" };
+    },
+  };
+  const frame = vm.runInNewContext(injected("let lastFramingBgW =", "let frameTimer = null;") +
+    "\n() => { shellNeedsRemeasure = true; updateBgFraming(); }", env);
+  frame();
+  events.length = 0;
+  frame();
+  assert.deepEqual(events, ["rect", "rect", "restore", "restore", "read", "read", "paint", "paint"]);
+});
+
 test("sidebar bounds reuse a clipped row, refresh when it moves, and release a removed sidebar", () => {
   let scans = 0, disposals = 0, disconnects = 0;
   const row = element(rect(0, 590, 210, 48));
@@ -317,6 +353,82 @@ test("sidebar bounds reuse a clipped row, refresh when it moves, and release a r
   mount();
   assert.deepEqual([disposals, disconnects, canvas.width, canvas.height], [1, 1, 0, 0]);
   assert.deepEqual([env.artCanvas, env.artWrap, env.artCtx, env.artCachedRect], [null, null, null, null]);
+});
+
+test("Issue #37: sidebar waits out the splash timer, preserves sprite scale and redraws on resize", () => {
+  const frames = [], timers = [], blits = [];
+  let bakes = 0, polls = 0;
+  function canvas() {
+    const cv = { width: 300, height: 150, isConnected: true };
+    const ctx = {
+      canvas: cv, setTransform() {}, save() {}, restore() {}, clearRect() {}, beginPath() {},
+      moveTo() {}, lineTo() {}, closePath() {}, fill() {}, fillRect() {}, stroke() {},
+      createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }),
+      putImageData() { bakes++; },
+      drawImage(...args) { if (args.length === 9) blits.push(args); },
+    };
+    cv.getContext = () => ctx;
+    return cv;
+  }
+  const main = canvas();
+  const sb = element(rect(0, 0, 210, 1200));
+  const scroll = element(rect(0, 0, 210, 1080));
+  scroll.querySelectorAll = () => [element(rect(0, 60, 200, 40))];
+  sb.children = [scroll, element(rect(0, 1100, 210, 100))];
+  sb.querySelector = () => scroll;
+  const wrap = { parentElement: sb, style: {}, isConnected: true, querySelector: () => main };
+  sb.contains = el => el === wrap;
+  const window = { __ghMountGen: 1, __ghSplashActive: true, devicePixelRatio: 3,
+    addEventListener() {}, __ghSyncBgVideoState() {} };
+  const env = {
+    instanceDisposed: false, BG_ENABLED: true, MOUNT_GEN: 1, SIDEBAR_CTRL_ID: "ctrl", workbenchSleeping: false,
+    window, document: { body: { contains: () => true }, documentElement: { dataset: {} },
+      getElementById: () => null, querySelector: () => sb, createElement: canvas, addEventListener() {} },
+    Path2D: class { moveTo() {} lineTo() {} closePath() {} },
+    requestAnimationFrame: fn => frames.push(fn), setTimeout: (fn, delay) => timers.push({ fn, delay }),
+    detectTaskState() { polls++; api.mount(); }, updateBgFraming() {}, triggerAutoQuotaBootCheck() {},
+  };
+  const api = vm.runInNewContext(
+    injected("const SIDEBAR_ART_ID =", "// --- Antigravity Sidebar Wallpaper") +
+    injected("window.__ghOnSplashEnd = () =>", "// --- Tectonic Crystal Monolith Live-Coding") +
+    "\n({ mount: ensureSidebarArtMounted, plates: AK_PLATES, still: artStill, mist: () => akMistCanvas })", env);
+  env.document.getElementById = id => id === "gemini-hakimi-sidebar-art" ? wrap : null;
+  api.mount();
+  window.__ghSplashActive = false;
+  window.__ghOnSplashEnd();
+  api.mount(); // Reframe while the video is starting.
+  assert.deepEqual([polls, sb.reads, frames.length, api.plates.length], [1, 0, 0, 0]);
+  assert.equal(timers[0].delay, 180);
+  timers.shift().fn();
+  frames.shift()(184);
+  assert.ok(api.plates.length > 34);
+  assert.equal(bakes, 0, "cold geometry and mist must run on separate frames");
+  frames.shift()(200);
+  assert.deepEqual([main.width, main.height, api.still.q], [525, 2475, 3]);
+  assert.deepEqual([api.mist().width, api.mist().height], [48, 144]);
+  function nextFrame(now) {
+    timers.shift().fn();
+    frames.shift()(now);
+  }
+  nextFrame(260);
+  assert.equal(blits.length, api.plates.length);
+  for (const [sheet, sx, sy, sw, sh, dx, dy, dw, dh] of blits) {
+    assert.equal(sheet, api.still.atlas);
+    assert.ok(sx + sw <= sheet.width && sy + sh <= sheet.height && Number.isFinite(dx + dy));
+    assert.ok(Math.abs(dw * 3 - sw) < 1e-8 && Math.abs(dh * 3 - sh) < 1e-8);
+  }
+  window.devicePixelRatio = 1.25;
+  api.mount();
+  assert.equal(main.width, 525, "a bounds check must not clear the previous paint");
+  nextFrame(320);
+  assert.deepEqual([main.width, main.height, api.still.q, bakes], [263, 1238, 2.5, 1]);
+  env.document.documentElement.dataset.ghPreset = "daylight";
+  nextFrame(380);
+  assert.equal(bakes, 2, "a palette change invalidates the mist, a DPR change reuses it");
+  window.__ghSplashActive = true;
+  nextFrame(440);
+  assert.equal(timers.length, 0, "a replay parks the art loop until the next splash exit");
 });
 
 test("sidebar click feedback measures only nearby clicks and keeps both wave effects", () => {
@@ -603,6 +715,36 @@ test("Retina keeps 2x output, a live resize rescales active crops and a dodged l
   assert.equal(p.dpr(), 1.5);
   p.env.window.devicePixelRatio = 1;
   assert.equal(p.dpr(), 1);
+});
+
+test("Issue #37: opening the peek panel reads its anchor once and ignores stale requests", () => {
+  const frames = [];
+  const wrap = element(rect(620, 710, 60, 50));
+  const ctrl = element(rect(15, 650, 200, 45));
+  let transitions = 0;
+  const host = { isConnected: true, dataset: {}, style: {}, querySelector: () => null,
+    classList: { add() { transitions++; } } };
+  const env = {
+    window: { innerWidth: 1200, innerHeight: 850 },
+    document: { getElementById: id => id === "wrap" ? wrap : ctrl },
+    COMPOSER_PEEK_ID: "wrap", SIDEBAR_CTRL_ID: "ctrl", PEEK_PANEL_W: 420, PEEK_PANEL_H: 400,
+    peekPanelHost: host, peekPanelOpen: false, peekPanelAnchor: "", instanceDisposed: false,
+    agvPanelOpen: false, sidebarStylePopOpen: false, petDockMode: "composer", sidebarVisible: true,
+    ensurePeekPanelHost: () => host, requestAnimationFrame: fn => frames.push(fn),
+    getPeekMetrics: () => ({ catH: 50, orb3Y: -30 }), endPeekDodge() {}, syncPeekPanelOrbState() {},
+    findActiveComposer() { throw Error("the mounted wrap already supplies the panel anchor"); },
+  };
+  const open = vm.runInNewContext(
+    injected("function positionPeekPanel()", "let peekPanelReady =") +
+    injected("function openPeekPanel(", "const onPeekPanelMessage =") + "\nopenPeekPanel", env);
+  open();
+  assert.equal(wrap.reads, 0);
+  frames.shift()();
+  assert.deepEqual([wrap.reads, host.style.left, transitions], [1, "440px", 1]);
+  open();
+  open(true, { anchor: "sidebar" });
+  for (const fn of frames) fn();
+  assert.deepEqual([wrap.reads, ctrl.reads, host.style.left, transitions], [1, 1, "15px", 2]);
 });
 
 test("parent sends visibility and pending pats only to the mounted panel, including after sleep", () => {
