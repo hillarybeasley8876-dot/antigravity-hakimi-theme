@@ -104,3 +104,85 @@ export function cdpProbeAndMount(wsUrl, expression, decidePlan) {
     }
   });
 }
+
+export function openCdpSession(wsUrl, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl);
+    let opened = false;
+    let closed = false;
+    let nextId = 1;
+    const pending = new Map();
+    const openTimer = setTimeout(() => {
+      if (!opened && !closed) {
+        closeAll(new Error("CDP session open timeout"));
+        reject(new Error("CDP session open timeout"));
+      }
+    }, timeoutMs);
+    function closeAll(err) {
+      if (closed) return;
+      closed = true;
+      clearTimeout(openTimer);
+      for (const [, p] of pending) {
+        clearTimeout(p.timer);
+        p.reject(err || new Error("CDP session closed"));
+      }
+      pending.clear();
+      try { ws.close(); } catch {}
+    }
+    const session = {
+      get isClosed() { return closed; },
+      send(method, params = {}, reqTimeoutMs = timeoutMs) {
+        if (closed) return Promise.reject(new Error("CDP session closed"));
+        const id = nextId++;
+        return new Promise((res, rej) => {
+          const timer = setTimeout(() => {
+            if (!pending.has(id)) return;
+            pending.delete(id);
+            rej(new Error("CDP timeout"));
+          }, reqTimeoutMs);
+          pending.set(id, { resolve: res, reject: rej, timer });
+          try {
+            ws.send(JSON.stringify({ id, method, params }));
+          } catch (err) {
+            clearTimeout(timer);
+            pending.delete(id);
+            rej(err);
+          }
+        });
+      },
+      close() {
+        closeAll(new Error("CDP session closed"));
+      },
+    };
+    ws.addEventListener("open", () => {
+      if (closed) return;
+      opened = true;
+      clearTimeout(openTimer);
+      resolve(session);
+    });
+    ws.addEventListener("message", (event) => {
+      if (closed) return;
+      try {
+        const msg = JSON.parse(String(event.data));
+        if (!msg.id) return;
+        const p = pending.get(msg.id);
+        if (!p) return;
+        pending.delete(msg.id);
+        clearTimeout(p.timer);
+        p.resolve(msg);
+      } catch (err) {
+        closeAll(err);
+      }
+    });
+    ws.addEventListener("error", () => {
+      const err = new Error("CDP socket error");
+      closeAll(err);
+      if (!opened) reject(err);
+    });
+    ws.addEventListener("close", () => {
+      const err = new Error("CDP socket closed before response");
+      closeAll(err);
+      if (!opened) reject(err);
+    });
+  });
+}
