@@ -3407,7 +3407,11 @@ function restartCompanionAndPet() {
     return;
   }
   const shCmd = 'sleep 0.45; nohup "$1" "$2" >/dev/null 2>&1 &';
-  const child = spawn("/bin/sh", ["-c", shCmd, "restart", process.execPath, loopJs], { detached: true, stdio: "ignore" });
+  const child = spawn("/bin/sh", ["-c", shCmd, "restart", process.execPath, loopJs], {
+    detached: true,
+    stdio: "ignore",
+    env: { ...process.env, HAKIMI_RESTART_PID: String(process.pid) },
+  });
   child.unref();
   setTimeout(() => process.exit(0), 200);
 }
@@ -7495,12 +7499,25 @@ function createHttpServer() {
             );
             picked = stdout.trim();
           } else {
-            const { stdout } = await execFileAsync("zenity", [
-              "--file-selection",
-              "--title=选择 Antigravity 壁纸",
-              "--file-filter=Wallpaper | *.mp4 *.mov *.m4v *.webm *.jpg *.jpeg *.png *.webp",
-            ]);
-            picked = stdout.trim();
+            try {
+              const { stdout } = await execFileAsync("zenity", [
+                "--file-selection",
+                "--title=选择 Antigravity 壁纸",
+                "--file-filter=Wallpaper | *.mp4 *.mov *.m4v *.webm *.jpg *.jpeg *.png *.webp",
+              ]);
+              picked = stdout.trim();
+            } catch (zenErr) {
+              if (zenErr?.code === "ENOENT") {
+                const { stdout } = await execFileAsync("kdialog", [
+                  "--getopenfilename",
+                  os.homedir(),
+                  "*.mp4 *.mov *.m4v *.webm *.jpg *.jpeg *.png *.webp | Wallpaper",
+                ]);
+                picked = stdout.trim();
+              } else {
+                throw zenErr;
+              }
+            }
           }
           if (!picked || !fs.existsSync(picked)) {
             res.writeHead(200, { "Content-Type": "application/json" });
@@ -27451,22 +27468,57 @@ async function getCandidatePorts() {
         } catch {}
       }
     } else {
+      const linuxCdpPids = new Set();
       try {
         const { stdout } = await execFileAsync("ps", ["-axww", "-o", "pid=,args="], {
           timeout: 3000,
           maxBuffer: 4 * 1024 * 1024,
         });
         for (const line of stdout.split("\n")) {
-          if (!/antigravity/i.test(line)) continue;
-          const customDir = extractUserDataDirFromCmd(line);
+          const mPid = line.trim().match(/^(\d+)\s+(.*)$/);
+          if (!mPid) continue;
+          const pid = mPid[1];
+          const cmd = mPid[2];
+          if (!/^["']?(?:[^"'\s]*\/)?antigravity(?:-app)?["']?(?:\s|$)/i.test(cmd)) continue;
+          if (/--type=|relaunch-antigravity|loop-companion|--crashpad/i.test(cmd) || AGY_NODE_SIDECAR_RE.test(cmd)) continue;
+          const customDir = extractUserDataDirFromCmd(cmd);
           if (customDir) registerDynamicDevToolsPortDir(customDir);
-          const mPort = line.match(/--remote-debugging-port=(\d+)/);
+          const mPort = cmd.match(/--remote-debugging-port=(\d+)/);
           if (mPort) {
             const p = Number(mPort[1]);
             if (p > 0) ports.add(p);
+            else linuxCdpPids.add(pid);
           }
         }
       } catch {}
+
+      if (linuxCdpPids.size > 0) {
+        let ssOk = false;
+        try {
+          const { stdout } = await execFileAsync("ss", ["-ltnp"], { timeout: 2500, maxBuffer: 2 * 1024 * 1024 });
+          ssOk = true;
+          for (const line of stdout.split("\n")) {
+            const mAddr = line.match(/(?:127\.0\.0\.1|\[::1\]):(\d+)\s/);
+            if (!mAddr) continue;
+            for (const mP of line.matchAll(/pid=(\d+)/g)) {
+              if (linuxCdpPids.has(mP[1])) ports.add(Number(mAddr[1]));
+            }
+          }
+        } catch {}
+        if (!ssOk) {
+          for (const pid of linuxCdpPids) {
+            try {
+              const { stdout } = await execFileAsync("lsof", ["-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN"], {
+                timeout: 2500,
+              });
+              for (const line of stdout.split("\n")) {
+                const m = line.match(/(?:127\.0\.0\.1|\[::1\]|localhost):(\d+)\s+\(LISTEN\)/i);
+                if (m) ports.add(Number(m[1]));
+              }
+            } catch {}
+          }
+        }
+      }
     }
   }
 
@@ -28283,7 +28335,7 @@ async function detectVanillaAntigravityMainPid(force = false) {
       if (!m) continue;
       const pid = m[1];
       const cmd = m[2];
-      if (!/(?:^|\/)antigravity(?:\s|$)/i.test(cmd)) continue;
+      if (!/^["']?(?:[^"'\s]*\/)?antigravity(?:-app)?["']?(?:\s|$)/i.test(cmd)) continue;
       if (/antigravity:\/\//i.test(cmd)) return { oauthInFlight: true, pid: "" };
       if (/--type=|relaunch-antigravity|loop-companion|--crashpad/i.test(cmd) || AGY_NODE_SIDECAR_RE.test(cmd)) continue;
       if (/--remote-debugging-port=/.test(cmd)) {

@@ -247,15 +247,22 @@ function stopRunningProcesses() {
 
   // macOS / Linux
   try {
-    const out = execFileSync("/bin/ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" });
+    const psBin = IS_MAC ? "/bin/ps" : "ps";
+    const psArgs = IS_MAC ? ["-awwx", "-o", "pid=,command="] : ["-axww", "-o", "pid=,args="];
+    const loopPath = path.join(BASE_DIR, "loop-companion.mjs");
+    const petPath = path.join(BASE_DIR, "floating-pet.js");
+    const out = execFileSync(psBin, psArgs, { encoding: "utf8" });
     for (const line of out.split("\n")) {
       const m = line.trim().match(/^(\d+)\s+(.*)$/);
       if (!m) continue;
       const pid = Number(m[1]);
       const cmd = m[2];
       if (!pid || pid === process.pid) continue;
-      if ((/(?:^|\/)node(?:js)?\s/.test(cmd) && cmd.endsWith(" " + path.join(BASE_DIR, "loop-companion.mjs"))) ||
-          cmd === "/usr/bin/osascript -l JavaScript " + path.join(BASE_DIR, "floating-pet.js")) {
+      const isCompanion =
+        /(?:^|\/)node(?:js)?\s/.test(cmd) &&
+        (cmd.includes(" " + loopPath) && (cmd.endsWith(" " + loopPath) || cmd.includes(" " + loopPath + " ")));
+      const isMacPet = IS_MAC && cmd === "/usr/bin/osascript -l JavaScript " + petPath;
+      if (isCompanion || isMacPet) {
         try {
           process.kill(pid, "SIGTERM");
           log(`Stopped process PID=${pid}`);
