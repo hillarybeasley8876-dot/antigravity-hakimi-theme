@@ -1073,6 +1073,7 @@ namespace HakimiFloatingPetWin
         private long _dragSnapLastSentAt = 0;
         private ToolStripMenuItem _trayDockModeItem;
         private bool _boundToAgy = false;
+        private bool _smoothMode = false;
         private bool _isOrbMode = false;
         private bool _isPanelOpen = false;
         private bool _isShowingOnScreen = false;
@@ -1161,6 +1162,8 @@ namespace HakimiFloatingPetWin
         private int _dragMouseStartY = 0;
         private int _dragWinStartX = 0;
         private int _dragWinStartY = 0;
+        private double _dragGrabFracX = 0.5;
+        private double _dragGrabFracY = 0.5;
         private RECT _dragActiveWa = new RECT();
         private bool _hasDragActiveWa = false;
         private int _dragLastMX = 0;
@@ -1812,6 +1815,10 @@ namespace HakimiFloatingPetWin
                         _boundToAgy = nextBound;
                         ClearSideDock();
                     }
+                }
+                if (obj.TryGetValue("smoothMode", out v) && v is bool)
+                {
+                    _smoothMode = (bool)v;
                 }
                 if (obj.TryGetValue("autoExitWithAgy", out v) && v is bool)
                 {
@@ -3142,7 +3149,25 @@ namespace HakimiFloatingPetWin
                 double scale = Native.GetDpiScale(_petWin.Handle);
                 int logW, logH;
                 GetCurrentPetLogicalDims(out logW, out logH);
-                SetPetWindowPhysicalRect(r.Left, r.Top, ScalePx(logW, scale), ScalePx(logH, scale));
+                int newW = ScalePx(logW, scale);
+                int newH = ScalePx(logH, scale);
+                if (_nativeDragging)
+                {
+                    POINT curM;
+                    if (Native.GetCursorPos(out curM))
+                    {
+                        int newLeft = (int)Math.Round(curM.X - _dragGrabFracX * newW);
+                        int newTop = (int)Math.Round(curM.Y - _dragGrabFracY * newH);
+                        SetPetWindowPhysicalRect(newLeft, newTop, newW, newH);
+                        _dragWinStartX = newLeft;
+                        _dragWinStartY = newTop;
+                        _dragMouseStartX = curM.X;
+                        _dragMouseStartY = curM.Y;
+                        if (_isPanelOpen) PositionPanelNearPet();
+                        return;
+                    }
+                }
+                SetPetWindowPhysicalRect(r.Left, r.Top, newW, newH);
                 if (_isPanelOpen) PositionPanelNearPet();
             }
             catch { }
@@ -3521,6 +3546,8 @@ namespace HakimiFloatingPetWin
             int driftTol = ScalePx(12, scale);
             _dragWinStartX = Math.Abs(candWinX - df.Left) <= driftTol ? candWinX : df.Left;
             _dragWinStartY = Math.Abs(candWinY - df.Top) <= driftTol ? candWinY : df.Top;
+            _dragGrabFracX = df.Width > 0 ? Math.Max(0.05, Math.Min(0.95, (double)(dm.X - _dragWinStartX) / df.Width)) : 0.5;
+            _dragGrabFracY = df.Height > 0 ? Math.Max(0.05, Math.Min(0.95, (double)(dm.Y - _dragWinStartY) / df.Height)) : 0.5;
             _dragLastMX = dm.X;
             _dragLastMY = dm.Y;
             _dragLastTickMs = NowMs();
@@ -3665,7 +3692,17 @@ namespace HakimiFloatingPetWin
                 else
                 {
                     ClearSideDock(true, !string.IsNullOrEmpty(startedDockedEdge) && !alreadyDetached);
-                    int safeX = Math.Max(leftTarget, Math.Min(rightTarget, petRectEnd.Left));
+                    int safeMinX = leftTarget;
+                    int safeMaxX = rightTarget;
+                    if (_smoothMode && !useIdeEnd)
+                    {
+                        RECT leftOuterEnd = GetOutermostWorkAreaForSide(lockWa, "left", centerYEnd);
+                        RECT rightOuterEnd = GetOutermostWorkAreaForSide(lockWa, "right", centerYEnd);
+                        int outerInsetEnd = (int)Math.Round(petRectEnd.Width * 0.27);
+                        safeMinX = leftOuterEnd.Left - outerInsetEnd;
+                        safeMaxX = Math.Max(safeMinX, rightOuterEnd.Right - petRectEnd.Width + outerInsetEnd);
+                    }
+                    int safeX = Math.Max(safeMinX, Math.Min(safeMaxX, petRectEnd.Left));
                     if (safeX != petRectEnd.Left || clampedY != petRectEnd.Top)
                     {
                         MovePetWindowOrigin(safeX, clampedY);
@@ -3900,11 +3937,12 @@ namespace HakimiFloatingPetWin
                     if (Math.Abs(_dragVelX) < 0.04) _dragVelX = 0;
                     if (Math.Abs(_dragVelY) < 0.04) _dragVelY = 0;
 
+                    bool useSmoothMulti = _smoothMode && !_isOrbMode && !(_boundToAgy && _hasLastAgyRect);
                     RECT candWa = Native.GetWorkAreaForPoint(m);
                     int margin16 = ScalePx(16, scale);
                     bool sameWa = _hasDragActiveWa && candWa.Left == _dragActiveWa.Left && candWa.Top == _dragActiveWa.Top;
                     bool deepInCand = m.X >= candWa.Left + margin16 && m.X <= candWa.Right - margin16 && m.Y >= candWa.Top + margin16 && m.Y <= candWa.Bottom - margin16;
-                    RECT curWa = (!_hasDragActiveWa || sameWa || deepInCand) ? candWa : _dragActiveWa;
+                    RECT curWa = (useSmoothMulti || !_hasDragActiveWa || sameWa || deepInCand) ? candWa : _dragActiveWa;
                     _dragActiveWa = curWa;
                     _hasDragActiveWa = true;
 
@@ -3929,10 +3967,23 @@ namespace HakimiFloatingPetWin
                         else
                         {
                             GetDesktopPetBounds(curWa, f.Width, f.Height, scale, out snapMinX, out snapMaxX, out snapMinY, out snapMaxY);
-                            bool allowLeftDrag = !HasAdjacentMonitorOnSide(curWa, "left", m.Y);
-                            bool allowRightDrag = !HasAdjacentMonitorOnSide(curWa, "right", m.Y);
-                            if (allowLeftDrag) minX = snapMinX;
-                            if (allowRightDrag) maxX = snapMaxX;
+                            if (useSmoothMulti)
+                            {
+                                RECT leftOuterWa = GetOutermostWorkAreaForSide(curWa, "left", m.Y);
+                                RECT rightOuterWa = GetOutermostWorkAreaForSide(curWa, "right", m.Y);
+                                int outerInsetX = (int)Math.Round(f.Width * 0.27);
+                                minX = leftOuterWa.Left - outerInsetX;
+                                maxX = Math.Max(minX, rightOuterWa.Right - f.Width + outerInsetX);
+                                snapMinX = minX;
+                                snapMaxX = maxX;
+                            }
+                            else
+                            {
+                                bool allowLeftDrag = !HasAdjacentMonitorOnSide(curWa, "left", m.Y);
+                                bool allowRightDrag = !HasAdjacentMonitorOnSide(curWa, "right", m.Y);
+                                if (allowLeftDrag) minX = snapMinX;
+                                if (allowRightDrag) maxX = snapMaxX;
+                            }
                             minY = snapMinY;
                             maxY = snapMaxY;
                         }
@@ -4113,6 +4164,15 @@ namespace HakimiFloatingPetWin
                         {
                             int unusedMinY, unusedMaxY;
                             GetIdePetBounds(_lastAgyRect, Native.GetWorkAreaForWindow(_petWin.Handle), f.Width, f.Height, scale, out minCX, out maxCX, out unusedMinY, out unusedMaxY);
+                        }
+                        else if (_smoothMode)
+                        {
+                            int coastMidY = f.Top + f.Height / 2;
+                            RECT leftOuterC = GetOutermostWorkAreaForSide(coastWa, "left", coastMidY);
+                            RECT rightOuterC = GetOutermostWorkAreaForSide(coastWa, "right", coastMidY);
+                            int outerInsetC = (int)Math.Round(f.Width * 0.27);
+                            minCX = leftOuterC.Left - outerInsetC;
+                            maxCX = Math.Max(minCX, rightOuterC.Right - f.Width + outerInsetC);
                         }
                         double stepScale = dtCoast / 0.008;
                         double rawCx = _landCoastSubX + _landCoastVx * scale * stepScale;
@@ -5082,6 +5142,10 @@ namespace HakimiFloatingPetWin
                 {
                     _winCloseAsk = (bool)v;
                 }
+                if (obj.TryGetValue("smoothMode", out v) && v is bool)
+                {
+                    _smoothMode = (bool)v;
+                }
                 if (obj.TryGetValue("petDockMode", out v) && v is string)
                 {
                     string dm = (string)v;
@@ -5121,6 +5185,11 @@ namespace HakimiFloatingPetWin
                     if (popTs > _lastPopOutTs && (nowMs - popTs) < 5000)
                     {
                         _lastPopOutTs = popTs;
+                        if (_nativeDragging)
+                        {
+                            UpdateTrayMenuText();
+                            return;
+                        }
                         _composerSnapCooldownUntil = NowMs() + 1400;
                         ClearSideDock();
                         object atCurObj;
@@ -6311,6 +6380,10 @@ namespace HakimiFloatingPetWin
                     }
                     SyncBindingTick();
                 }
+                else if (type == "setSmoothMode")
+                {
+                    _smoothMode = GetBool(body, "smooth", false);
+                }
                 else if (type == "dockSideEdge")
                 {
                     DockToSideEdge(GetString(body, "edge"));
@@ -6372,7 +6445,38 @@ namespace HakimiFloatingPetWin
                     string dm = GetString(body, "dockMode");
                     if (dm == "composer" || dm == "desktop") _petDockMode = dm;
                     if (body.ContainsKey("overallVisible")) _petEnabledOverall = GetBool(body, "overallVisible", true);
+                    bool atCur = GetBool(body, "atCursor", false);
+                    bool startDrag = GetBool(body, "startDrag", false);
+                    if (atCur && _petWin != null)
+                    {
+                        ClearSideDock();
+                        _composerSnapCooldownUntil = NowMs() + 1400;
+                        Point ml = Cursor.Position;
+                        double scShow = Native.GetDpiScale(_petWin.Handle);
+                        RECT curShowWa = Native.GetWorkAreaForPoint(new POINT { X = ml.X, Y = ml.Y });
+                        int bMinX, bMaxX, bMinY, bMaxY;
+                        GetDesktopPetBounds(curShowWa, _petWin.Width, _petWin.Height, scShow, out bMinX, out bMaxX, out bMinY, out bMaxY);
+                        if (_smoothMode && !(_boundToAgy && _hasLastAgyRect))
+                        {
+                            RECT lo = GetOutermostWorkAreaForSide(curShowWa, "left", ml.Y);
+                            RECT ro = GetOutermostWorkAreaForSide(curShowWa, "right", ml.Y);
+                            int ins = (int)Math.Round(_petWin.Width * 0.27);
+                            bMinX = lo.Left - ins;
+                            bMaxX = Math.Max(bMinX, ro.Right - _petWin.Width + ins);
+                        }
+                        int nx = Math.Max(bMinX, Math.Min(bMaxX, ml.X - _petWin.Width / 2));
+                        int ny = Math.Max(bMinY, Math.Min(bMaxY, ml.Y - _petWin.Height / 2));
+                        _petWin.Location = new Point(nx, ny);
+                        _savedFullX = nx;
+                        _savedFullY = ny;
+                    }
                     ApplyVisibility(true, false, GetBool(body, "entrance", false));
+                    if (startDrag && !_nativeDragging)
+                    {
+                        POINT dmCur;
+                        Native.GetCursorPos(out dmCur);
+                        BeginNativeDrag(dmCur, Native.GetDpiScale(_petWin.Handle), false, 0, 0, false, 0, false);
+                    }
                 }
                 else if (type == "close")
                 {

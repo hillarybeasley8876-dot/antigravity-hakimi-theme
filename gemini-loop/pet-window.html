@@ -231,7 +231,7 @@
     #pet-stage.cat-hovered #pomo-pill,
     #pet-stage.controls-hovered #pomo-pill,
     body.panel-open #pomo-pill,
-    #pet-stage.wand-active #pomo-pill { bottom: 45px; }
+    #pet-stage.wand-active #pomo-pill { bottom: 54px; }
     body.need-relaunch #pomo-pill { bottom: 42px; }
     body.need-relaunch #pet-stage.cat-hovered #pomo-pill,
     body.need-relaunch #pet-stage.controls-hovered #pomo-pill,
@@ -289,11 +289,15 @@
       -webkit-backdrop-filter: blur(22px) saturate(175%);
       backdrop-filter: blur(22px) saturate(175%);
     }
+    body:not(.need-relaunch) #pet-stage.cat-hovered #quota-pill,
+    body:not(.need-relaunch) #pet-stage.controls-hovered #quota-pill,
+    body:not(.need-relaunch).panel-open #quota-pill,
+    body:not(.need-relaunch) #pet-stage.wand-active #quota-pill { bottom: 56px; }
     #pomo-pill.show ~ #quota-pill { bottom: 46px; }
     #pet-stage.cat-hovered #pomo-pill.show ~ #quota-pill,
     #pet-stage.controls-hovered #pomo-pill.show ~ #quota-pill,
     body.panel-open #pomo-pill.show ~ #quota-pill,
-    #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 72px; }
+    #pet-stage.wand-active #pomo-pill.show ~ #quota-pill { bottom: 81px; }
     body.need-relaunch #quota-pill { bottom: 76px; }
     body.need-relaunch #pomo-pill.show ~ #quota-pill { bottom: 70px; }
     body.need-relaunch #pet-stage.cat-hovered #pomo-pill.show ~ #quota-pill,
@@ -366,7 +370,7 @@
 
     #pet-controls {
       position: absolute;
-      bottom: 12px;
+      bottom: 20px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
@@ -391,6 +395,7 @@
     }
     body.need-relaunch #pet-controls { bottom: 42px; }
     #pet-stage.cat-hovered #pet-controls,
+    #pet-stage.controls-hovered #pet-controls,
     #pet-controls:hover,
     body.panel-open #pet-controls,
     #pet-stage.wand-active #pet-controls {
@@ -2577,7 +2582,7 @@
     <div id="qp-body" class="qp-body"></div>
   </div>
 
-  <div id="pet-stage" title="分部位点击互动 · 头顶顺毛撸猫 · 右键/双击打开面板 · 拖拽探索屏幕边缘">
+  <div id="pet-stage" data-gh-stage-title="分部位点击互动 · 头顶顺毛撸猫 · 右键/双击打开面板 · 拖拽探索屏幕边缘">
     <div id="pet-bubble" aria-live="polite"><span class="b-dot"></span><span id="bubble-text"><span id="bubble-track"></span></span></div>
     <div id="pet-update-dialog" role="dialog" aria-live="polite" aria-label="Update available">
       <div class="pud-head">
@@ -2605,7 +2610,7 @@
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
       <span id="btn-relaunch-txt">加载 4K 壁纸与开关</span>
     </button>
-    <div id="pet-controls">
+    <div id="pet-controls" title="">
       <button id="btn-menu" class="gh-btn" type="button" title="打开控制面板">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
       </button>
@@ -3036,6 +3041,7 @@
         if (bar) bar.classList.remove("show");
       }
     }
+    var __syncStageNativeTitle = null;
     function updateStaticChromeLang() {
       const lang = curLang();
       if (DB && typeof DB.setLang === "function") DB.setLang(lang);
@@ -3046,10 +3052,14 @@
         const el = document.getElementById(id);
         if (!el) return;
         const txt = tt(path);
-        if (id !== "pet-stage" && id !== "restore-orb") {
+        if (id === "pet-stage") {
+          el.dataset.ghStageTitle = txt;
+          if (typeof __syncStageNativeTitle === "function") __syncStageNativeTitle();
+          else el.removeAttribute("title");
+        } else if (id !== "restore-orb") {
           el.dataset.ghTip = txt;
           el.setAttribute("aria-label", txt);
-          el.removeAttribute("title");
+          el.setAttribute("title", "");
           if (typeof refreshActivePetTip === "function") refreshActivePetTip(el);
         } else {
           el.title = txt;
@@ -4399,6 +4409,7 @@
       soundEnabled: true,
       showBubbles: true,
       autoStroll: false,
+      smoothMode: false,
       festivalMode: "auto",
       petDockMode: "desktop",
       sizePx: 240,
@@ -9208,11 +9219,42 @@
       }
     };
 
+    function hasAdjacentMonitorOnEdge(edge) {
+      try {
+        if (typeof updatePetPrimaryScreen === "function") updatePetPrimaryScreen();
+        const sDpr = Number(window.devicePixelRatio) || 1;
+        const al = Number(screen.availLeft) || 0;
+        const at = Number(screen.availTop) || 0;
+        const sw = Number(screen.width) || 0;
+        const sh = Number(screen.height) || 0;
+        if (edge === "left" && al > 8) return true;
+        if (edge === "right" && sw > 0 && al + sw < -8) return true;
+        const monitors = Array.isArray(knownMonitorBounds) ? knownMonitorBounds : [];
+        if (monitors.length >= 2 && sw > 0 && sh > 0) {
+          const pW = Number(multiSnapPrimary?.w) || 0;
+          const pH = Number(multiSnapPrimary?.h) || 0;
+          const orig = resolvePetMonitorPhysicalOrigin(al, at, sw, sh, sDpr, pW, pH);
+          const curPhysL = orig.monPhysL;
+          const curPhysR = orig.monPhysL + sw * sDpr;
+          const curPhysT = orig.monPhysT;
+          const curPhysB = orig.monPhysT + sh * sDpr;
+          for (let i = 0; i < monitors.length; i++) {
+            const m = monitors[i];
+            if (!m || m.b <= curPhysT + 16 || m.t >= curPhysB - 16) continue;
+            if (edge === "left" && m.r <= curPhysL + 24 && m.l < curPhysL - 80) return true;
+            if (edge === "right" && m.l >= curPhysR - 24 && m.r > curPhysR + 80) return true;
+          }
+        }
+      } catch {}
+      return false;
+    }
+
     window.__petOnEdge = function (edge) {
       if (IS_PANEL_VIEW) return;
       if (edge === "top") {
         triggerEasterEgg("sky_high");
       } else if (edge === "left" || edge === "right") {
+        if (prefs.smoothMode && hasAdjacentMonitorOnEdge(edge)) return;
         squashX = 0.74;
         squashY = 1.24;
         squashVx = -1.6;
@@ -14112,6 +14154,13 @@
           </div>
           <div class="qp-row"><span>${tt("set.autoStrollLabel")}</span>${switchHtml('data-opt="autoStroll"', Boolean(prefs.autoStroll))}</div>
           <div class="qp-row"><span>${tt("set.composerPetLabel")}</span>${switchHtml('data-opt="perchComposer"', prefs.petDockMode === "composer")}</div>
+          <div class="qp-row" style="flex-direction:column;align-items:stretch;gap:3px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span>${tt("set.smoothModeLabel")}</span>
+              ${switchHtml('data-opt="smoothMode"', Boolean(prefs.smoothMode))}
+            </div>
+            <div style="font-size:9.5px;color:var(--ink-muted);line-height:1.35;">${tt("set.smoothModeHint")}</div>
+          </div>
           <div class="qp-row"><span>${tt("set.petShadowLabel")}</span>${switchHtml('data-opt="petShadow"', prefs.petShadow !== false)}</div>
           <div class="qp-row" style="flex-direction:column;align-items:stretch;gap:4px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -14306,6 +14355,7 @@
           }
           else if (key === "gpuAcceleration") { gpuToggleDirty = true; applyMaterialAttrs(prefs); syncCanvasSize(); showBubble(tt(val ? "toast.gpuAccelOn" : "toast.gpuAccelOff"), "", 3600); renderQuickPanel(); }
           else if (key === "autoStroll") showBubble(tt(val ? "toast.strollOn" : "toast.strollOff"), "", 2200);
+          else if (key === "smoothMode") { postNative({ type: "setSmoothMode", smooth: val }); showBubble(tt(val ? "toast.smoothModeOn" : "toast.smoothModeOff"), "", 2400); }
           else if (key === "soundEnabled" && val) playSound("nya");
         });
       });
@@ -15439,6 +15489,7 @@
           postNative({ type: "setSize", size: prefs.sizePx });
         }
         postNative({ type: "setBound", bound: Boolean(prefs.boundToAgy) });
+        postNative({ type: "setSmoothMode", smooth: Boolean(prefs.smoothMode) });
       }
       updateHeaderMeta();
       if (IS_PEEK_PANEL_HOST && !prefsHydratedForPeek) {
@@ -15573,12 +15624,20 @@
         } catch {}
       });
       if (!IS_PANEL_VIEW) {
+        const forwardComposerRectToNative = (rect) => {
+          if (!rect || typeof rect !== "object") return;
+          if (rect.multiWindow) {
+            postNative({ type: "composerRect", rect: { visible: false } });
+          } else {
+            postNative({ type: "composerRect", rect });
+          }
+        };
         es.addEventListener("open", () => {
           fetch(`${BASE}/api/composer-rect`)
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => {
               if (d?.rect && typeof d.rect === "object") {
-                postNative({ type: "composerRect", rect: d.rect });
+                forwardComposerRectToNative(d.rect);
               }
             })
             .catch(() => {});
@@ -15613,7 +15672,52 @@
             }
           } catch {}
         });
-        es.addEventListener("entrance", (ev) => { try { window.__petTriggerEntrance(JSON.parse(ev.data).reason || "launch"); } catch {} });
+        es.addEventListener("entrance", (ev) => {
+          try {
+            if (pendingPullDragSeq || nativeDragActive || dragStartedFromPull) return;
+            window.__petTriggerEntrance(JSON.parse(ev.data).reason || "launch");
+          } catch {}
+        });
+        es.addEventListener("drag-pull-ready", () => {
+          if (pendingPullDragFallbackTimer) {
+            clearTimeout(pendingPullDragFallbackTimer);
+            pendingPullDragFallbackTimer = null;
+          }
+          pendingPullDragSeq = 0;
+          if (!prefs.smoothMode) return;
+          if (nativeDragActive && dragStartedFromPull) return;
+          if (document.body.classList.contains("orb-mode")) {
+            document.body.classList.remove("orb-mode");
+          }
+          hostSuspended = false;
+          touchUserActivity();
+          ensureLoopRunning();
+          hasPlayedStartupEntrance = true;
+          entranceAnim.active = false;
+          landAnim.active = false;
+          dragging = true;
+          dragStartedFromPull = true;
+          dragPullSawDomBtnDown = false;
+          dizzyTriggeredInDrag = false;
+          enterNativeDragVisuals(false);
+          postNative({ type: "dragStart" });
+        });
+        es.addEventListener("drag-pull-release", () => {
+          if (pendingPullDragSeq) {
+            if (pendingPullDragFallbackTimer) {
+              clearTimeout(pendingPullDragFallbackTimer);
+              pendingPullDragFallbackTimer = null;
+            }
+            pendingPullDragSeq = 0;
+            pullOutIgnoreSameWid = "";
+            pullOutIgnoreUntil = 0;
+            postNative({ type: "show", entrance: false, dockMode: "desktop", overallVisible: true });
+            return;
+          }
+          if (dragStartedFromPull && nativeDragActive) {
+            postNative({ type: "dragRelease" });
+          }
+        });
         es.addEventListener("work-state", (ev) => {
           try {
             const d = JSON.parse(ev.data);
@@ -15624,7 +15728,7 @@
           try {
             const rect = JSON.parse(ev.data);
             if (rect && typeof rect === "object") {
-              postNative({ type: "composerRect", rect });
+              forwardComposerRectToNative(rect);
             }
           } catch {}
         });
@@ -15702,13 +15806,43 @@
               document.body.classList.remove("orb-mode");
               touchUserActivity();
               ensureLoopRunning();
-              postNative({
-                type: "show",
-                entrance: wasHidden || !hasPlayedStartupEntrance || Boolean(data.popOut),
-                dockMode: prefs.petDockMode,
-                overallVisible: typeof data.visible === "boolean" ? data.visible : true,
-              });
-              if (data.openPanel) setTimeout(() => setPanelOpen(true), 150);
+              if (data.fromDrag && prefs.smoothMode) {
+                if (pendingPullDragFallbackTimer) {
+                  clearTimeout(pendingPullDragFallbackTimer);
+                  pendingPullDragFallbackTimer = null;
+                }
+                pendingPullDragSeq = 0;
+                hostSuspended = false;
+                touchUserActivity();
+                ensureLoopRunning();
+                hasPlayedStartupEntrance = true;
+                entranceAnim.active = false;
+                landAnim.active = false;
+                if (manifest?.clips?.drag && !getReadySheetBitmap("drag", 0)) requestSheetBitmap("drag", 0);
+                pullOutIgnoreSameWid = typeof data.pullFromWindowId === "string" ? data.pullFromWindowId : "";
+                pullOutIgnoreUntil = Date.now() + 550;
+                dragging = true;
+                dragStartedFromPull = true;
+                dragPullSawDomBtnDown = false;
+                dizzyTriggeredInDrag = false;
+                enterNativeDragVisuals(false);
+                postNative({
+                  type: "show",
+                  entrance: false,
+                  atCursor: true,
+                  startDrag: true,
+                  dockMode: prefs.petDockMode,
+                  overallVisible: typeof data.visible === "boolean" ? data.visible : true,
+                });
+              } else {
+                postNative({
+                  type: "show",
+                  entrance: wasHidden || !hasPlayedStartupEntrance || Boolean(data.popOut),
+                  dockMode: prefs.petDockMode,
+                  overallVisible: typeof data.visible === "boolean" ? data.visible : true,
+                });
+                if (data.openPanel) setTimeout(() => setPanelOpen(true), 150);
+              }
             } else {
               setPanelOpen(false);
               const useOrb = !data.visible && Boolean(data.orb || !cdpConnected);
@@ -15868,6 +16002,7 @@
 
     function setCatHoverState(on) {
       const next = Boolean(on);
+      if (!next && typeof clearHoverLeaveTimer === "function") clearHoverLeaveTimer();
       if (next === catHovered) return;
       catHovered = next;
       stageEl.classList.toggle("cat-hovered", catHovered);
@@ -15880,10 +16015,18 @@
     // --- Pixel-Exact Zero-Conflict Native/Embedded Probe + Smooth Hair-Stroking ---
     const controlsEl = document.getElementById("pet-controls");
     if (controlsEl) {
-      controlsEl.addEventListener("mouseenter", () => stageEl?.classList.add("controls-hovered"));
-      controlsEl.addEventListener("mouseleave", () => stageEl?.classList.remove("controls-hovered"));
+      controlsEl.addEventListener("mouseenter", () => {
+        stageEl?.classList.add("controls-hovered");
+        __syncStageNativeTitle?.(false);
+      });
+      controlsEl.addEventListener("mouseleave", () => {
+        stageEl?.classList.remove("controls-hovered");
+        __syncStageNativeTitle?.();
+      });
     }
     let hoverBridgeGraceUntil = 0;
+    let hoverLeaveTimer = 0;
+    let lastHoverInControlsZone = false;
     let strokeLastX = null;
     let strokeLastY = null;
     let strokeLastMoveAt = 0;
@@ -15893,6 +16036,25 @@
     let strokeNoteIdx = 0;
     let strokePopupShown = false;
     let rubLastRewardAt = 0;
+
+    function clearHoverLeaveTimer() {
+      if (hoverLeaveTimer) {
+        clearTimeout(hoverLeaveTimer);
+        hoverLeaveTimer = 0;
+      }
+    }
+
+    function scheduleHoverLeave(delayMs) {
+      if (hoverLeaveTimer) return;
+      hoverLeaveTimer = setTimeout(() => {
+        hoverLeaveTimer = 0;
+        if (dragging || nativeDragActive) return;
+        hoverBridgeGraceUntil = 0;
+        lastHoverInControlsZone = false;
+        setCatHoverState(false);
+        if (typeof hidePetTip === "function") hidePetTip();
+      }, delayMs);
+    }
 
     function resetStrokeTracker() {
       strokeLastX = null;
@@ -15913,6 +16075,18 @@
       );
     }
 
+    function rectContainsAsym(r, x, y, padL, padR, padT, padB) {
+      return Boolean(
+        r &&
+          r.width > 0 &&
+          r.height > 0 &&
+          x >= r.left - padL &&
+          x <= r.right + padR &&
+          y >= r.top - padT &&
+          y <= r.bottom + padB
+      );
+    }
+
     function probeInteractiveUi(winX, winY, boxRect, nowPerf, rects) {
       if (document.body.classList.contains("orb-mode")) {
         return rectContains(restoreOrb?.getBoundingClientRect(), winX, winY, 4);
@@ -15927,6 +16101,7 @@
       const dockShown =
         !controlsHiddenByDock && (
           stageEl.classList.contains("cat-hovered") ||
+          stageEl.classList.contains("controls-hovered") ||
           (controlsEl && controlsEl.matches(":hover")) ||
           document.body.classList.contains("panel-open") ||
           stageEl.classList.contains("wand-active") ||
@@ -15936,10 +16111,20 @@
       const cRect = dockShown && controlsEl && controlsEl.getBoundingClientRect();
       if (cRect) rects.controls = cRect;
       if (cRect && cRect.width > 0) {
-        if (rectContains(cRect, winX, winY, 2, 4)) return true;
-        // Narrow vertical bridge only directly between shoes and revealed pill so mouse stays uninterrupted moving down
-        if (catHovered && winX >= cRect.left && winX <= cRect.right && winY >= boxRect.top + boxRect.height * 0.84 && winY <= cRect.top) {
-          return true;
+        const padX = 12;
+        const padTop = 12;
+        const padBottom = Math.max(24, Math.ceil((window.innerHeight || 0) - cRect.bottom + 4));
+        if (rectContainsAsym(cRect, winX, winY, padX, padX, padTop, padBottom)) return true;
+        // Trapezoidal bridge between lower body/shoes and revealed pill so downward/diagonal moves keep menu alive
+        const bridgeTop = boxRect.top + boxRect.height * 0.62;
+        if ((catHovered || nowPerf < hoverBridgeGraceUntil) && winY >= bridgeTop && winY <= cRect.top) {
+          const t = Math.max(0, Math.min(1, (winY - bridgeTop) / Math.max(1, cRect.top - bridgeTop)));
+          const topInset = Math.min(28, cRect.width * 0.14);
+          const leftBound = (cRect.left + topInset) * (1 - t) + (cRect.left - padX) * t;
+          const rightBound = (cRect.right - topInset) * (1 - t) + (cRect.right + padX) * t;
+          if (winX >= leftBound && winX <= rightBound) {
+            return true;
+          }
         }
       }
       return false;
@@ -16046,9 +16231,26 @@
       }
     }
 
-    function processPetHoverMove(winX, winY) {
+    let lastDomMouseMoveAt = 0;
+    let lastNativeProbeX = NaN;
+    let lastNativeProbeY = NaN;
+
+    function processPetHoverMove(winX, winY, fromNativeProbe = false) {
       if (IS_PANEL_VIEW || dragging || nativeDragActive) return true;
       const nowPerf = performance.now();
+      const nativeStationary =
+        fromNativeProbe &&
+        Number.isFinite(lastNativeProbeX) &&
+        Number.isFinite(lastNativeProbeY) &&
+        Math.hypot(winX - lastNativeProbeX, winY - lastNativeProbeY) <= 1.5;
+      if (fromNativeProbe) {
+        lastNativeProbeX = winX;
+        lastNativeProbeY = winY;
+      }
+      const allowTipUpdate =
+        !fromNativeProbe ||
+        lastDomMouseMoveAt === 0 ||
+        (!nativeStationary && nowPerf - lastDomMouseMoveAt >= 250);
       const boxRect = hoverBoxRect ??= canvasBox.getBoundingClientRect();
       const W = boxRect.width || Math.round(prefs.sizePx * 1.5);
       const H = boxRect.height || prefs.sizePx;
@@ -16057,7 +16259,8 @@
 
       if (wandMode) {
         updateWandCoords(cx, cy, W, H, true, true);
-        if (typeof updatePetHoverFromPoint === "function") updatePetHoverFromPoint(winX, winY);
+        if (allowTipUpdate && typeof updatePetHoverFromPoint === "function") updatePetHoverFromPoint(winX, winY);
+        __syncStageNativeTitle?.(false);
         return true;
       }
 
@@ -16065,13 +16268,21 @@
       const rects = {};
       const onUi = !onCat && probeInteractiveUi(winX, winY, boxRect, nowPerf, rects);
       if (onCat || onUi) {
+        clearHoverLeaveTimer();
         touchUserActivity();
-        hoverBridgeGraceUntil = nowPerf + 220;
+        hoverBridgeGraceUntil = nowPerf + 260;
+        lastHoverInControlsZone = Boolean(onUi || winY >= boxRect.top + boxRect.height * 0.58);
+        setCatHoverState(true);
+      } else if (catHovered && nowPerf < hoverBridgeGraceUntil) {
+        scheduleHoverLeave(220);
       } else {
+        clearHoverLeaveTimer();
         hoverBridgeGraceUntil = 0;
+        lastHoverInControlsZone = false;
+        setCatHoverState(false);
       }
-      setCatHoverState(onCat || onUi);
-      if (typeof updatePetHoverFromPoint === "function") updatePetHoverFromPoint(winX, winY, rects);
+      if (allowTipUpdate && typeof updatePetHoverFromPoint === "function") updatePetHoverFromPoint(winX, winY, rects);
+      __syncStageNativeTitle?.(onCat && !onUi);
 
       if (onCat) {
         const nxNorm = (cx / W - 0.5) * 2;
@@ -16093,7 +16304,7 @@
       const wy = Number(winY);
       if (!Number.isFinite(wx) || !Number.isFinite(wy)) return 0;
       if (dragging || nativeDragActive) return 1;
-      if (processPetHoverMove(wx, wy)) return 1;
+      if (processPetHoverMove(wx, wy, true)) return 1;
       const calmStatic = mode === "rest" && !strollActive && !updateDialogEl?.classList.contains("show");
       return calmStatic ? 2 : 0;
     };
@@ -16102,20 +16313,245 @@
       hoverBoxRect = null;
       wandPos.inside = false;
       wandPos.near = false;
-      hoverBridgeGraceUntil = 0;
+      lastDomMouseMoveAt = 0;
+      lastNativeProbeX = NaN;
+      lastNativeProbeY = NaN;
       resetStrokeTracker();
-      setCatHoverState(false);
+      __syncStageNativeTitle?.(false);
       if (typeof hidePetTip === "function") hidePetTip();
+      if (catHovered && lastHoverInControlsZone && !dragging && !nativeDragActive) {
+        hoverBridgeGraceUntil = Math.max(hoverBridgeGraceUntil, performance.now() + 300);
+        clearHoverLeaveTimer();
+        scheduleHoverLeave(280);
+      } else {
+        clearHoverLeaveTimer();
+        hoverBridgeGraceUntil = 0;
+        lastHoverInControlsZone = false;
+        setCatHoverState(false);
+      }
     };
 
     stageEl.addEventListener("mousemove", (e) => {
+      if (dragStartedFromPull && nativeDragActive && typeof e.buttons === "number") {
+        if ((e.buttons & 1) !== 0) {
+          dragPullSawDomBtnDown = true;
+        } else if (dragPullSawDomBtnDown) {
+          postNative({ type: "dragRelease" });
+          return;
+        }
+      }
       if (IS_PANEL_VIEW || dragging) return;
-      processPetHoverMove(e.clientX, e.clientY);
+      lastDomMouseMoveAt = performance.now();
+      processPetHoverMove(e.clientX, e.clientY, false);
     });
 
     stageEl.addEventListener("mouseleave", () => {
       window.__petNativeLeave();
     });
+
+    // --- Multi-Window & Mixed-DPI Real-Time Composer Snap Watcher ---
+    let pendingPullDragSeq = 0;
+    let pendingPullDragFallbackTimer = null;
+    let dragStartedFromPull = false;
+    let dragPullSawDomBtnDown = false;
+    let pullOutIgnoreSameWid = "";
+    let pullOutIgnoreUntil = 0;
+    let knownMonitorBounds = (() => {
+      try {
+        const raw = localStorage.getItem("__gh_pet_monitors__");
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(parsed)) return parsed.filter((m) => m && Number.isFinite(m.l) && Number.isFinite(m.r) && m.r > m.l);
+      } catch {}
+      return [];
+    })();
+    function saveKnownMonitors(list) {
+      if (!Array.isArray(list) || list.length === 0) return;
+      knownMonitorBounds = list.filter((m) => m && Number.isFinite(m.l) && Number.isFinite(m.r) && Number.isFinite(m.t) && Number.isFinite(m.b) && m.r > m.l && m.b > m.t);
+      try { localStorage.setItem("__gh_pet_monitors__", JSON.stringify(knownMonitorBounds)); } catch {}
+    }
+    let petPrimaryScreen = (() => {
+      try {
+        const raw = localStorage.getItem("__gh_pet_primary_screen__");
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && parsed.sw > 0 && parsed.sh > 0 && parsed.dpr > 0) return parsed;
+      } catch {}
+      return null;
+    })();
+    function updatePetPrimaryScreen() {
+      const al = Number(screen.availLeft) || 0;
+      const at = Number(screen.availTop) || 0;
+      const sw = Number(screen.width) || 0;
+      const sh = Number(screen.height) || 0;
+      const dpr = Number(window.devicePixelRatio) || 1;
+      if (Math.abs(al) <= 8 && Math.abs(at) <= 8 && sw > 0 && sh > 0 && dpr > 0) {
+        if (!petPrimaryScreen || Math.abs(petPrimaryScreen.sw - sw) > 2 || Math.abs(petPrimaryScreen.sh - sh) > 2 || Math.abs(petPrimaryScreen.dpr - dpr) > 0.02) {
+          petPrimaryScreen = { sw, sh, dpr };
+          try { localStorage.setItem("__gh_pet_primary_screen__", JSON.stringify(petPrimaryScreen)); } catch {}
+        }
+      }
+    }
+    updatePetPrimaryScreen();
+    function resolvePetMonitorPhysicalOrigin(al, at, sw, sh, sDpr, primaryPhysW, primaryPhysH) {
+      const pDpr = petPrimaryScreen?.dpr || (primaryPhysH > 0 && at < 0 && at + sh > 0 ? Math.round((primaryPhysH / (at + sh)) * 4) / 4 : sDpr);
+      const pSw = petPrimaryScreen?.sw || (primaryPhysW > 0 ? primaryPhysW / pDpr : sw);
+      const pSh = petPrimaryScreen?.sh || (primaryPhysH > 0 ? primaryPhysH / pDpr : sh);
+      if (Math.abs(al) <= 8 && Math.abs(at) <= 8 && Math.abs(sDpr - pDpr) < 0.02) {
+        return { monPhysL: 0, monPhysT: 0 };
+      }
+      const PW = pSw * pDpr;
+      const PH = pSh * pDpr;
+      const SW = sw * sDpr;
+      const SH = sh * sDpr;
+      let monPhysL;
+      if (Math.abs(al + sw) <= 8) monPhysL = -SW;
+      else if (Math.abs(al - pSw) <= 8) monPhysL = PW;
+      else if (Math.abs(al) <= 8) monPhysL = 0;
+      else if (Math.abs(al + sw - pSw) <= 8) monPhysL = PW - SW;
+      else {
+        const ovL = Math.max(0, al);
+        const ovR = Math.min(pSw, al + sw);
+        const anchorX = ovR > ovL ? (ovL + ovR) * 0.5 : al;
+        monPhysL = anchorX * pDpr - (anchorX - al) * sDpr;
+      }
+      let monPhysT;
+      if (Math.abs(at + sh) <= 8) monPhysT = -SH;
+      else if (Math.abs(at - pSh) <= 8) monPhysT = PH;
+      else if (Math.abs(at) <= 8) monPhysT = 0;
+      else if (Math.abs(at + sh - pSh) <= 8) monPhysT = PH - SH;
+      else {
+        const ovT = Math.max(0, at);
+        const ovB = Math.min(pSh, at + sh);
+        const anchorY = ovB > ovT ? (ovT + ovB) * 0.5 : at;
+        monPhysT = anchorY * pDpr - (anchorY - at) * sDpr;
+      }
+      return { monPhysL, monPhysT };
+    }
+    let multiSnapZones = [];
+    let multiSnapPrimary = { w: 0, h: 0 };
+    let multiSnapTimer = null;
+    let multiSnapHit = null;
+    let multiSnapLastSentAt = 0;
+    let multiSnapLastEvalAt = 0;
+    let multiSnapReqSeq = 0;
+    function computePetPhysicalCenter() {
+      updatePetPrimaryScreen();
+      const sDpr = Number(window.devicePixelRatio) || 1;
+      const al = Number(screen.availLeft) || 0;
+      const at = Number(screen.availTop) || 0;
+      const sw = Number(screen.width) || 0;
+      const sh = Number(screen.height) || 0;
+      const sx = Number(window.screenX) || 0;
+      const sy = Number(window.screenY) || 0;
+      const ow = Number(window.outerWidth) || Number(window.innerWidth) || 0;
+      const oh = Number(window.outerHeight) || Number(window.innerHeight) || 0;
+      const orig = resolvePetMonitorPhysicalOrigin(al, at, sw, sh, sDpr, multiSnapPrimary.w, multiSnapPrimary.h);
+      const petPhysL = orig.monPhysL + (sx - al) * sDpr;
+      const petPhysT = orig.monPhysT + (sy - at) * sDpr;
+      return { cx: petPhysL + ow * sDpr * 0.5, cy: petPhysT + oh * sDpr * 0.62, dpr: sDpr };
+    }
+    function evaluateMultiWindowSnap() {
+      if (!nativeDragActive || multiSnapZones.length < 2) return;
+      const { cx, cy, dpr } = computePetPhysicalCenter();
+      const padH = Math.round(36 * dpr);
+      const padTop = Math.round(118 * dpr);
+      const padBot = Math.round(36 * dpr);
+      let hitZone = null;
+      const nowSnapCheck = Date.now();
+      for (let i = 0; i < multiSnapZones.length; i++) {
+        const z = multiSnapZones[i];
+        if (nowSnapCheck < pullOutIgnoreUntil && pullOutIgnoreSameWid && z.windowId === pullOutIgnoreSameWid) continue;
+        if (cx >= z.physL - padH && cx <= z.physR + padH && cy >= z.physT - padTop && cy <= z.physB + padBot) {
+          hitZone = z;
+          break;
+        }
+      }
+      const now = Date.now();
+      if (hitZone) {
+        const relPct = Math.max(6, Math.min(94, Math.round(((cx - hitZone.physL) / Math.max(80, hitZone.physR - hitZone.physL)) * 100)));
+        const prev = multiSnapHit;
+        const changedTarget = !prev || prev.windowId !== hitZone.windowId;
+        const movedEnough = prev && Math.abs(relPct - prev.relPct) >= 4 && now - multiSnapLastSentAt >= 65;
+        if (changedTarget || movedEnough) {
+          multiSnapHit = { windowId: hitZone.windowId, relPct };
+          multiSnapLastSentAt = now;
+          window.__petSetSnapPreview?.(true);
+          fetch(`${BASE}/api/composer-snap-hover`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ active: true, relPct, windowId: hitZone.windowId }),
+          }).catch(() => {});
+        }
+      } else if (multiSnapHit) {
+        multiSnapHit = null;
+        multiSnapLastSentAt = now;
+        window.__petSetSnapPreview?.(false);
+        fetch(`${BASE}/api/composer-snap-hover`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: false }),
+        }).catch(() => {});
+      }
+    }
+    function startMultiWindowSnapWatcher() {
+      if (IS_PANEL_VIEW || document.body.classList.contains("orb-mode")) return;
+      if (multiSnapTimer) { clearInterval(multiSnapTimer); multiSnapTimer = null; }
+      multiSnapHit = null;
+      multiSnapZones = [];
+      const seq = ++multiSnapReqSeq;
+      fetch(`${BASE}/api/all-composer-rects?fresh=1`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.monitors) && d.monitors.length > 0) saveKnownMonitors(d.monitors);
+          if (seq !== multiSnapReqSeq || !nativeDragActive) return;
+          const zones = Array.isArray(d?.zones) ? d.zones : [];
+          multiSnapPrimary = { w: Number(d?.primaryPhysW) || 0, h: Number(d?.primaryPhysH) || 0 };
+          multiSnapZones = zones;
+          if (zones.length >= 2) {
+            postNative({ type: "composerRect", rect: { visible: false } });
+            evaluateMultiWindowSnap();
+            if (multiSnapTimer) clearInterval(multiSnapTimer);
+            multiSnapTimer = setInterval(evaluateMultiWindowSnap, 40);
+          }
+        })
+        .catch(() => {});
+    }
+    if (!IS_PANEL_VIEW) {
+      fetch(`${BASE}/api/all-composer-rects`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.primaryPhysW || d?.primaryPhysH) {
+            multiSnapPrimary = { w: Number(d.primaryPhysW) || 0, h: Number(d.primaryPhysH) || 0 };
+          }
+          if (Array.isArray(d?.monitors) && d.monitors.length > 0) saveKnownMonitors(d.monitors);
+        })
+        .catch(() => {});
+    }
+    function finishMultiWindowSnapWatcher() {
+      multiSnapReqSeq++;
+      if (multiSnapTimer) {
+        try { evaluateMultiWindowSnap(); } catch {}
+        clearInterval(multiSnapTimer);
+        multiSnapTimer = null;
+      }
+      const finalHit = multiSnapHit;
+      multiSnapHit = null;
+      multiSnapZones = [];
+      if (finalHit && finalHit.windowId) {
+        window.__petSetSnapPreview?.(false);
+        fetch(`${BASE}/api/composer-snap-hover`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: false }),
+        }).catch(() => {});
+        fetch(`${BASE}/api/pet-dock`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dockMode: "composer", snapped: true, perchPct: finalHit.relPct, windowId: finalHit.windowId }),
+        }).catch(() => {});
+        return true;
+      }
+      return false;
+    }
 
     // --- Rock-Solid Native 120Hz AppKit Drag + Zero-Lag Click / Smart Double-Click ---
     let dragging = false, moved = false, nativeDragActive = false;
@@ -16125,6 +16561,11 @@
 
     window.__petDragTilt = function (vx, vy = 0) {
       if (!nativeDragActive) return;
+      const nowEval = Date.now();
+      if (multiSnapZones.length >= 2 && nowEval - multiSnapLastEvalAt >= 35) {
+        multiSnapLastEvalAt = nowEval;
+        evaluateMultiWindowSnap();
+      }
       const nvx = Math.max(-24, Math.min(24, Number(vx) || 0));
       const nvy = Math.max(-24, Math.min(24, Number(vy) || 0));
       dragFeedVx = dragFeedVx * 0.38 + nvx * 0.62;
@@ -16203,20 +16644,23 @@
       dragFeedVx = 0;
       dragFeedVy = 0;
       dragFeedAt = performance.now();
-      // Juicy mochi lift-up stretch when picked up!
-      impulseJelly(-0.10, 0.13, -1.25, 1.65);
-      bodyVy -= 64;
-      if ((sideDockState.edge || mode === "sidedock") && sidePeekBitmap) {
+      // Juicy mochi lift-up stretch when picked up (subtler when continuing a composer pull-out drag)!
+      if (!dragStartedFromPull) {
+        impulseJelly(-0.10, 0.13, -1.25, 1.65);
+        bodyVy -= 64;
+      }
+      if (!dragStartedFromPull && (sideDockState.edge || mode === "sidedock") && sidePeekBitmap) {
         // Play the crisp uncut detach pop-out burst (Frames 48..57) while drag:0 pre-warms -> 0ms stall & seamless pull-out!
         enterSideDetachMode(sideDockState.edge || (facingLeft ? "right" : "left"), true);
         showBubble(pickLine("drag"), "", 2200);
       } else if (manifest?.clips?.drag) {
         transitionToClip("drag", "drag", {
-          xfadeMs: 95,
+          xfadeMs: dragStartedFromPull ? 0 : 95,
           facingLeft: false,
         });
-        showBubble(pickLine("drag"), "", 2200);
+        if (!dragStartedFromPull) showBubble(pickLine("drag"), "", 2200);
       }
+      startMultiWindowSnapWatcher();
       if (sendStartMsg) {
         postNative({ type: "dragStart", grabX: downClientX, grabY: downGrabY, grabTop: downClientY });
       }
@@ -16243,11 +16687,16 @@
         stageEl.classList.remove("cat-dragging");
         return;
       }
+      const didMultiSnap = finishMultiWindowSnapWatcher();
       const wasDrag = nativeDragActive || moved || mode === "drag" || mode === "sidedetach" || pendingTransition?.mode === "drag";
       const capturedDragFrame = mode === "drag" && activeClip === "drag" ? frameIdx : 0;
       dragging = false;
       moved = false;
       nativeDragActive = false;
+      dragStartedFromPull = false;
+      dragPullSawDomBtnDown = false;
+      pullOutIgnoreSameWid = "";
+      pullOutIgnoreUntil = 0;
       downOnPill = null;
       dragFeedVx = 0;
       dragFeedVy = 0;
@@ -16256,6 +16705,7 @@
       sideDetachForDrag = false;
       sideDetachEdge = "";
       stageEl.classList.remove("cat-dragging");
+      if (didMultiSnap) return;
 
       // Unconditional reconciliation on non-docked drop: host & WebView can NEVER stay desynced in side_peek!
       if (!suppressLandBubble && (sideDockState.edge || document.body.classList.contains("side-docked"))) {
@@ -16426,9 +16876,18 @@
       if (nativeDragActive) {
         if (activeDragPointerId !== null && e.pointerId !== activeDragPointerId) return;
         // UIPI fallback release: if mouse button is already up during active drag, release immediately
-        if (typeof e.buttons === "number" && (e.buttons & 1) === 0) {
-          finishPointerPress(false);
-          return;
+        if (typeof e.buttons === "number") {
+          if (dragStartedFromPull) {
+            if ((e.buttons & 1) !== 0) {
+              dragPullSawDomBtnDown = true;
+            } else if (dragPullSawDomBtnDown) {
+              finishPointerPress(false);
+              return;
+            }
+          } else if ((e.buttons & 1) === 0) {
+            finishPointerPress(false);
+            return;
+          }
         }
         if (IS_EMBEDDED_HOST) {
           postNative({ type: "dragMove", dx: e.screenX - downSX, dy: e.screenY - downSY });
@@ -16618,8 +17077,48 @@
     // --- Instant Starlight Glass Hover Tooltip for Pet Function-Key Icon Buttons (supports non-key macOS WKWebView __petNativeProbe!) ---
     const petCtrlTipEl = document.getElementById("pet-ctrl-tip");
     const petCtrlButtons = Array.from(document.querySelectorAll("#pet-controls .gh-btn"));
+    const PET_TIP_HOVER_DELAY_MS = 380;
+    let hoveredCtrlBtn = null;
     let activePetTipTarget = null;
+    let pendingPetTipTarget = null;
     let petTipTimer = null;
+    let petTipAnchorX = NaN;
+    let petTipAnchorY = NaN;
+    let lastHoverOnCat = false;
+    __syncStageNativeTitle = function (onCatNow) {
+      if (typeof onCatNow === "boolean") lastHoverOnCat = onCatNow;
+      if (!stageEl) return;
+      const txt = stageEl.dataset.ghStageTitle || "";
+      const allow =
+        lastHoverOnCat &&
+        Boolean(txt) &&
+        !activePetTipTarget &&
+        !stageEl.classList.contains("controls-hovered") &&
+        !stageEl.classList.contains("ctrl-tip-open") &&
+        !wandMode &&
+        !dragging &&
+        !nativeDragActive;
+      if (allow) {
+        if (stageEl.getAttribute("title") !== txt) stageEl.setAttribute("title", txt);
+      } else if (stageEl.hasAttribute("title")) {
+        stageEl.removeAttribute("title");
+      }
+    };
+
+    function setHoveredCtrlBtn(btn) {
+      const next = btn && btn.classList && btn.classList.contains("gh-btn") ? btn : null;
+      if (hoveredCtrlBtn === next) return;
+      if (hoveredCtrlBtn) hoveredCtrlBtn.classList.remove("is-hovered");
+      hoveredCtrlBtn = next;
+      if (hoveredCtrlBtn) hoveredCtrlBtn.classList.add("is-hovered");
+    }
+
+    function cancelPendingPetTip() {
+      if (petTipTimer) { clearTimeout(petTipTimer); petTipTimer = null; }
+      pendingPetTipTarget = null;
+      petTipAnchorX = NaN;
+      petTipAnchorY = NaN;
+    }
 
     function positionPetTip(target) {
       if (!petCtrlTipEl || !target || !document.body.contains(target)) return;
@@ -16637,10 +17136,11 @@
       petCtrlTipEl.style.top = y + "px";
     }
 
-    function hidePetTip() {
-      if (petTipTimer) { clearTimeout(petTipTimer); petTipTimer = null; }
+    function hidePetTip(keepBtnHover = false) {
+      cancelPendingPetTip();
+      if (!keepBtnHover) setHoveredCtrlBtn(null);
       if (activePetTipTarget) {
-        activePetTipTarget.classList.remove("is-hovered");
+        if (!keepBtnHover) activePetTipTarget.classList.remove("is-hovered");
         activePetTipTarget = null;
       }
       stageEl.classList.remove("ctrl-tip-open");
@@ -16648,6 +17148,7 @@
         petCtrlTipEl.classList.remove("show");
         petCtrlTipEl.setAttribute("aria-hidden", "true");
       }
+      __syncStageNativeTitle?.();
     }
 
     function ensureNodeTipHydrated(hit) {
@@ -16657,13 +17158,14 @@
         if (t) {
           hit.dataset.ghTip = t;
           hit.setAttribute("aria-label", t);
-          hit.removeAttribute("title");
+          hit.setAttribute("title", "");
         }
       }
       return hit.dataset.ghTip ? hit : null;
     }
 
     function showPetTipImmediate(target) {
+      cancelPendingPetTip();
       if (!target || !document.body.contains(target) || document.body.classList.contains("orb-mode")) {
         hidePetTip();
         return;
@@ -16675,10 +17177,11 @@
         activePetTipTarget.classList.remove("is-hovered");
       }
       if (target.classList.contains("gh-btn")) {
-        target.classList.add("is-hovered");
+        setHoveredCtrlBtn(target);
       }
       const inControlsBar = Boolean(target.closest("#pet-controls"));
       stageEl.classList.toggle("ctrl-tip-open", inControlsBar);
+      __syncStageNativeTitle?.(false);
       if (activePetTipTarget === target && petCtrlTipEl.classList.contains("show")) return;
       activePetTipTarget = target;
       petCtrlTipEl.textContent = txt;
@@ -16687,13 +17190,56 @@
       petCtrlTipEl.classList.add("show");
     }
 
+    function requestPetTipHover(target, x = NaN, y = NaN) {
+      if (!target || !document.body.contains(target) || document.body.classList.contains("orb-mode")) {
+        hidePetTip();
+        return;
+      }
+      ensureNodeTipHydrated(target);
+      if (!target.dataset.ghTip) {
+        hidePetTip();
+        return;
+      }
+      if (target.classList.contains("gh-btn")) {
+        setHoveredCtrlBtn(target);
+      } else {
+        setHoveredCtrlBtn(null);
+      }
+      if (activePetTipTarget === target && petCtrlTipEl && petCtrlTipEl.classList.contains("show")) {
+        return;
+      }
+      if (activePetTipTarget && activePetTipTarget !== target) {
+        hidePetTip(true);
+      }
+      const moved =
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        Number.isFinite(petTipAnchorX) &&
+        Number.isFinite(petTipAnchorY)
+          ? Math.hypot(x - petTipAnchorX, y - petTipAnchorY)
+          : Infinity;
+      if (pendingPetTipTarget === target && petTipTimer && moved <= 4) {
+        return;
+      }
+      cancelPendingPetTip();
+      pendingPetTipTarget = target;
+      petTipAnchorX = x;
+      petTipAnchorY = y;
+      petTipTimer = setTimeout(() => {
+        petTipTimer = null;
+        if (dragging || nativeDragActive || pendingPetTipTarget !== target) return;
+        showPetTipImmediate(target);
+      }, PET_TIP_HOVER_DELAY_MS);
+    }
+
     function updatePetHoverFromPoint(winX, winY, rects = {}) {
       if (IS_PANEL_VIEW || document.body.classList.contains("orb-mode") || dragging || nativeDragActive) {
-        if (activePetTipTarget) hidePetTip();
+        if (activePetTipTarget || pendingPetTipTarget || hoveredCtrlBtn) hidePetTip();
         return;
       }
       const dockShown =
         stageEl.classList.contains("cat-hovered") ||
+        stageEl.classList.contains("controls-hovered") ||
         document.body.classList.contains("panel-open") ||
         stageEl.classList.contains("wand-active");
       if (dockShown && controlsEl) {
@@ -16703,7 +17249,7 @@
             const btn = petCtrlButtons[i];
             const br = btn.getBoundingClientRect();
             if (br.width > 0 && winX >= br.left - 1 && winX <= br.right + 1 && winY >= br.top - 2 && winY <= br.bottom + 2) {
-              showPetTipImmediate(btn);
+              requestPetTipHover(btn, winX, winY);
               return;
             }
           }
@@ -16712,25 +17258,25 @@
       if (quotaPill?.classList.contains("show")) {
         const qr = quotaPill.getBoundingClientRect();
         if (winX >= qr.left && winX <= qr.right && winY >= qr.top && winY <= qr.bottom) {
-          showPetTipImmediate(quotaPill);
+          requestPetTipHover(quotaPill, winX, winY);
           return;
         }
       }
       if (pomoPill && pomoPill.classList.contains("show")) {
         const pr = rects.pomo || pomoPill.getBoundingClientRect();
         if (pr.width > 0 && winX >= pr.left && winX <= pr.right && winY >= pr.top && winY <= pr.bottom) {
-          showPetTipImmediate(pomoPill);
+          requestPetTipHover(pomoPill, winX, winY);
           return;
         }
       }
       if (relaunchBtn && relaunchBtn.classList.contains("show")) {
         const rr = rects.relaunch || relaunchBtn.getBoundingClientRect();
         if (rr.width > 0 && winX >= rr.left && winX <= rr.right && winY >= rr.top && winY <= rr.bottom) {
-          showPetTipImmediate(relaunchBtn);
+          requestPetTipHover(relaunchBtn, winX, winY);
           return;
         }
       }
-      if (activePetTipTarget && !activePetTipTarget.closest("#quick-panel")) {
+      if ((activePetTipTarget && !activePetTipTarget.closest("#quick-panel")) || (pendingPetTipTarget && !pendingPetTipTarget.closest("#quick-panel")) || hoveredCtrlBtn) {
         hidePetTip();
       }
     }
@@ -16751,23 +17297,30 @@
     document.addEventListener("pointerover", (ev) => {
       if (document.body.classList.contains("orb-mode")) return;
       const target = resolvePetTipTarget(ev.target);
-      if (!target || target === activePetTipTarget) return;
-      if (petTipTimer) clearTimeout(petTipTimer);
-      petTipTimer = setTimeout(() => {
-        petTipTimer = null;
-        showPetTipImmediate(target);
-      }, 25);
+      if (!target || !target.closest("#quick-panel")) return;
+      requestPetTipHover(target, ev.clientX, ev.clientY);
+    }, true);
+
+    document.addEventListener("pointermove", (ev) => {
+      if (document.body.classList.contains("orb-mode")) return;
+      const target = resolvePetTipTarget(ev.target);
+      if (!target || !target.closest("#quick-panel")) return;
+      if (pendingPetTipTarget === target && petTipTimer) {
+        requestPetTipHover(target, ev.clientX, ev.clientY);
+      }
     }, true);
 
     document.addEventListener("pointerout", (ev) => {
       const fromTarget = resolvePetTipTarget(ev.target);
-      if (!fromTarget) return;
+      if (!fromTarget || !fromTarget.closest("#quick-panel")) return;
       const rel = ev.relatedTarget;
       if (rel && rel instanceof Node && fromTarget.contains(rel)) return;
       hidePetTip();
     }, true);
 
-    window.addEventListener("blur", hidePetTip);
+    document.addEventListener("pointerdown", () => hidePetTip(true), true);
+
+    window.addEventListener("blur", () => hidePetTip(false));
 
     const QUICK_SNACK_ROT = ["token", "matcha", "marshmallow", "espresso"];
     let quickSnackIdx = 0;

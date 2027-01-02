@@ -12,7 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
 import { companionPort, createEventStreamHub, localRequestUrl, probeCompanion, readJsonBody, RequestError } from "./companion-http.mjs";
 import { acceptStartup, readShutdownMarker, stopPetArgs, trimAppendLog, writeCompanionShutdownMarker } from "./companion-lifecycle.mjs";
-import { cdpProbeAndMount, cdpSend, listTargets } from "./companion-cdp.mjs";
+import { cdpProbeAndMount, cdpSend, listTargets, openCdpSession } from "./companion-cdp.mjs";
 import { createTranscriptReader, createBrainDirResolver, isUncPath } from "./companion-transcripts.mjs";
 import { VALID_BG_VIDEO_RES, createWallpaperTranscoder, normalizeScreenMetrics } from "./wallpaper-transcoder.mjs";
 import {
@@ -143,9 +143,22 @@ const wallpaperTranscoder = createWallpaperTranscoder({
   },
 });
 
-function resolveEffectiveAdaptiveScreen(prefs = currentPrefs) {
-  let w = Number(prefs?.detectedScreen?.w) || 0;
-  let h = Number(prefs?.detectedScreen?.h) || 0;
+const windowScreenMetricsMap = new Map(); // windowId -> { w, h, dpr, updatedAt }
+function recordWindowScreenMetrics(windowId, rawW, rawH, dpr = 1) {
+  const wid = typeof windowId === "string" ? windowId.trim().slice(0, 40) : "";
+  if (!wid) return null;
+  const norm = normalizeScreenMetrics(rawW, rawH);
+  if (!norm) return null;
+  const next = { w: norm.width, h: norm.height, dpr: Math.max(1, Math.min(4, Number(dpr) || 1)), updatedAt: Date.now() };
+  windowScreenMetricsMap.set(wid, next);
+  return next;
+}
+
+function resolveEffectiveAdaptiveScreen(prefs = currentPrefs, windowId = "") {
+  const wid = typeof windowId === "string" ? windowId.trim().slice(0, 40) : "";
+  const perWin = wid ? windowScreenMetricsMap.get(wid) : null;
+  let w = Number(perWin?.w || prefs?.detectedScreen?.w) || 0;
+  let h = Number(perWin?.h || prefs?.detectedScreen?.h) || 0;
   const resMode = VALID_BG_VIDEO_RES.includes(prefs?.bgVideoRes) ? prefs.bgVideoRes : "auto";
   // When strong wallpaper blur (>=16px) is active, CSS already renders the video stage at 1/4 scale
   // (e.g. 960x540 on a 4K display). Capping auto-mode decode inside a 1920x1080 bounding box preserves
@@ -235,6 +248,9 @@ function triggerWallpaperTransitionOrRemount(reason = "switch", prevBgEnabled = 
   if (prevBgEnabled && nowBgEnabled && cdpConnected && sseClients.size > 0) {
     const payload = buildWallpaperSwapPayload(reason);
     broadcastEvent("wallpaper-swap", payload);
+    if (isolatedLoopbackTargets.size > 0) {
+      scheduleNextTick(60);
+    }
     // Keep registeredVersions warm while letting next tick confirm any newly opened windows.
     return true;
   }
@@ -1706,6 +1722,7 @@ function loadPrefs() {
     soundEnabled: true,
     showBubbles: true,
     autoStroll: false,
+    smoothMode: false,
     festivalMode: "auto",
     petDockMode: "desktop",
     petPerchPct: 16,
@@ -1819,6 +1836,7 @@ function loadPrefs() {
       if (typeof j?.soundEnabled === "boolean") defaults.soundEnabled = j.soundEnabled;
       if (typeof j?.showBubbles === "boolean") defaults.showBubbles = j.showBubbles;
       if (typeof j?.autoStroll === "boolean") defaults.autoStroll = j.autoStroll;
+      if (typeof j?.smoothMode === "boolean") defaults.smoothMode = j.smoothMode;
       if (typeof j?.festivalMode === "string" && VALID_FESTIVAL_MODES.includes(j.festivalMode)) {
         defaults.festivalMode = j.festivalMode;
       }
@@ -1991,6 +2009,352 @@ let composerRectRev = 0;
 let latestAgyWindowRect = null;
 let lastMacAgyWinProbeAt = 0;
 let macAgyWinProbeInFlight = null;
+let petOwnerWindowId = "";
+let pendingDragPullOutUntil = 0;
+let pendingDragPullOutSeq = 0;
+let pendingDragPullOutWid = "";
+const targetWindowIdMap = new Map(); // wsUrl -> windowId
+const windowMetricsMap = new Map(); // windowId -> { x, y, w, h, dpr, visible, focused, composerRect, updatedAt }
+
+function recordWindowMetrics(windowId, patch = {}) {
+  const wid = typeof windowId === "string" ? windowId.trim().slice(0, 40) : "";
+  if (!wid) return null;
+  const prev = windowMetricsMap.get(wid) || {};
+  const next = { ...prev, ...patch, windowId: wid, updatedAt: Date.now() };
+  windowMetricsMap.set(wid, next);
+  return next;
+}
+
+function resolveNativeSnapTargetWindowId() {
+  const liveWids = new Set([...targetWindowIdMap.values()].filter(Boolean));
+  let bestWid = "";
+  let bestPhysArea = -1;
+  for (const [wid, m] of windowMetricsMap.entries()) {
+    if (liveWids.size > 0 && !liveWids.has(wid)) continue;
+    if (!m || m.visible === false) continue;
+    const w = Number(m.w) || 0;
+    const h = Number(m.h) || 0;
+    if (w < 360 || h < 260) continue;
+    const dpr = Number(m.dpr) || 1;
+    const physArea = Math.round(w * dpr) * Math.round(h * dpr);
+    if (physArea > bestPhysArea) {
+      bestPhysArea = physArea;
+      bestWid = wid;
+    }
+  }
+  return bestWid || petOwnerWindowId || latestAgyWindowRect?.windowId || "";
+}
+
+function resolvePrimaryMonitorMeta(fallbackMeta) {
+  for (const m of windowMetricsMap.values()) {
+    if (
+      m &&
+      Math.abs(Number(m.availLeft) || 0) <= 8 &&
+      Math.abs(Number(m.availTop) || 0) <= 8 &&
+      (Number(m.screenW) || 0) > 0 &&
+      (Number(m.screenH) || 0) > 0
+    ) {
+      return m;
+    }
+  }
+  return fallbackMeta || null;
+}
+
+function resolveMonitorPhysicalOrigin(meta, primaryMeta) {
+  const sDpr = Number(meta?.dpr) || 1;
+  const al = Number(meta?.availLeft) || 0;
+  const at = Number(meta?.availTop) || 0;
+  const sw = Number(meta?.screenW) || Number(meta?.w) || 0;
+  const sh = Number(meta?.screenH) || Number(meta?.h) || 0;
+  const pDpr = Number(primaryMeta?.dpr) || sDpr;
+  const pSw = Number(primaryMeta?.screenW) || Number(primaryMeta?.w) || sw;
+  const pSh = Number(primaryMeta?.screenH) || Number(primaryMeta?.h) || sh;
+  if (Math.abs(al) <= 8 && Math.abs(at) <= 8 && Math.abs(sDpr - pDpr) < 0.02) {
+    return { monPhysL: 0, monPhysT: 0 };
+  }
+  const PW = pSw * pDpr;
+  const PH = pSh * pDpr;
+  const SW = sw * sDpr;
+  const SH = sh * sDpr;
+  let monPhysL;
+  if (Math.abs(al + sw) <= 8) monPhysL = -SW;
+  else if (Math.abs(al - pSw) <= 8) monPhysL = PW;
+  else if (Math.abs(al) <= 8) monPhysL = 0;
+  else if (Math.abs(al + sw - pSw) <= 8) monPhysL = PW - SW;
+  else {
+    const ovL = Math.max(0, al);
+    const ovR = Math.min(pSw, al + sw);
+    const anchorX = ovR > ovL ? (ovL + ovR) * 0.5 : al;
+    monPhysL = anchorX * pDpr - (anchorX - al) * sDpr;
+  }
+  let monPhysT;
+  if (Math.abs(at + sh) <= 8) monPhysT = -SH;
+  else if (Math.abs(at - pSh) <= 8) monPhysT = PH;
+  else if (Math.abs(at) <= 8) monPhysT = 0;
+  else if (Math.abs(at + sh - pSh) <= 8) monPhysT = PH - SH;
+  else {
+    const ovT = Math.max(0, at);
+    const ovB = Math.min(pSh, at + sh);
+    const anchorY = ovB > ovT ? (ovT + ovB) * 0.5 : at;
+    monPhysT = anchorY * pDpr - (anchorY - at) * sDpr;
+  }
+  return { monPhysL, monPhysT };
+}
+
+function buildAllPhysicalComposerZones() {
+  const liveWids = new Set([...targetWindowIdMap.values()].filter(Boolean));
+  const anchorWid = resolveNativeSnapTargetWindowId();
+  const anchorMeta = anchorWid ? windowMetricsMap.get(anchorWid) : null;
+  const primaryMeta = resolvePrimaryMonitorMeta(anchorMeta);
+  const primaryPhysW = primaryMeta
+    ? Math.round((Number(primaryMeta.screenW || primaryMeta.w) || 0) * (Number(primaryMeta.dpr) || 1))
+    : 0;
+  const primaryPhysH = primaryMeta
+    ? Math.round((Number(primaryMeta.screenH || primaryMeta.h) || 0) * (Number(primaryMeta.dpr) || 1))
+    : 0;
+  const zones = [];
+  const monitors = [];
+  const monitorKeys = new Set();
+  const addMonitorRect = (l, t, r, b) => {
+    const ml = Math.round(l);
+    const mt = Math.round(t);
+    const mr = Math.round(r);
+    const mb = Math.round(b);
+    if (!Number.isFinite(ml) || !Number.isFinite(mt) || mr - ml < 320 || mb - mt < 240) return;
+    const key = `${Math.round(ml / 16)},${Math.round(mt / 16)},${Math.round(mr / 16)},${Math.round(mb / 16)}`;
+    if (monitorKeys.has(key)) return;
+    monitorKeys.add(key);
+    monitors.push({ l: ml, t: mt, r: mr, b: mb });
+  };
+  if (primaryPhysW > 0 && primaryPhysH > 0) {
+    addMonitorRect(0, 0, primaryPhysW, primaryPhysH);
+  }
+  for (const [wid, m] of windowMetricsMap.entries()) {
+    if (liveWids.size > 0 && !liveWids.has(wid)) continue;
+    if (!m || m.visible === false) continue;
+    const w = Number(m.w) || 0;
+    const h = Number(m.h) || 0;
+    if (w < 360 || h < 260) continue;
+    const cr = m.composerRect;
+    const dpr = Number(cr?.dpr || m.dpr) || 1;
+    const orig = resolveMonitorPhysicalOrigin(m, primaryMeta);
+    const monSw = Number(m.screenW || m.w) || 0;
+    const monSh = Number(m.screenH || m.h) || 0;
+    if (monSw > 0 && monSh > 0) {
+      addMonitorRect(orig.monPhysL, orig.monPhysT, orig.monPhysL + monSw * dpr, orig.monPhysT + monSh * dpr);
+    }
+    if (!cr || cr.visible === false) continue;
+    const al = Number(m.availLeft) || 0;
+    const at = Number(m.availTop) || 0;
+    const winX = Number.isFinite(Number(m.x)) ? Number(m.x) : 0;
+    const winY = Number.isFinite(Number(m.y)) ? Number(m.y) : 0;
+    const winPhysL = orig.monPhysL + (winX - al) * dpr;
+    const winPhysT = orig.monPhysT + (winY - at) * dpr;
+    const tW = Number(cr.innerW || m.w) || 1;
+    const tH = Number(cr.innerH || m.h) || 1;
+    const physL = Math.round(winPhysL + (Number(cr.relLeft) || 0) * tW * dpr);
+    const physT = Math.round(winPhysT + (Number(cr.relTop) || 0) * tH * dpr);
+    const physR = Math.round(winPhysL + (Number(cr.relRight) || 0) * tW * dpr);
+    const physB = Math.round(winPhysT + (Number(cr.relBottom) || 0) * tH * dpr);
+    if (physR - physL < 80 || physB - physT < 20) continue;
+    const physArea = Math.round(w * dpr) * Math.round(h * dpr);
+    zones.push({
+      windowId: wid,
+      focused: Boolean(m.focused),
+      physArea,
+      physL,
+      physT,
+      physR,
+      physB,
+      winPhysL: Math.round(winPhysL),
+      winPhysT: Math.round(winPhysT),
+      dpr,
+    });
+  }
+  zones.sort((a, b) => {
+    if (a.focused !== b.focused) return a.focused ? -1 : 1;
+    return a.physArea - b.physArea;
+  });
+  return { primaryPhysW, primaryPhysH, zones, monitors };
+}
+
+let lastAllMetricsRefreshAt = 0;
+async function refreshAllWindowMetricsViaCdp() {
+  const expr = `(() => {
+    if (document.hidden || window.__ghWorkbenchSleeping) return { visible: false, windowId: typeof window.__ghWindowId === "string" ? window.__ghWindowId : "" };
+    const list = document.querySelectorAll(".surface-composer");
+    let sc = null, r = null, bestScore = -1;
+    const vw = Number(window.innerWidth) || 0, vh = Number(window.innerHeight) || 0;
+    const activeEl = typeof document.activeElement !== "undefined" ? document.activeElement : null;
+    for (let i = 0; i < list.length; i++) {
+      const el = list[i];
+      const b = el.getBoundingClientRect();
+      if (b.width <= 120 || b.height <= 20) continue;
+      if (vw > 0 && vh > 0 && (b.right <= 8 || b.left >= vw - 8 || b.bottom <= 8 || b.top >= vh - 8)) continue;
+      if (el.closest("[inert]")) continue;
+      let hidden = false;
+      for (let cur = el; cur && cur !== document.body; cur = cur.parentElement) {
+        const cs = getComputedStyle(cur);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) { hidden = true; break; }
+      }
+      if (hidden) continue;
+      let score = Math.max(0, Math.min(vw, b.right) - Math.max(0, b.left)) * Math.max(0, Math.min(vh, b.bottom) - Math.max(0, b.top));
+      if (activeEl && el.contains(activeEl)) score += 1e9;
+      if (!el.closest('[aria-hidden="true"]')) score += 1e8;
+      if (score > bestScore) { bestScore = score; sc = el; r = b; }
+    }
+    const iw = Math.max(1, window.innerWidth || 1);
+    const ih = Math.max(1, window.innerHeight || 1);
+    const sx = Math.round(Number(window.screenX) || 0);
+    const sy = Math.round(Number(window.screenY) || 0);
+    const ow = Math.round(Number(window.outerWidth) || iw);
+    const oh = Math.round(Number(window.outerHeight) || ih);
+    const wid = typeof window.__ghWindowId === "string" ? window.__ghWindowId : "";
+    if (!sc || !r) {
+      return { visible: false, winX: sx, winY: sy, winW: ow, winH: oh, dpr: Number(window.devicePixelRatio) || 1, availLeft: Number(screen.availLeft) || 0, availTop: Number(screen.availTop) || 0, screenW: Number(screen.width) || 0, screenH: Number(screen.height) || 0, focused: Boolean(document.hasFocus && document.hasFocus()), windowId: wid };
+    }
+    return {
+      visible: true,
+      left: Math.round(sx + r.left),
+      top: Math.round(sy + r.top),
+      right: Math.round(sx + r.right),
+      bottom: Math.round(sy + r.bottom),
+      relLeft: Number((r.left / iw).toFixed(4)),
+      relTop: Number((r.top / ih).toFixed(4)),
+      relRight: Number((r.right / iw).toFixed(4)),
+      relBottom: Number((r.bottom / ih).toFixed(4)),
+      innerW: iw,
+      innerH: ih,
+      winX: sx,
+      winY: sy,
+      winW: ow,
+      winH: oh,
+      dpr: Number(window.devicePixelRatio) || 1,
+      availLeft: Number(screen.availLeft) || 0,
+      availTop: Number(screen.availTop) || 0,
+      screenW: Number(screen.width) || 0,
+      screenH: Number(screen.height) || 0,
+      focused: Boolean(document.hasFocus && document.hasFocus()),
+      windowId: wid,
+    };
+  })()`;
+  for (const [wsUrl, verified] of [...verifiedTargetMap]) {
+    try {
+      const res = await cdpSend(wsUrl, [
+        { method: "Runtime.evaluate", params: { expression: expr, returnByValue: true } },
+      ]);
+      if (!cdpConnected || verifiedTargetMap.get(wsUrl) !== verified) continue;
+      const val = res?.[0]?.result?.result?.value;
+      const wid = typeof val?.windowId === "string" ? val.windowId.trim().slice(0, 40) : "";
+      if (!wid) continue;
+      if (val.winW >= 360 && val.winH >= 260) {
+        recordWindowMetrics(wid, {
+          x: val.winX,
+          y: val.winY,
+          w: val.winW,
+          h: val.winH,
+          dpr: Number(val.dpr) || 1,
+          ...((Number(val.screenW) > 0 && Number(val.screenH) > 0) ? {
+            availLeft: Number(val.availLeft) || 0,
+            availTop: Number(val.availTop) || 0,
+            screenW: Number(val.screenW) || 0,
+            screenH: Number(val.screenH) || 0,
+          } : {}),
+          visible: val.visible !== false,
+          focused: Boolean(val.focused),
+          composerRect: val.visible ? { ...val, windowId: wid, updatedAt: Date.now() } : { visible: false, windowId: wid, updatedAt: Date.now() },
+        });
+      }
+    } catch {}
+  }
+  lastAllMetricsRefreshAt = Date.now();
+}
+
+function publishEffectiveComposerRect(force = false) {
+  const anchorWid = resolveNativeSnapTargetWindowId();
+  const targetWid = petOwnerWindowId || anchorWid;
+  const targetMeta = targetWid ? windowMetricsMap.get(targetWid) : null;
+  const targetRect = targetMeta?.composerRect || null;
+  if (!targetRect) return false;
+  const nextRect = { ...targetRect, windowId: targetWid };
+  const anchorMeta = anchorWid ? windowMetricsMap.get(anchorWid) : null;
+  if (
+    targetRect.visible !== false &&
+    anchorWid &&
+    anchorWid !== targetWid &&
+    anchorMeta &&
+    anchorMeta.visible !== false &&
+    (Number(anchorMeta.w) || 0) >= 360 &&
+    (Number(anchorMeta.h) || 0) >= 260 &&
+    targetMeta
+  ) {
+    const primaryMeta = resolvePrimaryMonitorMeta(anchorMeta);
+    const aDpr = Number(anchorMeta.dpr) || 1;
+    const aOrig = resolveMonitorPhysicalOrigin(anchorMeta, primaryMeta);
+    const aAl = Number(anchorMeta.availLeft) || 0;
+    const aAt = Number(anchorMeta.availTop) || 0;
+    const aL = aOrig.monPhysL + ((Number(anchorMeta.x) || 0) - aAl) * aDpr;
+    const aT = aOrig.monPhysT + ((Number(anchorMeta.y) || 0) - aAt) * aDpr;
+    const aW = Math.max(1, (Number(anchorMeta.w) || 1) * aDpr);
+    const aH = Math.max(1, (Number(anchorMeta.h) || 1) * aDpr);
+    const tDpr = Number(targetRect.dpr || targetMeta.dpr) || 1;
+    const tOrig = resolveMonitorPhysicalOrigin(targetMeta, primaryMeta);
+    const tAl = Number(targetMeta.availLeft) || 0;
+    const tAt = Number(targetMeta.availTop) || 0;
+    const tWinX = Number.isFinite(Number(targetMeta.x)) ? Number(targetMeta.x) : 0;
+    const tWinY = Number.isFinite(Number(targetMeta.y)) ? Number(targetMeta.y) : 0;
+    const tWinPhysL = tOrig.monPhysL + (tWinX - tAl) * tDpr;
+    const tWinPhysT = tOrig.monPhysT + (tWinY - tAt) * tDpr;
+    const tW = Number(targetRect.innerW || targetMeta.w) || 1;
+    const tH = Number(targetRect.innerH || targetMeta.h) || 1;
+    const cL = tWinPhysL + (Number(targetRect.relLeft) || 0) * tW * tDpr;
+    const cT = tWinPhysT + (Number(targetRect.relTop) || 0) * tH * tDpr;
+    const cR = tWinPhysL + (Number(targetRect.relRight) || 0) * tW * tDpr;
+    const cB = tWinPhysT + (Number(targetRect.relBottom) || 0) * tH * tDpr;
+    nextRect.relLeft = Number(((cL - aL) / aW).toFixed(4));
+    nextRect.relTop = Number(((cT - aT) / aH).toFixed(4));
+    nextRect.relRight = Number(((cR - aL) / aW).toFixed(4));
+    nextRect.relBottom = Number(((cB - aT) / aH).toFixed(4));
+    nextRect.projectedFromAnchor = anchorWid;
+  }
+  nextRect.multiWindow = buildAllPhysicalComposerZones().zones.length >= 2;
+  const sigOf = (r) => r
+    ? [
+        r.windowId || "",
+        Math.round((r.relLeft || 0) * 1000),
+        Math.round((r.relTop || 0) * 1000),
+        Math.round((r.relRight || 0) * 1000),
+        Math.round((r.relBottom || 0) * 1000),
+        r.visible ? 1 : 0,
+        r.multiWindow ? 1 : 0,
+      ].join(",")
+    : "";
+  const prevSig = sigOf(latestComposerRect);
+  const nextSig = sigOf(nextRect);
+  if (!force && prevSig === nextSig) return false;
+  composerRectRev++;
+  latestComposerRect = nextRect;
+  broadcastEvent("composer-rect", latestComposerRect);
+  return true;
+}
+
+function isPetOwnerPinned() {
+  return Boolean(currentPrefs.petVisible !== false && currentPrefs.petDockMode === "composer" && petOwnerWindowId);
+}
+
+function setPetOwnerWindowId(nextWid, reason = "", opts = {}) {
+  const wid = typeof nextWid === "string" ? nextWid.trim().slice(0, 40) : "";
+  if (!wid || wid === petOwnerWindowId) return false;
+  const force = Boolean(opts?.force);
+  if (!force && isPetOwnerPinned()) return false;
+  petOwnerWindowId = wid;
+  if (cdpConnected) {
+    broadcastEvent("visibility", buildVisibilityPayload());
+    broadcastEvent("request-composer-rect", { activeWindowId: petOwnerWindowId });
+    publishEffectiveComposerRect(true);
+  }
+  return true;
+}
 
 function updateLatestAgyWindowRect(raw, source = "cdp") {
   if (!raw || typeof raw !== "object") return latestAgyWindowRect;
@@ -2001,7 +2365,26 @@ function updateLatestAgyWindowRect(raw, source = "cdp") {
   const y = Math.round(Number(raw.y) || 0);
   const visible = raw.visible !== false;
   const focused = Boolean(raw.focused);
-  const windowId = String(raw.windowId || "");
+  const dpr = Number(raw.dpr) || 0;
+  const screenW = Number(raw.screenW) || 0;
+  const screenH = Number(raw.screenH) || 0;
+  const availLeft = Number(raw.availLeft) || 0;
+  const availTop = Number(raw.availTop) || 0;
+  const windowId = String(raw.windowId || "").trim().slice(0, 40);
+  if (windowId) {
+    recordWindowMetrics(windowId, {
+      x, y, w, h,
+      ...(dpr > 0 ? { dpr } : {}),
+      ...(screenW > 0 && screenH > 0 ? { availLeft, availTop, screenW, screenH } : {}),
+      visible, focused,
+    });
+  }
+  if (windowId && (focused || (!petOwnerWindowId && visible))) {
+    setPetOwnerWindowId(windowId, focused ? "focus" : "first-visible");
+  }
+  if (windowId && currentPrefs.petDockMode === "desktop") {
+    publishEffectiveComposerRect(false);
+  }
   if (
     !focused &&
     latestAgyWindowRect &&
@@ -2624,6 +3007,7 @@ function buildBugDiagnosticBundle(opts = {}) {
       soundEnabled: Boolean(currentPrefs.soundEnabled),
       showBubbles: Boolean(currentPrefs.showBubbles),
       autoStroll: Boolean(currentPrefs.autoStroll),
+      smoothMode: Boolean(currentPrefs.smoothMode),
       sizePx: currentPrefs.sizePx,
       unlockedEggsCount: (currentPrefs.unlockedEggs || []).length,
       quotaDisplayMode: VALID_QUOTA_DISPLAY_MODES.includes(currentPrefs.quotaDisplayMode) ? currentPrefs.quotaDisplayMode : "all",
@@ -3311,6 +3695,7 @@ function shutdownCompanionAndPet(reason = "auto-exit") {
     clearTimeout(nextTickTimer);
     nextTickTimer = null;
   }
+  closeAllIsolatedCdpBridges();
   sseClients.close();
   try {
     activeServer?.close?.();
@@ -3352,6 +3737,7 @@ function restartCompanionAndPet() {
   uninstallingPauseTick = true;
   suppressNativePetExitSyncUntil = Date.now() + 10000;
   if (!IS_WIN) {
+    closeAllIsolatedCdpBridges();
     sseClients.close();
     activeServer?.close();
   }
@@ -3395,6 +3781,7 @@ function restartCompanionAndPet() {
       child.once("error", fail);
       child.once("spawn", () => {
         child.unref();
+        closeAllIsolatedCdpBridges();
         sseClients.close();
         activeServer?.close();
         setTimeout(() => process.exit(0), 180);
@@ -4604,6 +4991,7 @@ function buildVisibilityPayload(extra = {}) {
     floatingVisible,
     perchPct: currentPrefs.petPerchPct,
     orb: !cdpConnected && !vis,
+    activeWindowId: petOwnerWindowId || latestAgyWindowRect?.windowId || "",
     ...extra,
   };
 }
@@ -4650,6 +5038,7 @@ function setCdpConnected(nextVal) {
 
 function broadcastEvent(eventName, payload) {
   sseClients.broadcast(eventName, payload);
+  broadcastToIsolatedBridges(eventName, payload);
 }
 
 const WORK_STATE_PRIORITY = {
@@ -5301,6 +5690,12 @@ async function readComposerRectViaCdp() {
       winW: ow,
       winH: oh,
       dpr: Number(window.devicePixelRatio) || 1,
+      availLeft: Number(screen.availLeft) || 0,
+      availTop: Number(screen.availTop) || 0,
+      screenW: Number(screen.width) || 0,
+      screenH: Number(screen.height) || 0,
+      focused: Boolean(document.hasFocus && document.hasFocus()),
+      windowId: typeof window.__ghWindowId === "string" ? window.__ghWindowId : "",
       visible: true,
     };
   })()`;
@@ -5313,6 +5708,8 @@ async function readComposerRectViaCdp() {
     return latestComposerRect;
   };
   let sawHidden = false;
+  let firstVisible = null;
+  let focusedVisible = null;
   for (const [wsUrl, verified] of [...verifiedTargetMap]) {
     try {
       const res = await cdpSend(wsUrl, [
@@ -5326,13 +5723,27 @@ async function readComposerRectViaCdp() {
       }
       const val = res?.[0]?.result?.result?.value;
       if (val && val.visible && val.right > val.left) {
-        if (val.winW >= 360 && val.winH >= 260) {
-          updateLatestAgyWindowRect({ x: val.winX, y: val.winY, w: val.winW, h: val.winH, visible: true }, "cdp-probe");
+        const valWid = typeof val.windowId === "string" ? val.windowId.trim().slice(0, 40) : "";
+        if (valWid) {
+          recordWindowMetrics(valWid, {
+            x: val.winX,
+            y: val.winY,
+            w: val.winW,
+            h: val.winH,
+            dpr: Number(val.dpr) || 1,
+            ...((Number(val.screenW) > 0 && Number(val.screenH) > 0) ? {
+              availLeft: Number(val.availLeft) || 0,
+              availTop: Number(val.availTop) || 0,
+              screenW: Number(val.screenW) || 0,
+              screenH: Number(val.screenH) || 0,
+            } : {}),
+            visible: true,
+            focused: Boolean(val.focused),
+            composerRect: { ...val, windowId: valWid, updatedAt: Date.now() },
+          });
         }
-        composerRectRev++;
-        latestComposerRect = { ...val, updatedAt: Date.now() };
-        broadcastEvent("composer-rect", latestComposerRect);
-        return latestComposerRect;
+        if (!firstVisible) firstVisible = val;
+        if (val.focused && !focusedVisible) focusedVisible = val;
       }
       if (val && val.visible === false) sawHidden = true;
     } catch {
@@ -5341,6 +5752,39 @@ async function readComposerRectViaCdp() {
   }
   if (isCoveredNow()) return publishCoveredHidden();
   if (rectChangedSinceStart()) {
+    return latestComposerRect;
+  }
+  const chosenRect = focusedVisible || firstVisible;
+  if (chosenRect) {
+    const chosenWid = typeof chosenRect.windowId === "string" ? chosenRect.windowId.trim().slice(0, 40) : "";
+    if (chosenWid && !isPetOwnerPinned() && (chosenRect.focused || !petOwnerWindowId)) {
+      petOwnerWindowId = chosenWid;
+    }
+    if (chosenRect.winW >= 360 && chosenRect.winH >= 260) {
+      updateLatestAgyWindowRect(
+        {
+          x: chosenRect.winX,
+          y: chosenRect.winY,
+          w: chosenRect.winW,
+          h: chosenRect.winH,
+          dpr: Number(chosenRect.dpr) || 1,
+          availLeft: Number(chosenRect.availLeft) || 0,
+          availTop: Number(chosenRect.availTop) || 0,
+          screenW: Number(chosenRect.screenW) || 0,
+          screenH: Number(chosenRect.screenH) || 0,
+          visible: true,
+          focused: Boolean(chosenRect.focused),
+          windowId: chosenWid,
+        },
+        "cdp-probe"
+      );
+    }
+    if (publishEffectiveComposerRect(true)) {
+      return latestComposerRect;
+    }
+    composerRectRev++;
+    latestComposerRect = { ...chosenRect, windowId: chosenWid || petOwnerWindowId || "", updatedAt: Date.now() };
+    broadcastEvent("composer-rect", latestComposerRect);
     return latestComposerRect;
   }
   if (sawHidden && latestComposerRect?.visible) {
@@ -6127,11 +6571,32 @@ function createHttpServer() {
               : "composer";
         const wasComposer = curDock === "composer";
         const effectiveDock = nextDock === "composer" && !cdpConnected ? "desktop" : nextDock;
+        const explicitWid = typeof body?.windowId === "string" ? body.windowId.trim().slice(0, 40) : "";
+        if (effectiveDock === "composer") {
+          if (explicitWid) {
+            petOwnerWindowId = explicitWid;
+          } else if (!petOwnerWindowId) {
+            petOwnerWindowId = latestComposerRect?.windowId || resolveNativeSnapTargetWindowId() || latestAgyWindowRect?.windowId || "";
+          }
+        } else if (explicitWid) {
+          petOwnerWindowId = explicitWid;
+        } else if (!petOwnerWindowId) {
+          petOwnerWindowId = resolveNativeSnapTargetWindowId() || latestAgyWindowRect?.windowId || "";
+        }
         currentPrefs.petDockMode = effectiveDock;
         currentPrefs.petVisible = true;
         userExplicitlyQuitPetHost = false;
         if (Number.isFinite(Number(body.perchPct))) {
           currentPrefs.petPerchPct = Math.max(6, Math.min(94, Math.round(Number(body.perchPct))));
+        }
+        const fromDrag = Boolean(body?.fromDrag && effectiveDock === "desktop" && currentPrefs.smoothMode === true);
+        if (fromDrag) {
+          pendingDragPullOutSeq++;
+          pendingDragPullOutUntil = Date.now() + 2500;
+          pendingDragPullOutWid = explicitWid || petOwnerWindowId || "";
+        } else {
+          pendingDragPullOutUntil = 0;
+          pendingDragPullOutWid = "";
         }
         if (effectiveDock === "desktop") {
           currentPrefs.popOutAt = {
@@ -6143,6 +6608,9 @@ function createHttpServer() {
           delete currentPrefs.popOutAt;
         }
         savePrefs(currentPrefs);
+        if (!publishEffectiveComposerRect(true) && cdpConnected) {
+          probeComposerRectViaCdp().catch(() => {});
+        }
         broadcastEvent("composer-snap-hover", { active: false });
         if (effectiveDock === "desktop" || (IS_WIN && !USE_EMBEDDED_PET)) {
           const prevEmb = USE_EMBEDDED_PET;
@@ -6153,14 +6621,17 @@ function createHttpServer() {
         }
         const snappedOk = Boolean(body.snapped && effectiveDock === "composer");
         const visPayload = syncPetVisibilityEverywhere({
-          popOut: wasComposer && effectiveDock === "desktop",
+          popOut: wasComposer && effectiveDock === "desktop" && !fromDrag,
+          fromDrag,
+          pullSeq: fromDrag ? pendingDragPullOutSeq : 0,
+          pullFromWindowId: fromDrag ? pendingDragPullOutWid : "",
           openPanel: Boolean(body.openPanel && effectiveDock === "desktop"),
           snapped: snappedOk,
           perchPct: currentPrefs.petPerchPct,
         });
         if (cdpConnected) {
           evalInAllAppTargets(
-            `window.__ghSyncPetDock && window.__ghSyncPetDock(${JSON.stringify(effectiveDock)}, ${currentPrefs.petPerchPct}, ${snappedOk ? "true" : "false"})`
+            `window.__ghSyncPetDock && window.__ghSyncPetDock(${JSON.stringify(effectiveDock)}, ${currentPrefs.petPerchPct}, ${snappedOk ? "true" : "false"}, ${JSON.stringify(petOwnerWindowId || "")})`
           ).catch(() => {});
         }
         if (pendingDockCmdTimer) {
@@ -6203,17 +6674,8 @@ function createHttpServer() {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
         if (body && typeof body === "object") {
-          const prevSig = latestComposerRect
-            ? [
-                Math.round(latestComposerRect.left || 0),
-                Math.round(latestComposerRect.top || 0),
-                Math.round(latestComposerRect.right || 0),
-                Math.round(latestComposerRect.bottom || 0),
-                Math.round((latestComposerRect.relLeft || 0) * 1000),
-                Math.round((latestComposerRect.relTop || 0) * 1000),
-                latestComposerRect.visible ? 1 : 0,
-              ].join(",")
-            : "";
+          const reqWid = typeof body.windowId === "string" ? body.windowId.trim().slice(0, 40) : "";
+          const reqFocused = Boolean(body.focused);
           const nextRect = {
             left: Number(body.left) || 0,
             top: Number(body.top) || 0,
@@ -6226,10 +6688,55 @@ function createHttpServer() {
             innerW: Number(body.innerW) || 0,
             innerH: Number(body.innerH) || 0,
             dpr: Number(body.dpr) || 1,
+            windowId: reqWid || petOwnerWindowId || "",
             visible: body.visible !== false,
             updatedAt: Date.now(),
           };
+          if (reqWid) {
+            const prevMetric = windowMetricsMap.get(reqWid);
+            recordWindowMetrics(reqWid, {
+              ...((!prevMetric?.w && nextRect.innerW) ? { w: nextRect.innerW } : {}),
+              ...((!prevMetric?.h && nextRect.innerH) ? { h: nextRect.innerH } : {}),
+              ...(body.dpr ? { dpr: Number(body.dpr) } : {}),
+              composerRect: nextRect,
+            });
+            if (reqFocused && nextRect.visible) {
+              setPetOwnerWindowId(reqWid, "composer-focus");
+            } else if (!petOwnerWindowId && nextRect.visible) {
+              petOwnerWindowId = reqWid;
+            }
+            if (currentPrefs.petDockMode === "desktop") {
+              const anchorWid = resolveNativeSnapTargetWindowId();
+              if (reqWid !== petOwnerWindowId && reqWid !== anchorWid) {
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ ok: true, cached: true }));
+                return;
+              }
+              publishEffectiveComposerRect(false);
+              res.writeHead(200, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ ok: true }));
+              return;
+            }
+            if (petOwnerWindowId && reqWid !== petOwnerWindowId) {
+              res.writeHead(200, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ ok: true, ignored: true }));
+              return;
+            }
+          }
+          const prevSig = latestComposerRect
+            ? [
+                latestComposerRect.windowId || "",
+                Math.round(latestComposerRect.left || 0),
+                Math.round(latestComposerRect.top || 0),
+                Math.round(latestComposerRect.right || 0),
+                Math.round(latestComposerRect.bottom || 0),
+                Math.round((latestComposerRect.relLeft || 0) * 1000),
+                Math.round((latestComposerRect.relTop || 0) * 1000),
+                latestComposerRect.visible ? 1 : 0,
+              ].join(",")
+            : "";
           const nextSig = [
+            nextRect.windowId || "",
             Math.round(nextRect.left),
             Math.round(nextRect.top),
             Math.round(nextRect.right),
@@ -6263,6 +6770,18 @@ function createHttpServer() {
       return;
     }
 
+    if (reqUrl.pathname === "/api/all-composer-rects") {
+      const liveWids = [...targetWindowIdMap.values()].filter(Boolean);
+      const missingAny = liveWids.some((wid) => !windowMetricsMap.get(wid)?.composerRect);
+      const wantFresh = reqUrl.searchParams.get("fresh") === "1";
+      if (cdpConnected && (missingAny || wantFresh || Date.now() - lastAllMetricsRefreshAt > 2500)) {
+        await refreshAllWindowMetricsViaCdp().catch(() => {});
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, ...buildAllPhysicalComposerZones() }));
+      return;
+    }
+
     if (reqUrl.pathname === "/api/agy-covered" && req.method === "POST") {
       const body = await readJsonBody(req);
       setAgyCovered(body?.covered === true, Number(body?.ts) || 0);
@@ -6278,7 +6797,7 @@ function createHttpServer() {
           updateLatestAgyWindowRect(body, "dom");
         }
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true }));
+        res.end(JSON.stringify({ ok: true, activeWindowId: petOwnerWindowId || latestAgyWindowRect?.windowId || "" }));
         return;
       }
       const checkOcc = reqUrl.searchParams.get("checkOcclusion") === "1";
@@ -6320,6 +6839,7 @@ function createHttpServer() {
           relPct: Number.isFinite(Number(body?.relPct))
             ? Math.max(6, Math.min(94, Math.round(Number(body.relPct))))
             : currentPrefs.petPerchPct || 16,
+          activeWindowId: (typeof body?.windowId === "string" && body.windowId.trim()) ? body.windowId.trim().slice(0, 40) : (petOwnerWindowId || resolveNativeSnapTargetWindowId() || latestAgyWindowRect?.windowId || ""),
         });
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -6371,7 +6891,31 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/pet-entrance") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
+        if (Date.now() < pendingDragPullOutUntil) {
+          pendingDragPullOutUntil = 0;
+          broadcastEvent("drag-pull-ready", {
+            pullSeq: pendingDragPullOutSeq,
+            fromWindowId: pendingDragPullOutWid,
+            ts: Date.now(),
+          });
+          if (cdpConnected) {
+            evalInAllAppTargets("window.__ghFinishPullOutHandoff && window.__ghFinishPullOutHandoff()").catch(() => {});
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, dragPullReady: true }));
+          return;
+        }
         broadcastEvent("entrance", { reason: String(body?.reason || "launch"), ts: Date.now() });
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/pet-drag-release") {
+      if (req.method === "POST") {
+        pendingDragPullOutUntil = 0;
+        broadcastEvent("drag-pull-release", { pullSeq: pendingDragPullOutSeq, ts: Date.now() });
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true }));
@@ -6690,6 +7234,7 @@ function createHttpServer() {
           broadcastWallpaperGallery();
         }
         if (typeof body.autoStroll === "boolean") currentPrefs.autoStroll = body.autoStroll;
+        if (typeof body.smoothMode === "boolean") currentPrefs.smoothMode = body.smoothMode;
         if (typeof body.festivalMode === "string" && VALID_FESTIVAL_MODES.includes(body.festivalMode)) {
           currentPrefs.festivalMode = body.festivalMode;
         }
@@ -7298,17 +7843,28 @@ function createHttpServer() {
     if (reqUrl.pathname === "/api/screen-metrics") {
       if (req.method === "POST") {
         const body = await readJsonBody(req);
+        const reqWid = typeof body?.windowId === "string" ? body.windowId.trim().slice(0, 40) : "";
         const norm = normalizeScreenMetrics(body?.width, body?.height);
         if (norm) {
+          if (reqWid) recordWindowScreenMetrics(reqWid, body?.width, body?.height, body?.dpr);
           const prevW = Number(currentPrefs.detectedScreen?.w) || 0;
           const prevH = Number(currentPrefs.detectedScreen?.h) || 0;
-          if (prevW !== norm.width || prevH !== norm.height) {
+          const prevArea = prevW * prevH;
+          const nextArea = norm.width * norm.height;
+          const isPrimaryReport = !reqWid || !prevW || nextArea >= prevArea || windowScreenMetricsMap.size <= 1;
+          if (isPrimaryReport && (prevW !== norm.width || prevH !== norm.height)) {
             currentPrefs.detectedScreen = { w: norm.width, h: norm.height };
             savePrefs(currentPrefs);
             broadcastEvent("prefs", publicPrefs(currentPrefs));
           }
           const shouldKick = currentPrefs.bgEnabled !== false && currentPrefs.bgMode !== "image";
           const videoAdapt = getActiveVideoAdaptStatus(shouldKick);
+          if (reqWid && shouldKick) {
+            const activeWp = resolveActiveWallpaper(currentPrefs);
+            if (activeWp?.hasVideo && activeWp?.videoPath) {
+              resolveBgVideoFilePath(activeWp, reqWid);
+            }
+          }
           broadcastWallpaperGallery();
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: true, screen: currentPrefs.detectedScreen, videoAdapt }));
@@ -7669,7 +8225,8 @@ function createHttpServer() {
         res.end("Video not installed");
         return;
       }
-      const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs);
+      const reqWid = reqUrl.searchParams.get("wid") || "";
+      const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs, reqWid);
       const resolved = wallpaperTranscoder.resolveVideoForServing({
         wpId: activeWp.id,
         srcPath: activeWp.videoPath,
@@ -7684,7 +8241,8 @@ function createHttpServer() {
       // A late request (including a range read) for a previous wallpaper or
       // resolution must never cache or mix the new file's bytes into the old stream.
       const expected = getAssetVersion(activeWp, resolved);
-      const stale = vParams.length > 0 && (vParams.length !== 1 || vParams[0] !== expected);
+      const defaultExpected = getAssetVersion(activeWp);
+      const stale = vParams.length > 0 && (vParams.length !== 1 || (vParams[0] !== expected && vParams[0] !== defaultExpected));
       if (stale && req.headers?.range) {
         res.writeHead(410, { "Cache-Control": "no-store" });
         res.end("Stale video asset range");
@@ -8346,14 +8904,583 @@ function buildPanelPlateSvg() {
   );
 }
 
+const isolatedLoopbackTargets = new Set();
+const isolatedVideoPushState = new Map(); // wsUrl -> { assetVersion, pageInstanceId, transferId, state, deterministicFail, retryCount, retryAfter, cancel }
+const inlinePlateCache = new Map();
+let inlineBgImageCache = { key: "", dataUri: "" };
+const MAX_ISOLATED_VIDEO_BYTES = 55 * 1024 * 1024;
+const ISOLATED_VIDEO_CHUNK_RAW_BYTES = 1572864; // 1.5 MiB (multiple of 3)
+const MAX_CONCURRENT_ISOLATED_VIDEO_TRANSFERS = 2;
+let isolatedVideoTransferSeq = 0;
+let activeIsolatedVideoTransfers = 0;
+const isolatedVideoSlotQueue = [];
+function acquireIsolatedVideoSlot(isStillCurrent, front = false) {
+  if (activeIsolatedVideoTransfers < MAX_CONCURRENT_ISOLATED_VIDEO_TRANSFERS) {
+    activeIsolatedVideoTransfers++;
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const waiter = { resolve, isStillCurrent };
+    if (front) isolatedVideoSlotQueue.unshift(waiter);
+    else isolatedVideoSlotQueue.push(waiter);
+  });
+}
+function releaseIsolatedVideoSlot() {
+  activeIsolatedVideoTransfers = Math.max(0, activeIsolatedVideoTransfers - 1);
+  while (isolatedVideoSlotQueue.length > 0 && activeIsolatedVideoTransfers < MAX_CONCURRENT_ISOLATED_VIDEO_TRANSFERS) {
+    const next = isolatedVideoSlotQueue.shift();
+    if (next.isStillCurrent && !next.isStillCurrent()) {
+      next.resolve(false);
+      continue;
+    }
+    activeIsolatedVideoTransfers++;
+    next.resolve(true);
+  }
+}
+
+function getInlinePlateDataUri(filename, fallbackUrl) {
+  if (inlinePlateCache.has(filename)) return inlinePlateCache.get(filename);
+  try {
+    const filePath = path.join(PLATES_DIR, filename);
+    const data = fs.readFileSync(filePath);
+    const uri = `data:image/png;base64,${data.toString("base64")}`;
+    inlinePlateCache.set(filename, uri);
+    return uri;
+  } catch {
+    return fallbackUrl;
+  }
+}
+
+function getInlineBgImageDataUri(activeWp, fallbackUrl) {
+  try {
+    const imgFile = activeWp.hasImage
+      ? activeWp.imagePath
+      : (activeWp.previewPath && fs.existsSync(activeWp.previewPath) ? activeWp.previewPath : BG_PATH);
+    const st = fs.statSync(imgFile);
+    const key = `${imgFile}:${st.mtimeMs}:${st.size}`;
+    if (inlineBgImageCache.key === key && inlineBgImageCache.dataUri) {
+      return inlineBgImageCache.dataUri;
+    }
+    const data = fs.readFileSync(imgFile);
+    const uri = `data:image/jpeg;base64,${data.toString("base64")}`;
+    inlineBgImageCache = { key, dataUri: uri };
+    return uri;
+  } catch {
+    return fallbackUrl;
+  }
+}
+
+function resolveBgVideoFilePath(activeWp, windowId = "") {
+  if (!activeWp?.hasVideo || !activeWp?.videoPath) return "";
+  try {
+    const effScreen = resolveEffectiveAdaptiveScreen(currentPrefs, windowId);
+    const resolved = wallpaperTranscoder.resolveVideoForServing({
+      wpId: activeWp.id,
+      srcPath: activeWp.videoPath,
+      screenW: effScreen.w,
+      screenH: effScreen.h,
+      resMode: VALID_BG_VIDEO_RES.includes(currentPrefs.bgVideoRes) ? currentPrefs.bgVideoRes : "auto",
+      triggerBackground: true,
+    });
+    return resolved?.filePath || activeWp.videoPath || "";
+  } catch {
+    return activeWp.videoPath || "";
+  }
+}
+
+async function pushIsolatedVideoViaCdp(wsUrl, assetVersion, activeWp, pageInstanceId = "", forceCheck = false, windowId = "") {
+  const pageId = String(pageInstanceId || "");
+  const prev = isolatedVideoPushState.get(wsUrl);
+  if (!forceCheck && prev && prev.assetVersion === assetVersion && (!pageId || prev.pageInstanceId === pageId)) {
+    if (prev.state === "queued" || prev.state === "inFlight") return;
+    if (prev.state === "done") return;
+    if (prev.state === "failed") {
+      if (prev.deterministicFail) return;
+      if (Date.now() < (prev.retryAfter || 0)) return;
+    }
+  }
+  const isWallpaperSwap = Boolean(prev && prev.assetVersion !== assetVersion);
+  const transferId = `tx-${++isolatedVideoTransferSeq}`;
+  const entry = {
+    wsUrl,
+    assetVersion,
+    pageInstanceId: pageId,
+    transferId,
+    state: "queued",
+    deterministicFail: false,
+    retryCount: prev && prev.assetVersion === assetVersion ? (prev.retryCount || 0) : 0,
+    retryAfter: 0,
+    cancel: null,
+  };
+  isolatedVideoPushState.set(wsUrl, entry);
+  if (prev && typeof prev.cancel === "function") {
+    try { prev.cancel(); } catch {}
+  }
+
+  const isCurrent = () => isolatedVideoPushState.get(wsUrl) === entry && verifiedTargetMap.has(wsUrl);
+  let cdpSession = null;
+  entry.cancel = () => {
+    if (cdpSession) {
+      try { cdpSession.close(); } catch {}
+      cdpSession = null;
+    }
+  };
+  const evalOnTarget = async (expression) => {
+    if (cdpSession && !cdpSession.isClosed) {
+      return await cdpSession.send("Runtime.evaluate", { expression, returnByValue: true }, 6000);
+    }
+    const arr = await cdpSend(wsUrl, [
+      { method: "Runtime.evaluate", params: { expression, returnByValue: true } },
+    ]);
+    return arr?.[0] || null;
+  };
+  const markFallback = async () => {
+    if (!isCurrent()) return;
+    try {
+      await evalOnTarget(`window.__ghMarkIsolatedVideoFallback?.(${JSON.stringify(assetVersion)}, ${JSON.stringify(transferId)});`);
+    } catch {}
+  };
+
+  let hasSlot = false;
+  let fh = null;
+  try {
+    hasSlot = await acquireIsolatedVideoSlot(isCurrent, isWallpaperSwap);
+    if (!hasSlot || !isCurrent()) {
+      if (isolatedVideoPushState.get(wsUrl) === entry) entry.state = "cancelled";
+      return;
+    }
+    entry.state = "inFlight";
+
+    const videoPath = resolveBgVideoFilePath(activeWp, windowId);
+    if (!videoPath) {
+      entry.state = "failed";
+      entry.deterministicFail = true;
+      await markFallback();
+      return;
+    }
+
+    fh = await fs.promises.open(videoPath, "r");
+    if (!isCurrent()) { entry.state = "cancelled"; return; }
+    const st = await fh.stat();
+    if (!isCurrent()) { entry.state = "cancelled"; return; }
+    if (!st.isFile() || st.size <= 0 || st.size > MAX_ISOLATED_VIDEO_BYTES) {
+      entry.state = "failed";
+      entry.deterministicFail = true;
+      await markFallback();
+      return;
+    }
+    const expectedBytes = st.size;
+    const origMtimeMs = st.mtimeMs;
+    const totalChunks = Math.ceil(expectedBytes / ISOLATED_VIDEO_CHUNK_RAW_BYTES);
+
+    if (typeof openCdpSession === "function") {
+      cdpSession = await openCdpSession(wsUrl, 6000);
+      if (!isCurrent()) { entry.state = "cancelled"; return; }
+    }
+
+    const beginMsg = await evalOnTarget(`window.__ghBeginIsolatedVideo?.(${JSON.stringify(assetVersion)}, ${JSON.stringify(transferId)}, ${totalChunks}, ${expectedBytes});`);
+    if (!isCurrent()) { entry.state = "cancelled"; return; }
+    const beginVal = beginMsg?.result?.result?.value;
+    if (beginVal === "already-ready") {
+      entry.state = "done";
+      return;
+    }
+    if (beginVal !== "ok") {
+      if (isolatedVideoPushState.get(wsUrl) === entry) isolatedVideoPushState.delete(wsUrl);
+      return;
+    }
+
+    const rawBuf = Buffer.allocUnsafe(Math.min(ISOLATED_VIDEO_CHUNK_RAW_BYTES, expectedBytes));
+    let offset = 0;
+    let chunkIdx = 0;
+    while (offset < expectedBytes) {
+      if (!isCurrent()) { entry.state = "cancelled"; return; }
+      const want = Math.min(rawBuf.length, expectedBytes - offset);
+      let filled = 0;
+      while (filled < want) {
+        const rr = await fh.read(rawBuf, filled, want - filled, offset + filled);
+        if (!isCurrent()) { entry.state = "cancelled"; return; }
+        if (!rr || rr.bytesRead <= 0) throw new Error("unexpected_eof");
+        filled += rr.bytesRead;
+      }
+      const stNow = await fh.stat();
+      if (!isCurrent()) { entry.state = "cancelled"; return; }
+      if (stNow.size !== expectedBytes || stNow.mtimeMs !== origMtimeMs) throw new Error("source_file_changed");
+      const b64 = rawBuf.subarray(0, filled).toString("base64");
+      const chunkMsg = await evalOnTarget(`window.__ghPushIsolatedVideoChunk?.(${JSON.stringify(assetVersion)}, ${JSON.stringify(transferId)}, ${chunkIdx}, ${JSON.stringify(b64)}, ${filled});`);
+      if (!isCurrent()) { entry.state = "cancelled"; return; }
+      if (chunkMsg?.result?.result?.value !== "ok") {
+        if (isolatedVideoPushState.get(wsUrl) === entry) isolatedVideoPushState.delete(wsUrl);
+        return;
+      }
+      offset += filled;
+      chunkIdx++;
+    }
+
+    const commitMsg = await evalOnTarget(`window.__ghCommitIsolatedVideo?.(${JSON.stringify(assetVersion)}, ${JSON.stringify(transferId)}, ${totalChunks}, ${expectedBytes});`);
+    if (!isCurrent()) { entry.state = "cancelled"; return; }
+    if (commitMsg?.result?.result?.value === "ok") {
+      entry.state = "done";
+      entry.retryCount = 0;
+      console.log(`[loop-companion] Pushed isolated video via CDP (${assetVersion}, ${totalChunks} chunks, ${expectedBytes} bytes, wid=${windowId || "default"})`);
+    } else {
+      entry.state = "failed";
+      entry.retryCount += 1;
+      entry.retryAfter = Date.now() + Math.min(12000, 1500 * Math.pow(2, entry.retryCount - 1));
+      if (entry.retryCount >= 3) await markFallback();
+    }
+  } catch {
+    if (isCurrent()) {
+      entry.state = "failed";
+      entry.retryCount += 1;
+      entry.retryAfter = Date.now() + Math.min(12000, 1500 * Math.pow(2, entry.retryCount - 1));
+      if (entry.retryCount >= 3) await markFallback();
+    }
+  } finally {
+    entry.cancel = null;
+    if (cdpSession) { try { cdpSession.close(); } catch {} cdpSession = null; }
+    if (fh) { try { await fh.close(); } catch {} }
+    if (hasSlot) releaseIsolatedVideoSlot();
+  }
+}
+
+const isolatedCdpBridges = new Map(); // wsUrl -> { ws, ready, closed, nextId, send }
+const ISOLATED_WORKBENCH_EVENTS = new Set([
+  "agy-covered",
+  "request-composer-rect",
+  "visibility",
+  "wallpaper-gallery",
+  "composer-snap-hover",
+  "splash",
+  "work-state",
+  "manifest-updated",
+  "quota",
+  "prefs",
+  "update-status",
+  "easter-egg",
+  "theme-fx",
+  "pet-cmd",
+  "pomo-done",
+  "panel-state",
+  "panel-close",
+]);
+const MAX_BRIDGE_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+function closeIsolatedCdpBridge(wsUrl) {
+  const entry = isolatedCdpBridges.get(wsUrl);
+  if (!entry) return;
+  entry.closed = true;
+  entry.ready = false;
+  isolatedCdpBridges.delete(wsUrl);
+  try { entry.ws.close(); } catch {}
+}
+
+function closeAllIsolatedCdpBridges() {
+  for (const wsUrl of [...isolatedCdpBridges.keys()]) {
+    closeIsolatedCdpBridge(wsUrl);
+  }
+}
+
+function proxyLocalBridgeHttpRequest(reqObj) {
+  return new Promise((resolve) => {
+    let targetUrl;
+    try {
+      const rawUrl = String(reqObj?.url || "");
+      if (!rawUrl.startsWith(`http://127.0.0.1:${PORT}/`)) {
+        resolve({ ok: false, status: 403, statusText: "Forbidden", contentType: "application/json", bodyText: JSON.stringify({ ok: false, error: "disallowed_url" }) });
+        return;
+      }
+      targetUrl = new URL(rawUrl);
+      if (targetUrl.origin !== `http://127.0.0.1:${PORT}`) {
+        resolve({ ok: false, status: 403, statusText: "Forbidden", contentType: "application/json", bodyText: JSON.stringify({ ok: false, error: "disallowed_url" }) });
+        return;
+      }
+    } catch {
+      resolve({ ok: false, status: 400, statusText: "Bad Request", contentType: "application/json", bodyText: JSON.stringify({ ok: false, error: "invalid_url" }) });
+      return;
+    }
+
+    const method = String(reqObj?.method || "GET").toUpperCase();
+    const rawHeaders = reqObj?.headers && typeof reqObj.headers === "object" ? reqObj.headers : {};
+    const headers = {};
+    for (const [k, v] of Object.entries(rawHeaders)) {
+      const lk = k.toLowerCase();
+      if (lk === "content-type" || lk === "accept") {
+        headers[lk] = String(v);
+      }
+    }
+    const bodyStr = typeof reqObj?.body === "string" ? reqObj.body : null;
+    const bodyBuf = bodyStr !== null ? Buffer.from(bodyStr, "utf8") : null;
+    if (bodyBuf && method !== "GET" && method !== "HEAD") {
+      headers["content-length"] = String(bodyBuf.length);
+    }
+
+    let settled = false;
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      resolve(payload);
+    };
+
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port: PORT,
+        path: targetUrl.pathname + targetUrl.search,
+        method,
+        headers,
+        agent: false,
+        timeout: 8000,
+      },
+      (res) => {
+        const chunks = [];
+        let total = 0;
+        res.on("data", (chunk) => {
+          total += chunk.length;
+          if (total > MAX_BRIDGE_RESPONSE_BYTES) {
+            res.destroy();
+            finish({ ok: false, status: 413, statusText: "Payload Too Large", contentType: "application/json", bodyText: JSON.stringify({ ok: false, error: "response_too_large" }) });
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("end", () => {
+          const status = Number(res.statusCode) || 500;
+          const statusText = String(res.statusMessage || "");
+          const contentType = String(res.headers["content-type"] || "");
+          const buf = Buffer.concat(chunks, total);
+          const isText = /^(?:text\/|application\/(?:json|javascript)|image\/svg\+xml)/i.test(contentType);
+          if (isText) {
+            finish({
+              ok: status >= 200 && status < 300,
+              status,
+              statusText,
+              contentType,
+              bodyText: buf.toString("utf8"),
+            });
+          } else {
+            finish({
+              ok: status >= 200 && status < 300,
+              status,
+              statusText,
+              contentType,
+              bodyBase64: buf.toString("base64"),
+            });
+          }
+        });
+        res.on("error", (err) => {
+          finish({ ok: false, status: 502, statusText: "Bad Gateway", contentType: "application/json", bodyText: JSON.stringify({ ok: false, error: String(err?.message || err) }) });
+        });
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("bridge_timeout"));
+    });
+    req.on("error", (err) => {
+      finish({ ok: false, status: 502, statusText: "Bad Gateway", contentType: "application/json", bodyText: JSON.stringify({ ok: false, error: String(err?.message || err) }) });
+    });
+    if (bodyBuf && method !== "GET" && method !== "HEAD") {
+      req.write(bodyBuf);
+    }
+    req.end();
+  });
+}
+
+function ensureIsolatedCdpBridge(wsUrl) {
+  if (!wsUrl) return;
+  const existing = isolatedCdpBridges.get(wsUrl);
+  if (existing && !existing.closed && (existing.ws.readyState === 0 || existing.ws.readyState === 1)) {
+    return;
+  }
+  if (existing) closeIsolatedCdpBridge(wsUrl);
+  let ws;
+  try {
+    ws = new WebSocket(wsUrl);
+  } catch {
+    return;
+  }
+  const entry = {
+    ws,
+    ready: false,
+    closed: false,
+    nextId: 1,
+    send(method, params = {}) {
+      if (entry.closed || ws.readyState !== 1) return false;
+      try {
+        ws.send(JSON.stringify({ id: entry.nextId++, method, params }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+  isolatedCdpBridges.set(wsUrl, entry);
+
+  const cleanup = () => {
+    if (entry.closed) return;
+    entry.closed = true;
+    entry.ready = false;
+    if (isolatedCdpBridges.get(wsUrl) === entry) isolatedCdpBridges.delete(wsUrl);
+    try { ws.close(); } catch {}
+  };
+
+  ws.addEventListener("open", () => {
+    if (entry.closed) return;
+    entry.send("Runtime.enable");
+    entry.send("Runtime.addBinding", { name: "__ghCdpBridge" });
+    entry.ready = true;
+    entry.send("Runtime.evaluate", { expression: "window.__ghOnCdpBridgeReady?.();" });
+    console.log("[loop-companion] Isolated CDP bridge ready");
+  });
+
+  ws.addEventListener("message", (event) => {
+    if (entry.closed) return;
+    let msg;
+    try {
+      msg = JSON.parse(String(event.data));
+    } catch {
+      return;
+    }
+    if (msg?.method === "Runtime.bindingCalled" && msg.params?.name === "__ghCdpBridge") {
+      let reqObj;
+      try {
+        reqObj = JSON.parse(String(msg.params.payload || ""));
+      } catch {
+        return;
+      }
+      const id = reqObj?.id;
+      if (typeof id !== "string" && typeof id !== "number") return;
+      proxyLocalBridgeHttpRequest(reqObj).then((resp) => {
+        if (entry.closed || ws.readyState !== 1) return;
+        entry.send("Runtime.evaluate", {
+          expression: `window.__ghCdpBridgeResolve?.(${JSON.stringify(id)}, ${JSON.stringify(resp)});`,
+        });
+      });
+    }
+  });
+
+  ws.addEventListener("error", cleanup);
+  ws.addEventListener("close", cleanup);
+}
+
+function broadcastToIsolatedBridges(eventName, payload) {
+  if (!ISOLATED_WORKBENCH_EVENTS.has(eventName) || isolatedCdpBridges.size === 0) return;
+  const expr = `window.__ghDispatchIsolatedSse?.(${JSON.stringify(eventName)}, ${JSON.stringify(payload)});`;
+  for (const [wsUrl, entry] of [...isolatedCdpBridges.entries()]) {
+    if (entry.closed || !entry.ready || entry.ws.readyState !== 1) continue;
+    if (!entry.send("Runtime.evaluate", { expression: expr })) {
+      closeIsolatedCdpBridge(wsUrl);
+    }
+  }
+}
+
 // Scoped to the injected closure. Do not modify the workbench's global fetch.
-function workbenchFetchSource() {
+function workbenchFetchSource(isolatedLoopback = false) {
+  if (!isolatedLoopback) {
+    return `
+    function workbenchUrl(url) {
+      if (typeof url !== "string" || !url.startsWith("http://127.0.0.1:${PORT}/api/")) return url;
+      return url + (url.includes("?") ? "&" : "?") + "workbenchKey=${workbenchKey}";
+    }
+    const fetch = (url, options) => typeof window.__ghBridgeFetch === "function" ? window.__ghBridgeFetch(workbenchUrl(url), options) : window.fetch(workbenchUrl(url), options);
+  `;
+  }
   return `
     function workbenchUrl(url) {
       if (typeof url !== "string" || !url.startsWith("http://127.0.0.1:${PORT}/api/")) return url;
       return url + (url.includes("?") ? "&" : "?") + "workbenchKey=${workbenchKey}";
     }
-    const fetch = (url, options) => window.fetch(workbenchUrl(url), options);
+    const __ghBridgeOrigin = "http://127.0.0.1:${PORT}/";
+    const __ghBridgePending = new Map();
+    const __ghBridgeQueue = [];
+    let __ghBridgeSeq = 0;
+    const __ghFlushBridgeQueue = () => {
+      if (typeof window.__ghCdpBridge !== "function") return;
+      while (__ghBridgeQueue.length > 0) {
+        const item = __ghBridgeQueue.shift();
+        try {
+          window.__ghCdpBridge(item);
+        } catch {}
+      }
+    };
+    const __ghMyOnCdpBridgeReady = () => {
+      __ghFlushBridgeQueue();
+    };
+    window.__ghOnCdpBridgeReady = __ghMyOnCdpBridgeReady;
+    const __ghMyCdpBridgeResolve = (id, res) => {
+      const slot = __ghBridgePending.get(id);
+      if (!slot) return;
+      __ghBridgePending.delete(id);
+      clearTimeout(slot.timer);
+      try {
+        const status = Number(res?.status) || 500;
+        const statusText = typeof res?.statusText === "string" ? res.statusText : "";
+        const headers = new Headers();
+        if (res?.contentType) headers.set("Content-Type", res.contentType);
+        let body = null;
+        if (status !== 204 && status !== 205 && status !== 304) {
+          if (typeof res?.bodyBase64 === "string") {
+            const bin = atob(res.bodyBase64);
+            const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            body = u8;
+          } else if (typeof res?.bodyText === "string") {
+            body = res.bodyText;
+          }
+        }
+        slot.resolve(new Response(body, { status, statusText, headers }));
+      } catch (err) {
+        slot.reject(err);
+      }
+    };
+    window.__ghCdpBridgeResolve = __ghMyCdpBridgeResolve;
+    const __ghMyBridgeFetch = (url, options = {}) => {
+      const fullUrl = typeof url === "string" ? workbenchUrl(url) : String(url || "");
+      if (!fullUrl.startsWith(__ghBridgeOrigin)) return window.fetch(fullUrl, options);
+      const id = String(window.__ghMountGen || 0) + ":" + String(++__ghBridgeSeq);
+      const method = String(options?.method || "GET").toUpperCase();
+      const headers = {};
+      if (options?.headers) {
+        try {
+          new Headers(options.headers).forEach((v, k) => { headers[k] = v; });
+        } catch {}
+      }
+      const body = typeof options?.body === "string" ? options.body : undefined;
+      const payload = JSON.stringify({ id, url: fullUrl, method, headers, body });
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          __ghBridgePending.delete(id);
+          reject(new TypeError("CDP bridge timeout"));
+        }, 12000);
+        __ghBridgePending.set(id, { resolve, reject, timer });
+        if (typeof window.__ghCdpBridge === "function") {
+          __ghFlushBridgeQueue();
+          try {
+            window.__ghCdpBridge(payload);
+          } catch (err) {
+            clearTimeout(timer);
+            __ghBridgePending.delete(id);
+            reject(err);
+          }
+        } else {
+          __ghBridgeQueue.push(payload);
+          setTimeout(() => {
+            if (__ghBridgePending.has(id) && typeof window.__ghCdpBridge !== "function") {
+              const idx = __ghBridgeQueue.indexOf(payload);
+              if (idx >= 0) __ghBridgeQueue.splice(idx, 1);
+              const slot = __ghBridgePending.get(id);
+              if (slot) {
+                clearTimeout(slot.timer);
+                __ghBridgePending.delete(id);
+                slot.reject(new TypeError("CDP bridge unavailable"));
+              }
+            }
+          }, 2000);
+        }
+      });
+    };
+    window.__ghBridgeFetch = __ghMyBridgeFetch;
+    const fetch = (url, options) => __ghMyBridgeFetch(workbenchUrl(url), options);
   `;
 }
 
@@ -8366,21 +9493,31 @@ function buildInjectionScript(
   themePreset = "crystal",
   textureEnabled = true,
   specularGlow = true,
-  useEmbeddedPet = USE_EMBEDDED_PET
+  useEmbeddedPet = USE_EMBEDDED_PET,
+  isolatedLoopback = false
 ) {
   const activeWallpaper = resolveActiveWallpaper(currentPrefs);
   const initialScale = bgScaleForBlur(initialBlur);
   const safePreset = THEME_PRESETS.includes(themePreset) ? themePreset : "crystal";
   const initialAccentColors = sanitizeAccentColors(currentPrefs.accentColors);
   const PLATE_VER = VERSION;
-  const COMPOSER_PLATE_URL = `http://127.0.0.1:${PORT}/theme/plates/composer-plate.png?v=${PLATE_VER}`;
-  const BUBBLE_PLATE_URL = `http://127.0.0.1:${PORT}/theme/plates/bubble-plate.png?v=${PLATE_VER}`;
-  const CARD_PLATE_URL = `http://127.0.0.1:${PORT}/theme/plates/card-plate.png?v=${PLATE_VER}`;
-  const GRAIN_TILE_URL = `http://127.0.0.1:${PORT}/theme/plates/grain-tile.png?v=${PLATE_VER}`;
-  const SILK_TILE_URL = `http://127.0.0.1:${PORT}/theme/plates/silk-weave-tile.png?v=${PLATE_VER}`;
+  const plateUrl = (name) => {
+    const fallback = `http://127.0.0.1:${PORT}/theme/plates/${name}?v=${PLATE_VER}`;
+    return isolatedLoopback ? getInlinePlateDataUri(name, fallback) : fallback;
+  };
+  const COMPOSER_PLATE_URL = plateUrl("composer-plate.png");
+  const BUBBLE_PLATE_URL = plateUrl("bubble-plate.png");
+  const CARD_PLATE_URL = plateUrl("card-plate.png");
+  const GRAIN_TILE_URL = plateUrl("grain-tile.png");
+  const SILK_TILE_URL = plateUrl("silk-weave-tile.png");
+  const initialBgFallbackUrl = `http://127.0.0.1:${PORT}/theme/bg.jpg?v=${assetVersion}`;
+  const initialBgUrl = isolatedLoopback
+    ? getInlineBgImageDataUri(activeWallpaper, initialBgFallbackUrl)
+    : initialBgFallbackUrl;
+  const initialBgVideoUrl = isolatedLoopback ? "" : `http://127.0.0.1:${PORT}/theme/bg.mp4?v=${assetVersion}`;
 
   return `(() => {
-  ${workbenchFetchSource()}
+  ${workbenchFetchSource(isolatedLoopback)}
   const TARGET_VERSION = "${VERSION}:${assetVersion}:${useEmbeddedPet ? "emb" : "nat"}:${bgEnabled ? "bg1" : "bg0"}:${bgEnabled && hasBgVideo ? "v1" : "v0"}:${COMPANION_MTIME}:${process.pid}";
   const WINDOW_ID =
     window.__ghWindowId || (window.__ghWindowId = "w_" + Math.random().toString(36).slice(2, 10));
@@ -8404,6 +9541,9 @@ function buildInjectionScript(
   const INIT_PET_SIZE = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   const INIT_PET_VISIBLE = ${currentPrefs.petVisible !== false && currentPrefs.petDockMode !== "composer" ? "true" : "false"};
   let petDockMode = ${JSON.stringify(currentPrefs.petDockMode === "composer" ? "composer" : "desktop")};
+  let smoothModeEnabled = ${currentPrefs.smoothMode === true ? "true" : "false"};
+  let petOwnerWindowId = ${JSON.stringify(petOwnerWindowId || latestAgyWindowRect?.windowId || "")};
+  const isPetOwnerWindow = () => Boolean(petOwnerWindowId && petOwnerWindowId === WINDOW_ID);
   let petPerchPct = ${Math.max(6, Math.min(94, Math.round(Number(currentPrefs.petPerchPct) || 16)))};
   let peekSizePx = ${Math.max(180, Math.min(340, Math.round(Number(currentPrefs.sizePx) || 240)))};
   let peekWorkState = ${JSON.stringify(currentWorkState || "idle")};
@@ -8412,8 +9552,10 @@ function buildInjectionScript(
   const WORK_I18N = ${JSON.stringify(Object.fromEntries(I18N.SUPPORTED_LANGS.map((l) => [l, I18N.UI[l].work])))};
   let sidebarLang = ${JSON.stringify(currentPrefs.language || "zh-CN")};
   let sidebarUpdateState = ${JSON.stringify(publicUpdateStatus())};
-  let BG_URL = "http://127.0.0.1:${PORT}/theme/bg.jpg?v=${assetVersion}";
-  let BG_VIDEO_URL = "http://127.0.0.1:${PORT}/theme/bg.mp4?v=${assetVersion}";
+  const ISOLATED_LOOPBACK = ${isolatedLoopback ? "true" : "false"};
+  let CURRENT_ASSET_VERSION = ${JSON.stringify(assetVersion)};
+  let BG_URL = ${JSON.stringify(initialBgUrl)};
+  let BG_VIDEO_URL = ${JSON.stringify(initialBgVideoUrl)};
   const BG_ENABLED = ${bgEnabled ? "true" : "false"};
   let HAS_BG_VIDEO = ${bgEnabled && hasBgVideo ? "true" : "false"};
   let BG_FRAMING = ${JSON.stringify(activeWallpaper.framing || "center")};
@@ -15573,6 +16715,8 @@ function buildInjectionScript(
   let bgVideoFallbackDone = false;
   let bgVideoMountedAt = 0;
   let bgVideoLastRecycleAt = 0;
+  let bgVideoUnloadTimer = null;
+  const BG_VIDEO_UNLOAD_DELAY_MS = 6000;
   let lastBgUserInteractAt = 0;
   const BG_VIDEO_RECYCLE_MS = 20 * 60 * 1000;
   const BG_VIDEO_RECYCLE_MIN_GAP_MS = 10 * 60 * 1000;
@@ -15766,12 +16910,57 @@ function buildInjectionScript(
     pre.src = imgUrl;
     return cancel;
   }
+  function cancelBgVideoUnload() {
+    if (bgVideoUnloadTimer) {
+      clearTimeout(bgVideoUnloadTimer);
+      bgVideoUnloadTimer = null;
+    }
+  }
+  function unloadBgVideoDecoder() {
+    cancelBgVideoUnload();
+    if (instanceDisposed || !bgVideo || !bgVideo.isConnected) return false;
+    if (bgVideo.dataset?.ghIsolatedVideoWait === "1") return false;
+    const curSrc = bgVideo.src || bgVideo.dataset?.ghDeferredSrc || BG_VIDEO_URL || "";
+    if (!curSrc) return false;
+    if (!bgVideo.dataset.ghDeferredSrc) {
+      bgVideo.dataset.ghDeferredSrc = curSrc;
+    }
+    const stage = bgVideo.parentElement || committedBgStage;
+    if (stage && !stage.querySelector("#gemini-hakimi-bg-img")) {
+      const poster = document.createElement("div");
+      poster.id = "gemini-hakimi-bg-img";
+      poster.className = "gh-bg-media-el";
+      poster.dataset.ghImgLoaded = "1";
+      stage.insertBefore(poster, bgVideo);
+    }
+    bgVideo.style.opacity = "0";
+    bgVideo.dataset.ghHiddenUnframed = "1";
+    bgVideo.__ghFramePresented = false;
+    try {
+      bgVideo.pause();
+      bgVideo.removeAttribute("src");
+      bgVideo.load();
+    } catch {}
+    return true;
+  }
+  function scheduleBgVideoDecoderUnload(delayMs = BG_VIDEO_UNLOAD_DELAY_MS) {
+    cancelBgVideoUnload();
+    if (instanceDisposed || !bgVideo || !bgVideo.isConnected) return;
+    if (bgVideo.dataset?.ghDeferredSrc || bgVideo.dataset?.ghIsolatedVideoWait === "1") return;
+    bgVideoUnloadTimer = setTimeout(() => {
+      bgVideoUnloadTimer = null;
+      if (!instanceDisposed && isBgVideoPausedByState()) unloadBgVideoDecoder();
+    }, Math.max(200, Number(delayMs) || BG_VIDEO_UNLOAD_DELAY_MS));
+  }
   const pauseBgForSleep = () => {
     abortPendingBgRecycle?.();
     pendingBgSwap?.pauseVideo?.();
     bgVideo?.__ghCancelFrameWatch?.();
     if (bgVideo && !bgVideo.paused) {
       try { bgVideo.pause(); } catch {}
+    }
+    if (document.documentElement.dataset.ghVidUnfocus === "1" || isWorkbenchUnseen()) {
+      scheduleBgVideoDecoderUnload(BG_VIDEO_UNLOAD_DELAY_MS);
     }
     // Under GPU-disabled mode, an unframed video stays invisible (opacity: 0), so the
     // static poster is the only visible surface and must have a bounded verification window.
@@ -15803,9 +16992,11 @@ function buildInjectionScript(
   const syncBgVideoState = () => {
     if (instanceDisposed || (!bgVideo && !pendingBgSwap)) return;
     if (isBgVideoPausedByState()) return pauseBgForSleep();
+    cancelBgVideoUnload();
     pendingBgSwap?.resumeVideo?.();
     const vid = bgVideo;
     if (!vid?.isConnected || bgVideoFallbackDone) return;
+    if (vid.dataset.ghIsolatedVideoWait === "1") return;
     // Keep the old poster while a replacement is pending. If it fails, abortSwap
     // re-enters this function to start the original video.
     if (pendingBgSwap && vid.dataset.ghDeferredSrc) return;
@@ -15828,6 +17019,7 @@ function buildInjectionScript(
   // Chromium GPU process texture/frame-pool bloat on Windows without visible flash or page remount.
   function recycleBgVideoIfStale(reason = "periodic") {
     if (HOST_PLATFORM !== "win32") return false;
+    if (typeof ISOLATED_LOOPBACK !== "undefined" && ISOLATED_LOOPBACK && !BG_VIDEO_URL) return false;
     if (
       instanceDisposed ||
       !BG_ENABLED ||
@@ -16006,7 +17198,10 @@ function buildInjectionScript(
         }
       });
       vid.addEventListener("error", () => fallbackActiveBgVideoToStatic("media-error-" + (vid.error?.code || 0), vid));
-      if (deferLoad) {
+      if (!cfg.videoUrl) {
+        vid.preload = "none";
+        vid.dataset.ghIsolatedVideoWait = "1";
+      } else if (deferLoad) {
         vid.dataset.ghDeferredSrc = cfg.videoUrl;
       } else {
         vid.src = cfg.videoUrl;
@@ -16066,6 +17261,7 @@ function buildInjectionScript(
 
   function crossfadeWallpaper(payload) {
     if (instanceDisposed || !BG_ENABLED || !bgLayer || !bgLayer.isConnected || !payload || typeof payload !== "object") return;
+    cancelBgVideoUnload();
     abortPendingBgRecycle?.();
     pendingBgSwap?.abort(true);
     // Finalize any in-flight reveal cleanup on the latest committed stage before
@@ -16077,7 +17273,12 @@ function buildInjectionScript(
     const nextFraming = typeof payload.framing === "string" && payload.framing ? payload.framing : "center";
     const nextFocalX = Number.isFinite(Number(payload.focalX)) ? Number(payload.focalX) : 0.5;
     const nextImgUrl = typeof payload.imgUrl === "string" && payload.imgUrl ? payload.imgUrl : BG_URL;
-    const nextVideoUrl = typeof payload.videoUrl === "string" && payload.videoUrl ? payload.videoUrl : BG_VIDEO_URL;
+    const rawNextVideoUrl = (typeof ISOLATED_LOOPBACK !== "undefined" && ISOLATED_LOOPBACK && !payload.isRecycle && payload.videoUrl === "")
+      ? ""
+      : (typeof payload.videoUrl === "string" && payload.videoUrl ? payload.videoUrl : BG_VIDEO_URL);
+    const nextVideoUrl = (rawNextVideoUrl && rawNextVideoUrl.includes("/theme/bg.mp4") && !rawNextVideoUrl.includes("wid="))
+      ? rawNextVideoUrl + (rawNextVideoUrl.includes("?") ? "&" : "?") + "wid=" + encodeURIComponent(WINDOW_ID)
+      : rawNextVideoUrl;
     const nextHasVideo = Boolean(payload.hasVideo);
     const nextTargetVer = typeof payload.assetVersion === "string" && payload.assetVersion
       ? "${VERSION}:" +
@@ -16366,6 +17567,12 @@ function buildInjectionScript(
 
       BG_URL = nextImgUrl;
       BG_VIDEO_URL = nextVideoUrl;
+      if (typeof payload.assetVersion === "string" && payload.assetVersion) {
+        CURRENT_ASSET_VERSION = payload.assetVersion;
+      }
+      if (typeof ISOLATED_LOOPBACK !== "undefined" && ISOLATED_LOOPBACK && !isRecycle && nextVideoUrl !== isolatedVideoBlobUrl) {
+        revokeIsolatedVideoBlob(nextVideoUrl);
+      }
       HAS_BG_VIDEO = nextHasVideo;
       BG_FRAMING = nextFraming;
       BG_FOCAL_X = nextFocalX;
@@ -16470,7 +17677,7 @@ function buildInjectionScript(
       inStage
     );
 
-    if (inVid) {
+    if (inVid && inVid.dataset.ghIsolatedVideoWait !== "1") {
       inVid.addEventListener("error", onPendingVideoError, { once: true });
       inVid.addEventListener("loadeddata", onPendingVideoLoadedData);
       startPendingVideoPlayback();
@@ -16481,6 +17688,117 @@ function buildInjectionScript(
     armSwapTimeout();
   }
   window.__ghCrossfadeWallpaper = crossfadeWallpaper;
+
+  let isolatedVideoBlobUrl = "";
+  let isolatedVideoBlobVer = "";
+  let isolatedVideoTransfer = null;
+  const pendingRevokeVideoBlobUrls = new Set();
+  function flushPendingRevokeVideoBlobs(exceptUrl = "") {
+    for (const u of Array.from(pendingRevokeVideoBlobUrls)) {
+      if (u && u !== exceptUrl) {
+        pendingRevokeVideoBlobUrls.delete(u);
+        try { URL.revokeObjectURL(u); } catch {}
+      }
+    }
+  }
+  function revokeIsolatedVideoBlob(exceptUrl = "") {
+    flushPendingRevokeVideoBlobs(exceptUrl);
+    if (isolatedVideoBlobUrl && isolatedVideoBlobUrl !== exceptUrl) {
+      try { URL.revokeObjectURL(isolatedVideoBlobUrl); } catch {}
+      isolatedVideoBlobUrl = "";
+      isolatedVideoBlobVer = "";
+    }
+  }
+  window.__ghGetIsolatedVideoStatus = (ver) => {
+    if (instanceDisposed) return "disposed";
+    if (isolatedVideoBlobUrl && isolatedVideoBlobVer === ver && bgVideo && bgVideo.isConnected && !bgVideoFallbackDone) return "already-ready";
+    return "missing";
+  };
+  window.__ghBeginIsolatedVideo = (ver, transferId, totalChunks, expectedBytes) => {
+    if (instanceDisposed || ver !== CURRENT_ASSET_VERSION) return "stale";
+    if (isolatedVideoBlobUrl && isolatedVideoBlobVer === ver && bgVideo && bgVideo.isConnected && !bgVideoFallbackDone) {
+      return "already-ready";
+    }
+    const total = Number(totalChunks) || 0;
+    const expBytes = Number(expectedBytes) || 0;
+    if (total <= 0 || expBytes <= 0) return "invalid";
+    isolatedVideoTransfer = {
+      ver,
+      transferId: String(transferId || ""),
+      total,
+      expectedBytes: expBytes,
+      receivedCount: 0,
+      receivedBytes: 0,
+      parts: new Array(total),
+    };
+    return "ok";
+  };
+  window.__ghPushIsolatedVideoChunk = (ver, transferId, idx, b64, expectedChunkBytes) => {
+    const tx = isolatedVideoTransfer;
+    if (instanceDisposed || !tx || tx.ver !== ver || tx.transferId !== String(transferId || "")) return "stale";
+    if (idx !== tx.receivedCount || idx < 0 || idx >= tx.total || typeof b64 !== "string" || !b64) return "invalid";
+    try {
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let j = 0; j < bin.length; j++) u8[j] = bin.charCodeAt(j);
+      if (expectedChunkBytes > 0 && u8.byteLength !== expectedChunkBytes) return "size_mismatch";
+      tx.parts[idx] = u8;
+      tx.receivedCount += 1;
+      tx.receivedBytes += u8.byteLength;
+      return "ok";
+    } catch {
+      return "decode_error";
+    }
+  };
+  window.__ghCommitIsolatedVideo = (ver, transferId, expectedTotal, expectedBytes) => {
+    if (instanceDisposed || ver !== CURRENT_ASSET_VERSION) return "stale";
+    const tx = isolatedVideoTransfer;
+    if (!tx || tx.ver !== ver || tx.transferId !== String(transferId || "")) return "missing";
+    if (tx.receivedCount !== tx.total || tx.total !== Number(expectedTotal) || tx.receivedBytes !== Number(expectedBytes)) {
+      isolatedVideoTransfer = null;
+      return "incomplete";
+    }
+    try {
+      const parts = tx.parts;
+      isolatedVideoTransfer = null;
+      for (let i = 0; i < parts.length; i++) {
+        if (!(parts[i] instanceof Uint8Array)) return "incomplete";
+      }
+      const blob = new Blob(parts, { type: "video/mp4" });
+      const blobUrl = URL.createObjectURL(blob);
+      const prevUrl = isolatedVideoBlobUrl;
+      isolatedVideoBlobUrl = blobUrl;
+      isolatedVideoBlobVer = ver;
+      BG_VIDEO_URL = blobUrl;
+      if (prevUrl && prevUrl !== blobUrl) {
+        pendingRevokeVideoBlobUrls.add(prevUrl);
+      }
+      if (bgVideo && bgVideo.isConnected && !bgVideoFallbackDone) {
+        delete bgVideo.dataset.ghIsolatedVideoWait;
+        const deferLoad = Boolean(window.__ghSplashActive || document.documentElement.dataset.ghGpu === "0");
+        if (deferLoad) {
+          bgVideo.preload = "none";
+          bgVideo.dataset.ghDeferredSrc = blobUrl;
+        } else {
+          bgVideo.preload = "auto";
+          bgVideo.src = blobUrl;
+        }
+        syncBgVideoState();
+      }
+      flushPendingRevokeVideoBlobs(blobUrl);
+      return "ok";
+    } catch {
+      isolatedVideoTransfer = null;
+      return "error";
+    }
+  };
+  window.__ghMarkIsolatedVideoFallback = (ver, transferId) => {
+    if (instanceDisposed || ver !== CURRENT_ASSET_VERSION) return "stale";
+    if (transferId && isolatedVideoTransfer && isolatedVideoTransfer.transferId !== String(transferId)) return "stale";
+    isolatedVideoTransfer = null;
+    if (bgVideo && bgVideo.isConnected) fallbackActiveBgVideoToStatic("isolated-video-unavailable", bgVideo);
+    return "fallback";
+  };
 
   if (BG_ENABLED) {
     bgLayer = document.createElement("div");
@@ -16544,7 +17862,7 @@ function buildInjectionScript(
       fetch("http://127.0.0.1:${PORT}/api/screen-metrics", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ width: sw, height: sh, dpr }),
+        body: JSON.stringify({ windowId: WINDOW_ID, width: sw, height: sh, dpr }),
       }).catch(() => {});
     } catch {}
   }
@@ -19116,15 +20434,16 @@ function buildInjectionScript(
     dockBtn.style.cssText =
       "width:22px;height:30px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:6px;border:none;cursor:pointer;transition:background 0.14s ease,color 0.14s ease,opacity 0.14s ease;";
     dockBtn.addEventListener("click", () => {
-      const currentlyPerched = sidebarVisible && petDockMode === "composer";
+      const currentlyPerched = sidebarVisible && petDockMode === "composer" && isPetOwnerWindow();
       const nextDock = currentlyPerched ? "desktop" : "composer";
       fetch("http://127.0.0.1:${PORT}/api/pet-dock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dockMode: nextDock }),
+        body: JSON.stringify({ dockMode: nextDock, windowId: WINDOW_ID }),
       })
         .then((r) => r.json())
         .then((d) => {
+          if (typeof d?.activeWindowId === "string" && d.activeWindowId) petOwnerWindowId = d.activeWindowId;
           if (typeof d?.visible === "boolean") sidebarVisible = d.visible;
           if (typeof d?.dockMode === "string") petDockMode = d.dockMode;
           renderSidebarState(row);
@@ -19389,6 +20708,10 @@ function buildInjectionScript(
     img.__waiters?.clear();
     peekImgCache.delete(key);
     try { img.src = ""; } catch {}
+    if (img.__blobUrl) {
+      try { URL.revokeObjectURL(img.__blobUrl); } catch {}
+      img.__blobUrl = "";
+    }
   }
   function purgePeekWebpSheets() {
     if (peekIdlePurgeTimer) { clearTimeout(peekIdlePurgeTimer); peekIdlePurgeTimer = null; }
@@ -19511,7 +20834,23 @@ function buildInjectionScript(
         if (peekImgCache.get(cacheKey) === im) releasePeekImage(cacheKey, im);
       }, 8000);
     }
-    im.src = PEEK_SHEETS_BASE + fileName + "?v=" + encodeURIComponent(assetVer);
+    const sheetUrl = PEEK_SHEETS_BASE + fileName + "?v=" + encodeURIComponent(assetVer);
+    if (typeof ISOLATED_LOOPBACK === "undefined" || !ISOLATED_LOOPBACK) {
+      im.src = sheetUrl;
+    } else {
+      fetch(sheetUrl)
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error("sheet_http_" + r.status))))
+        .then((blob) => {
+          const blobUrl = URL.createObjectURL(blob);
+          if (im.__stale || peekImgCache.get(cacheKey) !== im) {
+            try { URL.revokeObjectURL(blobUrl); } catch {}
+            return;
+          }
+          im.__blobUrl = blobUrl;
+          im.src = blobUrl;
+        })
+        .catch(() => finish(false));
+    }
     return im;
   }
 
@@ -20575,16 +21914,87 @@ function buildInjectionScript(
   document.addEventListener("keydown", onPeekPanelKeyDown, true);
   window.addEventListener("resize", onPeekPanelResize);
 
-  function popOutComposerPet(openPanel = false, atCursor = false) {
+  function popOutComposerPet(openPanel = false, atCursor = false, fromDrag = false, startX = NaN, startY = NaN) {
     closePeekPanel(true);
     petDockMode = "desktop";
     sidebarVisible = true;
-    cleanupComposerPeek();
     renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
+    const useSmoothDrag = Boolean(fromDrag && smoothModeEnabled);
+    if (!useSmoothDrag) {
+      if (typeof window.__ghFinishPullOutHandoff === "function") {
+        try { window.__ghFinishPullOutHandoff(); } catch {}
+      }
+      cleanupComposerPeek();
+    } else {
+      if (typeof window.__ghFinishPullOutHandoff === "function") {
+        try { window.__ghFinishPullOutHandoff(); } catch {}
+      }
+      const handoffWrap = document.getElementById(COMPOSER_PEEK_ID);
+      let handoffDone = false;
+      let releaseDone = false;
+      let handoffTimer = null;
+      let releaseTimer = null;
+      const cleanupReleaseWatch = () => {
+        if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null; }
+        window.removeEventListener("pointerup", onEarlyRelease, true);
+        window.removeEventListener("mouseup", onEarlyRelease, true);
+      };
+      const onHandoffMove = (ev) => {
+        if (handoffDone || !handoffWrap || !handoffWrap.isConnected) return;
+        if (Number.isFinite(ev?.clientX) && Number.isFinite(ev?.clientY)) {
+          handoffWrap.style.left = ev.clientX + "px";
+          handoffWrap.style.top = ev.clientY + "px";
+        }
+      };
+      const finishHandoff = () => {
+        if (handoffDone) return;
+        handoffDone = true;
+        if (handoffTimer) { clearTimeout(handoffTimer); handoffTimer = null; }
+        window.removeEventListener("pointermove", onHandoffMove, true);
+        window.removeEventListener("mousemove", onHandoffMove, true);
+        if (window.__ghFinishPullOutHandoff === finishHandoff) {
+          delete window.__ghFinishPullOutHandoff;
+        }
+        cleanupComposerPeek();
+      };
+      const onEarlyRelease = () => {
+        if (releaseDone) return;
+        releaseDone = true;
+        finishHandoff();
+        cleanupReleaseWatch();
+        fetch("http://127.0.0.1:${PORT}/api/pet-drag-release", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        }).catch(() => {});
+      };
+      if (handoffWrap && handoffWrap.isConnected) {
+        const wr = handoffWrap.getBoundingClientRect();
+        const curX = Number.isFinite(startX) ? startX : (wr.left + wr.width * 0.5);
+        const curY = Number.isFinite(startY) ? startY : (wr.top + wr.height * 0.5);
+        handoffWrap.style.position = "fixed";
+        handoffWrap.style.left = curX + "px";
+        handoffWrap.style.top = curY + "px";
+        handoffWrap.style.right = "auto";
+        handoffWrap.style.bottom = "auto";
+        handoffWrap.style.margin = "0";
+        handoffWrap.style.transform = "translate(-50%, -50%)";
+        handoffWrap.style.pointerEvents = "none";
+        handoffWrap.style.transition = "none";
+        handoffWrap.style.zIndex = "2147483647";
+        window.addEventListener("pointermove", onHandoffMove, true);
+        window.addEventListener("mousemove", onHandoffMove, true);
+      }
+      window.addEventListener("pointerup", onEarlyRelease, true);
+      window.addEventListener("mouseup", onEarlyRelease, true);
+      window.__ghFinishPullOutHandoff = finishHandoff;
+      handoffTimer = setTimeout(finishHandoff, 550);
+      releaseTimer = setTimeout(cleanupReleaseWatch, 2200);
+    }
     fetch("http://127.0.0.1:${PORT}/api/pet-dock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dockMode: "desktop", openPanel: Boolean(openPanel), atCursor: Boolean(atCursor) }),
+      body: JSON.stringify({ dockMode: "desktop", openPanel: Boolean(openPanel), atCursor: Boolean(atCursor), fromDrag: useSmoothDrag, windowId: WINDOW_ID }),
     }).catch(() => {});
   }
 
@@ -20876,8 +22286,17 @@ function buildInjectionScript(
     fetch("http://127.0.0.1:${PORT}/api/agy-window-rect", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ x: sx, y: sy, w: ow, h: oh, visible: vis, focused: foc, windowId: WINDOW_ID }),
-    }).catch(() => {});
+      body: JSON.stringify({ x: sx, y: sy, w: ow, h: oh, dpr: Number(window.devicePixelRatio) || 1, availLeft: Number(screen.availLeft) || 0, availTop: Number(screen.availTop) || 0, screenW: Number(screen.width) || 0, screenH: Number(screen.height) || 0, visible: vis, focused: foc, windowId: WINDOW_ID }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (typeof d?.activeWindowId === "string" && d.activeWindowId && d.activeWindowId !== petOwnerWindowId) {
+          petOwnerWindowId = d.activeWindowId;
+          renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
+          ensureComposerPeek();
+        }
+      })
+      .catch(() => {});
   }
   const onAgyWinBoundsResize = () => {
     reportAgyWindowRect(false);
@@ -20901,6 +22320,8 @@ function buildInjectionScript(
   reportAgyWindowRect(true);
 
   function reportComposerRect(force = false, composer = undefined) {
+    const winFocused = Boolean(document.hasFocus && document.hasFocus());
+    if ((document.hidden || workbenchSleeping) && !isPetOwnerWindow()) return;
     const awake = !document.hidden && !workbenchSleeping;
     const suppliedRect = awake && composer ? eligibleComposerRect(composer) : null;
     const sc = !awake ? null : suppliedRect ? composer : findActiveComposer();
@@ -20916,7 +22337,7 @@ function buildInjectionScript(
         fetch("http://127.0.0.1:${PORT}/api/composer-rect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ visible: false }),
+          body: JSON.stringify({ visible: false, windowId: WINDOW_ID, focused: winFocused }),
         }).catch(() => {});
       }
       return;
@@ -20929,7 +22350,7 @@ function buildInjectionScript(
         fetch("http://127.0.0.1:${PORT}/api/composer-rect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ visible: false }),
+          body: JSON.stringify({ visible: false, windowId: WINDOW_ID, focused: winFocused }),
         }).catch(() => {});
       }
       return;
@@ -20950,6 +22371,8 @@ function buildInjectionScript(
       innerW: iw,
       innerH: ih,
       dpr: Number(window.devicePixelRatio) || 1,
+      windowId: WINDOW_ID,
+      focused: winFocused,
       visible: true,
     };
     const nowRect = Date.now();
@@ -20968,7 +22391,10 @@ function buildInjectionScript(
     reportComposerRect(true);
   };
 
-  function renderComposerSnapPreview(active, relPct) {
+  function renderComposerSnapPreview(active, relPct, targetWindowId = "") {
+    if (active && ((targetWindowId && targetWindowId !== WINDOW_ID) || (!targetWindowId && !isPetOwnerWindow()))) {
+      active = false;
+    }
     const prevZone = document.getElementById(COMPOSER_SNAP_ID);
     const sc = active ? findActiveComposer() : null;
     if (!active || !sc) {
@@ -21098,7 +22524,7 @@ function buildInjectionScript(
     if (isPeekOwnThemeEl(el) || isPeekControlDisabled(el)) return true;
     if (
       el.closest(
-        '[data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="pane-title-bar"], [data-testid="pane-titlebar-toolbar"], [data-main-content-header], pre'
+        '[data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="pane-title-bar"], [data-testid="pane-titlebar-toolbar"], [data-main-content-header], [data-testid="suggested-actions-section"], [data-card-deck-slot], pre'
       )
     ) {
       return true;
@@ -21147,6 +22573,12 @@ function buildInjectionScript(
         if (scan.style(pop).pointerEvents === "none") continue;
       } catch {}
       return true;
+    }
+
+    // On the New Conversation home screen (.agy-home), there are no AI turns or approval cards;
+    // only genuine floating popovers/menus (handled in Step 1) should trigger auto-dodge.
+    if (composer.closest('.agy-home, [data-chat-drop-id="new-conversation"]')) {
+      return false;
     }
 
     // 2. Composer-docked interactive cards (e.g. ask_question multi-choice card / approval banner docked directly above .surface-composer)
@@ -21504,7 +22936,7 @@ function buildInjectionScript(
       }
     }
     const existing = document.getElementById(COMPOSER_PEEK_ID);
-    if (!sidebarVisible || petDockMode !== "composer") {
+    if (!sidebarVisible || petDockMode !== "composer" || !isPetOwnerWindow()) {
       if (
         existing ||
         hasStaleComposerPeekState() ||
@@ -21714,7 +23146,7 @@ function buildInjectionScript(
       wrap.classList.add("gh-peek-dragging");
 
       // Vertical pull-off out of the chat box rail -> pop straight out to desktop at cursor!
-      const pullingOff = dy < -48 || dy > 58;
+      const pullingOff = smoothModeEnabled ? (dy < -32 || dy > 42) : (dy < -42 || dy > 58);
       if (pullingOff) {
         isPointerDown = false;
         didDragOut = true;
@@ -21723,7 +23155,7 @@ function buildInjectionScript(
         stopSlideLoop();
         wrap.classList.remove("gh-peek-dragging", "gh-peek-pulling");
         catBtn.style.transform = "";
-        popOutComposerPet(false, true);
+        popOutComposerPet(false, true, smoothModeEnabled, cx, cy);
         return;
       }
 
@@ -22086,6 +23518,9 @@ function buildInjectionScript(
   let agvPanelOpen = Boolean(window.__ghAgvPanelOpen);
   function applySyncedPetVisibility(d) {
     if (!d || typeof d !== "object") return;
+    if (typeof d.activeWindowId === "string" && d.activeWindowId) {
+      petOwnerWindowId = d.activeWindowId;
+    }
     if (typeof d.visible === "boolean") sidebarVisible = d.visible;
     if (typeof d.dockMode === "string") petDockMode = d.dockMode;
     if (Number.isFinite(Number(d.perchPct))) {
@@ -22094,7 +23529,7 @@ function buildInjectionScript(
     renderComposerSnapPreview(false);
     renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
     ensureComposerPeek();
-    if (d.snapped && sidebarVisible && petDockMode === "composer" && Date.now() - lastSnapCelebratedAt > 800) {
+    if (d.snapped && sidebarVisible && petDockMode === "composer" && isPetOwnerWindow() && Date.now() - lastSnapCelebratedAt > 800) {
       lastSnapCelebratedAt = Date.now();
       nudgeComposerPeekHop();
       playPeekClip("click_happy", false);
@@ -22104,12 +23539,13 @@ function buildInjectionScript(
   }
   window.__ghSyncPetVisibility = applySyncedPetVisibility;
 
-  function applySyncedPetDock(nextDock, nextPerchPct, snapped) {
+  function applySyncedPetDock(nextDock, nextPerchPct, snapped, activeWindowId) {
     applySyncedPetVisibility({
       visible: true,
       dockMode: nextDock === "composer" || nextDock === "desktop" ? nextDock : petDockMode,
       perchPct: nextPerchPct,
       snapped: Boolean(snapped),
+      activeWindowId: typeof activeWindowId === "string" ? activeWindowId : "",
     });
   }
   window.__ghSyncPetDock = applySyncedPetDock;
@@ -22125,7 +23561,33 @@ function buildInjectionScript(
       sidebarEs = null;
     }
     try {
-      sidebarEs = new EventSource(workbenchUrl("http://127.0.0.1:${PORT}/api/events?client=workbench"));
+      if (typeof ISOLATED_LOOPBACK !== "undefined" && ISOLATED_LOOPBACK) {
+        const esListeners = new Map();
+        const dispatch = (eventName, payload) => {
+          const list = esListeners.get(eventName);
+          if (!list || !list.length) return;
+          const ev = { data: typeof payload === "string" ? payload : JSON.stringify(payload) };
+          for (const fn of list) {
+            try { fn(ev); } catch {}
+          }
+        };
+        window.__ghDispatchIsolatedSse = dispatch;
+        sidebarEs = {
+          addEventListener(type, fn) {
+            if (typeof fn !== "function") return;
+            if (!esListeners.has(type)) esListeners.set(type, []);
+            esListeners.get(type).push(fn);
+          },
+          close() {
+            esListeners.clear();
+            if (window.__ghDispatchIsolatedSse === dispatch) {
+              delete window.__ghDispatchIsolatedSse;
+            }
+          },
+        };
+      } else {
+        sidebarEs = new EventSource(workbenchUrl("http://127.0.0.1:${PORT}/api/events?client=workbench"));
+      }
       sidebarEs.addEventListener("open", () => {
         lastComposerRectSig = "";
         reportComposerRect(true);
@@ -22136,7 +23598,17 @@ function buildInjectionScript(
           setWorkbenchCovered(d.covered === true, d.ttlMs);
         } catch {}
       });
-      sidebarEs.addEventListener("request-composer-rect", () => {
+      sidebarEs.addEventListener("request-composer-rect", (ev) => {
+        let d = null;
+        try { if (ev?.data) d = JSON.parse(ev.data); } catch {}
+        if (d?.activeWindowId) {
+          petOwnerWindowId = String(d.activeWindowId);
+          renderSidebarState(document.getElementById(SIDEBAR_CTRL_ID));
+          ensureComposerPeek();
+          if (d.activeWindowId !== WINDOW_ID) return;
+        } else if (!isPetOwnerWindow() && !(document.hasFocus && document.hasFocus())) {
+          return;
+        }
         lastComposerRectSig = "";
         reportComposerRect(true);
       });
@@ -22162,7 +23634,7 @@ function buildInjectionScript(
       sidebarEs.addEventListener("composer-snap-hover", (ev) => {
         try {
           const d = JSON.parse(ev.data);
-          renderComposerSnapPreview(Boolean(d?.active), d?.relPct);
+          renderComposerSnapPreview(Boolean(d?.active), d?.relPct, d?.activeWindowId || "");
         } catch {}
       });
       sidebarEs.addEventListener("splash", (ev) => {
@@ -22292,6 +23764,9 @@ function buildInjectionScript(
           if (typeof p?.soundEnabled === "boolean") {
             peekSoundEnabled = p.soundEnabled;
           }
+          if (typeof p?.smoothMode === "boolean") {
+            smoothModeEnabled = p.smoothMode;
+          }
           const nextSize = Number.isFinite(Number(p?.sizePx))
             ? Math.max(180, Math.min(340, Math.round(Number(p.sizePx)))) : peekSizePx;
           if (nextSize !== peekSizePx || fpsChanged || gpuChanged) {
@@ -22418,16 +23893,24 @@ function buildInjectionScript(
         if (d?.sourceWindowId && d.sourceWindowId === WINDOW_ID) return;
         closePeekPanel(false);
       });
-      sidebarEs.onerror = () => {
-        if (instanceDisposed) return;
-        try { sidebarEs && sidebarEs.close(); } catch {}
-        sidebarEs = null;
-        if (sidebarEsReconnectTimer) clearTimeout(sidebarEsReconnectTimer);
-        sidebarEsReconnectTimer = setTimeout(() => {
-          sidebarEsReconnectTimer = null;
-          if (!instanceDisposed) connectSidebarEvents();
-        }, 2200);
-      };
+      if (typeof ISOLATED_LOOPBACK !== "undefined" && ISOLATED_LOOPBACK) {
+        setTimeout(() => {
+          if (!instanceDisposed && sidebarEs) {
+            window.__ghDispatchIsolatedSse?.("open", "");
+          }
+        }, 0);
+      } else {
+        sidebarEs.onerror = () => {
+          if (instanceDisposed) return;
+          try { sidebarEs && sidebarEs.close(); } catch {}
+          sidebarEs = null;
+          if (sidebarEsReconnectTimer) clearTimeout(sidebarEsReconnectTimer);
+          sidebarEsReconnectTimer = setTimeout(() => {
+            sidebarEsReconnectTimer = null;
+            if (!instanceDisposed) connectSidebarEvents();
+          }, 2200);
+        };
+      }
     } catch {}
   }
   connectSidebarEvents();
@@ -27162,6 +28645,10 @@ ${getSplashScriptSource()}
     delete window.__ghSnowState;
     delete window.__ghSyncPetVisibility;
     delete window.__ghSyncPetDock;
+    if (typeof window.__ghFinishPullOutHandoff === "function") {
+      try { window.__ghFinishPullOutHandoff(); } catch {}
+      delete window.__ghFinishPullOutHandoff;
+    }
     window.removeEventListener("pointermove", onArtPointerMove);
     window.removeEventListener("pointerleave", onArtPointerLeave);
     window.removeEventListener("pointerdown", onArtPointerDown, true);
@@ -27202,7 +28689,15 @@ ${getSplashScriptSource()}
     if (screenReportTimer) { clearTimeout(screenReportTimer); screenReportTimer = null; }
     for (const tm of bgSwapTimers) clearTimeout(tm);
     bgSwapTimers.clear();
+    cancelBgVideoUnload();
     delete window.__ghCrossfadeWallpaper;
+    revokeIsolatedVideoBlob();
+    isolatedVideoTransfer = null;
+    delete window.__ghGetIsolatedVideoStatus;
+    delete window.__ghBeginIsolatedVideo;
+    delete window.__ghPushIsolatedVideoChunk;
+    delete window.__ghCommitIsolatedVideo;
+    delete window.__ghMarkIsolatedVideoFallback;
     document.getElementById(SIDEBAR_ART_ID)?.remove();
     document.getElementById(SIDEBAR_CTRL_ID)?.remove();
     document.getElementById(SIDEBAR_STYLE_POP_ID)?.remove();
@@ -27277,10 +28772,34 @@ ${getSplashScriptSource()}
     delete window.__ghScanQuotaNow;
     delete window.__ghReportComposerRectNow;
     delete window.__ghSyncPetDock;
+    if (typeof ISOLATED_LOOPBACK !== "undefined" && ISOLATED_LOOPBACK) {
+      if (typeof __ghMyBridgeFetch === "function" && window.__ghBridgeFetch === __ghMyBridgeFetch) {
+        delete window.__ghBridgeFetch;
+      }
+      if (typeof __ghMyCdpBridgeResolve === "function" && window.__ghCdpBridgeResolve === __ghMyCdpBridgeResolve) {
+        delete window.__ghCdpBridgeResolve;
+      }
+      if (typeof __ghMyOnCdpBridgeReady === "function" && window.__ghOnCdpBridgeReady === __ghMyOnCdpBridgeReady) {
+        delete window.__ghOnCdpBridgeReady;
+      }
+    }
     delete window.__geminiHakimiLoopVersion;
   };
 
-  return "mounted:" + TARGET_VERSION;
+  return {
+    status: "mounted:" + TARGET_VERSION,
+    windowId: WINDOW_ID,
+    mountGen: MOUNT_GEN,
+    pageInstanceId: WINDOW_ID + ":" + String(MOUNT_GEN),
+    screenW: Math.round((Number(window.screen?.width) || Number(window.innerWidth) || 0) * Math.max(1, Math.min(4, Number(window.devicePixelRatio) || 1))),
+    screenH: Math.round((Number(window.screen?.height) || Number(window.innerHeight) || 0) * Math.max(1, Math.min(4, Number(window.devicePixelRatio) || 1))),
+    dpr: Math.max(1, Math.min(4, Number(window.devicePixelRatio) || 1)),
+    isolatedVideoDeferred: Boolean(
+      document.hidden ||
+      window.__ghWorkbenchSleeping ||
+      (document.documentElement?.dataset?.ghVidUnfocus === "1" && document.hasFocus && !document.hasFocus() && Boolean(document.querySelector('#gemini-hakimi-bg-img:not([data-gh-img-failed="1"])')))
+    ),
+  };
 })();`;
 }
 
@@ -27588,6 +29107,27 @@ async function probeAgyLoadingCoverState(targets) {
   return sawError ? "unknown" : "hidden";
 }
 
+function resolveMountedOutcomeInfo(outcome) {
+  const val = outcome?.val;
+  const status = typeof val === "string" ? val : String(val?.status || "");
+  const windowId = (val && typeof val === "object" && typeof val.windowId === "string" && val.windowId)
+    ? val.windowId
+    : (typeof outcome?.info?.windowId === "string" ? outcome.info.windowId : "");
+  const mountGen = (val && typeof val === "object" && Number.isFinite(Number(val.mountGen)) && Number(val.mountGen) > 0)
+    ? Number(val.mountGen)
+    : (Number(outcome?.info?.mountGen) || 0);
+  const pageInstanceId = (val && typeof val === "object" && typeof val.pageInstanceId === "string" && val.pageInstanceId)
+    ? val.pageInstanceId
+    : `${windowId}:${mountGen}`;
+  const screenW = Number(val?.screenW || outcome?.info?.screenW) || 0;
+  const screenH = Number(val?.screenH || outcome?.info?.screenH) || 0;
+  const dpr = Number(val?.dpr || outcome?.info?.dpr) || 1;
+  const isolatedVideoDeferred = Boolean(
+    val && typeof val === "object" ? val.isolatedVideoDeferred : outcome?.info?.isolatedVideoDeferred
+  );
+  return { status, windowId, mountGen, pageInstanceId, screenW, screenH, dpr, isolatedVideoDeferred };
+}
+
 const WORKBENCH_PROBE_EXPR = `(() => {
   const gpuOff = document.documentElement?.dataset?.ghGpu === "0";
   const vidEl = document.getElementById("gemini-hakimi-bg-video");
@@ -27604,13 +29144,26 @@ const WORKBENCH_PROBE_EXPR = `(() => {
         ? '.gh-bg-media-stage > .gh-bg-media-el[id]:not([data-gh-img-failed="1"]):not([data-gh-hidden-unframed="1"])'
         : '.gh-bg-media-stage > .gh-bg-media-el[id]:not([data-gh-img-failed="1"])'
     )),
-    hasVideo: Boolean(vidEl && (!gpuOff || vidEl.dataset?.ghHiddenUnframed !== "1" || posterOk)),
+    hasVideo: Boolean(vidEl && (vidEl.dataset?.ghDeferredSrc || !gpuOff || vidEl.dataset?.ghHiddenUnframed !== "1" || posterOk)),
     hasVideoFallback: Boolean(document.querySelector('#gemini-hakimi-bg-img[data-gh-video-fallback="1"]:not([data-gh-img-failed="1"])')),
     posterVerifyUntil: Number(verifyEl?.dataset?.ghPosterVerifyUntil || 0),
     hasCrossfadeFn: typeof window.__ghCrossfadeWallpaper === "function",
     swapPendingVer: typeof window.__ghWallpaperSwapState?.pendingVersion === "string" ? window.__ghWallpaperSwapState.pendingVersion : "",
     swapFailedVer: typeof window.__ghWallpaperSwapState?.failedVersion === "string" ? window.__ghWallpaperSwapState.failedVersion : "",
     swapFailedAt: Number(window.__ghWallpaperSwapState?.failedAt || 0),
+    windowId: typeof window.__ghWindowId === "string" ? window.__ghWindowId : "",
+    mountGen: Number(window.__ghMountGen) || 0,
+    screenW: Math.round((Number(window.screen?.width) || Number(window.innerWidth) || 0) * Math.max(1, Math.min(4, Number(window.devicePixelRatio) || 1))),
+    screenH: Math.round((Number(window.screen?.height) || Number(window.innerHeight) || 0) * Math.max(1, Math.min(4, Number(window.devicePixelRatio) || 1))),
+    dpr: Math.max(1, Math.min(4, Number(window.devicePixelRatio) || 1)),
+    isSshRemote: Boolean(window.sshRemote && window.sshRemote.kind === "ssh"),
+    isolatedVideoReady: Boolean(vidEl && ((typeof vidEl.currentSrc === "string" && vidEl.currentSrc.startsWith("blob:")) || (typeof vidEl.dataset?.ghDeferredSrc === "string" && vidEl.dataset.ghDeferredSrc.startsWith("blob:")))),
+    isolatedVideoWait: Boolean(vidEl && vidEl.dataset?.ghIsolatedVideoWait === "1"),
+    isolatedVideoDeferred: Boolean(
+      document.hidden ||
+      window.__ghWorkbenchSleeping ||
+      (vidEl && vidEl.dataset?.ghIsolatedVideoWait === "1" && document.documentElement?.dataset?.ghVidUnfocus === "1" && document.hasFocus && !document.hasFocus() && posterOk)
+    ),
     isAgy: Boolean(
       window.electronNative ||
       window.__geminiHakimiLoopVersion ||
@@ -27619,7 +29172,16 @@ const WORKBENCH_PROBE_EXPR = `(() => {
   };
 })()`;
 
-const cachedScriptsByMode = { embKey: "", embCode: "", natKey: "", natCode: "" };
+const cachedScriptsByMode = {
+  embKey: "",
+  embCode: "",
+  natKey: "",
+  natCode: "",
+  embInlineKey: "",
+  embInlineCode: "",
+  natInlineKey: "",
+  natInlineCode: "",
+};
 let scriptCachePurgeTimer = null;
 function scheduleIdleScriptCacheTrim() {
   if (scriptCachePurgeTimer) clearTimeout(scriptCachePurgeTimer);
@@ -27627,6 +29189,9 @@ function scheduleIdleScriptCacheTrim() {
     scriptCachePurgeTimer = null;
     cachedScriptsByMode.embCode = "";
     cachedScriptsByMode.natCode = "";
+    cachedScriptsByMode.embInlineCode = "";
+    cachedScriptsByMode.natInlineCode = "";
+    inlineBgImageCache = { key: "", dataUri: "" };
     splashSourceCache = { mtimeMs: 0, code: "" };
   }, 45000);
 }
@@ -27640,7 +29205,7 @@ function validateInjectionScriptSyntax(code, label = "hakimi-injection.js") {
   }
 }
 
-function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb) {
+function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb, isolatedLoopback = false) {
   scheduleIdleScriptCacheTrim();
   let splashMtime = 0;
   try {
@@ -27649,6 +29214,7 @@ function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb) {
   const sig = [
     VERSION,
     assetVersion,
+    isolatedLoopback ? 1 : 0,
     hasBgVideo ? 1 : 0,
     currentPrefs.bgDim,
     currentPrefs.bgEnabled ? 1 : 0,
@@ -27681,30 +29247,16 @@ function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb) {
     splashMtime,
     allowEmb ? 1 : 0,
   ].join("|");
-  if (allowEmb) {
-    if (cachedScriptsByMode.embKey !== sig || !cachedScriptsByMode.embCode) {
-      const generated = buildInjectionScript(
-        assetVersion,
-        hasBgVideo,
-        currentPrefs.bgDim,
-        currentPrefs.bgEnabled,
-        currentPrefs.bgBlur,
-        currentPrefs.themePreset,
-        currentPrefs.textureEnabled,
-        currentPrefs.specularGlow,
-        true
-      );
-      const syntaxCheck = validateInjectionScriptSyntax(generated, "hakimi-injection-emb.js");
-      if (!syntaxCheck.ok) {
-        recordRuntimeError("companion:injection-syntax", syntaxCheck.error);
-        console.error(`[loop-companion] Injection script syntax check failed (emb): ${syntaxCheck.error}`);
-      }
-      cachedScriptsByMode.embCode = generated;
-      cachedScriptsByMode.embKey = sig;
-    }
-    return cachedScriptsByMode.embCode;
-  }
-  if (cachedScriptsByMode.natKey !== sig || !cachedScriptsByMode.natCode) {
+  const keySlot = allowEmb
+    ? (isolatedLoopback ? "embInlineKey" : "embKey")
+    : (isolatedLoopback ? "natInlineKey" : "natKey");
+  const codeSlot = allowEmb
+    ? (isolatedLoopback ? "embInlineCode" : "embCode")
+    : (isolatedLoopback ? "natInlineCode" : "natCode");
+  const label = allowEmb
+    ? (isolatedLoopback ? "hakimi-injection-emb-inline.js" : "hakimi-injection-emb.js")
+    : (isolatedLoopback ? "hakimi-injection-nat-inline.js" : "hakimi-injection-nat.js");
+  if (cachedScriptsByMode[keySlot] !== sig || !cachedScriptsByMode[codeSlot]) {
     const generated = buildInjectionScript(
       assetVersion,
       hasBgVideo,
@@ -27714,17 +29266,18 @@ function getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb) {
       currentPrefs.themePreset,
       currentPrefs.textureEnabled,
       currentPrefs.specularGlow,
-      false
+      allowEmb,
+      isolatedLoopback
     );
-    const syntaxCheck = validateInjectionScriptSyntax(generated, "hakimi-injection-nat.js");
+    const syntaxCheck = validateInjectionScriptSyntax(generated, label);
     if (!syntaxCheck.ok) {
       recordRuntimeError("companion:injection-syntax", syntaxCheck.error);
-      console.error(`[loop-companion] Injection script syntax check failed (nat): ${syntaxCheck.error}`);
+      console.error(`[loop-companion] Injection script syntax check failed (${label}): ${syntaxCheck.error}`);
     }
-    cachedScriptsByMode.natCode = generated;
-    cachedScriptsByMode.natKey = sig;
+    cachedScriptsByMode[codeSlot] = generated;
+    cachedScriptsByMode[keySlot] = sig;
   }
-  return cachedScriptsByMode.natCode;
+  return cachedScriptsByMode[codeSlot];
 }
 
 function prewarmInjectionCache() {
@@ -27804,7 +29357,8 @@ async function tick() {
       let activeWp = resolveActiveWallpaper(currentPrefs);
       let assetVersion = getAssetVersion(activeWp);
       let hasBgVideo = currentPrefs.bgMode === "video" && activeWp.hasVideo;
-      const getScriptFor = (allowEmb) => getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb);
+      const getScriptFor = (allowEmb, isolatedLoopback = false) =>
+        getCachedInjectionScript(assetVersion, hasBgVideo, allowEmb, isolatedLoopback);
 
       const liveWsSet = new Set(appTargets.map((t) => t.webSocketDebuggerUrl));
       for (const k of registeredVersions.keys()) {
@@ -27821,6 +29375,38 @@ async function tick() {
       }
       for (const k of splashHoldTargets.keys()) {
         if (!liveWsSet.has(k)) splashHoldTargets.delete(k);
+      }
+      for (const k of isolatedLoopbackTargets) {
+        if (!liveWsSet.has(k)) isolatedLoopbackTargets.delete(k);
+      }
+      for (const k of isolatedVideoPushState.keys()) {
+        if (!liveWsSet.has(k)) isolatedVideoPushState.delete(k);
+      }
+      for (const k of isolatedCdpBridges.keys()) {
+        if (!liveWsSet.has(k)) closeIsolatedCdpBridge(k);
+      }
+      let closedOwnerWid = "";
+      for (const [k, wid] of [...targetWindowIdMap.entries()]) {
+        if (!liveWsSet.has(k)) {
+          targetWindowIdMap.delete(k);
+          if (wid && wid === petOwnerWindowId) closedOwnerWid = wid;
+        }
+      }
+      const liveWindowIds = new Set([...targetWindowIdMap.values()].filter(Boolean));
+      if (liveWindowIds.size > 0) {
+        for (const wid of [...windowMetricsMap.keys()]) {
+          if (!liveWindowIds.has(wid)) windowMetricsMap.delete(wid);
+        }
+        for (const wid of [...windowScreenMetricsMap.keys()]) {
+          if (!liveWindowIds.has(wid)) windowScreenMetricsMap.delete(wid);
+        }
+      }
+      if (closedOwnerWid && !liveWindowIds.has(closedOwnerWid)) {
+        petOwnerWindowId = "";
+        const fallbackWid = [...liveWindowIds][0] || "";
+        if (fallbackWid) {
+          setPetOwnerWindowId(fallbackWid, "owner-closed", { force: true });
+        }
       }
 
       const browserSessionId = await fetchCdpBrowserSession(port);
@@ -27876,6 +29462,7 @@ async function tick() {
         try {
           let chosenTargetKey = "";
           let willHoldSplashForTarget = false;
+          let isIsolatedTarget = false;
           // Always check agy-loading cover when this session hasn't visibly played its splash yet
           // (even if wsUrl was seen pre-AuthBootstrap reload!)
           const preloadCoverState = !sessionSplashDone ? await ensureCoverState() : coverState;
@@ -27915,6 +29502,20 @@ async function tick() {
               return { mount: false };
             }
             verifiedTargetMap.set(wsUrl, { verifiedAt: now });
+            if (typeof info.windowId === "string" && info.windowId) {
+              targetWindowIdMap.set(wsUrl, info.windowId);
+              if (info.screenW && info.screenH) {
+                recordWindowScreenMetrics(info.windowId, info.screenW, info.screenH, info.dpr || 1);
+              }
+            }
+            isIsolatedTarget = Boolean(info.isSshRemote);
+            if (isIsolatedTarget) {
+              isolatedLoopbackTargets.add(wsUrl);
+              ensureIsolatedCdpBridge(wsUrl);
+            } else {
+              isolatedLoopbackTargets.delete(wsUrl);
+              closeIsolatedCdpBridge(wsUrl);
+            }
             if (USE_EMBEDDED_PET && !primaryEmbeddedWsUrl) {
               primaryEmbeddedWsUrl = wsUrl;
             }
@@ -27993,7 +29594,7 @@ async function tick() {
               `window.__ghBootSessionId=${JSON.stringify(browserSessionId)};` +
               `window.__ghHoldSplash=${willHoldSplashForTarget ? "true" : "false"};` +
               `window.__ghSessionSplashDone=${sessionSplashDone ? "true" : "false"};`;
-            return { mount: true, script: bootHints + getScriptFor(allowEmb) };
+            return { mount: true, script: bootHints + getScriptFor(allowEmb, isIsolatedTarget) };
           });
 
           if (uninstallingPauseTick) return;
@@ -28006,6 +29607,10 @@ async function tick() {
           if (outcome?.plan?.alreadyMounted && chosenTargetKey) {
             if (outcome.plan.retrySwap) {
               const swapPayload = buildWallpaperSwapPayload("cdp-reconcile");
+              if (isIsolatedTarget) {
+                swapPayload.imgUrl = getInlineBgImageDataUri(activeWp, swapPayload.imgUrl);
+                swapPayload.videoUrl = "";
+              }
               cdpSend(wsUrl, [
                 {
                   method: "Runtime.evaluate",
@@ -28014,8 +29619,22 @@ async function tick() {
                   },
                 },
               ]).catch(() => {});
+              const pageInstId = `${outcome.info?.windowId || ""}:${Number(outcome.info?.mountGen) || 0}`;
+              const pushWid = outcome.info?.windowId || "";
+              if (isIsolatedTarget && currentPrefs.bgEnabled && hasBgVideo) {
+                pushIsolatedVideoViaCdp(wsUrl, assetVersion, activeWp, pageInstId, false, pushWid).catch(() => {});
+              }
               anySuccess = true;
               continue;
+            }
+            if (isIsolatedTarget && currentPrefs.bgEnabled && hasBgVideo && outcome.info?.isolatedVideoWait && !outcome.info?.isolatedVideoDeferred) {
+              const pageInstId = `${outcome.info?.windowId || ""}:${Number(outcome.info?.mountGen) || 0}`;
+              const pushWid = outcome.info?.windowId || "";
+              const pushSt = isolatedVideoPushState.get(wsUrl);
+              const needPush = !pushSt || pushSt.assetVersion !== assetVersion || pushSt.pageInstanceId !== pageInstId || (pushSt.state === "failed" && !pushSt.deterministicFail && Date.now() >= (pushSt.retryAfter || 0));
+              if (needPush) {
+                pushIsolatedVideoViaCdp(wsUrl, assetVersion, activeWp, pageInstId, false, pushWid).catch(() => {});
+              }
             }
             if (outcome.plan.preserveWorkingMount) {
               anySuccess = true;
@@ -28039,19 +29658,29 @@ async function tick() {
             continue;
           }
           if (outcome?.mounted && chosenTargetKey) {
-            if (outcome.val === "not-ready") {
+            const mountedInfo = resolveMountedOutcomeInfo(outcome);
+            if (mountedInfo.status === "not-ready") {
               sawBootingTarget = true;
               continue;
+            }
+            if (mountedInfo.windowId) {
+              targetWindowIdMap.set(wsUrl, mountedInfo.windowId);
+              if (mountedInfo.screenW && mountedInfo.screenH) {
+                recordWindowScreenMetrics(mountedInfo.windowId, mountedInfo.screenW, mountedInfo.screenH, mountedInfo.dpr || 1);
+              }
             }
             registeredVersions.set(wsUrl, chosenTargetKey);
             anySuccess = true;
             if (willHoldSplashForTarget) {
               splashHoldTargets.set(wsUrl, { startedAt: now, port, browserSessionId, hiddenStreak: 0 });
             }
-            if (outcome.val && outcome.val !== "already-mounted") {
+            if (mountedInfo.status && mountedInfo.status !== "already-mounted") {
               console.log(
-                `[loop-companion] Injected into Antigravity CDP (${port}, target #${idx}, holdCover=${willHoldSplashForTarget}): ${outcome.val}`
+                `[loop-companion] Injected into Antigravity CDP (${port}, target #${idx}, holdCover=${willHoldSplashForTarget}): ${mountedInfo.status}`
               );
+            }
+            if (isIsolatedTarget && currentPrefs.bgEnabled && hasBgVideo && !mountedInfo.isolatedVideoDeferred) {
+              pushIsolatedVideoViaCdp(wsUrl, assetVersion, activeWp, mountedInfo.pageInstanceId, true, mountedInfo.windowId).catch(() => {});
             }
           }
         } catch {
@@ -28083,6 +29712,18 @@ async function tick() {
               if (s?.hasCdpFlag && s.pid) rememberHealthyCdpPid(s.pid);
             })
             .catch(() => {});
+        }
+        if (currentPrefs.petDockMode === "composer" && !petOwnerWindowId && targetWindowIdMap.size > 0) {
+          let fallbackWid = "";
+          for (const [k, wid] of targetWindowIdMap.entries()) {
+            if (!wid) continue;
+            if (!isolatedLoopbackTargets.has(k)) {
+              fallbackWid = wid;
+              break;
+            }
+            if (!fallbackWid) fallbackWid = wid;
+          }
+          if (fallbackWid) setPetOwnerWindowId(fallbackWid, "initial-fallback");
         }
         if (!latestComposerRect) {
           probeComposerRectViaCdp().catch(() => {});

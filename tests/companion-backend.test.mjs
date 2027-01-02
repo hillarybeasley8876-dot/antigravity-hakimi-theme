@@ -2068,7 +2068,8 @@ test("side-edge docking, macOS 125Hz zero-stall drag, uncut 64-frame side_peek +
   // 5) Stale side-dock cleared on hide & composer pop-out, and sideDockAnimX synced on IDE move
   assert.match(macJs, /if \(isFreshPop\) \{\s*lastPopOutTs = pop\.ts;\s*composerSnapCooldownUntil = Date\.now\(\) \+ 1400;\s*clearSideDock\(\);/);
   assert.match(macJs, /sideDockAnimX = Math\.round\(nx\);/);
-  assert.match(winCs, /_lastPopOutTs = popTs;\s*_composerSnapCooldownUntil = NowMs\(\) \+ 1400;\s*ClearSideDock\(\);/);
+  // Intentional change: the Windows pop-out handler now records popTs, bails out during a native drag, and only then arms the cooldown + clears the dock.
+  assert.match(winCs, /_lastPopOutTs = popTs;\s*(?:if \(_nativeDragging\)\s*\{[\s\S]{0,120}?return;\s*\}\s*)?_composerSnapCooldownUntil = NowMs\(\) \+ 1400;\s*ClearSideDock\(\);/);
   assert.match(winCs, /_sideDockAnimX = nx;/);
 
   // 6) Dedicated 64-frame mode==="sidedock" + smooth mode==="sidedetach" pop-out, double-Hakimi immunity & unclipped bubbles
@@ -3498,7 +3499,8 @@ test("Issue #23: maximized side panel hides overlaid/restoring panes and unifies
     .replace(/\$\{JSON\.stringify\(SPLIT_RESTORING_PANE_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_RESTORING_PANE_SELECTOR));
   const postedRects = [];
   const injCtx = vm.runInNewContext(
-    `let workbenchSleeping = false, rectComposer = null, composerResize = null, lastComposerRectSig = "", lastComposerRectSentAt = 0;
+    `const WINDOW_ID = "test-window"; const screen = { availLeft: 0, availTop: 0, width: 1200, height: 800 };
+     let workbenchSleeping = false, rectComposer = null, composerResize = null, lastComposerRectSig = "", lastComposerRectSentAt = 0;
      const fetch = (url, opts) => { postedRects.push(JSON.parse(opts.body)); return Promise.resolve({ ok: true }); };
      ${injectedCode}
      ({ findActiveComposer, getActiveBrowserHoleRects, reportComposerRect })`,
@@ -3525,6 +3527,8 @@ test("Issue #23: maximized side panel hides overlaid/restoring panes and unifies
     .replace(/\$\{JSON\.stringify\(SPLIT_HIDDEN_CLOSEST_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_HIDDEN_CLOSEST_SELECTOR))
     .replace(/\$\{JSON\.stringify\(SPLIT_RESTORING_PANE_SELECTOR\)\}/g, JSON.stringify(splitVals.SPLIT_RESTORING_PANE_SELECTOR));
   const cdpChosen = vm.runInNewContext(cdpCode, {
+    // CDP probe now reports screen.avail*/size for multi-monitor; provide a stub.
+    screen: { availLeft: 0, availTop: 0, width: 1200, height: 800 },
     document: mockDoc,
     getComputedStyle: mockGetComputedStyle,
     window: { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 800, __ghWorkbenchSleeping: false },
@@ -4417,6 +4421,12 @@ test("left-edge / top-left side-docked pet stays alive across bitmap loss, wakeL
     latestAgyWindowRect: null,
     Date: { now: () => mockNow },
     broadcastEvent: (ev, data) => rectBroadcasts.push({ ev, data }),
+    // New global used by updateLatestAgyWindowRect (per-window metrics); stubbed since this test only checks rect arbitration.
+    recordWindowMetrics: () => null,
+    // Pet-owner arbitration (multi-monitor) is covered elsewhere; no-op here.
+    setPetOwnerWindowId: () => {},
+    currentPrefs: {},
+    petOwnerWindowId: "",
   });
   vm.runInContext(rectFnMatch[0], rectEnv);
   const rMain = vm.runInContext(
@@ -5118,6 +5128,8 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
   const chosenCdp = vm.runInNewContext(fillSplit(cdpExprMatch[1]), {
     document: mockDoc1,
     window: winStub1,
+    // CDP probe now reads screen.avail*/size; provide a stub.
+    screen: { availLeft: 0, availTop: 0, width: 1200, height: 800 },
     getComputedStyle: styleStub1,
   });
   assert.equal(chosenCdp.visible, true);
@@ -5417,6 +5429,8 @@ test("perched sidebar/composer pet never vanishes on conversation switch (full p
     FILE_CTX_MENU_ID: "gh-file-menu",
     PEEK_SHEETS_BASE: "http://127.0.0.1:19829/sheets/",
     WINDOW_ID: "win-1",
+    // New multi-window ownership gate: this single-window test is always the owner.
+    isPetOwnerWindow: () => true,
     BG_ENABLED: false,
     WORK_I18N: {},
     SIDEBAR_I18N: {},
@@ -7922,6 +7936,10 @@ function mountWallpaper({ hidden = false, focused = true, splash = false, gpu = 
   });
 }
 
+// Intentional change: a paused/hidden/unfocused wallpaper now arms a 6s background-video decoder-unload timer.
+// That timer is not a playback/poster timeout, so these tests count only the remaining (timeout) timers.
+const timeoutTimerCount = (w) => [...w.timers].filter((t) => !String(t.fn).includes("unloadBgVideoDecoder")).length;
+
 test("Issue #35: hidden, unfocused, GPU-disabled and splash startup only time out after an uninterrupted playback attempt", () => {
   for (const opts of [{ hidden: true }, { focused: false }, { splash: true }]) {
     const w = mountWallpaper({ ...opts, imageMode: "auto-ok" });
@@ -7933,7 +7951,7 @@ test("Issue #35: hidden, unfocused, GPU-disabled and splash startup only time ou
     v.videoHeight = 2160;
     assert.equal(v.style.opacity, "0");
     assert.equal(w.poster().parentElement.style["--gh-stage-img"], 'url("/bg.jpg")');
-    assert.equal(w.timers.size, 0);
+    assert.equal(timeoutTimerCount(w), 0);
     w.advance(6000);
     w.window.__ghSplashActive = false;
     w.document.hidden = false;
@@ -7945,7 +7963,7 @@ test("Issue #35: hidden, unfocused, GPU-disabled and splash startup only time ou
     w.document.documentElement.dataset.ghGpu = "0";
     w.syncBgVideoState();
     assert.equal(v.paused, true);
-    assert.equal(w.timers.size, 0);
+    assert.equal(timeoutTimerCount(w), 0);
     w.advance(5100);
     w.document.documentElement.dataset.ghGpu = "1";
     w.syncBgVideoState();
@@ -8302,7 +8320,7 @@ test("Issue #35 (Round-2 P1-01..04 & sleep): rollback, decode rejection, A->B->C
   await Promise.resolve();
   assert.equal(wGpuOff.poster().dataset.ghImgFailed, "1");
   assert.equal(wGpuOff.poster().dataset.ghPosterVerifyUntil, undefined);
-  assert.equal(wGpuOff.timers.size, 0);
+  assert.equal(timeoutTimerCount(wGpuOff), 0);
 
   // Round-5 P2-R5-03: disabling GPU during pending video swap immediately aborts if poster already failed,
   // and keeps a bounded poster deadline if poster is still unresolved.
@@ -8381,7 +8399,7 @@ test("Issue #35: recycle only promotes a live replacement after a presented fram
   w.document.hidden = true;
   w.document.dispatchEvent(new Event("visibilitychange"));
   assert.equal(w.bgLayer.querySelectorAll("video").length, 1, "sleep aborts the hidden decoder immediately");
-  assert.equal(w.timers.size, 0);
+  assert.equal(timeoutTimerCount(w), 0);
   w.document.hidden = false;
   w.document.dispatchEvent(new Event("visibilitychange"));
   w.crossfadeWallpaper({ isRecycle: true });
@@ -8452,10 +8470,15 @@ test("Issue #35: CDP and injection agree on fallback, missing layers and empty s
       },
     },
   };
+  // Intentional change: a video whose src is still deferred (cold, never decoded) now counts as present in the CDP probe.
+  // This assertion targets a real unframed video with a failed poster, so clear the deferred marker for it and restore afterwards.
+  const savedDeferredSrc = deferred.vid.dataset.ghDeferredSrc;
+  delete deferred.vid.dataset.ghDeferredSrc;
   const gpuFailedInfo = vm.runInNewContext(probe, gpuEnv);
   assert.equal(gpuFailedInfo.hasBg, false, "GPU=0 with failed poster and unframed video must report hasBg=false");
   assert.equal(gpuFailedInfo.hasVideo, false, "GPU=0 with failed poster and unframed video must report hasVideo=false");
   assert.equal(vm.runInNewContext("(() => {" + guard + "})()", gpuEnv), undefined);
+  if (savedDeferredSrc !== undefined) deferred.vid.dataset.ghDeferredSrc = savedDeferredSrc;
   gpuOffPosterFailed = false;
   const gpuHealthyInfo = vm.runInNewContext(probe, gpuEnv);
   assert.equal(gpuHealthyInfo.hasBg, true);
